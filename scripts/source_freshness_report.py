@@ -225,9 +225,7 @@ def _print_unread_units(unread: dict) -> None:
           "('-' no row was ever sighted; runs count from the first run that carried the unit's ledger):")
     for unit in unread["units"]:
         print("    " + source_health.unread_unit_line(unit))
-    share = f", {unread['share']:.1%} of {unread['active_row_count']} active faculty rows" \
-        if unread["share"] is not None else ""
-    print(f"  total: {unread['unit_count']} units, {unread['row_count']} rows{share}")
+    print("  " + source_health.unread_total_line(unread))
     for group in unread["by_reason"].values():
         worst = group["worst"]
         days = "-" if worst["days"] is None else worst["days"]

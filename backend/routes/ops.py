@@ -73,6 +73,13 @@ _NOT_TERMINAL = f"not.in.({','.join(TERMINAL_STATUSES)})"
 # ``open_incidents`` check reads.
 SNAPSHOT_REMINDER_PREFIX = "manual_review:snapshot_refresh:"
 
+# The one standing incident for faculty rosters that read nobody
+# (``_scan_unread_rosters``). The release gate judges how much of the corpus
+# was re-observed with its own ``corpus_freshness`` check, so the rollup counts
+# this incident in ``open_total`` and leaves it out of
+# ``release_blocking_total``, as it does the snapshot reminders.
+UNREAD_ROSTERS_KEY = "collector_failure:unread_rosters"
+
 # An operator who sets an incident to ``acknowledged`` has accepted it as
 # pending work. The rollup lists those rows by dedup_key and leaves them out of
 # ``release_blocking_total``, so the release gate reports them beside its
@@ -285,8 +292,9 @@ async def list_incidents(
     The ``rollup`` block always counts UNRESOLVED incidents regardless of the
     caller's filters, so narrowing the list to one kind (or to closed rows)
     never hides that another kind is on fire. ``release_blocking_total`` is
-    ``open_total`` less the open snapshot reminders (``SNAPSHOT_REMINDER_PREFIX``)
-    and less the acknowledged rows, whose dedup_keys ``acknowledged`` lists.
+    ``open_total`` less the open snapshot reminders (``SNAPSHOT_REMINDER_PREFIX``),
+    less the standing unread-rosters incident (``UNREAD_ROSTERS_KEY``) and less
+    the acknowledged rows, whose dedup_keys ``acknowledged`` lists.
     """
     _require_enum(kind, KINDS, "kind")
     _require_enum(status, STATUSES, "status")
@@ -344,6 +352,7 @@ async def list_incidents(
     open_by_kind = {k: 0 for k in KINDS}
     open_by_priority = {p: 0 for p in PRIORITIES}
     snapshot_reminders = 0
+    unread_rosters = 0
     acknowledged: list[str] = []
     for row in open_rows if isinstance(open_rows, list) else []:
         if not isinstance(row, dict):
@@ -353,6 +362,8 @@ async def list_incidents(
             dedup_key = str(row.get("dedup_key") or "")
             if dedup_key.startswith(SNAPSHOT_REMINDER_PREFIX):
                 snapshot_reminders += 1
+            elif dedup_key == UNREAD_ROSTERS_KEY:
+                unread_rosters += 1
             elif row.get("status") == ACCEPTED_PENDING_STATUS:
                 acknowledged.append(dedup_key)
         if row.get("priority") in open_by_priority:
@@ -368,8 +379,10 @@ async def list_incidents(
             "open_by_priority": open_by_priority,
             "open_total": open_total,
             "open_snapshot_reminders": snapshot_reminders,
+            "open_unread_rosters": unread_rosters,
             "acknowledged": acknowledged,
-            "release_blocking_total": open_total - snapshot_reminders - len(acknowledged),
+            "release_blocking_total": (
+                open_total - snapshot_reminders - unread_rosters - len(acknowledged)),
             # The rollup reads at most _ROLLUP_LIMIT rows; say so rather than
             # letting a capped count masquerade as the true total.
             "truncated": isinstance(open_rows, list) and len(open_rows) >= _ROLLUP_LIMIT,
@@ -1677,6 +1690,137 @@ async def _scan_source_health(rec: _Recorder, summary: dict) -> None:
     }
 
 
+# The incident opens once this share of all active faculty rows sits in units
+# that read nobody in two or more consecutive runs, and resolves under it. In
+# the ledgers of 2026-09-15 to 11-27 the most such rows that came back by
+# themselves on one day (a rendered site answering again) was 780 of 129,668,
+# 0.6%, and an average school is 0.9%; the release gate's corpus_freshness
+# floor leaves 5% of all records. 2% is clear of the first two and opens well
+# before this cause alone can fail the third. On 2026-11-27 it was 9.4%.
+_UNREAD_ROSTERS_OPEN_SHARE = 0.02
+# What makes an open incident worth writing to again: the share moving this
+# far from what the incident last said, or a school newly having more than
+# this share of its own rows unread.
+_UNREAD_ROSTERS_MOVE = 0.01
+_UNREAD_SCHOOL_SHARE = 0.25
+_UNREAD_ROSTERS_WORST = 20
+
+
+async def _scan_unread_rosters(rec: _Recorder, summary: dict) -> None:
+    """source_health.json -> ONE standing incident for rosters that read nobody.
+
+    A department that reads nobody while its school reads someone is no
+    failed source, no stale source and no degradation, so nothing above files
+    it; 412 of them stood unreported on 2026-11-27. One incident per unit
+    would bury the queue, so this is one for the corpus, carrying the top of
+    the list ``scripts/source_freshness_report.py report`` prints.
+
+    Every other detector re-sights its incident on each scan. This one writes
+    only when it opens the incident and when the list has changed materially
+    since the incident last said so (``_UNREAD_ROSTERS_MOVE``,
+    ``_UNREAD_SCHOOL_SHARE``): 031's RPC is the only way to replace the detail,
+    and each call also moves the incident to the top of the queue and logs a
+    sighting. So between two writes the stored figures are up to a point
+    behind the report. A suppressed incident is treated the same way, because
+    the RPC reopens whatever it is asked to record. Under the threshold the
+    recovery closes it: the share is the whole claim the incident made.
+    """
+    try:
+        from src.collectors import source_health
+    except Exception as e:  # noqa: BLE001
+        summary["skipped"].append({
+            "detector": "unread_rosters",
+            "reason": f"module unavailable ({type(e).__name__})",
+        })
+        return
+    if not _SOURCE_HEALTH_PATH.exists():
+        summary["skipped"].append({"detector": "unread_rosters", "reason": "ledger not present"})
+        return
+    unread = source_health.unread_faculty_units(
+        source_health.load_ledger(_SOURCE_HEALTH_PATH), datetime.now(UTC))
+    share = unread["share"]
+    if share is None:
+        summary["skipped"].append({
+            "detector": "unread_rosters", "reason": "no faculty unit reads recorded yet",
+        })
+        return
+
+    summary["scanned"] += 1
+    schools = sorted(
+        str(school) for school, rows in unread["by_school"].items()
+        if rows["row_count"] > _UNREAD_SCHOOL_SHARE * rows["active_row_count"])
+    counts = (f"{unread['unit_count']} units holding {unread['row_count']} active rows read nobody "
+              f"in {source_health.UNREAD_UNIT_MIN_RUNS} or more consecutive runs")
+    found, stored = await rec.lookup(UNREAD_ROSTERS_KEY)
+    status = (stored or {}).get("status")
+    if not found:
+        action = "lookup_failed"
+    elif share < _UNREAD_ROSTERS_OPEN_SHARE:
+        action = "none"
+        if stored is not None and status not in TERMINAL_STATUSES:
+            ok = await rec.recover(
+                UNREAD_ROSTERS_KEY, auto_resolve=True,
+                note=(f"{counts}: {share:.2%} of {unread['active_row_count']} active faculty rows, "
+                      f"under the {_UNREAD_ROSTERS_OPEN_SHARE:.1%} this opens at"),
+            )
+            action = "recovered" if ok else "recovery_failed"
+    else:
+        before = (stored or {}).get("detail")
+        before = before if isinstance(before, dict) else {}
+        said, named = before.get("share"), before.get("schools_over_quarter")
+        if stored is None or status == "resolved":
+            action = "opened"
+        elif (isinstance(said, bool) or not isinstance(said, int | float)
+              or not isinstance(named, list)
+              or abs(share - said) > _UNREAD_ROSTERS_MOVE or set(schools) - set(named)):
+            action = "updated"
+        else:
+            action = "unchanged"
+        if action != "unchanged":
+            ok = await rec.record(
+                kind="collector_failure",
+                dedup_key=UNREAD_ROSTERS_KEY,
+                title="Faculty rosters are not being read",
+                summary=(
+                    f"{counts}: {share:.1%} of {unread['active_row_count']} active faculty rows "
+                    f"(this opens at {_UNREAD_ROSTERS_OPEN_SHARE:.1%})."
+                    + (f" Over a quarter of the school's rows unread: {', '.join(schools)}."
+                       if schools else "")
+                ),
+                detail={
+                    "total": source_health.unread_total_line(unread),
+                    "share": share,
+                    "opens_at": _UNREAD_ROSTERS_OPEN_SHARE,
+                    "schools_over_quarter": schools,
+                    "by_reason": {
+                        source_health.unread_unit_reason({"reason": reason, "detail": None}):
+                            f"{group['unit_count']} units, {group['row_count']} rows"
+                        for reason, group in unread["by_reason"].items()
+                    },
+                    "worst_units": [
+                        " ".join(source_health.unread_unit_line(unit).split())
+                        for unit in unread["units"][:_UNREAD_ROSTERS_WORST]
+                    ],
+                    "full_list": "python3 scripts/source_freshness_report.py report",
+                },
+                scope="faculty_rosters",
+                priority="high",
+                # Some rosters are read and some are not.
+                failure_state="partial",
+            )
+            action = action if ok else "filing_failed"
+
+    summary["detectors"]["unread_rosters"] = {
+        "units": unread["unit_count"],
+        "rows": unread["row_count"],
+        "active_rows": unread["active_row_count"],
+        "share": round(share, 4),
+        "opens_at": _UNREAD_ROSTERS_OPEN_SHARE,
+        "schools_over_quarter": schools,
+        "incident": action,
+    }
+
+
 async def _scan_professor_tracking(rec: _Recorder, summary: dict) -> None:
     """professor_tracking.json release gate -> data_drift incident.
 
@@ -2034,6 +2178,15 @@ async def ops_scan(authorization: str | None = Header(default=None)):
             logger.exception("ops-scan: source_health detector crashed")
             summary["errors"].append({
                 "detector": "source_health",
+                "error": _truncate(f"{type(e).__name__}: {e}", 120),
+            })
+
+        try:
+            await _scan_unread_rosters(rec, summary)
+        except Exception as e:
+            logger.exception("ops-scan: unread_rosters detector crashed")
+            summary["errors"].append({
+                "detector": "unread_rosters",
                 "error": _truncate(f"{type(e).__name__}: {e}", 120),
             })
 

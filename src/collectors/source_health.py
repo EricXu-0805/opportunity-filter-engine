@@ -850,12 +850,15 @@ def unread_faculty_units(ledger: dict, now: datetime | None = None) -> dict:
     the days since its count began. ``share`` is the listed rows over
     ``active_row_count``, every counted source's active faculty rows; None
     until a source has been counted. ``by_reason`` keeps, per reason, its
-    units, its rows and its worst unit. ``not_rereadable`` are the units read
-    from a committed file, which are not among the unread.
+    units, its rows and its worst unit; ``by_school`` each counted school's
+    active faculty rows and how many of them are in a listed unit.
+    ``not_rereadable`` are the units read from a committed file, which are
+    not among the unread.
     """
     now = now.astimezone(UTC) if now is not None else datetime.now(UTC)
     units: list[dict] = []
     not_rereadable: list[dict] = []
+    by_school: dict = {}
     active = 0
     counted = False
     for source, row in sorted((ledger.get("sources") or {}).items()):
@@ -865,6 +868,8 @@ def unread_faculty_units(ledger: dict, now: datetime | None = None) -> dict:
         counted = True
         active += _count(block.get("active_rows")) or 0
         where = {"school": row.get("school"), "source": source}
+        school = by_school.setdefault(row.get("school"), {"active_row_count": 0, "row_count": 0})
+        school["active_row_count"] += _count(block.get("active_rows")) or 0
         for unit, entry in (block.get("unread") or {}).items():
             if not isinstance(entry, dict) or (_count(entry.get("runs")) or 0) < UNREAD_UNIT_MIN_RUNS:
                 continue
@@ -896,6 +901,7 @@ def unread_faculty_units(ledger: dict, now: datetime | None = None) -> dict:
         reason = by_reason.setdefault(unit["reason"], {"unit_count": 0, "row_count": 0, "worst": unit})
         reason["unit_count"] += 1
         reason["row_count"] += unit["active_rows"]
+        by_school[unit["school"]]["row_count"] += unit["active_rows"]
     rows = sum(unit["active_rows"] for unit in units)
     return {
         "units": units,
@@ -904,6 +910,7 @@ def unread_faculty_units(ledger: dict, now: datetime | None = None) -> dict:
         "active_row_count": active if counted else None,
         "share": rows / active if active else None,
         "by_reason": by_reason,
+        "by_school": by_school,
         "not_rereadable": not_rereadable,
     }
 
@@ -921,6 +928,13 @@ def unread_unit_reason(unit: dict) -> str:
     """The reason of one :func:`unread_faculty_units` unit, in words."""
     text = _UNIT_REASON_TEXT.get(unit["reason"], str(unit["reason"]))
     return f"{text} ({unit['detail']})" if unit.get("detail") else text
+
+
+def unread_total_line(unread: dict) -> str:
+    """The totals of :func:`unread_faculty_units`, as the operator reads them."""
+    share = (f", {unread['share']:.1%} of {unread['active_row_count']} active faculty rows"
+             if unread["share"] is not None else "")
+    return f"total: {unread['unit_count']} units, {unread['row_count']} rows{share}"
 
 
 def unread_unit_line(unit: dict) -> str:
