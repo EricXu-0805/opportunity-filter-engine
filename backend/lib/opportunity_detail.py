@@ -93,7 +93,7 @@ from src.evidence import (
     source_last_seen_at,
 )
 from src.normalizers import bu_stars, fodommat, host_program_terms
-from src.normalizers.reviewed_faculty_profiles import REVIEWS, reviewed_retired_title_source
+from src.normalizers.reviewed_faculty_profiles import REVIEWS
 from src.normalizers.school_audience import reviewed_program_audience
 from src.program_windows import reviewed_window
 
@@ -564,8 +564,7 @@ def historical_faculty_appointment(payload: dict, canonical: dict) -> dict | Non
             or not is_retired_title(rank) or not _text(payload.get("pi_name"))):
         return None
     quote = _faculty_role_quote(payload, _dict(metadata.get("faculty_title_observation")), rank)
-    source = quote["source_url"] if quote else reviewed_retired_title_source(canonical)
-    return {"title": rank, "source_url": source} if source else None
+    return {"title": rank, "source_url": quote["source_url"]} if quote else None
 
 
 def _professor_or_lab(payload: dict, canonical: dict) -> _Field:
