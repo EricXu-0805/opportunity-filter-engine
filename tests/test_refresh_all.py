@@ -987,6 +987,33 @@ def test_refresh_counts_the_professors_a_school_did_not_re_observe(monkeypatch, 
         "umich"]["status"] == "stale"
 
 
+def test_refresh_carries_how_many_runs_a_department_has_read_nobody(monkeypatch, tmp_path):
+    from src.collectors import source_health
+
+    unread = [_seed_faculty("umich_faculty", f"faculty-umich-chem-0000ccc{i}", 60) for i in range(2)]
+    bio = _seed_faculty("umich_faculty", "faculty-umich-bio-0000dddd", 0)
+    _stub_with_processed_file(monkeypatch, tmp_path, [*unread, bio])
+
+    def fetch(unit_ledger):
+        unit_ledger["chem"] = {
+            "source": "umich_faculty", "unit_id": "chem", "fetch_status": "failed",
+            "failure_reason": "http_403", "parse_status": "zero_rows", "validation_status": "ok",
+            "observed_count": 0, "observed_entity_ids": [], "observed_identities": [],
+            "live_roster_count": 0, "retained_only_count": 0,
+        }
+        return [dict(bio)]
+
+    monkeypatch.setattr(refresh_all, "fetch_umich_faculty", fetch)
+    for runs in (1, 2):
+        refresh_all.refresh_all(deep=True, schools={"umich"})
+        reads = source_health.load_ledger(tmp_path / "source_health.json")["sources"]["umich_faculty"][
+            "faculty_unit_reads"]
+        assert reads["active_rows"] == 3
+        assert {k: reads["unread"]["chem"][k] for k in ("active_rows", "runs", "reason", "detail")} == {
+            "active_rows": 2, "runs": runs, "reason": "fetch_failed", "detail": "http_403"}
+        assert reads["unread"]["chem"]["last_seen_at"][:10] == unread[0]["metadata"]["last_seen_at"][:10]
+
+
 def test_refresh_counts_professors_in_the_rows_it_persists(monkeypatch, tmp_path):
     """The stale pass retires two of three rows after the attempts are
     recorded. Counted before it, the school would read one third re-observed."""
