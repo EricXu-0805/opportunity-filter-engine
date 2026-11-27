@@ -54,12 +54,13 @@ by short-code. Audience "unknown".
 Professional & graduate schools (added 2026-07-20 recon). Since the first pass
 the professional schools have MIGRATED onto Drupal directories, so most now key
 off the same shared components:
-* School of Medicine (medicine.tufts.edu), School of Dental Medicine
-  (dental.tufts.edu), Cummings School of Veterinary Medicine (vet.tufts.edu),
-  and the Graduate School of Biomedical Sciences (gsbs.tufts.edu) all serve the
-  identical ``a.person-card`` component at ``<host>.tufts.edu/people/faculty``,
-  behind Drupal ``?page=N`` query pagination (Medicine ~5 pages/239 cards,
-  Dental ~10/470, GSBS ~5/209, Vet ~11/125 — live 2026-07-20). Same ``_SEL`` /
+* School of Medicine (medicine.tufts.edu), Cummings School of Veterinary
+  Medicine (vet.tufts.edu), and the Graduate School of Biomedical Sciences
+  (gsbs.tufts.edu) all serve the identical ``a.person-card`` component at
+  ``<host>.tufts.edu/people/faculty``, behind Drupal ``?page=N`` query
+  pagination (Medicine ~5 pages/239 cards, GSBS ~5/209, Vet ~11/125 — live
+  2026-07-20). The School of Dental Medicine did too until it moved to the
+  Fletcher card at ``dental.tufts.edu/academics/faculty``. Same ``_SEL`` /
   ``_LADDER`` / ``_ENRICH`` as AS&E; the ladder keeps clinical/research/teaching
   professors + lecturers/instructors and sheds preceptors, "Clinical Associate",
   volunteer, adjunct, visiting, and emeritus rows the clinical directories carry.
@@ -147,7 +148,7 @@ def _sub(short: str, name: str, majors: list[str], host: str) -> dict:
 
 
 # ---- professional & graduate schools ---------------------------------------
-# Medicine / Dental / Vet / GSBS all serve the shared ``a.person-card`` component
+# Medicine / Vet / GSBS all serve the shared ``a.person-card`` component
 # at ``<host>.tufts.edu/people/faculty`` behind Drupal ?page=N query pagination.
 def _prof(short: str, name: str, majors: list[str], host: str) -> dict:
     """A professional/graduate school directory on the person-card component."""
@@ -275,8 +276,11 @@ SCHOOL: dict = {
                "Immunology"], "gsbs"),
         _prof("MED", "School of Medicine",
               ["Medicine", "Public Health", "Biomedical Sciences"], "medicine"),
-        _prof("DENT", "School of Dental Medicine", ["Dental Medicine"],
-              "dental"),
+        # Dental moved to the Fletcher card at /academics/faculty: 12 a page,
+        # 40 pages on 2026-11-27.
+        _grid("DENT", "School of Dental Medicine", ["Dental Medicine"],
+              "https://dental.tufts.edu/academics/faculty", _FLETCHER_SEL,
+              paginate={"param": "page", "start": 1, "max": 50}),
         _prof("VET", "Cummings School of Veterinary Medicine",
               ["Veterinary Medicine", "Animal Science"], "vet"),
     ],
