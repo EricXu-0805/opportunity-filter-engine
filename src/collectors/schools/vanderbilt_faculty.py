@@ -187,7 +187,7 @@ SCHOOL: dict = {
              "biological-sciences", "people/"),
         _chemistry_department(),
         _cas("ECON", "Department of Economics", ["Economics"], "economics", "people/"),
-        _cas("ENGL", "Department of English", ["English"], "english", "people/"),
+        _cas("ENGL", "Department of English", ["English"], "english", "faculty/"),
         _cas("FRIT", "Department of French & Italian", ["French", "Italian"],
              "french-italian", "faculty/"),
         _cas("HIST", "Department of History", ["History"], "history", "people/"),
