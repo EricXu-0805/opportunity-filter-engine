@@ -45,9 +45,19 @@ _CAS_SELECTORS = {
     "title": ".views-field-field-job-title .field-content",
     "email": ".views-field-field-email a",
 }
+# Departments moved to the college's newer directory-item card: the row is
+# still a .views-row, but name, rank and address sit in directory-item parts.
+_CAS_ITEM_SELECTORS = {
+    "card": ".views-row",
+    "name": "h2.directory-item__name > a",
+    "link": "h2.directory-item__name > a",
+    "title": "strong.directory-item__title",
+    "email": ".directory-item__info a[href^='mailto:']",
+}
 
 
-def _cas(short: str, name: str, majors: list[str], url: str) -> dict:
+def _cas(short: str, name: str, majors: list[str], url: str,
+         selectors: dict = _CAS_SELECTORS) -> dict:
     # Drop emeriti by job title (some CAS /people/faculty pages list them inline).
     # Only "emerit" — NOT adjunct/affiliate: those appear as a *secondary* clause
     # on a primary professor's title ("Professor, X; Adjunct Professor, Y"), so
@@ -55,7 +65,7 @@ def _cas(short: str, name: str, majors: list[str], url: str) -> dict:
     return {
         "short": short, "name": name, "majors": majors,
         "directory_url": url,
-        "scrape": {"url": url, "selectors": _CAS_SELECTORS,
+        "scrape": {"url": url, "selectors": selectors,
                    "ladder_filter": {"drop": r"emerit"}},
     }
 
@@ -148,9 +158,29 @@ SCHOOL: dict = {
              "https://anthropology.washington.edu/people/faculty"),
         # More College of Arts & Sciences departments on the same Drupal "Views"
         # directory (humanities, arts, and Applied Mathematics).
-        _cas("AMATH", "Department of Applied Mathematics",
-             ["Applied Mathematics", "Mathematics", "Computational Science"],
-             "https://amath.washington.edu/people/faculty"),
+        # Applied Mathematics keeps its affiliate professors and instructors in
+        # name/title tables below the cards ("Last, First", no address), with the
+        # emeritus and in-memoriam tables the section filter leaves out. A card's
+        # nearest h2 is a person's name or its own section heading.
+        {
+            "short": "AMATH",
+            "name": "Department of Applied Mathematics",
+            "majors": ["Applied Mathematics", "Mathematics", "Computational Science"],
+            "directory_url": "https://amath.washington.edu/people/faculty",
+            "scrape": {
+                "url": "https://amath.washington.edu/people/faculty",
+                "selectors": {
+                    **_CAS_ITEM_SELECTORS,
+                    "card": ".views-row, table.cols-2 tbody tr",
+                    "name": "h2.directory-item__name > a, td.views-field-field-last-name a",
+                    "link": "h2.directory-item__name > a, td.views-field-field-last-name a",
+                    "title": "strong.directory-item__title, td.views-field-field-job-title",
+                },
+                "name_flip": True,
+                "section_filter": {"heading": "h2", "exclude": r"emerit|memoriam"},
+                "ladder_filter": {"drop": r"emerit"},
+            },
+        },
         _cas("MUSIC", "School of Music",
              ["Music", "Music Composition", "Ethnomusicology"],
              "https://music.washington.edu/people/faculty"),
@@ -162,13 +192,13 @@ SCHOOL: dict = {
              "https://spanport.washington.edu/people/faculty"),
         _cas("SCAND", "Department of Scandinavian Studies",
              ["Scandinavian Studies", "Linguistics"],
-             "https://scandinavian.washington.edu/people/faculty"),
+             "https://scandinavian.washington.edu/people/faculty", _CAS_ITEM_SELECTORS),
         _cas("SLAV", "Department of Slavic Languages & Literatures",
              ["Slavic Languages & Literatures", "Russian"],
              "https://slavic.washington.edu/people/faculty"),
         _cas("GERM", "Department of Germanics",
              ["Germanics", "German"],
-             "https://germanics.washington.edu/people/faculty"),
+             "https://germanics.washington.edu/people/faculty", _CAS_ITEM_SELECTORS),
         _cas("FRENCHIT", "Department of French & Italian Studies",
              ["French", "Italian", "Romance Languages"],
              "https://frenchitalian.washington.edu/people/faculty"),
@@ -370,14 +400,27 @@ SCHOOL: dict = {
                     'Speech-Language Pathology',
                     'Audiology',
                     'Communication Sciences and Disorders'],
-         'directory_url': 'https://sphsc.washington.edu/faculty',
-         'scrape': {'url': 'https://sphsc.washington.edu/faculty',
-                    'selectors': {'card': '.faculty-box',
-                                  'name': 'strong a',
-                                  'link': 'strong a',
-                                  'title': 'em',
-                                  'email': "a[href^='mailto:']"},
-                    'ladder_filter': {'drop': 'emerit|adjunct|affiliate'}}},
+         # Now on the college's directory-item card, one page per category;
+         # emeriti have their own page. "Adjunct" is no longer dropped: here it
+         # is a second clause on a home professor's title.
+         'directory_url': 'https://sphsc.washington.edu/people/tenure-track-and-research-professors',
+         # The rebuilt directory respells these people (a middle initial, a full stop,
+         # a capital); their ids were minted from the earlier spelling.
+         'profile_id_names': {
+             'sphsc.washington.edu/people/courtney-glavin': ('Courtney Glavin', 'Courtney C Glavin'),
+             'sphsc.washington.edu/people/emily-wilson': ('Emily Wilson', 'Emily WIlson'),
+             'sphsc.washington.edu/people/jacqueline-l-daniels-ma-ccc-slp-cbis': ('Jacqueline L. Daniels', 'Jacqueline L Daniels'),
+             'sphsc.washington.edu/people/john-c-thorne': ('John C. Thorne', 'John C Thorne'),
+             'sphsc.washington.edu/people/julie-dalessio': ('Julie Dalessio', 'Julie A. Dalessio'),
+             'sphsc.washington.edu/people/kelsey-leighton': ('Kelsey Leighton', 'Kelsey A Leighton'),
+             'sphsc.washington.edu/people/kristie-spencer': ('Kristie Spencer', 'Kristie A. Spencer'),
+             'sphsc.washington.edu/people/patricia-k-kuhl': ('Patricia K. Kuhl', 'Patricia K Kuhl'),
+             'sphsc.washington.edu/people/sara-kover': ('Sara Kover', 'Sara T. Kover'),
+         },
+         'scrape': {'url': 'https://sphsc.washington.edu/people/tenure-track-and-research-professors',
+                    'selectors': _CAS_ITEM_SELECTORS,
+                    'extra_urls': ['https://sphsc.washington.edu/people/teaching-professors-lecturers'],
+                    'ladder_filter': {'drop': 'emerit'}}},
         {'short': 'SEFS',
          'name': 'School of Environmental & Forest Sciences',
          'majors': ['Environmental Science',
@@ -533,13 +576,32 @@ SCHOOL: dict = {
                     'Public Affairs',
                     'Public Management',
                     'Nonprofit Management'],
-         'directory_url': 'https://evans.uw.edu/directory/',
-         'scrape': {'url': 'https://evans.uw.edu/directory/?_sft_profile_type=01-evans-school-faculty',
-                    'selectors': {'card': '.profile-card',
-                                  'name': '.profile-card__name a',
-                                  'link': '.profile-card__name a',
-                                  'title': '.profile-card__title',
-                                  'email': '.profile-card__email'}}},
+         'directory_url': 'https://evans.uw.edu/about/directory/',
+         # The rebuilt directory writes these people without the middle initial,
+         # nickname or suffix their ids were minted from.
+         'profile_id_names': {
+             'evans.uw.edu/profile/benjamin-brunjes': ('Benjamin Brunjes', 'Benjamin M. Brunjes'),
+             'evans.uw.edu/profile/craig-thomas': ('Craig Thomas', 'Craig W. Thomas'),
+             'evans.uw.edu/profile/crystal-hall': ('Crystal Hall', 'Crystal C. Hall'),
+             'evans.uw.edu/profile/david-layton': ('David Layton', 'David F. Layton'),
+             'evans.uw.edu/profile/david-suarez': ('David Suarez', 'David Suárez'),
+             'evans.uw.edu/profile/elizabeth-vigdor': ('Elizabeth Vigdor', 'Elizabeth Richardson Vigdor'),
+             'evans.uw.edu/profile/heather-hill': ('Heather Hill', 'Heather D. Hill'),
+             'evans.uw.edu/profile/jacob-vigdor': ('Jacob Vigdor', 'Jacob L. Vigdor'),
+             'evans.uw.edu/profile/joaquin-herranz': ('Joaquín Herranz', 'Joaquín Herranz Jr.'),
+             'evans.uw.edu/profile/scott-allard': ('Scott Allard', 'Scott W. Allard'),
+             'evans.uw.edu/profile/sebawit-bishu': ('Sebawit Bishu', 'Sebawit (Seba) Bishu'),
+             'evans.uw.edu/profile/stephen-page': ('Stephen Page', 'Stephen B. Page'),
+         },
+         # A FacetWP directory of everyone: the profile-type facet in the URL
+         # keeps the school's own faculty (34 on 2026-11-27), 20 to a page.
+         'scrape': {'url': 'https://evans.uw.edu/about/directory/?_profile_type=01-evans-school-faculty',
+                    'selectors': {'card': 'article.person-card',
+                                  'name': 'h2.person-card__name a',
+                                  'link': 'h2.person-card__name a',
+                                  'title': 'p.person-card__title',
+                                  'email': 'a.person-card__contact-email'},
+                    'paginate': {'param': '_paged', 'start': 2, 'max': 6}}},
         {'short': 'BIOSTAT',
          'name': 'Department of Biostatistics',
          'majors': ['Biostatistics', 'Statistics', 'Public Health', 'Data Science', 'Epidemiology'],
@@ -656,6 +718,8 @@ _CARD_RESEARCH["CHEM"] = ".views-field-field-related-fields a, .views-field-fiel
 # Sociology's CAS template exposes interests in a different field than the shared
 # term-node-tid taxonomy the other CAS depts use.
 _CARD_RESEARCH["SOC"] = ".views-field-field-interests span.field-content a"
+# The directory-item card lists the same taxonomy as tag links.
+_CARD_RESEARCH["SCAND"] = _CARD_RESEARCH["GERM"] = _CARD_RESEARCH["SPHSC"] = ".directory-item__tags a.tags__link"
 _PROFILE_ENRICH = {
     "AMATH": {"research_items_selector": ".view-display-id-profile_fields_of_interest a[href^='/fields/']"},
     "CLAS": {"research_items_selector": ".view-display-id-profile_fields_of_interest .views-field-term-node-tid a"},
