@@ -13,9 +13,9 @@ Purdue's directories are server-rendered, so they scrape with a plain request
 
 * **College of Science** — seven departments across four templates: Computer
   Science's ``.people-item`` grid (email on the profile via ``.bio-email``);
-  Chemistry/Mathematics/Statistics isotope grids (email + often research on the
-  listing); a shared ``data-position`` grid for Biological Sciences + EAPS
-  (research on the listing, email profile-only); and Physics & Astronomy's
+  Chemistry/Statistics isotope grids (email + often research on the
+  listing); a shared ``data-position`` grid for Biological Sciences + EAPS +
+  Mathematics (email profile-only); and Physics & Astronomy's
   server-rendered directory fragment (name + rank; its listing email is an
   un-parseable alias). A ladder gate keeps professorial faculty.
 
@@ -263,13 +263,9 @@ SCHOOL: dict = {
             "directory_url": "https://www.math.purdue.edu/people/faculty",
             "scrape": {
                 "url": "https://www.math.purdue.edu/people/faculty",
-                "selectors": {
-                    "card": "div.element.directory-row.faculty",
-                    "name": "h2.peopleDirectoryName a",
-                    "link": "h2.peopleDirectoryName a",
-                    "title": "h2.peopleDirectoryName + strong",
-                    "email": "a[href^='mailto:']",
-                },
+                # On the Biology/EAPS grid since the department's site was
+                # rebuilt; the card prints no address.
+                "selectors": _BIO_SEL,
                 "ladder_filter": _SCI_LADDER,
                 # Each profile has a short comma line after a
                 # "<h6>Research Interest(s):</h6>" heading (bare text node, so a
