@@ -356,12 +356,16 @@ SCHOOL: dict = {
          'name': 'Department of Entomology',
          'majors': ['Entomology'],
          'directory_url': 'https://entomology.wisc.edu/people/faculty/',
+         # Stored under the full first name the page no longer prints.
+         'id_names': {'Dan Young': 'Daniel Young'},
          'scrape': {'url': 'https://entomology.wisc.edu/people/faculty/',
-                    'selectors': {'card': 'li.faculty',
-                                  'name': 'div.name a',
-                                  'link': 'div.name a',
-                                  'title': 'em.jobtitle',
-                                  'email': "div.email a[href^='mailto:']"}}},
+                    # The page also lists adjunct, affiliate and emeritus
+                    # people; each block carries its people type as a class.
+                    'selectors': {'card': 'li.cals-person.people-type-faculty',
+                                  'name': 'h3.wp-block-cals-people-person-name a',
+                                  'link': 'h3.wp-block-cals-people-person-name a',
+                                  'title': "p[data-field='person_position']",
+                                  'email': "p[data-field='person_email'] a[href^='mailto:']"}}},
         {'short': 'EP',
          'name': 'Department of Engineering Physics',
          'majors': ['Engineering Physics', 'Nuclear Engineering', 'Engineering Mechanics'],
@@ -610,7 +614,9 @@ SCHOOL: dict = {
                     'section_filter': {'include': 'faculty',
                                        'exclude': 'affiliate|emeritus',
                                        'heading': 'h2'},
-                    'selectors': {'card': 'dt', 'name': 'a strong', 'link': 'a'}}},
+                    'selectors': {'card': 'div.faculty-info',
+                                  'name': "h3 a[href*='sopdir/']",
+                                  'link': "h3 a[href*='sopdir/']"}}},
         _uw_people(
             'PHIL', 'Department of Philosophy',
             ['Philosophy'],
