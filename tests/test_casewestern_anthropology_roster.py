@@ -6,8 +6,8 @@ from src.collectors import faculty_graph
 from src.collectors.schools.casewestern_faculty import SCHOOL
 
 ANTH = next(unit for unit in SCHOOL["departments"] if unit["short"] == "ANTH")
-GOLDSTEIN = "faculty-casewestern-anth-363b4aa1"
-PROFILE = "https://anthropology.case.edu/emeriti/melvyn-c-goldstein"
+RETIRED = "faculty-casewestern-anth-01f8ecd4"
+PROFILE = "https://anthropology.case.edu/emeriti/morgan-a-vale"
 
 
 def card(name, url, title):
@@ -19,16 +19,16 @@ def card(name, url, title):
 
 
 def test_anthropology_emeriti_with_other_roles_keep_saved_id_on_return(tmp_path, monkeypatch):
-    retired = card("Melvyn C. Goldstein", PROFILE, "Distinguished University Professor; Co-Director")
-    current = card("Janet McGrath", "/faculty/janet-mc-grath", "Professor and Chair of Anthropology")
-    adjacent = card("Lee Hoffer", "/faculty/lee-hoffer", "Professor of Anthropology and Psychiatry")
+    retired = card("Morgan A. Vale", PROFILE, "Distinguished University Professor; Co-Director")
+    current = card("Jamie Roe", "/faculty/jamie-roe", "Professor and Chair of Anthropology")
+    adjacent = card("Alex Stone", "/faculty/alex-stone", "Professor of Anthropology and Psychiatry")
     active = f"<h3>Faculty</h3>{current}<h3>Secondary Faculty</h3>{adjacent}"
     observed = active + "<h3>Emeriti Faculty</h3>" + retired
     monkeypatch.setattr("src.collectors.ucb_common.fetch_soup", lambda *_a, **_kw:
                         BeautifulSoup(observed, "html.parser") if observed else None)
     path = tmp_path / "opportunities.json"
     monkeypatch.setattr("src.collectors.ucb_common.PROCESSED_FILE", path)
-    archived = {"id": GOLDSTEIN, "metadata": {"first_seen_at": "2020-01-01", "is_active": False,
+    archived = {"id": RETIRED, "metadata": {"first_seen_at": "2020-01-01", "is_active": False,
                                              "deactivation_reason": "retired_title"}}
     path.write_text(json.dumps([archived]))
 
@@ -39,15 +39,15 @@ def test_anthropology_emeriti_with_other_roles_keep_saved_id_on_return(tmp_path,
         return {row["pi_name"] for row in rows}
 
     for _ in range(2):
-        assert refresh() == {"Janet McGrath", "Lee Hoffer"}
+        assert refresh() == {"Jamie Roe", "Alex Stone"}
     observed = ""
     assert refresh() == set()
-    assert next(r for r in json.loads(path.read_text()) if r["id"] == GOLDSTEIN) == archived
+    assert next(r for r in json.loads(path.read_text()) if r["id"] == RETIRED) == archived
 
     # The same URL also occurs in the active group, as on a returning appointment.
     observed = active.replace(current, current + retired) + "<h3>Emeriti Faculty</h3>" + retired
-    assert refresh() == {"Janet McGrath", "Lee Hoffer", "Melvyn C. Goldstein"}
-    [restored] = [r for r in json.loads(path.read_text()) if r["id"] == GOLDSTEIN]
+    assert refresh() == {"Jamie Roe", "Alex Stone", "Morgan A. Vale"}
+    [restored] = [r for r in json.loads(path.read_text()) if r["id"] == RETIRED]
     assert restored["metadata"]["is_active"] is True
     assert restored["metadata"]["first_seen_at"] == "2020-01-01"
     assert "deactivation_reason" not in restored["metadata"]

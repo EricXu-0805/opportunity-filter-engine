@@ -7,23 +7,23 @@ from bs4 import BeautifulSoup
 from src.collectors import ucb_common, udel_materials_ranks
 from src.collectors.schools import udel_faculty
 
-URL = "https://mseg.udel.edu/people/doty/"
-OID = "faculty-udel-mseg-22466e16"
+URL = "https://mseg.udel.edu/people/vale/"
+OID = "faculty-udel-mseg-c48e7636"
 
 
 def row():
-    return {"id": OID, "pi_name": "Matthew Doty", "url": URL,
+    return {"id": OID, "pi_name": "Morgan Vale", "url": URL,
             "metadata": {"is_active": True, "faculty_title": "", "first_seen_at": "2026-11-19T12:00:00"}}
 
 
-def page(title="Professor", name="Matthew Doty", *, final=URL, checked="2026-11-22T15:23:00+00:00",
+def page(title="Professor", name="Morgan Vale", *, final=URL, checked="2026-11-22T15:23:00+00:00",
          heading="h4"):
     html = f"""
         <main id="main-content"><div class="et_pb_column">
           <div class="et_pb_post_title"><div class="et_pb_title_container">
             <h1 class="entry-title">{name}</h1></div></div>
           <div class="et_pb_text"><div class="et_pb_text_inner">
-            <{heading}>{title}</{heading}><h5>Director, Institute of Energy Conversion</h5></div></div>
+            <{heading}>{title}</{heading}><h5>Director, Institute of Example Studies</h5></div></div>
           <div class="et_pb_text"><div class="et_pb_text_inner"><h4>Distinguished Professor Award</h4></div></div>
         </div></main>"""
     return ucb_common._mark_fetched_soup_observation(BeautifulSoup(html, "html.parser"),
@@ -41,11 +41,11 @@ def read(monkeypatch, html, previous=None):
 
 @pytest.mark.parametrize("heading", ["h2", "h4"])
 def test_quoted_rank_comes_from_named_module_and_actual_fetch_date(monkeypatch, heading):
-    rank = "Karl W. and Renate Böer Chaired Professor of Materials Science and Engineering"
+    rank = "Ada B. and René Sample Chaired Professor of Materials Science and Engineering"
     md = read(monkeypatch, page(rank, heading=heading))["metadata"]
     assert md["faculty_title"] == rank
     assert md["faculty_title_observation"] == {
-        "name": "Matthew Doty", "title": rank, "source": URL, "profile": URL, "checked_on": "2026-11-22",
+        "name": "Morgan Vale", "title": rank, "source": URL, "profile": URL, "checked_on": "2026-11-22",
     }
 
 
@@ -87,12 +87,12 @@ def test_other_profile_undated_response_and_sibling_units_do_not_receive_a_rank(
                 page(checked="2026-11-24T10:00:00"), page(checked="2999-01-01T00:00:00Z")):
         assert "faculty_title_observation" not in read(monkeypatch, bad)["metadata"]
     old = read(monkeypatch, page())
-    for replacement in (dict(row(), pi_name="Another Person"), dict(row(), url=URL.replace("doty", "other"))):
+    for replacement in (dict(row(), pi_name="Another Person"), dict(row(), url=URL.replace("vale", "other"))):
         replacement["metadata"]["faculty_title_read_status"] = "unavailable"
         udel_materials_ranks.preserve_unread_rank(old, replacement)
         assert not replacement["metadata"]["faculty_title"]
     controls = [dict(row(), id="faculty-udel-cbe-d95f4672"), dict(row(), id="faculty-udel-me-4b7217c7"),
-                dict(row(), url="https://other.edu/people/doty/")]
+                dict(row(), url="https://other.edu/people/vale/")]
     expected = deepcopy(controls)
     monkeypatch.setattr(ucb_common, "fetch_soup", lambda *a, **kw: pytest.fail("unrelated URL or unit"))
     udel_materials_ranks.observe_materials_ranks(controls, deep=True)
@@ -120,12 +120,12 @@ def test_normal_shallow_cycle_and_unread_deep_cycle_keep_original_dated_rank(
     unit = next(d for d in school["departments"] if d["short"] == "MSEG")
     if with_seed:
         # Scrape-only today. A retained/curated entry can also emit this same original ID on a shallow run.
-        unit = dict(unit, faculty=[{"name": "Matthew Doty", "url": URL}])
+        unit = dict(unit, faculty=[{"name": "Morgan Vale", "url": URL}])
     monkeypatch.setattr(udel_faculty, "SCHOOL", dict(school, departments=[unit]))
     monkeypatch.delenv("OFE_ENRICH_PROFILES", raising=False)
     directory = BeautifulSoup(
         '<div id="faculty"><div class="et_pb_text_inner"><h4>'
-        '<a href="/people/doty/">Matthew Doty</a></h4></div></div>', "html.parser")
+        '<a href="/people/vale/">Morgan Vale</a></h4></div></div>', "html.parser")
     profile = page(initial_rank)
     requests = []
 

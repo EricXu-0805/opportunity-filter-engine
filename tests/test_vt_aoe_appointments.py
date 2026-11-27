@@ -16,9 +16,9 @@ def test_aoe_tracks_named_emeritus_appointments_and_restores_a_current_original(
     monkeypatch.setattr(ucb_common, "PROCESSED_FILE", database)
     directory = [None]
     monkeypatch.setattr(ucb_common, "fetch_soup", lambda url: directory[0])
-    person = "Wayne Neu"
-    original = "faculty-vt-aoe-e1a38f09"
-    bio = "/people/emeritus/neu.html"
+    person = "Robin Vale"
+    original = "faculty-vt-aoe-b3c02c65"
+    bio = "/people/emeritus/vale.html"
 
     def group(name, members):
         cards = "".join(f'<div class="vt-list-item-wrapper"><h4 class="vt-list-item-heading" data-itemtype="bio">'
@@ -64,12 +64,12 @@ def test_aoe_tracks_named_emeritus_appointments_and_restores_a_current_original(
 
     # VT moves biographies between role-specific directories. A changed source
     # must keep the exact official person slug and one current named card.
-    current_url = "/people/faculty/neu.html"
+    current_url = "/people/faculty/vale.html"
     rows, _ = collect(retired, ("Faculty", current[1][1:]))
     previously_retired = rows[original]
     for alternatives in (
         [(person, "/people/faculty/different.html")],
-        [(person, "https://other.vt.edu/people/faculty/neu.html")],
+        [(person, "https://other.vt.edu/people/faculty/vale.html")],
         [(person, current_url), (person, "/people/faculty/different.html")],
     ):
         rows, _ = collect(("Faculty", alternatives))
@@ -97,7 +97,7 @@ def test_aoe_archived_record_cannot_displace_a_current_appointment_from_another_
     aoe = next(d for d in vt_faculty.SCHOOL["departments"] if d["short"] == "AOE")
     current = {**aoe, "short": "ME", "name": "Department of Mechanical Engineering",
                "scrape": {**aoe["scrape"], "url": "https://me.vt.edu/people/faculty.html"}}
-    bio = "https://www.aoe.vt.edu/people/emeritus/neu.html"
+    bio = "https://www.aoe.vt.edu/people/emeritus/vale.html"
     def read(url):
         heading = "Faculty" if url == current["scrape"]["url"] else "Emeritus faculty"
         current_control = '' if heading == "Faculty" else (
@@ -106,25 +106,25 @@ def test_aoe_archived_record_cannot_displace_a_current_appointment_from_another_
             '</h4></div>')
         return BeautifulSoup(f'<main>{current_control}<h3>{heading}</h3><div class="vt-list-item-wrapper">'
                              f'<h4 class="vt-list-item-heading" data-itemtype="bio">'
-                             f'<a class="vt-list-item-title-link" href="{bio}">Wayne Neu<span>, bio</span></a>'
+                             f'<a class="vt-list-item-title-link" href="{bio}">Robin Vale<span>, bio</span></a>'
                              f'</h4></div></main>', "html.parser")
     monkeypatch.setattr(ucb_common, "fetch_soup", read)
     monkeypatch.setattr(faculty_graph, "_PROFILE_ENRICH", False)
     for depts in ([aoe, current], [current, aoe]):
         monkeypatch.setattr(vt_faculty, "SCHOOL", {**vt_faculty.SCHOOL, "departments": depts})
         rows = vt_faculty.fetch_and_normalize()
-        person = [r for r in rows if r["pi_name"] == "Wayne Neu"]
+        person = [r for r in rows if r["pi_name"] == "Robin Vale"]
         assert len(person) == 2 and len({r["id"] for r in person}) == 2
         assert {r["department"]: r["metadata"]["is_active"] for r in person} == {aoe["name"]: False, current["name"]: True}
 
 
 def test_aoe_retirement_merges_legacy_fields_and_only_moves_the_old_biography_url(monkeypatch, tmp_path):
     dept = next(d for d in vt_faculty.SCHOOL["departments"] if d["short"] == "AOE")
-    old_url = "https://www.aoe.vt.edu/people/faculty/neu.html"
-    new_url = "https://www.aoe.vt.edu/people/emeritus/neu.html"
-    old = faculty_graph._normalize(vt_faculty.SCHOOL, dept, faculty_graph.faculty("Wayne Neu", url=old_url))
+    old_url = "https://www.aoe.vt.edu/people/faculty/vale.html"
+    new_url = "https://www.aoe.vt.edu/people/emeritus/vale.html"
+    old = faculty_graph._normalize(vt_faculty.SCHOOL, dept, faculty_graph.faculty("Robin Vale", url=old_url))
     new = faculty_graph._normalize(vt_faculty.SCHOOL, dept, {
-        **faculty_graph.faculty("Wayne Neu", url=new_url), "_verification_scope": "directory",
+        **faculty_graph.faculty("Robin Vale", url=new_url), "_verification_scope": "directory",
     })
     vt_aoe.mark_emeritus(new, "2026-11-27")
     database = tmp_path / "opportunities.json"
