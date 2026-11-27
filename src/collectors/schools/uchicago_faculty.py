@@ -95,7 +95,7 @@ def _psd(short: str, name: str, majors: list[str], url: str, *,
 # the Economics view (Psychology keeps them on a separate URL); one drop rule
 # covers both.
 def _views(short: str, name: str, majors: list[str], url: str, *,
-           max_pages: int) -> dict:
+           max_pages: int, ladder_filter: dict | None = None) -> dict:
     return {"short": short, "name": name, "majors": majors, "directory_url": url,
             "scrape": {"url": url,
                        "selectors": {"card": "div.views-row",
@@ -105,7 +105,7 @@ def _views(short: str, name: str, majors: list[str], url: str, *,
                                      "email": "div.bio-email a",
                                      "research": "div.bio-interest"},
                        "paginate": {"param": "page", "start": 1, "max": max_pages},
-                       "ladder_filter": {"drop": r"emerit"}}}
+                       "ladder_filter": ladder_filter or {"drop": r"emerit"}}}
 
 
 # Humanities/arts teaching-track ranks that a ladder cold-email directory should
@@ -268,9 +268,21 @@ SCHOOL: dict = {
               ladder_filter={"require": r"\bprofessor\b",
                              "drop": r"instructional|visiting|collegiate assistant professor"
                                      r"|teaching fellow|harper-schmidt|advisor|postdoc|emerit"}),
-        _tile("LING", "Department of Linguistics", ["Linguistics"],
-              "https://linguistics.uchicago.edu/people/profiles",
-              ladder_filter={"drop": r"instructional|teaching fellow|postdoc|emerit"}),
+        # Linguistics, RLL, Music and TAPS were rebuilt on the paginated Views
+        # cards Economics uses (16 a page, no address on the card, roster pages
+        # at new paths for the first two); they still mix roles, so each keeps
+        # its ladder.
+        _views("LING", "Department of Linguistics", ["Linguistics"],
+               "https://linguistics.uchicago.edu/people/linguistics-faculty-directory", max_pages=5,
+               ladder_filter={"drop": r"instructional|teaching fellow|postdoc|emerit"}) | {
+            # The rebuilt directories respell some stored people; their ids stay.
+            "profile_id_names": {
+                "linguistics.uchicago.edu/directory/diane-k-brentari": ("Diane K Brentari", "Diane Brentari"),
+                "linguistics.uchicago.edu/directory/lenore-grenoble": ("Lenore Grenoble", "Lenore A. Grenoble"),
+                "linguistics.uchicago.edu/directory/salikoko-s-mufwene": ("Salikoko S Mufwene", "Salikoko S. Mufwene"),
+                "linguistics.uchicago.edu/directory/christopher-kennedy": ("Christopher Kennedy", "Chris Kennedy"),
+            },
+        },
         # Remaining Arts & Humanities Division — all Family-B profile-tile, all
         # single-page, all mixing instructional/teaching-fellow roles, so the
         # shared _HUM_DROP title filter isolates ladder faculty. Each page's
@@ -289,10 +301,14 @@ SCHOOL: dict = {
               ["East Asian Languages and Civilizations"],
               "https://ealc.uchicago.edu/people/core-faculty",
               ladder_filter={"require": r"\bprofessor\b", "drop": _HUM_DROP}),
-        _tile("RLL", "Department of Romance Languages and Literatures",
-              ["Romance Languages and Literatures"],
-              "https://rll.uchicago.edu/people/faculty",
-              ladder_filter={"require": r"\bprofessor\b", "drop": _HUM_DROP}),
+        _views("RLL", "Department of Romance Languages and Literatures",
+               ["Romance Languages and Literatures"],
+               "https://rll.uchicago.edu/people/faculty-instructors", max_pages=7,
+               ladder_filter={"require": r"\bprofessor\b", "drop": _HUM_DROP}) | {
+            "profile_id_names": {
+                "rll.uchicago.edu/directory/noel-blanco-mourelle": ("Noel Blanco-Mourelle", "Noel Blanco Mourelle"),
+            },
+        },
         _tile("SLAV", "Department of Slavic Languages and Literatures",
               ["Russian and East European Studies"],
               "https://slavic.uchicago.edu/people/faculty-instructional-professors",
@@ -305,19 +321,30 @@ SCHOOL: dict = {
               ["Cinema and Media Studies", "Media Arts and Design"],
               "https://cms.uchicago.edu/people/profiles",
               ladder_filter={"require": r"\bprofessor\b", "drop": _HUM_DROP}),
-        _tile("MUSI", "Department of Music", ["Music"],
-              "https://music.uchicago.edu/people/faculty-lecturers",
-              # emeriti are mixed into this listing (unlike the other Family-B
-              # pages), so the _HUM_DROP emerit token is load-bearing here.
-              ladder_filter={"require": r"\bprofessor\b", "drop": _HUM_DROP}),
-        _tile("TAPS", "Department of Theater and Performance Studies",
-              ["Theater and Performance Studies"],
-              "https://taps.uchicago.edu/people/faculty-lecturers",
-              # TAPS lists no email (mostly cross-appointed faculty) — ship as
-              # linked cold-email targets rather than pay the fragile per-profile
-              # backfill (its enrich pass rate-limited the shared uchicago.edu
-              # host and corrupted sibling listings in the batch run).
-              ladder_filter={"require": r"\bprofessor\b", "drop": _HUM_DROP}),
+        _views("MUSI", "Department of Music", ["Music"],
+               "https://music.uchicago.edu/people/faculty-lecturers", max_pages=5,
+               # emeriti are mixed into this listing (unlike the other Family-B
+               # pages), so the _HUM_DROP emerit token is load-bearing here.
+               ladder_filter={"require": r"\bprofessor\b", "drop": _HUM_DROP}) | {
+            "profile_id_names": {
+                "music.uchicago.edu/directory/anna-c-schultz": ("Anna C. Schultz", "Anna Schultz"),
+            },
+        },
+        _views("TAPS", "Department of Theater and Performance Studies",
+               ["Theater and Performance Studies"],
+               "https://taps.uchicago.edu/people/faculty-lecturers", max_pages=7,
+               # TAPS lists no email (mostly cross-appointed faculty) — ship as
+               # linked cold-email targets rather than pay the fragile per-profile
+               # backfill (its enrich pass rate-limited the shared uchicago.edu
+               # host and corrupted sibling listings in the batch run).
+               ladder_filter={"require": r"\bprofessor\b", "drop": _HUM_DROP}) | {
+            "profile_id_names": {
+                "taps.uchicago.edu/directory/carlos-gustavo-halaburda": ("Carlos Gustavo Halaburda", "Carlos Halaburda"),
+                "taps.uchicago.edu/directory/matthew-jackson": ("Matthew Jackson", "Matthew Jesse Jackson"),
+                "taps.uchicago.edu/directory/david-j-levin": ("David J. Levin", "David Levin"),
+                "taps.uchicago.edu/directory/sarah-h-nooter": ("Sarah H Nooter", "Sarah Nooter"),
+            },
+        },
         # Art History uses a "photo-tile" view: rank isn't on the listing (so no
         # ladder_filter — the page is already the faculty roster, emeriti
         # separate), and the name is a nested field span. Email is only on the
@@ -381,18 +408,19 @@ SCHOOL: dict = {
             "directory_url": "https://harris.uchicago.edu/directory",
             "scrape": {
                 "url": "https://harris.uchicago.edu/directory",
-                "selectors": {"card": "article.teaser-table--profile",
-                              "name": "h2.teaser-table--title a",
-                              "link": "h2.teaser-table--title a",
-                              "title": "div.teaser-table--job-title .field__item",
-                              "email": "div.teaser-table--link a[href^='mailto:' i]"},
+                "selectors": {"card": "div.views-row",
+                              "name": "div.views-field-title a",
+                              "link": "div.views-field-title a",
+                              "title": "div.views-field-field-job-title .field-content"},
                 # the directory mixes Faculty / Lecturer / PhD Student / Staff /
                 # Visiting Academic as a per-card profile-type; keep Faculty, then
                 # require "professor" to drop the Research Associates within it.
-                "field_filter": {"selector": "div.teaser-table--profile-type", "include": r"Faculty"},
+                "field_filter": {"selector": "div.views-field-field-profile-type", "include": r"Faculty"},
                 "ladder_filter": {"require": r"professor", "drop": r"emerit|visiting|lecturer"},
-                # One A-Z list of everyone, 25 a page: ?page=11 was the last
-                # (7 cards) on 2026-10-09. The old max of 4 stopped partway through K.
+                # One A-Z list of everyone. It was 25 a page (?page=11 the last on
+                # 2026-10-09); on 2026-11-27 all 283 rows are on the first page,
+                # with no address, and ?page=N repeats it. The walk stays for the
+                # day the pager returns.
                 "paginate": {"param": "page", "start": 1, "max": 14},
             },
         },

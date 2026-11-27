@@ -1,0 +1,91 @@
+"""UChicago's Harris directory and four Arts & Humanities rosters were rebuilt; they must still be read."""
+
+import pytest
+from bs4 import BeautifulSoup
+
+from src.collectors import faculty_graph, ucb_common
+from src.collectors.schools.uchicago_faculty import SCHOOL
+
+
+def _fetcher(pages):
+    def fetch(url, **_kwargs):
+        page = pages.get(url)
+        return BeautifulSoup(page, "html.parser") if page else None
+
+    return fetch
+
+
+def _tile(slug, name, subtitle):
+    return f"""
+  <div class="views-row"><div class="person-search-block">
+    <div class="image-wrapper"><a href="/directory/{slug}"><picture><img alt="{name}"></picture></a></div>
+    <div class="text-wrapper"><div class="block-text">
+      <h2 class="no-tags"><a href="/directory/{slug}" target="_self">{name}</a></h2>
+      <div class="bio-subtitle">{subtitle}</div></div></div></div></div>"""
+
+
+_PAGER = '<nav class="pager"><a href="?page=0">Page 1</a><a href="?page=1">Page 2</a></nav>'
+_FIRST = "<main><h1>Faculty</h1>" + "".join([
+    _tile("avery-sample", "Avery  Sample", "Associate Professor in the Department of Examples and the College"),
+    _tile("blake-retired", "Blake Retired", "Professor Emeritus in the Department of Examples and the College"),
+    _tile("casey-fellow", "Casey Fellow", "Teaching Fellow in the Department of Examples and the College"),
+    _tile("devon-teaching", "Devon Teaching", "Assistant Instructional Professor in the Department of Examples"),
+]) + _PAGER + "</main>"
+_SECOND = "<main><h1>Faculty</h1>" + "".join([
+    _tile("ellis-postdoc", "Ellis Postdoc", "Postdoctoral Researcher at the Rank of Instructor in the Department of Examples"),
+    _tile("finley-second", "Finley Second", "Example Family Professor in the Department of Examples; and the College"),
+]) + _PAGER + "</main>"
+
+
+@pytest.mark.parametrize(("short", "url"), [
+    ("TAPS", "https://taps.uchicago.edu/people/faculty-lecturers"),
+    ("MUSI", "https://music.uchicago.edu/people/faculty-lecturers"),
+    ("LING", "https://linguistics.uchicago.edu/people/linguistics-faculty-directory"),
+    ("RLL", "https://rll.uchicago.edu/people/faculty-instructors"),
+])
+def test_humanities_views_cards_are_read_across_pages_and_the_ladder_still_applies(monkeypatch, short, url):
+    dept = next(d for d in SCHOOL["departments"] if d["short"] == short)
+    monkeypatch.setattr(ucb_common, "fetch_soup", _fetcher({url: _FIRST, url + "?page=1": _SECOND}))
+    specs = faculty_graph._scrape_directory(dept)
+    host = url.split("/people/")[0]
+    assert [(s["name"], s["title"], s["url"]) for s in specs] == [
+        ("Avery Sample", "Associate Professor in the Department of Examples and the College",
+         f"{host}/directory/avery-sample"),
+        ("Finley Second", "Example Family Professor in the Department of Examples; and the College",
+         f"{host}/directory/finley-second"),
+    ]
+
+
+def _row(slug, name, kind, job):
+    return f"""
+  <div class="views-row">
+    <div class="views-field views-field-field-headshot"><div class="field-content">
+      <a href="/directory/{slug}"><img alt="Headshot of {name}"></a></div></div>
+    <div class="views-field views-field-field-profile-type"><div class="field-content">{kind}</div></div>
+    <div class="views-field views-field-title"><span class="field-content"><a href="/directory/{slug}">{name}</a></span></div>
+    <div class="views-field views-field-field-job-title"><div class="field-content">{job}</div></div>
+    <div class="views-field views-field-field-policy-area"><div class="field-content"></div></div></div>"""
+
+
+_HARRIS = '<main><div class="directory2026">' + "".join([
+    _row("avery-sample", "Avery Sample", "Faculty", "Assistant Professor"),
+    _row("blake-example", "Blake Example", "Faculty", "Example Family Professor; Director, Example Institute"),
+    _row("casey-associate", "Casey Associate", "Faculty", "Senior Research Associate"),
+    _row("devon-retired", "Devon Retired", "Faculty", "Example Distinguished Service Professor Emeritus"),
+    _row("ellis-lecturer", "Ellis Lecturer", "Lecturer", "Lecturer"),
+    _row("finley-visitor", "Finley Visitor", "Visiting Academic", "Visiting Professor"),
+    _row("gray-staff", "Gray Staff", "Staff", "Director of Examples"),
+    _row("harper-student", "Harper Student", "PhD Student", "PhD Student"),
+]) + "</div></main>"
+
+
+def test_harris_directory_rows_are_read_and_only_ladder_faculty_kept(monkeypatch):
+    dept = next(d for d in SCHOOL["departments"] if d["short"] == "HARRIS")
+    url = "https://harris.uchicago.edu/directory"
+    # The directory now ignores ?page=N and serves the whole list again.
+    monkeypatch.setattr(ucb_common, "fetch_soup", _fetcher({url: _HARRIS, url + "?page=1": _HARRIS, url + "?page=2": _HARRIS}))
+    specs = faculty_graph._scrape_directory(dept)
+    assert [(s["name"], s["title"], s["url"]) for s in specs] == [
+        ("Avery Sample", "Assistant Professor", url + "/avery-sample"),
+        ("Blake Example", "Example Family Professor; Director, Example Institute", url + "/blake-example"),
+    ]
