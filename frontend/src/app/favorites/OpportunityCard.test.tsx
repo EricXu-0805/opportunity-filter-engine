@@ -483,6 +483,27 @@ describe('the saved faculty reading action', () => {
     expect(personLink.parentElement!.firstElementChild).toBe(first ? personLink : draft);
   });
 
+  it.each([
+    ['unavailable', true], [undefined, true], ['sign_in_required', false], ['revealed', false],
+  ] as const)('leads with the department directory, under that name, only when there is no usable contact (%s)', (status, first) => {
+    renderCard({ ...row, url: directory, faculty_page: { kind: 'directory', url: directory }, contact_email_status: status });
+    const roster = screen.getByRole('link', { name: 'card.viewDepartmentDirectory' });
+    const draft = screen.getByRole('button', { name: 'card.draftEmail' });
+    expect(roster).toHaveAttribute('href', directory);
+    expect(roster.classList.contains('bg-indigo-600')).toBe(first);
+    expect(draft.classList.contains('bg-indigo-600')).toBe(!first);
+    expect(roster.parentElement!.firstElementChild).toBe(first ? roster : draft);
+    expect(screen.queryByRole('link', { name: 'card.viewFacultyPage' })).toBeNull();
+  });
+
+  it.each(['unavailable', 'sign_in_required'] as const)('keeps Draft email primary when the saved professor has no link (%s)', (status) => {
+    renderCard({ source: 'example_faculty', source_type: 'faculty_research', target_truth: LIVE_TRUTH, contact_email_status: status });
+    const draft = screen.getByRole('button', { name: 'card.draftEmail' });
+    expect(draft.classList.contains('bg-indigo-600')).toBe(true);
+    expect(draft.parentElement!.firstElementChild).toBe(draft);
+    expect(screen.queryByRole('link', { name: /card\.view|favorites\.view/ })).toBeNull();
+  });
+
   it('labels a saved directory-only link as a source when the server gives no answer', () => {
     // An API from before the field: the card reads as it did then.
     renderCard({ ...row, url: directory });

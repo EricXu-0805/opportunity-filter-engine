@@ -273,6 +273,19 @@ describe('OpportunityHeader MVP release surface', () => {
   });
 
   it.each([
+    [undefined, true], ['unavailable', true], ['sign_in_required', false], ['revealed', false],
+  ] as const)('emphasizes the department directory, under that name, only when contact is unavailable (%s)', (status, primary) => {
+    renderHeader({ opp: facultyOpp({
+      source_url: roster, url: roster, faculty_page: { kind: 'directory', url: roster }, contact_email_status: status,
+    }) });
+    const link = screen.getByRole('link', { name: 'detail.viewDepartmentDirectory' });
+    expect(link).toHaveAttribute('href', roster);
+    expect(link.classList.contains('bg-indigo-600')).toBe(primary);
+    expect(screen.getByRole('button', { name: 'detail.draftEmail' }).classList.contains('bg-indigo-600')).toBe(false);
+    expect(screen.queryByRole('link', { name: 'detail.viewFacultyProfile' })).toBeNull();
+  });
+
+  it.each([
     { kind: 'profile', url: 'javascript:alert(1)' }, { kind: 'lab', url: personal },
   ])('labels a link with an unreadable answer from the server as a source (%j)', (answer) => {
     renderHeader({ opp: facultyOpp({ source_url: roster, url: personal, faculty_page: answer }) });

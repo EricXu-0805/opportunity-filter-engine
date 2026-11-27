@@ -20,7 +20,7 @@ import { importSourceInfo } from '@/lib/import-source';
 import { localizedFacultyDescription } from '@/lib/faculty-profile-copy';
 import ImportSuggestions from '@/components/ImportSuggestions';
 import { getIntlBadge, getPaidBadge } from '@/lib/badge-utils';
-import { facultyOutreachLabel, hasFacultyInquiryContact } from '@/lib/record-kind';
+import { facultyOutreachLabel, facultyPageLeads } from '@/lib/record-kind';
 import { facultySafeInternational, opportunityRecordKind } from '@/lib/match-utils';
 import {
   inactiveAsDuplicate,
@@ -129,7 +129,7 @@ export function OpportunityCard({
   const facultyUrl = !isCustom && isFaculty ? facultyProfileUrl(opp) : undefined;
   const directoryUrl = !isCustom && isFaculty && !facultyUrl ? facultyDirectoryUrl(opp) : undefined;
   const sourceUrl = facultyUrl || directoryUrl || opportunityCitationUrl(opp);
-  const profileIsPrimary = !!facultyUrl && serverActionable && !hasFacultyInquiryContact(opp);
+  const pageIsPrimary = facultyPageLeads(opp, facultyUrl || directoryUrl, serverActionable);
   const facultyUnavailable = isFaculty
     && opp.faculty_availability_status === 'not_accepting_undergraduates';
   // R70-E: switched from inline ternaries to the shared badge-utils
@@ -163,7 +163,7 @@ export function OpportunityCard({
       href={sourceUrl}
       target="_blank"
       rel="noopener noreferrer"
-      className={profileIsPrimary ? primaryActionClass : secondaryActionClass}
+      className={pageIsPrimary ? primaryActionClass : secondaryActionClass}
     >
       {isCustom ? <ExternalLink className="w-3.5 h-3.5" /> : <FileText className="w-3.5 h-3.5" />}
       {/* "View details" promises the current details of an
@@ -312,12 +312,12 @@ export function OpportunityCard({
                   that is the point of a shortlist — but drafting an email or
                   tailoring a résumé to it are actions the server now refuses,
                   so they leave the card entirely rather than turning grey. */}
-              {profileIsPrimary && sourceLink}
+              {pageIsPrimary && sourceLink}
               {hasProfile && !opp._customId && actionable && !facultyUnavailable && (
                 <button
                   type="button"
                   onClick={() => { if (actionable) onOpenEmailModal(opp); }}
-                  className={profileIsPrimary ? secondaryActionClass : primaryActionClass}
+                  className={pageIsPrimary ? secondaryActionClass : primaryActionClass}
                 >
                   <Mail className="w-3.5 h-3.5" />
                   {t('card.draftEmail')}
@@ -335,7 +335,7 @@ export function OpportunityCard({
                   {t('card.tailorResume')}
                 </button>
               )}
-              {!profileIsPrimary && sourceLink}
+              {!pageIsPrimary && sourceLink}
             </div>
           )}
         </div>

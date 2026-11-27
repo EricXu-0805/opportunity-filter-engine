@@ -33,7 +33,7 @@ import {
   targetStatusReason,
   type TargetStatusReason,
 } from '@/lib/target-truth';
-import { facultyOutreachLabel, hasFacultyInquiryContact } from '@/lib/record-kind';
+import { facultyOutreachLabel, facultyPageLeads } from '@/lib/record-kind';
 import { reviewedStaffRole } from '@/lib/reviewed-staff-role';
 import type { Locale } from '@/i18n/translate';
 import { RELEASE_SCOPE } from '@/lib/release-scope';
@@ -140,7 +140,7 @@ export function OpportunityHeader({
   const profileUrl = isFaculty ? facultyProfileUrl(opp) : undefined;
   const directoryUrl = isFaculty && !profileUrl ? facultyDirectoryUrl(opp) : undefined;
   const readUrl = profileUrl || directoryUrl || opportunityCitationUrl(opp);
-  const profileIsPrimary = !!profileUrl && posture === 'actionable' && !hasFacultyInquiryContact(opp);
+  const pageIsPrimary = facultyPageLeads(opp, profileUrl || directoryUrl, posture === 'actionable');
   const effectiveIntl = facultySafeInternational(opp);
   const urgency = getDeadlineUrgency(
     opp.deadline,
@@ -317,7 +317,7 @@ export function OpportunityHeader({
             href={readUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className={profileIsPrimary ? primaryActionClass : secondaryActionClass}
+            className={pageIsPrimary ? primaryActionClass : secondaryActionClass}
           >
             <ExternalLink className="w-4 h-4" aria-hidden="true" />
             {t(profileUrl ? 'detail.viewFacultyProfile'

@@ -50,6 +50,17 @@ export function hasFacultyInquiryContact(opp: { contact_email_status?: string })
   return opp.contact_email_status === 'sign_in_required' || opp.contact_email_status === 'revealed';
 }
 
+/**
+ * Owner's decision M04: for a professor with no confirmed way to inquire, the
+ * page to read leads and drafting an email follows. `pageUrl` is the person's
+ * own page or, failing that, the department directory they are listed on.
+ */
+export function facultyPageLeads(
+  opp: { contact_email_status?: string }, pageUrl: string | undefined, actionable: boolean,
+): boolean {
+  return !!pageUrl && actionable && !hasFacultyInquiryContact(opp);
+}
+
 export function facultyOutreachLabel(opp: { contact_email_status?: string }): string {
   return hasFacultyInquiryContact(opp)
     ? 'card.facultyInquiryUnconfirmed'
