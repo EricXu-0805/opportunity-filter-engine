@@ -1,0 +1,213 @@
+"""Eight Stony Brook units left their old addresses in 2026-11; each is read where it lives now."""
+
+import pytest
+from bs4 import BeautifulSoup
+
+from src.collectors import faculty_graph, ucb_common
+from src.collectors.schools.sbu_faculty import SCHOOL
+
+_PEOPLE = "https://people.example.edu/"
+
+
+def _card(name, title="", *, email=True, link=True, tag=""):
+    """One card of the dept-faculty-directory theme."""
+    slug = name.lower().replace(" ", "-")
+    label = f'<span class="dept-faculty-directory__name">{name}</span>'
+    if link:
+        label = f'<a class="dept-faculty-directory__profile-link" href="{_PEOPLE}{slug}.html">{label}</a>'
+    return (
+        f'<article class="dept-faculty-directory__card" role="listitem">{label}'
+        + (f'<p class="dept-faculty-directory__title">{title}</p>' if title else "")
+        + (f'<p class="dept-faculty-directory__department">{tag}</p>' if tag else "")
+        + ('<div class="dept-faculty-directory__contact"><a class="dept-faculty-directory__contact-link '
+           f'dept-faculty-directory__contact-link--email" href="mailto:{slug}@example.edu">Email</a></div>'
+           if email else "")
+        + "</article>")
+
+
+def _directory(*panels):
+    """Panels are (tab label, group headings and cards); a tab label of None is an untabbed page."""
+    tabs, sections = [], []
+    for n, (tab, *body) in enumerate(panels):
+        grids = "".join(
+            f'<h3 class="dept-faculty-directory__group-title">{part}</h3>' if isinstance(part, str)
+            else f'<div class="dept-faculty-directory__grid" role="list">{"".join(part)}</div>'
+            for part in body)
+        if tab is None:
+            sections.append(grids)
+            continue
+        tabs.append(f'<button class="dept-faculty-directory__tab" id="tab-{n}" role="tab">{tab}</button>')
+        sections.append(f'<section class="dept-faculty-directory__panel" role="tabpanel" '
+                        f'aria-labelledby="tab-{n}">{grids}</section>')
+    return (f'<main><div class="dept-faculty-directory__tabs" role="tablist">{"".join(tabs)}</div>'
+            f'{"".join(sections)}</main>')
+
+
+def _profile_card(name, title, *, email=True, desc=""):
+    """One card of the dept-people-profile theme."""
+    slug = name.split(",")[0].lower().replace(" ", "-")
+    return (
+        '<div class="dept-people-profile-card"><div class="dept-people-profile-card-body">'
+        f'<p class="dept-people-profile-card-name">{name}</p>'
+        f'<p class="dept-people-profile-card-title">{title}</p>'
+        + (f'<p class="dept-people-profile-card-email"><a href="mailto:{slug}@example.edu">Email</a></p>'
+           if email else "")
+        + (f'<p class="dept-people-profile-card-desc">{desc}</p>' if desc else "")
+        + '</div><div class="dept-people-profile-card-footer">'
+        f'<a class="dept-people-profile-card-link" href="https://lab.example.org/{slug}">View Website</a>'
+        '</div></div>')
+
+
+def _profile_group(heading, *cards):
+    head = f'<h2 class="dept-people-profile-group-title">{heading}</h2>' if heading else ""
+    return (f'<div class="dept-people-profile-wrap">{head}'
+            f'<div class="dept-people-profile-grid">{"".join(cards)}</div></div>')
+
+
+def _row(name, title, *, email=True, link=True):
+    slug = name.lower().replace(" ", "-")
+    return (name, title, f"{slug}@example.edu" if email else None, f"{_PEOPLE}{slug}.html" if link else None)
+
+
+# unit -> (address it is read at, page, the people read: name, title, address, link or None for the directory)
+_UNITS = {
+    "PHY": (
+        "https://www.stonybrook.edu/physics/people/faculty.html",
+        _directory(
+            ("Professors", "Professors", [_card("Avery Sample", "Professor", tag="Nuclear theory")]),
+            ("Emeritus Professors", "Emeritus Professors",
+             [_card("Casey Retired", "Professor"), _card("Devon Former", "Professor Emeritus")]),
+            ("Research Professors, Visiting Scholars", "Research Professors, Visiting Scholars",
+             [_card("Ellis Guest", "Visiting Scholar")]),
+            ("Lecturers", "Lecturers", [_card("Blake Example", "Lecturer")]),
+            ("Adjunct/Affiliated Professors", "Adjunct/Affiliated Professors",
+             [_card("Finley Outside", "Adjunct Professor")]),
+        ),
+        [_row("Avery Sample", "Professor"), _row("Blake Example", "Lecturer")],
+    ),
+    "ECE": (
+        "https://www.stonybrook.edu/electrical/faculty/faculty-directory.html",
+        _directory(
+            ("Core Faculty", "Core Faculty",
+             [_card("Avery Sample", "Associate Professor", link=False), _card("Ellis Guest", "Visiting Professor")]),
+            ("Affiliated Faculty", "Affiliated Faculty", [_card("Finley Outside", "Professor")]),
+            ("Research Faculty", "Research Faculty", [_card("Blake Example", email=False, link=False)]),
+            ("Adjunct Faculty", "Adjunct Faculty", [_card("Harper Parttime", link=False)]),
+            ("Emeritus Faculty", "Emeritus Faculty", [_card("Casey Retired", email=False, link=False)]),
+        ),
+        [_row("Avery Sample", "Associate Professor", link=False), _row("Blake Example", "", email=False, link=False)],
+    ),
+    "MSCE": (
+        "https://www.stonybrook.edu/matsci-chemeng/faculty/",
+        _directory((None, [_card("Avery Sample", "Professor", tag="Chair"), _card("Casey Retired", "Emeritus"),
+                           _card("Blake Example", "Research Professor")])),
+        [_row("Avery Sample", "Professor"), _row("Blake Example", "Research Professor")],
+    ),
+    "ME": (
+        "https://www.stonybrook.edu/mechanical-engineering/people/faculty.html",
+        _directory((
+            "Faculty",
+            "Tenure-Line Faculty", [_card("Avery Sample", "Professor & Chair")],
+            "Teaching Faculty & Instructors",
+            [_card("Blake Example", "Assistant Professor of Practice"), _card("Gray Office", "Department Manager"),
+             _card("Harper Parttime", "Adjunct Lecturer")],
+            "Research Faculty", [_card("Indigo Bench", "Research Assistant Professor")],
+            "Affiliated Faculty", [_card("Finley Outside", "Professor, Biomedical Engineering")],
+            "Emeritus Faculty", [_card("Casey Retired", "Professor Emeritus")],
+        )),
+        [_row("Avery Sample", "Professor & Chair"), _row("Blake Example", "Assistant Professor of Practice"),
+         _row("Indigo Bench", "Research Assistant Professor")],
+    ),
+    "WGSS": (
+        "https://www.stonybrook.edu/wgss/people/",
+        _directory(
+            ("Faculty", [_card("Avery Sample", "Associate Professor", email=False, tag="RESEARCH: Feminist theory"),
+                         _card("Harper Parttime", "Adjunct Faculty", email=False)]),
+            ("Emeritus", [_card("Casey Retired", "Distinguished Professor Emerita", email=False)]),
+            ("Graduate Students", [_card("Jules Learner", "PhD Student 2024-Present")]),
+            ("Staff", [_card("Gray Office", "Department Administrator", email=False, link=False)]),
+            ("Associate Faculty", [_card("Finley Outside", email=False, link=False, tag="History")]),
+        ),
+        [_row("Avery Sample", "Associate Professor", email=False)],
+    ),
+    "BUS": (
+        "https://www.stonybrook.edu/business/faculty-research/faculty-directory/index.html",
+        _directory(
+            ("All", "College of Business Faculty",
+             [_card("Avery Sample", "Professor", tag="Finance"),
+              _card("Blake Example", "Assistant Professor of Practice", tag="Accounting"),
+              _card("Harper Parttime", "Adjunct Faculty", tag="Marketing"),
+              _card("Casey Retired", "Emeritus", tag="Marketing"),
+              _card("Ellis Guest", "Visiting Assistant Professor", tag="Finance"),
+              _card("Kit Teacher", "Senior Lecturer", tag="Finance")]),
+            ("Finance", "College of Business Faculty", [_card("Avery Sample", "Professor", tag="Finance")]),
+            ("Research Professors", [_card("Finley Outside", email=False, link=False)]),
+        ),
+        [_row("Avery Sample", "Professor"), _row("Blake Example", "Assistant Professor of Practice")],
+    ),
+    "BME": (
+        "https://www.stonybrook.edu/bme/faculty/",
+        _profile_group(None, _profile_card("Avery Sample", "SUNY Distinguished Professor"),
+                       _profile_card("Blake Example", "Assistant Professor of Practice", email=False),
+                       _profile_card("Casey Retired", "Professor Emeritus"),
+                       _profile_card("Ellis Guest", "Visiting Professor")),
+        [_row("Avery Sample", "SUNY Distinguished Professor", link=False),
+         _row("Blake Example", "Assistant Professor of Practice", email=False, link=False)],
+    ),
+    "EST": (
+        "https://www.stonybrook.edu/dtas/faculty/",
+        _profile_group("Core Faculty", _profile_card("Avery Sample, PhD", "Professor and Chair", desc="Energy policy"),
+                       _profile_card("Casey Retired, PhD", "Professor Emeritus"))
+        + _profile_group("Teaching Faculty", _profile_card("Blake Example", "Assistant Professor of Practice"),
+                         _profile_card("Ellis Guest, PhD", "Visiting Assistant Professor")),
+        [_row("Avery Sample", "Professor and Chair", link=False),
+         _row("Blake Example", "Assistant Professor of Practice", link=False)],
+    ),
+}
+
+
+def _read(monkeypatch, short):
+    address, page, _expected = _UNITS[short]
+    dept = next(d for d in SCHOOL["departments"] if d["short"] == short)
+    # Only the new address answers; the old ones are retired (404) or an index without cards.
+    monkeypatch.setattr(ucb_common, "fetch_soup",
+                        lambda url, **_kwargs: BeautifulSoup(page, "html.parser") if url == address else None)
+    return dept, faculty_graph._scrape_directory(dept)
+
+
+@pytest.mark.parametrize("short", sorted(_UNITS))
+def test_unit_is_read_at_its_new_address_and_only_its_faculty(monkeypatch, short):
+    dept, specs = _read(monkeypatch, short)
+    assert [(s["name"], s["title"], s["email"], s["url"]) for s in specs] == [
+        (name, title, email, link or dept["directory_url"]) for name, title, email, link in _UNITS[short][2]]
+    assert dept["directory_url"] == _UNITS[short][0]
+
+
+@pytest.mark.parametrize(("short", "research"), [("PHY", "Nuclear theory"), ("EST", "Energy policy")])
+def test_the_card_research_line_is_kept_where_the_page_has_one(monkeypatch, short, research):
+    _dept, specs = _read(monkeypatch, short)
+    assert specs[0]["research_areas"] == research
+
+
+@pytest.mark.parametrize("short", ["MSCE", "WGSS", "BUS"])
+def test_a_role_or_area_tag_is_not_read_as_research(monkeypatch, short):
+    _dept, specs = _read(monkeypatch, short)
+    assert specs
+    assert [s["research_areas"] for s in specs] == [""] * len(specs)
+
+
+@pytest.mark.parametrize(("short", "stored_ids"), [
+    ("PHY", {"faculty-sbu-phy-89b36680", "faculty-sbu-phy-3fdbbf89"}),
+    ("ECE", {"faculty-sbu-ece-c5185e67", "faculty-sbu-ece-eff3cce7"}),
+    ("MSCE", {"faculty-sbu-msce-b3cc83e3", "faculty-sbu-msce-79e7a5a2", "faculty-sbu-msce-62b7ec17",
+              "faculty-sbu-msce-1bb34c80", "faculty-sbu-msce-f801d132", "faculty-sbu-msce-61068012"}),
+    ("ME", {"faculty-sbu-me-b2a79861", "faculty-sbu-me-c911616b", "faculty-sbu-me-d8f344b9"}),
+    ("EST", {"faculty-sbu-est-f3c60e45", "faculty-sbu-est-052fbdae", "faculty-sbu-est-84ed5980"}),
+    ("BUS", {"faculty-sbu-bus-e6bbb34c", "faculty-sbu-bus-b6127670"}),
+])
+def test_people_the_new_pages_spell_differently_keep_their_stored_ids(short, stored_ids):
+    dept = next(d for d in SCHOOL["departments"] if d["short"] == short)
+    rows = [faculty_graph._normalize(SCHOOL, dept, {"name": page_name, "url": "https://x.example.edu/p"})
+            for page_name in dept["id_names"]]
+    assert {r["id"] for r in rows} == stored_ids
+    assert [r["pi_name"] for r in rows] == list(dept["id_names"])
