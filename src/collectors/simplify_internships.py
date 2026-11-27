@@ -195,12 +195,14 @@ def _waymo_term_and_years(title: str) -> tuple[list[str], list[str]]:
 
 
 # A listing title can name the degree level the internship is for ("... Intern
-# - PhD", "BS/MS", "Graduate Intern"): the one class-year statement the feed
-# carries. Read narrowly, because a wrong level turns away the students the
-# listing is for. "New Grad", "Graduate Program" and "Postdoctoral" name no
-# student level. "MS" is a state, a product or a method as often as a degree,
-# so it counts only beside another degree or as a whole " - MS" part, and
-# "Masters" without the apostrophe only where the title uses it as a level.
+# - PhD", "BS/MS", "Graduate Student Intern"): the one class-year statement the
+# feed carries. Read narrowly, because a wrong level turns away the students
+# the listing is for. "New Grad", "Graduate Program" and "Postdoctoral" name no
+# student level, and a bare "Graduate Intern" is as often a graduate scheme for
+# people who hold a degree, which a title cannot tell apart. "MS" is a state,
+# a product or a method as often as a degree, so it counts only beside another
+# degree or as a whole " - MS" part, and "Masters" without the apostrophe only
+# where the title uses it as a level.
 _LEVELS = {
     "phd": "phd", "doctoral": "phd", "doctorate": "phd",
     "masters": "masters", "mba": "masters", "ms": "masters", "graduate": "graduate",
@@ -210,18 +212,26 @@ _LEVELS = {
 _LEVEL_WORD = (r"(?:(?i:ph\.?\s?d|doctoral|doctorate|master['’]?s|mba|undergraduate|undergrad|graduate"
                r"|bachelor['’]?s)|M\.?S\.?|B\.?S\.?)")
 # Degrees joined as alternatives: "BS/MS", "MS/PhD", "Undergraduate & Master's".
+# A postdoc joined on after them ("MS/PhD/Postdoc") is no student level and
+# takes none away.
 _LEVEL_LIST_RE = re.compile(
-    rf"(?<![\w/&-]){_LEVEL_WORD}(?:\s*(?:[/&]|\b(?:and|or)\b)\s*{_LEVEL_WORD})+(?![\w/&])")
+    rf"(?<![\w/&-]){_LEVEL_WORD}(?:\s*(?:[/&]|\b(?:and|or)\b)\s*{_LEVEL_WORD})+"
+    r"(?!\w|[/&](?!\s*(?i:post-?doc)))")
 _NOT_A_STUDENT_LEVEL = "".join(rf"(?<!\b{word}[- ])" for word in ("pre", "post", "non", "new", "recent"))
-_NOT_AN_OFFICE = r"(?!\s+(?:admissions?|recruit\w*|office|outreach|services|affairs)\b)"
+# A funded place, a programme or an office named after a level ("PhD
+# Studentship", "MBA Program Office", "Graduate Student Affairs") is not the
+# level of the people the role is for.
+_PROGRAM_OR_OFFICE = (r"\.?\s+(?:students?\s+)?(?:studentships?|scholarships?|positions?|program(?:me)?s?|careers?"
+                      r"|admissions?|recruit\w*|office|outreach|services|affairs|coordinators?)\b")
+_NOT_A_PROGRAM_OR_OFFICE = rf"(?!{_PROGRAM_OR_OFFICE})"
 _TITLE_LEVEL_RES = tuple((level, re.compile(_NOT_A_STUDENT_LEVEL + pattern, flags)) for level, pattern, flags in (
-    ("phd", r"\b(?:ph\.?\s?d|doctoral|doctorate)\b" + _NOT_AN_OFFICE, re.I),
-    ("masters", r"\b(?:master['’]s|mba)\b" + _NOT_AN_OFFICE, re.I),
-    ("masters", r"\bmasters\b(?=\s*(?:$|[-–—:,)/]|(?:level|degree|students?|candidates?|interns?(?:hips?)?"
-                r"|co-?ops?)\b))", re.I),
+    ("phd", r"\b(?:ph\.?\s?d|doctoral|doctorate)\b" + _NOT_A_PROGRAM_OR_OFFICE, re.I),
+    ("masters", r"\b(?:master['’]s|mba)\b" + _NOT_A_PROGRAM_OR_OFFICE, re.I),
+    ("masters", r"\bmasters\b" + _NOT_A_PROGRAM_OR_OFFICE
+                + r"(?=\s*(?:$|[-–—:,)/]|(?:level|degree|students?|candidates?|interns?(?:hips?)?|co-?ops?)\b))", re.I),
     ("masters", r"(?:^|(?<=\s[-–—]\s)|(?<=\())M\.?S\b\.?(?=\s*(?:$|[):])|\s[-–—]\s)", 0),
-    ("graduate", r"(?<!\bcollege )(?<!\buniversity )\bgraduate(?:[- ]level|\s+students?|\s+interns?(?:hips?)?"
-                 r"|\s+(?:research\s+|teaching\s+)?assistants?(?:hips?)?)\b", re.I),
+    ("graduate", r"(?<!\bcollege )(?<!\buniversity )\bgraduate(?:[- ]level|\s+students?"
+                 r"|\s+(?:research\s+|teaching\s+)?assistants?(?:hips?)?)\b" + _NOT_A_PROGRAM_OR_OFFICE, re.I),
     ("undergraduate", r"\b(?:undergrad(?:uate)?s?|bachelor['’]?s)\b", re.I),
 ))
 
@@ -234,13 +244,16 @@ def title_class_years(title: str, company: str) -> tuple[list[str], list[str]]:
     found = {}
     for run in _LEVEL_LIST_RE.finditer(title):
         words = [(run.start() + word.start(), word[0]) for word in re.finditer(_LEVEL_WORD, run[0])]
+        if re.match(_PROGRAM_OR_OFFICE, title[run.end():], re.I):
+            # The whole list names the programme or office: none of it is read.
+            found.update((start, None) for start, _ in words)
         # "MS/MS" is a method, not two degrees.
-        if len({word.lower() for _, word in words}) > 1:
+        elif len({word.lower() for _, word in words}) > 1:
             found.update((start, (_LEVELS[re.sub(r"[^a-z]", "", word.lower())], word)) for start, word in words)
     for level, pattern in _TITLE_LEVEL_RES:
         for match in pattern.finditer(title):
             found.setdefault(match.start(), (level, match[0]))
-    read = [found[start] for start in sorted(found)]
+    read = [found[start] for start in sorted(found) if found[start]]
     years = list(dict.fromkeys(level for level, _ in read))
     if not set(years) - {"undergraduate"}:
         return [], []

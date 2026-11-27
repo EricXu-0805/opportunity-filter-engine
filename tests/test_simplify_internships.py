@@ -197,7 +197,8 @@ def _titled(title, company="Example Robotics"):
     ("Design for Test Intern - MS", ["masters"], ["MS"]),
     ("Design Verification Engineer Intern - MS/PhD", ["masters", "phd"], ["MS", "PhD"]),
     ("PhD / Master's Resident - Nanodevice Measurement", ["phd", "masters"], ["PhD", "Master's"]),
-    ("Clinical Analytics Graduate Intern", ["graduate"], ["Graduate Intern"]),
+    # A postdoc beside the degrees is no student level, and takes none away.
+    ("Research Intern - MS/PhD/Postdoc", ["masters", "phd"], ["MS", "PhD"]),
     ("Design Engineer Intern - Graduate-Level - Summer 2027", ["graduate"], ["Graduate-Level"]),
     ("Graduate Research Assistant - Health Services", ["graduate"], ["Graduate Research Assistant"]),
     ("Data Science Graduate Student Intern", ["graduate"], ["Graduate Student"]),
@@ -239,6 +240,33 @@ def test_a_title_naming_a_graduate_level_is_stored_as_the_class_years(title, yea
     "Postdoctoral Fellow in Machine Learning",
     "Post-Doctoral Research Intern",
     "Pre-Doctoral Research Intern",
+    # "Graduate Intern" is as often a graduate scheme for people who hold a
+    # degree as an internship for graduate students; the title cannot tell.
+    "Technical Graduate Intern",
+    "Clinical Analytics Graduate Intern",
+    "Graduate Intern - Power Systems",
+    "Graduate Internship Programme - Dublin",
+    "Summer Graduate Internship - London",
+    # A funded place, a programme or an office named after a level is not
+    # the level of the people the role is for.
+    "PhD Studentship: Robot Learning",
+    "PhD Scholarship - Battery Materials",
+    "PhD Position in Machine Learning",
+    "PhD Program Coordinator Intern",
+    "Ph.D. Program Coordinator Intern",
+    "Doctoral Programs Office Assistant",
+    "Master's Program Marketing Intern",
+    "Master's Programme Ambassador Intern",
+    "MBA Program Office Intern",
+    "MBA Career Services Intern",
+    "MBA Office Operations Intern",
+    "MBA Coordinator Intern",
+    "PhD Student Services Intern",
+    "Masters Student Affairs Intern",
+    "Graduate Student Affairs Intern",
+    "Graduate Student Services Assistant",
+    "Undergraduate & Graduate Admissions Intern",
+    "Master's & PhD Admissions Intern",
     # An undergraduate level alone leaves the row as it was.
     "Avionics Software Intern - Undergraduate",
     "Undergrad Software Engineer Intern",
