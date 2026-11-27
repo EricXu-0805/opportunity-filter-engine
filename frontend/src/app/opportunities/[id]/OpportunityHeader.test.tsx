@@ -301,6 +301,12 @@ describe('OpportunityHeader MVP release surface', () => {
     expect(screen.queryByRole('link', { name: 'detail.viewDepartmentDirectory' })).toBeNull();
   });
 
+  it.each([undefined, null])('does not emphasize a link the server has not classified (%j)', (answer) => {
+    // An older API: the old guess can call a roster the faculty profile.
+    renderHeader({ opp: facultyOpp({ source_url: personal, url: personal, faculty_page: answer, contact_email_status: 'unavailable' }) });
+    expect(screen.getByRole('link', { name: 'detail.viewFacultyProfile' }).classList.contains('bg-indigo-600')).toBe(false);
+  });
+
   it('labels a faculty directory record as a contact, not a confirmed opening', () => {
     renderHeader({
       opp: facultyOpp({

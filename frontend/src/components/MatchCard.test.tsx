@@ -927,6 +927,16 @@ describe('MatchCard', () => {
         expect(row.indexOf(link)).toBeGreaterThan(row.indexOf(draft));
       });
 
+      it('keeps Draft email primary when the server has not classified the link', () => {
+        // An older API or a cached match page: the old guess can call a roster the faculty page.
+        const { draft, row } = actions({ ...base, url: roster, contact_email_status: 'unavailable' });
+        expect(row[0]).toBe(draft);
+        expect(draft).toHaveClass('text-white', 'bg-indigo-600');
+        for (const link of screen.queryAllByRole('link', { name: /card\.view(FacultyPage|DepartmentDirectory)/ })) {
+          expect(link).not.toHaveClass('bg-indigo-600');
+        }
+      });
+
       it.each(['unavailable', undefined] as const)('keeps Draft email primary when the row has no link at all (%s)', (status) => {
         const { draft, row } = actions({ source: 'example_faculty', source_type: 'faculty_research', contact_email_status: status });
         expect(row[0]).toBe(draft);

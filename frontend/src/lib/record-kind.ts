@@ -56,9 +56,11 @@ export function hasFacultyInquiryContact(opp: { contact_email_status?: string })
  * own page or, failing that, the department directory they are listed on.
  */
 export function facultyPageLeads(
-  opp: { contact_email_status?: string }, pageUrl: string | undefined, actionable: boolean,
+  opp: { contact_email_status?: string; faculty_page?: unknown }, pageUrl: string | undefined, actionable: boolean,
 ): boolean {
-  return !!pageUrl && actionable && !hasFacultyInquiryContact(opp);
+  // A link the server has not classified (an older API, a cached match page)
+  // can be a roster under the name "faculty page": it stays the secondary link.
+  return !!pageUrl && actionable && opp.faculty_page != null && !hasFacultyInquiryContact(opp);
 }
 
 export function facultyOutreachLabel(opp: { contact_email_status?: string }): string {

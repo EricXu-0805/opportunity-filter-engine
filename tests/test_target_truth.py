@@ -1140,13 +1140,13 @@ def test_a_retired_title_typed_into_the_review_table_is_not_shown_as_a_cited_app
 
 
 def test_older_retirement_can_use_a_named_title_observation(monkeypatch):
-    url = "https://faculty.example.edu/c-stone"
+    url = "https://faculty.example.edu/a-sample"
     source = "https://faculty.example.edu/directory"
     title = "Senior Lecturer (retired)"
-    receipt = {"profile": url, "source": source, "title": title, "name": "C. Stone", "checked_on": "2026-11-26"}
+    receipt = {"profile": url, "source": source, "title": title, "name": "A. Sample", "checked_on": "2026-11-26"}
     meta = {"faculty_title": title, "is_active": False, "deactivation_reason": "listed_as_retired",
             "faculty_title_observation": receipt}
-    row = {"id": "older-lecturer", "title": "C. Stone", "pi_name": "C. Stone", "source_type": "faculty_research",
+    row = {"id": "older-lecturer", "title": "A. Sample", "pi_name": "A. Sample", "source_type": "faculty_research",
            "url": url, "source_url": url, "metadata": meta}
     monkeypatch.setattr(opportunities_module, "load_opportunities_by_id", lambda: {row["id"]: row})
     assert _detail(row["id"], "current").json()["historical_faculty_appointment"] == {"title": title, "source_url": source}

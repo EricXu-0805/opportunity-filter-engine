@@ -475,7 +475,7 @@ describe('the saved faculty reading action', () => {
   it.each([
     ['unavailable', true], [undefined, true], ['sign_in_required', false], ['revealed', false],
   ] as const)('orders the individual faculty reading action using the confirmed inquiry channel (%s)', (status, first) => {
-    renderCard({ ...row, url: person, contact_email_status: status });
+    renderCard({ ...row, url: person, faculty_page: { kind: 'profile', url: person }, contact_email_status: status });
     const personLink = screen.getByRole('link', { name: 'card.viewFacultyPage' });
     const draft = screen.getByRole('button', { name: 'card.draftEmail' });
     expect(personLink.classList.contains('bg-indigo-600')).toBe(first);
@@ -502,6 +502,15 @@ describe('the saved faculty reading action', () => {
     expect(draft.classList.contains('bg-indigo-600')).toBe(true);
     expect(draft.parentElement!.firstElementChild).toBe(draft);
     expect(screen.queryByRole('link', { name: /card\.view|favorites\.view/ })).toBeNull();
+  });
+
+  it('keeps Draft email primary when the server has not classified the saved link', () => {
+    // An older API: the old guess can call a roster the faculty page.
+    renderCard({ ...row, url: person, contact_email_status: 'unavailable' });
+    const draft = screen.getByRole('button', { name: 'card.draftEmail' });
+    expect(draft.classList.contains('bg-indigo-600')).toBe(true);
+    expect(draft.parentElement!.firstElementChild).toBe(draft);
+    expect(screen.getByRole('link', { name: 'card.viewFacultyPage' }).classList.contains('bg-indigo-600')).toBe(false);
   });
 
   it('labels a saved directory-only link as a source when the server gives no answer', () => {
