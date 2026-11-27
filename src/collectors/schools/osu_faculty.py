@@ -357,20 +357,20 @@ SCHOOL: dict = {
         # ---- College of Social Work -----------------------------------------
         {
             "short": "CSW", "name": "College of Social Work", "majors": ["Social Work"],
-            "directory_url": "https://csw.osu.edu/our-faculty/",
+            "directory_url": "https://csw.osu.edu/people/our-faculty/",
             "scrape": {
-                "url": "https://csw.osu.edu/our-faculty/",
+                "url": "https://csw.osu.edu/people/our-faculty/",
                 "selectors": {
-                    "card": "div.col-6",
-                    "name": "h2.h5",
+                    # The news cards below the grid are bux-cards too.
+                    "card": "div.card-faculty div.bux-card",
+                    "name": "h2.bux-card__heading",
                     # "Anderson-Butcher, Dawn, PhD" — cut the credential run so
                     # one comma remains and name_flip can un-invert it.
                     "name_strip": (r"(?:\s*,\s*(?:(?i:Ph\.?\s?D|Ed\.?\s?D|D\.?S\.?W|M\.?S\.?W"
                                    r"|M\.?P\.?H|J\.?\s?D|M\.?\s?D|M\.?\s?A|M\.?\s?S|Psy\.?\s?D)"
                                    r"|[A-Z]{2,}[A-Za-z.()-]*)\.?)+\s*$"),
-                    "title": "p.h6",
-                    "link": "a",
-                    "email": "a.faculty-email[href^='mailto:']",
+                    "title": "div.bux-card__subtitle",
+                    "link": "a.bux-card__link",
                 },
                 "name_flip": True,
                 "ladder_filter": _LADDER_TEACH,
