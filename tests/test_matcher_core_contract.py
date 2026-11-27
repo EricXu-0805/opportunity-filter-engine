@@ -571,3 +571,48 @@ def test_a_simplify_title_for_phd_students_gives_an_undergraduate_no_class_year_
     result = ranker.rank_opportunity(sophomore, plain)
     assert asdict(result) == asdict(ranker.rank_opportunity(sophomore, stored_before))
     assert "opportunity.preferred_year" in result.unknowns
+
+
+@pytest.mark.parametrize("title, told_accepted", [
+    ("Software Engineering Intern - PhD", {"phd"}),
+    ("Software Engineering Intern - Master's", {"masters"}),
+    ("Product Management MBA Intern", {"masters"}),
+    ("Research Intern - MS/PhD", {"masters", "phd"}),
+    ("Graduate Student Researcher Intern", {"masters", "phd"}),
+    ("Hardware Intern - BS/MS", {"freshman", "sophomore", "senior", "masters"}),
+    ("Software Intern (Undergraduate / Graduate)", {"freshman", "sophomore", "senior", "masters", "phd"}),
+])
+def test_a_graduate_student_is_told_accepted_only_where_the_list_names_their_level(title, told_accepted):
+    """A master's student read "Accepts masters students" on a listing whose
+    title says PhD only, and a PhD student the same on a Master's or MBA one."""
+    row = _simplify_row_as_collected(title)
+    read = {year: ranker.score_eligibility(_profile(year=year, seeking_type=["internship"]), row)
+            for year in ("freshman", "sophomore", "senior", "masters", "phd")}
+    for year, (_, fit, gap) in read.items():
+        accepts = [line for line in fit if line.startswith("Accepts ")]
+        assert accepts == ([f"Accepts {year} students"] if year in told_accepted else []), year
+        # On another graduate level nothing is said about the class year, either way.
+        if year in ("masters", "phd"):
+            assert not any("targets" in line or "undergraduates" in line for line in gap), year
+    # The sentence is all that changes: the year layer's credit across
+    # graduate levels is as it was.
+    assert read["masters"][0] == read["phd"][0]
+    # No hashed knob sees a reason line, so cached rankings need the base to move.
+    assert int(MATCHER_VERSION.split(".")[0]) >= 46
+
+
+def test_the_accepts_line_is_unchanged_for_undergraduates_and_configured_programs():
+    stated = _opp(source="example_postings")
+    stated["eligibility"]["preferred_year"] = ["sophomore", "junior"]
+    assert "Accepts sophomore students" in ranker.score_eligibility(_profile(), stated)[1]
+    _, fit, gap = ranker.score_eligibility(_profile(year="phd"), stated)
+    assert not any(line.startswith("Accepts ") for line in fit)
+    assert "For undergraduates — not a graduate-level opening" in gap
+    # A campus program spec's class years are our configuration: its hedged
+    # line names the student's year, not the program's terms, and stays.
+    configured = _opp(source="example_research_programs")
+    configured["eligibility"]["preferred_year"] = ["phd"]
+    for year in ("masters", "phd"):
+        _, fit, _ = ranker.score_eligibility(_profile(year=year), configured)
+        assert f"Your class year ({year}) may fit this program" in fit
+        assert not any(line.startswith("Accepts ") for line in fit)

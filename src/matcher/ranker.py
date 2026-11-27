@@ -1970,7 +1970,12 @@ def score_eligibility(
     # configuration unless the page text the row carries states them: they
     # still score as stated, but are not called the program's terms.
     years_are_configured = bool(stated_years) and configured_value_unstated(opportunity, "class_year")
-    if year_score >= 80 and pref_years:
+    # A graduate student gets the year credit on any graduate-level list, but
+    # only a list naming their own level, or graduate students generally, says
+    # they are accepted: "PhD" does not say master's students.
+    own_level_named = not _is_grad_year(student_year) or bool(
+        {student_year.lower(), "graduate", "grad"} & {p.lower().strip() for p in pref_years})
+    if year_score >= 80 and pref_years and (years_are_configured or own_level_named):
         reasons_fit.append(
             f"Your class year ({student_year}) may fit this program" if years_are_configured
             else f"Accepts {student_year} students"
