@@ -491,6 +491,30 @@ class TestCollectorTemplates:
         stated = _fields(_listing(eligibility={"preferred_year": ["junior", "senior"]}))
         assert stated["eligibility"]["explicit"]["class_year"] == ["junior", "senior"]
 
+    def test_class_years_read_from_a_listing_title_quote_the_title(self):
+        raw = {
+            "id": "0f1e2d3c-0000-4000-8000-000000000003", "company_name": "Example Robotics",
+            "title": "Controls Research Intern - PhD", "url": "https://jobs.example.com/apply/3",
+            "locations": ["Remote"], "terms": ["Summer 2027"], "category": "Software", "sponsorship": "Other",
+        }
+        row = simplify_listing(raw)
+        eligibility = _fields(row)["eligibility"]
+        assert eligibility["explicit"]["class_year"] == ["phd"]
+        assert "class_year" not in eligibility["inferred"]
+        # The listing's title is the quoted source. We read no employer page
+        # for it, so the quote carries no link of its own.
+        assert eligibility["quotes"]["class_year"] == {
+            "text": "Controls Research Intern - PhD", "source_url": None,
+            "observed_at": row["metadata"]["last_verified"][:32],
+        }
+        # A list the title does not give is not vouched for by the title.
+        rewritten = copy.deepcopy(row)
+        rewritten["eligibility"]["preferred_year"] = ["masters"]
+        assert "class_year" not in _fields(rewritten)["eligibility"]["quotes"]
+        # No level in the title: the class years stay unknown.
+        plain = _fields(simplify_listing(dict(raw, title="Controls Research Intern")))["eligibility"]
+        assert _where(plain, "class_year") == "unknown" and plain["quotes"] == {}
+
     def test_default_effort_and_template_requirements_are_unknown(self):
         fields = _fields(_CASES["simplify_internship_template"])
         app = fields["application_method"]

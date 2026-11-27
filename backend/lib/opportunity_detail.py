@@ -72,6 +72,7 @@ from urllib.parse import urlsplit
 from backend.lib import public_projection
 from src.collectors.bu_questrom_research import is_reviewed_home
 from src.collectors.simplify_internships import _SPONSORSHIP_MAP as _SIMPLIFY_SPONSORSHIP_MAP
+from src.collectors.simplify_internships import title_class_years as simplify_title_class_years
 from src.evidence import (
     CAMPUS_PROGRAM_SUFFIXES,
     CONFIGURED_PROGRAM_METHOD,
@@ -673,6 +674,17 @@ def _eligibility(payload: dict, canonical: dict, source: str) -> _Field:
         host_quote = host_program_terms.quote(canonical, "class_year")
         if host_quote:
             basis, quote = None, host_quote
+        title = _text(payload.get("title"))
+        read_from_title = _dict(_dict(canonical.get("metadata")).get("class_year_source"))
+        if (basis is None and quote is None and title and source == "simplify_internships"
+                and read_from_title.get("field") == "title"
+                and simplify_title_class_years(title, str(payload.get("organization") or ""))
+                == (years, read_from_title.get("words"))):
+            # The level the listing's title names, while the title still gives
+            # exactly this list. No link of its own: the title is the
+            # listing's, and no employer page was read for it.
+            quote = {"text": title, "source_url": None,
+                     "observed_at": _date(canonical["metadata"].get("last_verified"))}
         stamped = _basis_for(canonical, "eligibility.preferred_year") is not None
         if not stamped and quote is None and tuple(sorted(years)) in _TEMPLATE_CLASS_YEARS:
             pass  # a default list, and no page text names it: no class-year statement. Unknown.

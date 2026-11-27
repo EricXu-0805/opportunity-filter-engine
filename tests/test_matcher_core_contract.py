@@ -499,12 +499,12 @@ def test_simplify_category_and_default_requirements_are_not_posting_claims(major
     assert "opportunity.resume_required" not in manual.unknowns
 
 
-def _simplify_row_as_collected():
+def _simplify_row_as_collected(title="Software Engineering Intern"):
     from src.collectors.simplify_internships import normalize_listing
 
     return normalize_listing({
         "id": "0f1e2d3c-0000-4000-8000-000000000001", "company_name": "Example Robotics",
-        "title": "Software Engineering Intern", "url": "https://jobs.example.com/apply/1",
+        "title": title, "url": "https://jobs.example.com/apply/1",
         "locations": ["Remote"], "active": True, "is_visible": True, "date_posted": 1759741194,
         "sponsorship": "Other", "terms": ["Summer 2027"], "category": "Software Engineering",
     })
@@ -549,3 +549,25 @@ def test_simplify_class_year_assumption_is_this_source_only_and_yields_to_a_stat
     assert ranker.score_eligibility(_profile(year="junior"), doctoral)[0] == score["phd"]
     # No hashed knob sees this rule, so cached rankings need the base to move.
     assert int(MATCHER_VERSION.split(".")[0]) >= 45
+
+
+def test_a_simplify_title_for_phd_students_gives_an_undergraduate_no_class_year_credit():
+    """A listing titled "... - PhD" was scored for a sophomore against our
+    sophomore-to-senior assumption, as if the title named no level."""
+    plain, doctoral = _simplify_row_as_collected(), _simplify_row_as_collected("Software Engineering Intern - PhD")
+    sophomore, phd = (_profile(year=year, seeking_type=["internship"]) for year in ("sophomore", "phd"))
+    full_credit = ranker.score_eligibility(sophomore, plain)[0]
+    no_credit = ranker.score_eligibility(phd, plain)[0]
+    assert full_credit > no_credit
+    score, fit, gap = ranker.score_eligibility(sophomore, doctoral)
+    assert score == no_credit
+    assert "Typically targets phd" in gap and not any(line.startswith("Accepts ") for line in fit)
+    assert ranker.score_eligibility(phd, doctoral)[0] == full_credit
+    # The title states the level, so it is no longer among what to verify.
+    assert "opportunity.preferred_year" not in ranker.rank_opportunity(sophomore, doctoral).unknowns
+    # A title naming no level scores exactly as before, on the assumption.
+    stored_before = deepcopy(plain)
+    stored_before["eligibility"]["preferred_year"] = ["sophomore", "junior", "senior"]
+    result = ranker.rank_opportunity(sophomore, plain)
+    assert asdict(result) == asdict(ranker.rank_opportunity(sophomore, stored_before))
+    assert "opportunity.preferred_year" in result.unknowns
