@@ -502,6 +502,16 @@ it('expires a cached URAP application at its project deadline', () => {
   }
 });
 
+it('keeps a Miami Biology roster as a source even on a compact card with only a URL', () => {
+  const directory = 'https://biology.as.miami.edu/people/index.html';
+  for (const suffix of ['', '/', '?tab=all', '#:~:text=DeAngelis']) {
+    const row = { source: 'miami_faculty', source_type: 'faculty_research', url: directory + suffix };
+    expect(opportunityCitationUrl(row)).toBe(row.url);
+    expect(facultyProfileUrl(row)).toBeUndefined();
+    expect(opportunitySourceUrl(row)).toBeUndefined();
+  }
+});
+
 describe('a faculty link is what the server says it is', () => {
   const person = 'https://chem.example.edu/people/ada-example';
   const roster = 'https://chem.example.edu/people/faculty/';
