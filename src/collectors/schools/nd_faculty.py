@@ -4,10 +4,11 @@ Notre Dame's directories are all server-rendered (no WAF, no JS grids) across
 seven markup families, verified live 2026-07-17:
 
 * College of Engineering WordPress multisite (cse/ame/cbe/ee/ceees.nd.edu):
-  ``article.type-profile`` cards, 10 per page, ``/faculty/page/N/`` path
-  pagination. Every card carries ``position-faculty`` (including emeriti and
-  administrative-only titles like "Director, Civic Innovation Lab"), so the
-  ladder gate is a strict title REQUIRE + drop. Profiles keep the person's
+  ``li.results-list__item--faculty`` cards, 20 per page behind
+  ``/faculty/page/N/`` path pagination (cse/ame) or all on one page. Every
+  card is listed as faculty (including emeriti and administrative-only titles
+  like "Director, Civic Innovation Lab"), so the ladder gate is a strict title
+  REQUIRE + drop. Profiles keep the person's
   mailto first and the department inbox (cse@nd.edu) second; "Areas of
   Interest" is prose, so no research enrich (OpenAlex backfills).
 
@@ -29,8 +30,8 @@ seven markup families, verified live 2026-07-17:
   below the 77 regular cards — a section EXCLUDE cuts them (regular cards have
   no preceding ``h2``, which an include-gate would wrongly reject).
 
-* Whole-card-anchor people-list (History ``people-list``, American Studies
-  ``faculty-list`` — same markup, different class prefix).
+* American Studies' whole-card-anchor ``faculty-list``. History moved from the
+  same markup to ``div.card--person`` cards at ``/people/faculty/``.
 
 * Philosophy's one-off ``div.faculty-item`` grid (h5 name + sibling p title).
 
@@ -123,15 +124,15 @@ _RESEARCH_ENRICH = {
 
 # ---- College of Engineering WordPress multisite -----------------------------
 _WP_SELECTORS = {
-    "card": "article.type-profile",
-    "name": "h2 a",
-    "link": "h2 a",
-    "title": "h3.is-style-plain",
+    "card": "li.results-list__item--faculty",
+    "name": "p.card-title > a.card-link",
+    "link": "p.card-title > a.card-link",
+    "title": "p.card-title + p",
 }
 
 
 def _wp(short: str, name: str, majors: list[str], subdomain: str) -> dict:
-    """An Engineering department on the WP profile-card theme (10/page)."""
+    """An Engineering department on the WP results-list theme (20/page or all on one)."""
     url = f"https://{subdomain}.nd.edu/faculty/"
     return {"short": short, "name": name, "majors": majors, "directory_url": url,
             "scrape": {"url": url, "selectors": _WP_SELECTORS,
@@ -167,12 +168,12 @@ _RL_SELECTORS = {
     "title": "em",
 }
 
-# ---- History / American Studies whole-card-anchor lists ---------------------
+# ---- History person cards / American Studies whole-card-anchor list ---------
 _HIST_SELECTORS = {
-    "card": "li.people-list-item",
-    "name": "h3.person-item-name",
-    "link": "a.person-item",
-    "title": "p.person-item-title",
+    "card": "div.card.card--person",
+    "name": "p.card-title",
+    "link": "p.card-title a.card-link",
+    "title": "p.person-title",
 }
 _AMST_SELECTORS = {
     "card": "li.faculty-list-item",
@@ -326,9 +327,22 @@ SCHOOL: dict = {
         },
         {
             "short": "Hist", "name": "Department of History", "majors": ["History"],
-            "directory_url": "https://history.nd.edu/faculty/",
+            "directory_url": "https://history.nd.edu/people/faculty/",
+            # The new page's spelling of a stored person's name -> the name
+            # their id was minted from.
+            "id_names": {
+                "Ian Johnson": "Ian Ona Johnson",
+                "Felipe Fernandez-Armesto": "Felipe Fernández-Armesto",
+                "Jaime Pensado": "Jaime M. Pensado",
+                "Rebecca McKenna": "Rebecca Tinio McKenna",
+                "Jon Coleman": "Jon T. Coleman",
+                "Edward Beatty": "Edward (Ted) Beatty",
+                "Robert Billups": "William Robert Billups",
+                "Fr. Stephen M. Koeth, C.S.C.": "Rev. Stephen M. Koeth, C.S.C.",
+                "Robert Sullivan": "Rev. Robert Sullivan",
+            },
             "scrape": {
-                "url": "https://history.nd.edu/faculty/",
+                "url": "https://history.nd.edu/people/faculty/",
                 "selectors": _HIST_SELECTORS,
                 "ladder_filter": _LADDER,
                 "profile_enrich": _RESEARCH_ENRICH,
