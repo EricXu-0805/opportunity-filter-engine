@@ -180,8 +180,12 @@ SCHOOL: dict = {
         _dept("CEE", "Department of Civil and Environmental Engineering",
               ["Civil and Environmental Engineering"],
               "https://cee.mit.edu/faculty/",
-              {"card": "a.people-item", "name": "h3", "link": ":self",
-               "title": "span.profile-title", "research": "span.profile-intro"},
+              # One WordPress post block per person: title and one-line
+              # research summary are the block's two meta fields.
+              {"card": "li.wp-block-post.type-people",
+               "name": "h2.wp-block-post-title > a", "link": "h2.wp-block-post-title > a",
+               "title": "div.is-text-field div.value",
+               "research": "div.is-textarea-field div.value"},
               enrich={"email_selector": "li a[href^='mailto:']",
                       "email_drop": r"^[^@]*$"}),
         _dept("EECS", "Department of Electrical Engineering and Computer Science",
