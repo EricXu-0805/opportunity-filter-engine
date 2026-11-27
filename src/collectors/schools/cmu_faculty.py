@@ -90,8 +90,8 @@ _ENG_SELECTORS = {
 
 
 def _eng(short: str, name: str, majors: list[str], url: str,
-         enrich: dict | None = None) -> dict:
-    scrape = {"url": url, "selectors": _ENG_SELECTORS,
+         enrich: dict | None = None, selectors: dict = _ENG_SELECTORS) -> dict:
+    scrape = {"url": url, "selectors": selectors,
               "ladder_filter": {"require": r"professor|lecturer|instructor",
                                 "drop": _DROP}}
     if enrich:
@@ -207,16 +207,31 @@ SCHOOL: dict = {
         _eng("EPP", "Department of Engineering & Public Policy",
              ["Engineering & Public Policy"],
              "https://www.cmu.edu/epp/people/faculty/index.html"),
-        _filt("BME", "Department of Biomedical Engineering",
-              ["Biomedical Engineering"],
-              "https://www.cmu.edu/bme/People/Faculty/index.html",
-              # BME prints names as "Dr.  First Last" — strip the honorific so
-              # pi_name stays a clean person name (same fix as OSU/UF configs).
-              selectors={**_FILTERABLE, "title": "p",
-                         "name_strip": r"^Dr\.?\s+"},
-              profile_enrich=_CMS_ENRICH,
-              ladder_filter={"require": r"professor|lecturer|instructor",
-                             "drop": _DROP}),
+        # BME's directory also lists other departments' professors; the card's
+        # address lets the school-wide dedup leave them to their home unit.
+        {
+            **_eng("BME", "Department of Biomedical Engineering",
+                   ["Biomedical Engineering"],
+                   "https://bme.engineering.cmu.edu/directory/index.html",
+                   enrich=_ENG_ENRICH,
+                   selectors={**_ENG_SELECTORS, "email": "dl.biometa a[href^='mailto:']"}),
+            # The college directory drops the middle initials and nicknames
+            # the department page printed; these rows keep their stored ids.
+            "id_names": {
+                "Phil Campbell": "Phil G. Campbell", "Steven Chase": "Steven M. Chase",
+                "Tzahi Cohen-Karni": "Tzahi (Itzhaq) Cohen-Karni", "Keith Cook": "Keith E. Cook",
+                "Adam Feinberg": "Adam W. Feinberg", "Michelle Li": "Michelle M. Li",
+                "Tagbo H.R. Niepa": "Tagbo Herman Roland Niepa", "Xi Ren": "Xi (Charlie) Ren",
+                "Matt Smith": "Matthew A. Smith", "Newell Washburn": "Newell R. Washburn",
+                "Conrad Zapanta": "Conrad M. Zapanta", "Gary Fedder": "Gary K. Fedder",
+                "Philip LeDuc": "Philip R. LeDuc", "Burak Ozdoganlar": "O. Burak Ozdoganlar",
+                "Cameron Riviere": "Cameron N. Riviere", "James Schneider": "James W. Schneider",
+                "Stefanie Sydlik": "Stefanie A. Sydlik", "Rebecca Taylor": "Rebecca E. Taylor",
+                "Fatma Zeynep Temel": "Zeynep Temel", "Robert Tilton": "Robert D. Tilton",
+                "Douglas Weber": "Douglas J. Weber", "Kathryn Whitehead": "Kathryn A. Whitehead",
+                "Jessica Zhang": "Yongjie Jessica Zhang", "Sang Chalacheva": "P. Sang Chalacheva",
+            },
+        },
         # ---- Mellon College of Science --------------------------------------
         _mcs("MATH", "Department of Mathematical Sciences", ["Mathematics"],
              "https://www.cmu.edu/math/people/faculty/index.html"),
