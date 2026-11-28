@@ -189,9 +189,9 @@
     },
     "gatech": {
       "listing_count": 18,
-      "faculty_contact_count": 1342,
+      "faculty_contact_count": 1340,
       "unreviewed_count": 0,
-      "total_count": 1360
+      "total_count": 1358
     },
     "georgetown": {
       "listing_count": 6,
@@ -339,9 +339,9 @@
     },
     "osu": {
       "listing_count": 6,
-      "faculty_contact_count": 2506,
+      "faculty_contact_count": 2511,
       "unreviewed_count": 0,
-      "total_count": 2512
+      "total_count": 2517
     },
     "pitt": {
       "listing_count": 3,
@@ -399,9 +399,9 @@
     },
     "sbu": {
       "listing_count": 6,
-      "faculty_contact_count": 911,
+      "faculty_contact_count": 907,
       "unreviewed_count": 0,
-      "total_count": 917
+      "total_count": 913
     },
     "smith": {
       "listing_count": 5,
@@ -458,16 +458,16 @@
       "total_count": 804
     },
     "uchicago": {
-      "listing_count": 11,
-      "faculty_contact_count": 1201,
+      "listing_count": 10,
+      "faculty_contact_count": 1199,
       "unreviewed_count": 0,
-      "total_count": 1212
+      "total_count": 1209
     },
     "uci": {
       "listing_count": 15,
-      "faculty_contact_count": 1301,
+      "faculty_contact_count": 1300,
       "unreviewed_count": 0,
-      "total_count": 1316
+      "total_count": 1315
     },
     "ucla": {
       "listing_count": 18,
@@ -489,9 +489,9 @@
     },
     "ucsb": {
       "listing_count": 101,
-      "faculty_contact_count": 848,
+      "faculty_contact_count": 841,
       "unreviewed_count": 0,
-      "total_count": 949
+      "total_count": 942
     },
     "ucsc": {
       "listing_count": 3,
@@ -543,9 +543,9 @@
     },
     "umass": {
       "listing_count": 9,
-      "faculty_contact_count": 1562,
+      "faculty_contact_count": 1560,
       "unreviewed_count": 0,
-      "total_count": 1571
+      "total_count": 1569
     },
     "umd": {
       "listing_count": 6,
@@ -579,9 +579,9 @@
     },
     "upenn": {
       "listing_count": 18,
-      "faculty_contact_count": 1873,
+      "faculty_contact_count": 1854,
       "unreviewed_count": 0,
-      "total_count": 1891
+      "total_count": 1872
     },
     "usc": {
       "listing_count": 6,
@@ -692,5 +692,5 @@
       "total_count": 1256
     }
   },
-  "national_count": 5604
+  "national_count": 5844
 }
