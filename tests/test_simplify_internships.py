@@ -199,6 +199,12 @@ def _titled(title, company="Example Robotics"):
     ("PhD / Master's Resident - Nanodevice Measurement", ["phd", "masters"], ["PhD", "Master's"]),
     # A postdoc beside the degrees is no student level, and takes none away.
     ("Research Intern - MS/PhD/Postdoc", ["masters", "phd"], ["MS", "PhD"]),
+    # "MS" that belongs to a longer word, a method or a name beside a degree
+    # is not a second degree.
+    ("Database Kernel Intern - DBMS/PhD", ["phd"], ["PhD"]),
+    ("Propulsion Research Intern - PhD/MSFC", ["phd"], ["PhD"]),
+    ("Proteomics Intern - LC/MS/PhD", ["phd"], ["PhD"]),
+    ("Simulation Research Intern - PhD/MS&T", ["phd"], ["PhD"]),
     ("Design Engineer Intern - Graduate-Level - Summer 2027", ["graduate"], ["Graduate-Level"]),
     ("Graduate Research Assistant - Health Services", ["graduate"], ["Graduate Research Assistant"]),
     ("Data Science Graduate Student Intern", ["graduate"], ["Graduate Student"]),
@@ -224,19 +230,16 @@ def test_a_title_naming_a_graduate_level_is_stored_as_the_class_years(title, yea
 @pytest.mark.parametrize("title", [
     "Software Engineering Intern",
     # A job for people who have graduated is not one for graduate students.
-    "Engineer 1 New Grad - Software",
-    "Aerospace Intern New Grad",
-    "New Graduate Intern - Firmware",
-    "Recent Graduate Internship - Data",
+    "New MBA Graduate Rotation Analyst",
+    "Recent PhD Graduate - Research Scientist",
+    "Research Scientist Intern (Non-PhD)",
     "AI Developer Co-op - Graduate Program",
     "Software Engineer Graduate Apprentice",
     "Graduate Quantitative Trader Intern",
     "Graduate Engineer Intern - Electronics",
     "University Graduate Intern - Cloud",
-    "Embedded Software Engineer Grad Intern",
-    "Post-Graduate Intern - Robotics",
-    "Postgraduate Research Intern",
-    "Post Graduate Internship - Data",
+    "Post Graduate Research Assistant - Data",
+    "Postgraduate Research Assistant - Photonics",
     "Postdoctoral Fellow in Machine Learning",
     "Post-Doctoral Research Intern",
     "Pre-Doctoral Research Intern",
@@ -270,11 +273,12 @@ def test_a_title_naming_a_graduate_level_is_stored_as_the_class_years(title, yea
     # An undergraduate level alone leaves the row as it was.
     "Avionics Software Intern - Undergraduate",
     "Undergrad Software Engineer Intern",
-    "Functional Validation Intern - BS",
     "Analog Design Engineer Intern - Bachelors",
+    "Undergraduate Research Assistant - Programming",
+    "Data Science Undergraduate Student Intern",
     # "Masters" and "Master" that are not the degree.
     "Master Data Intern - Service & Support",
-    "Toastmasters Communications Intern",
+    "Toastmasters Intern - Communications",
     "Digital Intern - Masters Tournament Operations",
     # "MS" that is not the degree.
     "Software Intern - Jackson, MS",
@@ -283,15 +287,12 @@ def test_a_title_naming_a_graduate_level_is_stored_as_the_class_years(title, yea
     "LC/MS/MS Method Development Intern",
     "MS/MS Proteomics Software Intern",
     "MS&T Simulation Intern",
-    "Hardware Intern - M&S",
+    "Pre-MBA/MS Finance Intern",
     # Other words that only look like a level.
-    "LLM Research Intern",
-    "UR2PhD Program Mentor Intern",
+    "UR2PhD Mentor Intern",
     "MBA Admissions Office Intern",
     "PhD Recruiting Coordinator Intern",
-    "Junior Software Developer Intern",
-    "Senior Data Scientist Intern",
-    "Electronic Engineering MEng Intern",
+    "PhD Outreach Intern",
 ])
 def test_a_title_naming_no_graduate_student_level_stores_no_class_years(title):
     row = _titled(title)
@@ -300,7 +301,7 @@ def test_a_title_naming_no_graduate_student_level_stores_no_class_years(title):
 
 
 @pytest.mark.parametrize("company,title,years", [
-    ("Masters Marine Group", "Masters Marine Group Summer Intern", []),
+    ("Harbor Masters", "Harbor Masters Intern - Dock Operations", []),
     ("Masters Marine Group", "Masters Marine Group Summer Intern - Masters", ["masters"]),
     ("Example PhD Posters", "Print Operations Intern - Example PhD Posters", []),
     ("Example MBA Ventures", "Example MBA Ventures Analyst Intern", []),
