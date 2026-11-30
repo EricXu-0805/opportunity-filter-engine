@@ -69,9 +69,9 @@
     },
     "buffalo": {
       "listing_count": 5,
-      "faculty_contact_count": 839,
+      "faculty_contact_count": 840,
       "unreviewed_count": 0,
-      "total_count": 844
+      "total_count": 845
     },
     "caltech": {
       "listing_count": 13,
@@ -105,9 +105,9 @@
     },
     "cmc": {
       "listing_count": 9,
-      "faculty_contact_count": 158,
+      "faculty_contact_count": 159,
       "unreviewed_count": 0,
-      "total_count": 167
+      "total_count": 168
     },
     "cmu": {
       "listing_count": 44,
@@ -177,9 +177,9 @@
     },
     "emory": {
       "listing_count": 5,
-      "faculty_contact_count": 1442,
+      "faculty_contact_count": 1439,
       "unreviewed_count": 0,
-      "total_count": 1447
+      "total_count": 1444
     },
     "fsu": {
       "listing_count": 3,
@@ -279,9 +279,9 @@
     },
     "middlebury": {
       "listing_count": 6,
-      "faculty_contact_count": 319,
+      "faculty_contact_count": 317,
       "unreviewed_count": 0,
-      "total_count": 325
+      "total_count": 323
     },
     "mit": {
       "listing_count": 6,
@@ -297,9 +297,9 @@
     },
     "ncsu": {
       "listing_count": 5,
-      "faculty_contact_count": 2198,
+      "faculty_contact_count": 2176,
       "unreviewed_count": 0,
-      "total_count": 2203
+      "total_count": 2181
     },
     "nd": {
       "listing_count": 7,
@@ -393,9 +393,9 @@
     },
     "rutgers": {
       "listing_count": 7,
-      "faculty_contact_count": 2039,
+      "faculty_contact_count": 2038,
       "unreviewed_count": 0,
-      "total_count": 2046
+      "total_count": 2045
     },
     "sbu": {
       "listing_count": 6,
@@ -525,9 +525,9 @@
     },
     "uiowa": {
       "listing_count": 3,
-      "faculty_contact_count": 933,
+      "faculty_contact_count": 932,
       "unreviewed_count": 0,
-      "total_count": 936
+      "total_count": 935
     },
     "uiuc": {
       "listing_count": 1,
@@ -692,5 +692,5 @@
       "total_count": 1256
     }
   },
-  "national_count": 5835
+  "national_count": 5716
 }
