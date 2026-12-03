@@ -9,9 +9,9 @@
     },
     "arizona": {
       "listing_count": 4,
-      "faculty_contact_count": 1483,
+      "faculty_contact_count": 1466,
       "unreviewed_count": 0,
-      "total_count": 1487
+      "total_count": 1470
     },
     "asu": {
       "listing_count": 6,
@@ -39,9 +39,9 @@
     },
     "boulder": {
       "listing_count": 9,
-      "faculty_contact_count": 1599,
+      "faculty_contact_count": 1600,
       "unreviewed_count": 0,
-      "total_count": 1608
+      "total_count": 1609
     },
     "bowdoin": {
       "listing_count": 7,
@@ -303,9 +303,9 @@
     },
     "nd": {
       "listing_count": 7,
-      "faculty_contact_count": 1257,
+      "faculty_contact_count": 1258,
       "unreviewed_count": 0,
-      "total_count": 1264
+      "total_count": 1265
     },
     "neu": {
       "listing_count": 7,
@@ -333,9 +333,9 @@
     },
     "oregonstate": {
       "listing_count": 4,
-      "faculty_contact_count": 612,
+      "faculty_contact_count": 613,
       "unreviewed_count": 0,
-      "total_count": 616
+      "total_count": 617
     },
     "osu": {
       "listing_count": 6,
@@ -375,9 +375,9 @@
     },
     "rice": {
       "listing_count": 5,
-      "faculty_contact_count": 999,
+      "faculty_contact_count": 995,
       "unreviewed_count": 0,
-      "total_count": 1004
+      "total_count": 1000
     },
     "rochester": {
       "listing_count": 6,
@@ -429,9 +429,9 @@
     },
     "syracuse": {
       "listing_count": 4,
-      "faculty_contact_count": 831,
+      "faculty_contact_count": 817,
       "unreviewed_count": 0,
-      "total_count": 835
+      "total_count": 821
     },
     "tamu": {
       "listing_count": 7,
@@ -471,9 +471,9 @@
     },
     "ucla": {
       "listing_count": 18,
-      "faculty_contact_count": 2006,
+      "faculty_contact_count": 2003,
       "unreviewed_count": 0,
-      "total_count": 2024
+      "total_count": 2021
     },
     "uconn": {
       "listing_count": 5,
@@ -519,9 +519,9 @@
     },
     "uga": {
       "listing_count": 5,
-      "faculty_contact_count": 2122,
+      "faculty_contact_count": 2118,
       "unreviewed_count": 0,
-      "total_count": 2127
+      "total_count": 2123
     },
     "uiowa": {
       "listing_count": 3,
@@ -609,9 +609,9 @@
     },
     "utexas": {
       "listing_count": 22,
-      "faculty_contact_count": 2219,
+      "faculty_contact_count": 2215,
       "unreviewed_count": 0,
-      "total_count": 2241
+      "total_count": 2237
     },
     "utk": {
       "listing_count": 4,
@@ -692,5 +692,5 @@
       "total_count": 1254
     }
   },
-  "national_count": 5715
+  "national_count": 5688
 }
