@@ -161,7 +161,9 @@ _UNITS = {
     ),
     "EST": (
         "https://www.stonybrook.edu/dtas/faculty/",
-        _profile_group("Core Faculty", _profile_card("Avery Sample, PhD", "Professor and Chair", desc="Energy policy"),
+        # The card's line gives the degree before the topics.
+        _profile_group("Core Faculty", _profile_card("Avery Sample, PhD", "Professor and Chair",
+                                                     desc="PhD, Example University, Policy Studies;\n Energy policy"),
                        _profile_card("Casey Retired, PhD", "Professor Emeritus"))
         + _profile_group("Teaching Faculty", _profile_card("Blake Example", "Assistant Professor of Practice"),
                          _profile_card("Ellis Guest, PhD", "Visiting Assistant Professor")),

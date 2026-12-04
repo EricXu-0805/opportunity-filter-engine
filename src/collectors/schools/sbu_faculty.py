@@ -66,7 +66,9 @@ APPENDED, so URLs are kept exactly as verified). Nine markup families across
   listing, research via a bounded "Research Interests:" text regex.
 
 * College of Business: the directory theme with an "All" tab and one tab
-  per area; the title ladder keeps the professorial ranks.
+  per area; the title ladder keeps the professorial ranks. The card's mailto
+  is not read (it leaves the number out of a numbered address); the address
+  comes from each person's page.
 
 Single source ("sbu_faculty"); department rides each record, ids namespaced
 by department short-code.
@@ -356,8 +358,11 @@ SCHOOL: dict = {
             **_people("EST", "Department of Technology and Society",
                       ["Technological Systems Management"],
                       "https://www.stonybrook.edu/dtas/faculty/",
+                      # The card's line gives the degree and where it is
+                      # from before the topics ("PhD, <university>; ...").
                       selectors={"name_strip": r",\s*PhD$",
-                                 "research": "p.dept-people-profile-card-desc"}),
+                                 "research_re": (r'dept-people-profile-card-desc"[^>]*>\s*'
+                                                 r"(?:Ph\.?D\b[^;<]*;)?(.*?)</p>")}),
             # Two lost a middle initial; the third surname is spelled the
             # other way round on the 2026-11 page.
             "id_names": {"Elizabeth Hewitt": "Elizabeth L. Hewitt",
