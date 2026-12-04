@@ -207,14 +207,23 @@ SCHOOL: dict = {
         _eng("EPP", "Department of Engineering & Public Policy",
              ["Engineering & Public Policy"],
              "https://www.cmu.edu/epp/people/faculty/index.html"),
-        # BME's directory also lists other departments' professors; the card's
-        # address lets the school-wide dedup leave them to their home unit.
+        # BME's directory also lists other departments' professors as courtesy
+        # faculty. The card's address is not read: BME comes before the Mellon
+        # College units, so an archived courtesy row carrying it would be the
+        # one emitted and the home department's live row would go unread.
         {
             **_eng("BME", "Department of Biomedical Engineering",
                    ["Biomedical Engineering"],
                    "https://bme.engineering.cmu.edu/directory/index.html",
                    enrich=_ENG_ENRICH,
-                   selectors={**_ENG_SELECTORS, "email": "dl.biometa a[href^='mailto:']"}),
+                   # A courtesy card titled in Psychology for a person that
+                   # department holds: with the Psychology page as its link
+                   # the row is left to the stored one.
+                   selectors={**_ENG_SELECTORS, "reviewed_profile_links": {
+                       ("https://bme.engineering.cmu.edu/directory/bios/tsay-jonathan.html",
+                        "Jonathan Tsay"):
+                           "https://www.cmu.edu/dietrich/psychology/directory/core-training-faculty/jonathan-tsay.html",
+                   }}),
             # The college directory drops the middle initials and nicknames
             # the department page printed; these rows keep their stored ids.
             "id_names": {
