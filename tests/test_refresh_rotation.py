@@ -8,6 +8,7 @@ import re
 import shutil
 import subprocess
 import sys
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -15,6 +16,7 @@ import yaml
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
 
+import refresh_rotation as rotation  # noqa: E402
 from refresh_rotation import (  # noqa: E402
     ISOLATED_WEEKLY_SHARDS,
     NATIONAL_SHARD,
@@ -484,6 +486,260 @@ class TestAlertCli:
     def test_needs_the_job_status(self, tmp_path):
         out = _cli("--alert", "--event", MANUAL, "--run-id", "300", "--runs", str(tmp_path / "r.json"))
         assert out.returncode != 0
+
+
+# --- Which group a scheduled run reads ---------------------------------------
+#
+# The group used to be the UTC weekday at the moment the run started. GitHub
+# starts scheduled runs late, and later every week: the fire of Tuesday
+# 2026-12-01 started on Wednesday at 02:01Z and read Wednesday's group, no run
+# was created for the 12-02 fire, and Tuesday's fifteen schools went from
+# 2026-11-24 to at least 2026-12-08 without a read. Saturday 2026-10-10 was
+# lost the same way.
+
+
+def _at(text: str) -> datetime:
+    return datetime.fromisoformat(text).replace(tzinfo=UTC)
+
+
+# The ledger on main when that Wednesday run started (commit ca752f4da): each
+# group read on its own weekday the week before.
+_WEEK_OF_1123 = {
+    1: _at("2026-11-30T22:38:22"), 2: _at("2026-11-24T20:18:52"), 3: _at("2026-11-25T20:27:30"),
+    4: _at("2026-11-26T18:16:00"), 5: _at("2026-11-27T19:23:31"), 6: _at("2026-11-28T18:35:59"),
+    7: _at("2026-11-29T15:35:01"),
+}
+
+
+class TestDueWeekday:
+    def test_the_fire_that_started_a_day_late_and_the_ones_after_it(self):
+        reads = dict(_WEEK_OF_1123)
+        # Tuesday's fire, started Wednesday 02:01Z: the day's own group first.
+        assert rotation.due_weekday(_at("2026-12-02T02:01:37"), reads) == 3
+        reads[3] = _at("2026-12-02T05:09:06")
+        # Any later start that Wednesday finds Wednesday read and Tuesday missed.
+        for later in ("2026-12-02T06:07:00", "2026-12-02T14:21:00", "2026-12-02T23:59:59"):
+            assert rotation.due_weekday(_at(later), reads) == 2, later
+        reads[2] = _at("2026-12-02T18:40:00")
+        assert rotation.due_weekday(_at("2026-12-02T23:59:59"), reads) is None
+        assert rotation.due_weekday(_at("2026-12-03T06:57:24"), reads) == 4
+        reads[4] = _at("2026-12-03T09:45:56")
+        assert rotation.due_weekday(_at("2026-12-03T19:00:00"), reads) is None
+
+    def test_with_nothing_missed_it_is_the_weekday_and_a_second_fire_reads_nothing(self):
+        reads = dict(_WEEK_OF_1123)
+        start = _at("2026-12-01T06:07:00")
+        for offset in range(21):
+            first = start + timedelta(days=offset)
+            day = first.isoweekday()
+            assert rotation.due_weekday(first, reads) == day
+            reads[day] = first + timedelta(hours=4)
+            assert rotation.due_weekday(first + timedelta(hours=12, minutes=20), reads) is None
+
+    def test_a_read_early_in_the_day_still_counts_at_its_end(self):
+        # Replaying the measured delays with a second fire a day: Thursday's
+        # group published at 02:17Z and a fire started at 23:37Z, more than
+        # twenty hours on and the same day.
+        reads = {**_WEEK_OF_1123, 4: _at("2026-10-15T02:17:00")}
+        for day in (1, 2, 3, 5, 6, 7):
+            reads[day] = _at("2026-10-14T12:00:00")
+        assert rotation.due_weekday(_at("2026-10-15T23:37:00"), reads) is None
+
+    def test_a_group_caught_up_the_day_before_its_weekday_is_not_read_again_on_it(self):
+        reads = {day: _at("2026-09-09T12:00:00") for day in range(1, 8)}
+        reads[4] = _at("2026-09-09T08:38:00")  # Thursday's group, caught up on Wednesday
+        for thursday in ("2026-09-10T06:03:00", "2026-09-10T18:30:00"):
+            assert rotation.due_weekday(_at(thursday), {**reads, 3: _at("2026-09-09T09:00:00")}) != 4
+        # The week after it is read on its own day again.
+        later = {day: _at("2026-09-16T12:00:00") for day in range(1, 8)}
+        later[4] = reads[4]
+        assert rotation.due_weekday(_at("2026-09-17T06:03:00"), later) == 4
+
+    def test_owed_means_no_read_since_the_day_before_the_weekday_began(self):
+        # Wednesday 2026-12-02: Wednesday's group counts from Tuesday 00:00,
+        # Tuesday's from Monday 00:00, Thursday's from Wednesday 11-25 00:00.
+        fresh = {day: _at("2026-12-02T00:30:00") for day in range(1, 8)}
+        now = _at("2026-12-02T12:00:00")
+        assert rotation.due_weekday(now, fresh) is None
+        for day, since in ((3, "2026-12-01T00:00:00"), (2, "2026-11-30T00:00:00"), (4, "2026-11-25T00:00:00"),
+                           (1, "2026-11-29T00:00:00"), (7, "2026-11-28T00:00:00")):
+            assert rotation.due_weekday(now, {**fresh, day: _at(since)}) is None, day
+            assert rotation.due_weekday(now, {**fresh, day: _at(since) - timedelta(seconds=1)}) == day, day
+
+    def test_todays_group_goes_first_however_long_another_has_waited(self):
+        # A group whose run keeps failing is the oldest at every start; it must
+        # not take the day's own group's turn.
+        reads = {**_WEEK_OF_1123, 2: _at("2026-10-06T16:15:00")}
+        assert rotation.due_weekday(_at("2026-12-02T02:01:37"), reads) == 3
+        assert rotation.due_weekday(_at("2026-12-02T02:01:37"), {**reads, 2: None}) == 3
+
+    def test_of_the_groups_that_missed_their_day_the_one_read_longest_ago_is_next(self):
+        reads = {**_WEEK_OF_1123, 3: _at("2026-12-02T05:09:06")}
+        now = _at("2026-12-02T14:21:00")
+        assert rotation.due_weekday(now, {**reads, 1: _at("2026-11-23T21:29:11")}) == 1
+        assert rotation.due_weekday(now, {**reads, 1: _at("2026-11-26T00:00:00")}) == 2
+        # A group the ledger has never seen read is older than any date.
+        assert rotation.due_weekday(now, {**reads, 1: _at("2026-11-23T21:29:11"), 7: None}) == 7
+        assert rotation.due_weekday(now, {3: reads[3]}) == 1
+
+    def test_a_read_that_did_not_reach_main_leaves_the_group_owed(self):
+        reads = dict(_WEEK_OF_1123)
+        # Tuesday's run failed: the second fire of the day asks again.
+        assert rotation.due_weekday(_at("2026-12-01T10:00:00"), reads) == 2
+        assert rotation.due_weekday(_at("2026-12-01T22:30:00"), reads) == 2
+        # Wednesday reads its own group, and then Tuesday's.
+        assert rotation.due_weekday(_at("2026-12-02T10:00:00"), reads) == 3
+        reads[3] = _at("2026-12-02T14:00:00")
+        assert rotation.due_weekday(_at("2026-12-02T22:30:00"), reads) == 2
+
+    def test_it_names_a_weekday_of_the_rotation_or_nothing(self):
+        start = _at("2026-12-01T00:00:00")
+        for hours in range(0, 24 * 15, 5):
+            due = rotation.due_weekday(start + timedelta(hours=hours), _WEEK_OF_1123)
+            assert due is None or due in WEEKLY_ROTATION
+        assert not ISOLATED_WEEKLY_SHARDS
+
+
+def _ledger(shards=None, sources=None):
+    return {
+        "schema_version": 1,
+        "shards": {school: {"last_publish_at": stamp} for school, stamp in (shards or {}).items()},
+        "sources": {name: {"school": school, "last_attempt_at": stamp}
+                    for name, (school, stamp) in (sources or {}).items()},
+    }
+
+
+class TestLastReads:
+    _OLD, _NEW = "2026-11-23T21:29:11.000001+00:00", "2026-11-30T22:38:22.960477+00:00"
+
+    def test_a_school_group_was_read_when_half_its_shards_were_last_published(self):
+        monday = WEEKLY_ROTATION[1]
+        reads = rotation.last_reads(_ledger({school: self._NEW for school in monday}))
+        assert reads[1] == datetime.fromisoformat(self._NEW)
+        assert reads[2] is None
+
+    def test_a_withheld_school_does_not_make_its_group_look_unread(self):
+        # 2026-11-30: uiuc withheld, the other twenty Monday schools published.
+        # The oldest stamp would put Monday's group behind Tuesday's, unread
+        # since 2026-11-24, at every spare fire for as long as uiuc is withheld.
+        stamps = {school: self._NEW for school in WEEKLY_ROTATION[1]} | {"uiuc": self._OLD}
+        assert rotation.last_reads(_ledger(stamps))[1] == datetime.fromisoformat(self._NEW)
+
+    def test_one_school_dispatched_by_hand_does_not_make_its_group_look_read(self):
+        # The newest stamp would: a dispatch of schools=uiuc on a Monday morning
+        # would cost the other twenty that week's read.
+        stamps = {school: self._OLD for school in WEEKLY_ROTATION[1]} | {"uiuc": self._NEW}
+        assert rotation.last_reads(_ledger(stamps))[1] == datetime.fromisoformat(self._OLD)
+        partial = {school: self._OLD for school in WEEKLY_ROTATION[1]}
+        partial.update({school: self._NEW for school in WEEKLY_ROTATION[1][:10]})
+        assert rotation.last_reads(_ledger(partial))[1] == datetime.fromisoformat(self._OLD)
+        partial[WEEKLY_ROTATION[1][10]] = self._NEW  # eleven of twenty-one
+        assert rotation.last_reads(_ledger(partial))[1] == datetime.fromisoformat(self._NEW)
+
+    def test_a_school_the_ledger_has_no_stamp_for_counts_as_never_published(self):
+        tuesday = WEEKLY_ROTATION[2]
+        stamps = {school: self._NEW for school in tuesday[:7]}  # seven of fifteen
+        assert rotation.last_reads(_ledger(stamps))[2] is None
+        stamps[tuesday[7]] = "not a date"
+        assert rotation.last_reads(_ledger(stamps))[2] is None
+        stamps[tuesday[7]] = self._OLD
+        assert rotation.last_reads(_ledger(stamps))[2] == datetime.fromisoformat(self._OLD)
+
+    def test_the_national_group_is_read_when_its_sources_are_attempted_not_when_its_shard_publishes(self):
+        # Every scheduled day reads the internship list and writes
+        # national.json, so the shard's own stamp is fresh daily.
+        sunday, daily = "2026-11-29T15:35:01.946046+00:00", "2026-12-03T09:42:27.696117+00:00"
+        sources = {name: ("national", sunday) for name in ("nsf_reu", "uiuc_sro", "example_external_research")}
+        sources["simplify_internships"] = ("national", daily)
+        ledger = _ledger({"national": "2026-12-03T09:45:56.139685+00:00"}, sources)
+        assert rotation.last_reads(ledger)[7] == datetime.fromisoformat(sunday)
+        # A source of another shard is not counted, nor a row left by a source since removed.
+        ledger["sources"]["uiuc_faculty"] = {"school": "uiuc", "last_attempt_at": daily}
+        ledger["sources"]["retired_external_research"] = {"school": "national",
+                                                          "last_attempt_at": "2026-07-31T06:59:41+00:00"}
+        assert rotation.last_reads(ledger)[7] == datetime.fromisoformat(sunday)
+
+    def test_the_sources_a_school_day_reads_stay_a_minority_of_the_national_runs(self):
+        """What keeps the daily internship read from passing for the national
+        run: the national group's read is the attempt at least half of the
+        national rows share."""
+        from src.collectors.refresh_contract import expected_sources, shard_of_source
+
+        national = set(expected_sources(None, national=True, deep=True))
+        assert {shard_of_source(name) for name in national} == {NATIONAL_SHARD}
+        for day in range(1, 7):
+            daily = set(daily_national_sources(scheduled_shard(day)))
+            assert daily <= national and 2 * len(daily) < len(national), day
+
+    @pytest.mark.parametrize("ledger", [None, [], {}, {"shards": [], "sources": "x"},
+                                        {"shards": {"uiuc": "x"}, "sources": {"nsf_reu": None}}])
+    def test_a_ledger_that_cannot_be_read_has_seen_nothing(self, ledger):
+        assert rotation.last_reads(ledger) == dict.fromkeys(range(1, 8))
+
+    def test_the_committed_ledger_answers_for_every_group(self):
+        ledger = json.loads((_REPO / "data/processed/source_health.json").read_text())
+        reads = rotation.last_reads(ledger)
+        assert set(reads) == set(WEEKLY_ROTATION) and all(reads.values())
+        for day in range(1, 7):
+            assert reads[day].isoformat() in {
+                ledger["shards"][school]["last_publish_at"] for school in WEEKLY_ROTATION[day]}
+        # The national shard is written again by every later school day.
+        assert reads[7] <= datetime.fromisoformat(ledger["shards"][NATIONAL_SHARD]["last_publish_at"])
+
+
+class TestDueCli:
+    def _ledger_file(self, tmp_path, reads=_WEEK_OF_1123):
+        shards = {school: reads[day].isoformat() for day in range(1, 7) for school in WEEKLY_ROTATION[day]}
+        sources = {"nsf_reu": ("national", reads[7].isoformat())}
+        path = tmp_path / "source_health.json"
+        path.write_text(json.dumps(_ledger(shards, sources)))
+        return path
+
+    def test_prints_the_weekday_to_read_or_none(self, tmp_path):
+        ledger = self._ledger_file(tmp_path)
+        out = _cli("--due", "--ledger", str(ledger), "--now", "2026-12-02T02:01:37Z")
+        assert (out.returncode, out.stdout) == (0, "3\n"), out.stderr
+        ledger = self._ledger_file(tmp_path, {**_WEEK_OF_1123, 3: _at("2026-12-02T05:09:06")})
+        out = _cli("--due", "--ledger", str(ledger), "--now", "2026-12-02T14:21:00Z")
+        assert (out.returncode, out.stdout) == (0, "2\n"), out.stderr
+        # The log says why a group is read on a day that is not its own.
+        assert "2026-11-24" in out.stderr and "ucb" in out.stderr
+        ledger = self._ledger_file(tmp_path, {**_WEEK_OF_1123, 3: _at("2026-12-02T05:09:06"),
+                                              2: _at("2026-12-02T18:40:00")})
+        out = _cli("--due", "--ledger", str(ledger), "--now", "2026-12-02T23:00:00Z")
+        assert (out.returncode, out.stdout) == (0, "none\n"), out.stderr
+
+    def test_without_now_it_asks_the_clock(self, tmp_path):
+        fresh = datetime.now(UTC) - timedelta(minutes=5)
+        ledger = self._ledger_file(tmp_path, dict.fromkeys(range(1, 8), fresh))
+        out = _cli("--due", "--ledger", str(ledger))
+        assert (out.returncode, out.stdout) == (0, "none\n"), out.stderr
+
+    @pytest.mark.parametrize("contents", ["", "{not json", '{"message": "Not Found"}', None])
+    def test_a_ledger_it_cannot_read_leaves_the_days_own_group(self, tmp_path, contents):
+        ledger = tmp_path / "source_health.json"
+        if contents is not None:
+            ledger.write_text(contents)
+        out = _cli("--due", "--ledger", str(ledger), "--now", "2026-12-02T02:01:37Z")
+        assert (out.returncode, out.stdout) == (0, "3\n"), out.stderr
+        assert out.stderr.startswith("::warning::")
+
+    def test_needs_the_ledger_and_a_time_it_can_read(self, tmp_path):
+        assert _cli("--due").returncode != 0
+        out = _cli("--due", "--ledger", str(self._ledger_file(tmp_path)), "--now", "yesterday")
+        assert (out.returncode != 0, out.stdout) == (True, "")
+
+    def test_runs_from_a_lone_copy_of_this_file(self, tmp_path):
+        # Asked in the overlap guard's step, before the checkout, like --overlap.
+        lone = tmp_path / "a" / "refresh_rotation.py"
+        lone.parent.mkdir()
+        shutil.copy(_SCRIPT, lone)
+        out = subprocess.run(
+            [sys.executable, "-I", str(lone), "--due", "--ledger", str(self._ledger_file(tmp_path)),
+             "--now", "2026-12-02T02:01:37Z"],
+            capture_output=True, text=True, cwd=tmp_path,
+        )
+        assert (out.returncode, out.stdout) == (0, "3\n"), out.stderr
 
 
 # #1174 as gh lists it: the Friday run's 15 school files and the five files

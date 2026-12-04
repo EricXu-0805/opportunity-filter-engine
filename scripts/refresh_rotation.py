@@ -3,12 +3,13 @@
 
 The workflow delegates all shard selection to this module so collector
 registration and the weekly schedule cannot silently drift apart. It also
-decides whether a refresh run may start beside another one, and whether a run
-that one of those decisions stopped mails the operator.
+decides which weekday's group a scheduled run reads, whether a refresh run may
+start beside another one, and whether a run that one of those decisions
+stopped mails the operator.
 
-The workflow runs ``--overlap`` before it checks the repository out, from a
-copy of this file alone, and ``--alert`` from the same copy, so nothing here
-imports from the repository at load time.
+The workflow runs ``--due`` and ``--overlap`` before it checks the repository
+out, from a copy of this file alone, and ``--alert`` from the same copy, so
+nothing here imports from the repository at load time.
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ import json
 import re
 import sys
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -138,6 +140,89 @@ def scheduled_shard(utc_weekday: int, *, isolated: bool = False) -> str:
                 "no isolated refresh batch is registered for that UTC weekday"
             ) from exc
         raise ValueError("UTC weekday must be an integer from 1 through 7") from exc
+
+
+def _stamp(value) -> datetime | None:
+    """A ledger timestamp in UTC; None when it is not one."""
+    if not isinstance(value, str):
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return parsed.replace(tzinfo=UTC) if parsed.tzinfo is None else parsed.astimezone(UTC)
+
+
+def _rows(section) -> dict:
+    return section if isinstance(section, dict) else {}
+
+
+def last_reads(ledger) -> dict[int, datetime | None]:
+    """When each weekday's group was last read by a run whose data reached main.
+
+    ``ledger`` is data/processed/source_health.json as committed. A school
+    group's read is the moment at or after which at least half of its schools'
+    shards were last published. Not the oldest stamp: uiuc was withheld on
+    three Mondays of seven (2026-10-19, 11-09, 11-30), and each time Monday's
+    group would have been the one read longest ago for as long as that
+    lasted. Not the newest: one school dispatched by hand would pass for its
+    group. A run cut at its time budget publishes every school of its group,
+    the ones it did not reach with the rows they had, so it is the group's
+    read.
+
+    National.json is written on every scheduled day, for the internship list,
+    so its publish stamp is new daily. Only the national group's own run
+    attempts the other national sources: its read is the attempt at least
+    half of the ledger's national source rows share, whatever came of each
+    (on 2026-12-03 eleven of those sixteen had not succeeded since August).
+    """
+    shards = _rows(ledger.get("shards")) if isinstance(ledger, dict) else {}
+    sources = _rows(ledger.get("sources")) if isinstance(ledger, dict) else {}
+    reads: dict[int, datetime | None] = {}
+    for day, group in WEEKLY_ROTATION.items():
+        if group == (NATIONAL_SHARD,):
+            stamps = [_stamp(row.get("last_attempt_at")) for row in sources.values()
+                      if isinstance(row, dict) and row.get("school") == NATIONAL_SHARD]
+        else:
+            stamps = [_stamp(_rows(shards.get(school)).get("last_publish_at")) for school in group]
+        known = sorted((stamp for stamp in stamps if stamp is not None), reverse=True)
+        half = (len(stamps) + 1) // 2
+        reads[day] = known[half - 1] if half and len(known) >= half else None
+    return reads
+
+
+def due_weekday(now: datetime, last_read: dict[int, datetime | None]) -> int | None:
+    """The weekday whose group a scheduled run starting at ``now`` reads, or None.
+
+    The group used to be the UTC weekday of the start. GitHub starts scheduled
+    runs hours late and drops some: the fire of Tuesday 2026-12-01 started on
+    Wednesday at 02:01Z and read Wednesday's group, the next fire never ran,
+    and Tuesday's fifteen schools were left two weeks between reads.
+
+    ``last_read`` is last_reads(). A group is owed when it has not been read
+    since 00:00 UTC of the day before its weekday last began. The run reads
+    today's group if that is owed, so a group whose runs keep failing never
+    takes another group's day; else the owed group read longest ago, whose
+    weekday passed without a run that reached main; else nothing.
+
+    Whole days, not hours before ``now``: a group published at 02:00 has been
+    read when a late fire starts at 23:30 the same day, and one caught up on
+    the eve of its weekday has had that week's read.
+    """
+    now = now.astimezone(UTC)
+    today = now.isoweekday()
+    midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    owed = []
+    for day in WEEKLY_ROTATION:
+        read = last_read.get(day)
+        if read is None or read < midnight - timedelta(days=(today - day) % 7 + 1):
+            owed.append(day)
+    if today in owed:
+        return today
+    never = [day for day in owed if last_read.get(day) is None]
+    if never or not owed:
+        return never[0] if never else None
+    return min(owed, key=lambda day: (last_read[day], day))
 
 
 def normalize_requested_shard(raw: str, *, allow_full: bool = False) -> str:
@@ -500,7 +585,7 @@ def superseded_refresh_prs(prs: list, run_id: int, published: set[str],
 
 def _annotate(level: str, message: str) -> None:
     """Print message to stderr, as a workflow annotation when it is one."""
-    if level in ("warning", "error"):
+    if level in ("notice", "warning", "error"):
         message = message.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
         message = f"::{level}::{message}"
     print(message, file=sys.stderr)
@@ -531,11 +616,47 @@ def _alert_cli(event_name: str, run_id: int, job_status: str, guard_outcome: str
     return 0
 
 
+def _due_cli(ledger_path: str, now: datetime) -> int:
+    try:
+        ledger = json.loads(Path(ledger_path).read_text())
+    except (OSError, ValueError):
+        ledger = None
+    if not isinstance(ledger, dict) or not isinstance(ledger.get("shards"), dict):
+        _annotate("warning", "Could not read the ledger of what has been published, so this "
+                             "scheduled run cannot tell what was read: it reads today's group.")
+        ledger = None
+    reads = last_reads(ledger)
+    day = due_weekday(now, reads)
+
+    def read_at(weekday: int) -> str:
+        return f"{reads[weekday]:%Y-%m-%dT%H:%MZ}" if reads[weekday] else "never"
+
+    today = now.astimezone(UTC).isoweekday()
+    if day is None:
+        _annotate("notice", f"Nothing is due: today's group was last read {read_at(today)} and no "
+                            "group has missed its weekday. This run reads no roster and opens no "
+                            "pull request.")
+    elif day == today:
+        _annotate("info", f"Reading today's group, weekday {day} ({','.join(WEEKLY_ROTATION[day])}): "
+                          f"last read {read_at(day)}.")
+    else:
+        _annotate("notice", f"Today's group was last read {read_at(today)}. Reading weekday {day} "
+                            f"({','.join(WEEKLY_ROTATION[day])}) in its place: last read "
+                            f"{read_at(day)}, and its weekday passed without a run that reached main.")
+    print(day if day is not None else "none")
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--day", type=int, help="UTC weekday (1=Monday, 7=Sunday)")
     group.add_argument("--schools", help="Untrusted manual shard input")
+    group.add_argument(
+        "--due",
+        action="store_true",
+        help="Print the UTC weekday whose group a scheduled run starting now reads, or none (needs --ledger)",
+    )
     group.add_argument(
         "--overlap",
         action="store_true",
@@ -559,6 +680,12 @@ def main() -> int:
              "national is authorized too; with --superseded-prs, national counts as published "
              "for those sources only",
     )
+    parser.add_argument(
+        "--ledger",
+        help="File holding data/processed/source_health.json as main has it; empty or unreadable "
+             "means nothing is known to have been read",
+    )
+    parser.add_argument("--now", help="With --due, the start time to answer for instead of the clock (ISO 8601)")
     parser.add_argument("--event", help="This run's github.event_name")
     parser.add_argument("--run-id", type=int, help="This run's github.run_id")
     parser.add_argument(
@@ -604,6 +731,11 @@ def main() -> int:
     )
     args = parser.parse_args()
 
+    if args.due:
+        now = datetime.now(UTC) if args.now is None else _stamp(args.now)
+        if args.ledger is None or now is None:
+            parser.error("--due needs --ledger, and --now must be an ISO 8601 time")
+        return _due_cli(args.ledger, now)
     if args.overlap:
         if not args.event or args.run_id is None or args.runs is None:
             parser.error("--overlap needs --event, --run-id and --runs")
