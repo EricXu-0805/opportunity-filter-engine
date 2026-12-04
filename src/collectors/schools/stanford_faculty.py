@@ -102,9 +102,12 @@ SCHOOL: dict = {
             paginate=_SU_MORE),
         _su("AA", "Department of Aeronautics & Astronautics",
             ["Aeronautics & Astronautics", "Aerospace Engineering"], "https://aa.stanford.edu/people/faculty"),
-        _su("MSE", "Department of Materials Science & Engineering",
-            ["Materials Science & Engineering"], "https://mse.stanford.edu/people/faculty",
-            paginate=_SU_MORE, id_names={"Shan X. Wang": "Shan\u00a0X. Wang"}),
+        {**_su("MSE", "Department of Materials Science & Engineering",
+               ["Materials Science & Engineering"], "https://mse.stanford.edu/people/faculty"),
+         # Its "Load More People" page lists only By Courtesy people, whose
+         # appointments are in other departments; it is not read, so absence
+         # proves nothing.
+         "roster_is_partial": True},
         _su("CHEME", "Department of Chemical Engineering",
             ["Chemical Engineering"], "https://cheme.stanford.edu/people/faculty"),
         _su("CEE", "Department of Civil & Environmental Engineering",

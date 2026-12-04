@@ -86,11 +86,43 @@ def test_engineering_cards_are_read_with_the_rank_the_card_states(monkeypatch, s
     assert [name for name, _title, _url in read[3:]] in ([], ["Gray Courtesy"])
 
 
-@pytest.mark.parametrize("short", ["BIOE", "MSE"])
+@pytest.mark.parametrize("short", ["BIOE"])
 def test_load_more_page_of_an_engineering_roster_is_read(monkeypatch, short):
     dept, asked, rows = _read(monkeypatch, short, {"": _SU_PAGE, "?page=1": _SU_PAGE_2})
     assert f"{dept['scrape']['url']}?page=1" in asked
     assert [r["pi_name"] for r in rows][-1] == "Gray Courtesy"
+
+
+def test_materials_science_leaves_its_by_courtesy_page_unread_and_retires_nobody(monkeypatch):
+    """Its second page lists only people other departments hold. A stored row
+    of someone on that page is not retired for being on a page the unit skips."""
+    from datetime import date
+
+    from src.normalizers.deactivate_stale_faculty import deactivate_stale_faculty, finalize_unit_ledger
+
+    dept = next(d for d in SCHOOL["departments"] if d["short"] == "MSE")
+    pages = {"": _SU_PAGE, "?page=1": _SU_PAGE_2}
+    asked = []
+
+    def fetch(url, **_kwargs):
+        asked.append(url)
+        page = pages.get(url.removeprefix(dept["scrape"]["url"]))
+        return BeautifulSoup(page, "html.parser") if page is not None else None
+
+    monkeypatch.setattr(ucb_common, "fetch_soup", fetch)
+    ledger: dict = {}
+    read = faculty_graph.fetch_and_normalize({**SCHOOL, "departments": [dept]}, deep=True, unit_ledger=ledger)
+    assert asked == [dept["scrape"]["url"]]
+    assert [r["pi_name"] for r in read] == ["Avery Sample", "Blake Example", "Devon Adjunct"]
+    courtesy = {"id": "faculty-stanford-mse-00000001", "pi_name": "Gray Courtesy", "source": SCHOOL["source"],
+                "source_type": "faculty_research", "school": "stanford",
+                "url": "https://mse.stanford.edu/people/gray-courtesy",
+                "metadata": {"is_active": True, "last_seen_at": "2026-08-28T00:00:00"}}
+    stored = [*read, courtesy]
+    finalize_unit_ledger(ledger, stored, SCHOOL["source"])
+    result = deactivate_stale_faculty(stored, {SCHOOL["source"]: ledger}, today=date(2026, 12, 3))
+    assert result["newly_deactivated"] == 0 and courtesy["metadata"]["is_active"] is True
+    assert ledger["mse"]["failure_reason"] == "known_partial_roster"
 
 
 @pytest.mark.parametrize("short", ["ESYS", "ESOS", "EPS", "GEOPHYSICS", "OCEANS"])
