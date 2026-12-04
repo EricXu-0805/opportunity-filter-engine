@@ -146,7 +146,9 @@ _UNITS = {
             ("Finance", "College of Business Faculty", [_card("Avery Sample", "Professor", tag="Finance")]),
             ("Research Professors", [_card("Finley Outside", email=False, link=False)]),
         ),
-        [_row("Avery Sample", "Professor"), _row("Blake Example", "Assistant Professor of Practice")],
+        # The card's address is not read here (see the Business test below).
+        [_row("Avery Sample", "Professor", email=False),
+         _row("Blake Example", "Assistant Professor of Practice", email=False)],
     ),
     "BME": (
         "https://www.stonybrook.edu/bme/faculty/",
@@ -240,3 +242,61 @@ def test_a_wgss_card_for_another_departments_professor_is_left_to_that_row(monke
     with faculty_graph.run_start_ids(frozenset({stored})):
         rows = faculty_graph.fetch_and_normalize({**SCHOOL, "departments": [home, wgss]}, deep=True)
     assert [r["id"] for r in rows] == [stored]
+
+
+def test_a_business_address_is_the_profile_pages_not_the_directory_cards(monkeypatch):
+    # The directory card of a person with a numbered address leaves the number out; the person's
+    # own page prints the address, above the college's box in the footer.
+    monkeypatch.setattr(faculty_graph, "_PROFILE_ENRICH", False)
+    address, page, _expected = _UNITS["BUS"]
+    # The college's cards link its own profile pages; the pass reads no other.
+    own_pages = "https://www.stonybrook.edu/business/faculty-research/faculty-directory/"
+    page = page.replace(_PEOPLE, own_pages)
+
+    def profile(name, own):
+        own = f'<p><a href="mailto:{own}">{own}</a></p>' if own else ""
+        return (f'<html><head><title>{name} | College of Business</title></head><body><h1>{name}</h1>'
+                f'<section class="dept-content-snippet">{own}</section><footer class="dept-footer">'
+                '<p><a href="mailto:collegeofbusiness@example.edu">collegeofbusiness@example.edu</a></p></footer>'
+                '</body></html>')
+
+    pages = {address: page,
+             f"{own_pages}avery-sample.html": profile("Avery Sample", "avery.sample.4@example.edu"),
+             f"{own_pages}blake-example.html": profile("Blake Example", None)}
+    monkeypatch.setattr(ucb_common, "fetch_soup",
+                        lambda url, **_kwargs: BeautifulSoup(pages[url], "html.parser") if url in pages else None)
+    dept = next(d for d in SCHOOL["departments"] if d["short"] == "BUS")
+    assert [(s["name"], s["email"]) for s in faculty_graph._scrape_directory(dept)] == [
+        ("Avery Sample", "avery.sample.4@example.edu"), ("Blake Example", None)]
+
+
+def test_business_cards_reviewed_as_another_departments_professors_are_left_to_those_rows(monkeypatch):
+    # The reviewed cards are in the config; here each is put on the "All" tab as it is there.
+    monkeypatch.setattr(faculty_graph, "_PROFILE_ENRICH", False)
+    bus = next(d for d in SCHOOL["departments"] if d["short"] == "BUS")
+    reviewed = bus["scrape"]["selectors"]["reviewed_profile_links"]
+    assert len(reviewed) == 4
+    assert sorted(faculty_graph._id_tail(short, name) for (_card_link, name), short in zip(
+        reviewed, ("ECON", "ECON", "POL", "POL"), strict=True)) == [
+            "econ-87dc6fd3", "econ-db7639ce", "pol-35bc08d6", "pol-d7f7e820"]
+    for ((card_link, name), home_page), short in zip(reviewed.items(), ("ECON", "ECON", "POL", "POL"), strict=True):
+        assert card_link.startswith("https://www.stonybrook.edu/business/faculty-research/faculty-directory/")
+        card = _card(name, "Professor", email=False).replace(
+            f"{_PEOPLE}{name.lower().replace(' ', '-')}.html", card_link)
+        page = _directory(("All", "College of Business Faculty", [card]))
+        asked = []
+
+        def fetch(url, page=page, asked=asked, **_kwargs):
+            asked.append(url)
+            return BeautifulSoup(page, "html.parser") if url == bus["directory_url"] else None
+
+        monkeypatch.setattr(ucb_common, "fetch_soup", fetch)
+        home = {"short": short, "name": "Department of Example Studies", "majors": ["Example Studies"],
+                "directory_url": "https://home.example.edu/people/",
+                "faculty": [faculty_graph.faculty(name, title="Professor", url=home_page)]}
+        stored = f"faculty-sbu-{faculty_graph._id_tail(short, name)}"
+        with faculty_graph.run_start_ids(frozenset({stored})):
+            rows = faculty_graph.fetch_and_normalize({**SCHOOL, "departments": [home, bus]}, deep=True)
+        assert [r["id"] for r in rows] == [stored]
+        # The address pass reads the college's own profile pages only, not the other department's.
+        assert asked == [bus["directory_url"]]

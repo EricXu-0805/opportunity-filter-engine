@@ -563,12 +563,38 @@ SCHOOL: dict = {
             "scrape": {
                 "url": _BUS_URL,
                 # The "All" tab lists everyone once; the area tabs repeat them.
-                "selectors": _DEPTDIR_SELECTORS,
+                # The card's mailto is not read: for two people with a
+                # numbered address it leaves the number out, and their own
+                # page prints the numbered one. Each address is read from
+                # the person's page, on every run.
+                "selectors": {
+                    **{k: v for k, v in _DEPTDIR_SELECTORS.items() if k != "email"},
+                    # Four professors Economics and Political Science hold,
+                    # listed here too: each card's mailto was the address the
+                    # other department's row stores (2026-11-27 page). With
+                    # that row's page as its link the card is left to it.
+                    "reviewed_profile_links": {
+                    ("https://www.stonybrook.edu/business/faculty-research/faculty-directory/sandro-brusco.html",
+                     "Sandro Brusco"):
+                        "https://www.stonybrook.edu/commcms/economics/people/_bios/BRUSCO.php",
+                    ("https://www.stonybrook.edu/business/faculty-research/faculty-directory/yair-tauman.html",
+                     "Yair Tauman"):
+                        "https://www.stonybrook.edu/commcms/economics/people/_bios/TAUMAN.php",
+                    ("https://www.stonybrook.edu/business/faculty-research/faculty-directory/andrew-delton.html",
+                     "Andrew Delton"):
+                        "https://www.stonybrook.edu/commcms/polisci/people/_faculty/Delton_Andrew.php",
+                    ("https://www.stonybrook.edu/business/faculty-research/faculty-directory/danling-jiang.html",
+                     "Danling Jiang"):
+                        "https://www.stonybrook.edu/commcms/business/about/_faculty/profile/DanJiang",
+                    },
+                },
                 "section_filter": {"tabs": True, "include": r"^all$"},
                 "ladder_filter": {
                     "require": r"\bprofessor\b",
                     "drop": r"adjunct|emerit|visiting|lecturer|student",
                 },
+                "profile_enrich": {**_MAILTO_ENRICH, "always": True,
+                                   "profile_url_re": r"^https://www\.stonybrook\.edu/business/"},
             },
         },
     ],
