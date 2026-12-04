@@ -134,3 +134,11 @@ def test_doerr_cards_are_read_and_an_emeritus_card_is_dropped(monkeypatch, short
         ("Avery Sample", "Professor of Earth System Science", f"{site}/people/avery-sample"),
         ("Blake Example", "Assistant Professor of Earth System Science", f"{site}/people/blake-example"),
     ]
+
+
+def test_an_environmental_social_sciences_card_keeps_the_id_its_person_was_first_stored_under():
+    dept = next(d for d in SCHOOL["departments"] if d["short"] == "ESOS")
+    ids = {faculty_graph._normalize(SCHOOL, dept, {"name": page_name, "url": "https://x.example.edu/p"})["id"]
+           for page_name in dept.get("id_names") or {}}
+    # Stored on 2026-06-29. The page dropped a middle name and a second row was minted on 2026-08-28.
+    assert ids == {"faculty-stanford-esos-fb3969d1"}

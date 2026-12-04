@@ -406,6 +406,9 @@ SCHOOL: dict = {
          'name': 'Department of Environmental Social Sciences',
          'majors': ['Environmental Social Sciences', 'Earth Systems'],
          'directory_url': 'https://esos.stanford.edu/people',
+         # The page dropped a middle name on 2026-08-28 and a second row was
+         # minted; the card goes back to the id the person was first stored under.
+         'id_names': {'Hunt Allcott': 'Hunt Volney Allcott'},
          'scrape': {'url': 'https://esos.stanford.edu/people',
                     'selectors': _SDSS_PERSON,
                     'name_flip': True}},
