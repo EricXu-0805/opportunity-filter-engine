@@ -95,7 +95,8 @@ def _psd(short: str, name: str, majors: list[str], url: str, *,
 # the Economics view (Psychology keeps them on a separate URL); one drop rule
 # covers both.
 def _views(short: str, name: str, majors: list[str], url: str, *,
-           max_pages: int, ladder_filter: dict | None = None) -> dict:
+           max_pages: int, ladder_filter: dict | None = None,
+           link_filter: str | None = None) -> dict:
     return {"short": short, "name": name, "majors": majors, "directory_url": url,
             "scrape": {"url": url,
                        "selectors": {"card": "div.views-row",
@@ -105,7 +106,19 @@ def _views(short: str, name: str, majors: list[str], url: str, *,
                                      "email": "div.bio-email a",
                                      "research": "div.bio-interest"},
                        "paginate": {"param": "page", "start": 1, "max": max_pages},
-                       "ladder_filter": ladder_filter or {"drop": r"emerit"}}}
+                       "ladder_filter": ladder_filter or {"drop": r"emerit"},
+                       **({"link_filter": link_filter} if link_filter else {})}}
+
+
+# The rebuilt rosters (Harris, RLL, Music, TAPS) print no address on the card
+# and link their own site, so the school-wide de-dup has nothing to join a
+# card to the row another unit already holds for that person: the unit would
+# list them a second time under a new id. Those cards are left to the stored
+# row, by profile slug. Each was reviewed on 2026-12-03: the same full name
+# (one with a middle initial added) and an appointment line naming the holding
+# unit's department, or the stored row's address on the profile page.
+def _held_elsewhere(*slugs: str) -> str:
+    return rf"^(?!.*/directory/(?:{'|'.join(slugs)})$)"
 
 
 # Humanities/arts teaching-track ranks that a ladder cold-email directory should
@@ -304,7 +317,9 @@ SCHOOL: dict = {
         _views("RLL", "Department of Romance Languages and Literatures",
                ["Romance Languages and Literatures"],
                "https://rll.uchicago.edu/people/faculty-instructors", max_pages=7,
-               ladder_filter={"require": r"\bprofessor\b", "drop": _HUM_DROP}) | {
+               ladder_filter={"require": r"\bprofessor\b", "drop": _HUM_DROP},
+               # held by English, TAPS and Anthropology
+               link_filter=_held_elsewhere("noemie-ndiaye", "khalid-lyamlahy", "francois-richard")) | {
             "profile_id_names": {
                 "rll.uchicago.edu/directory/noel-blanco-mourelle": ("Noel Blanco-Mourelle", "Noel Blanco Mourelle"),
             },
@@ -325,7 +340,9 @@ SCHOOL: dict = {
                "https://music.uchicago.edu/people/faculty-lecturers", max_pages=5,
                # emeriti are mixed into this listing (unlike the other Family-B
                # pages), so the _HUM_DROP emerit token is load-bearing here.
-               ladder_filter={"require": r"\bprofessor\b", "drop": _HUM_DROP}) | {
+               ladder_filter={"require": r"\bprofessor\b", "drop": _HUM_DROP},
+               # held by TAPS
+               link_filter=_held_elsewhere("martha-feldman", "philip-v-bohlman", "seth-brodsky")) | {
             "profile_id_names": {
                 "music.uchicago.edu/directory/anna-c-schultz": ("Anna C. Schultz", "Anna Schultz"),
             },
@@ -337,7 +354,11 @@ SCHOOL: dict = {
                # linked cold-email targets rather than pay the fragile per-profile
                # backfill (its enrich pass rate-limited the shared uchicago.edu
                # host and corrupted sibling listings in the batch run).
-               ladder_filter={"require": r"\bprofessor\b", "drop": _HUM_DROP}) | {
+               ladder_filter={"require": r"\bprofessor\b", "drop": _HUM_DROP},
+               # held by RLL, English, EALC, Comparative Literature and Classics
+               link_filter=_held_elsewhere(
+                   "agnes-lugo-ortiz", "ellen-mackay-0", "john-h-muse", "judith-zeitlin",
+                   "leah-feldman", "noemie-ndiaye", "patrice-rankine", "tina-post")) | {
             "profile_id_names": {
                 "taps.uchicago.edu/directory/carlos-gustavo-halaburda": ("Carlos Gustavo Halaburda", "Carlos Halaburda"),
                 "taps.uchicago.edu/directory/matthew-jackson": ("Matthew Jackson", "Matthew Jesse Jackson"),
@@ -417,6 +438,8 @@ SCHOOL: dict = {
                 # require "professor" to drop the Research Associates within it.
                 "field_filter": {"selector": "div.views-field-field-profile-type", "include": r"Faculty"},
                 "ladder_filter": {"require": r"professor", "drop": r"emerit|visiting|lecturer"},
+                # held by Political Science
+                "link_filter": _held_elsewhere("james-robinson"),
                 # One A-Z list of everyone. It was 25 a page (?page=11 the last on
                 # 2026-10-09); on 2026-11-27 all 283 rows are on the first page,
                 # with no address, and ?page=N repeats it. The walk stays for the

@@ -4,7 +4,9 @@ import pytest
 from bs4 import BeautifulSoup
 
 from src.collectors import faculty_graph, ucb_common
+from src.collectors.schools import uchicago_faculty
 from src.collectors.schools.uchicago_faculty import SCHOOL
+from src.normalizers.deactivate_stale_faculty import finalize_unit_ledger
 
 
 def _fetcher(pages):
@@ -56,6 +58,26 @@ def test_humanities_views_cards_are_read_across_pages_and_the_ladder_still_appli
         ("Finley Second", "Example Family Professor in the Department of Examples; and the College",
          f"{host}/directory/finley-second"),
     ]
+
+
+def test_a_card_whose_person_another_unit_holds_is_left_out_by_its_exact_profile_slug(monkeypatch):
+    """The cards print no address, so nothing else could join such a card to the stored row."""
+    url = "https://examples.uchicago.edu/people/faculty"
+    dept = uchicago_faculty._views("EXAMPLES", "Department of Examples", ["Examples"], url, max_pages=3,
+                                   link_filter=uchicago_faculty._held_elsewhere("avery-sample"))
+    page = "<main>" + "".join([
+        _tile("avery-sample", "Avery Sample", "Professor in the Department of Other Examples; Committee on Examples"),
+        _tile("avery-sample-0", "Avery Sample", "Assistant Professor in the Department of Examples"),
+        _tile("blake-example", "Blake Example", "Associate Professor in the Department of Examples"),
+    ]) + "</main>"
+    monkeypatch.setattr(ucb_common, "fetch_soup", _fetcher({url: page}))
+    ledger: dict = {}
+    rows = faculty_graph.fetch_and_normalize(dict(SCHOOL, departments=[dept]), deep=True, unit_ledger=ledger)
+    assert [row["url"] for row in rows] == ["https://examples.uchicago.edu/directory/avery-sample-0",
+                                            "https://examples.uchicago.edu/directory/blake-example"]
+    # The held-back card is accounted for, so the unit can still retire a professor who left.
+    finalize_unit_ledger(ledger, rows, "uchicago_faculty")
+    assert ledger["examples"]["retirement_authorized"] is True
 
 
 def _row(slug, name, kind, job):
