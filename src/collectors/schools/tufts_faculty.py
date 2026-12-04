@@ -281,8 +281,10 @@ SCHOOL: dict = {
         {**_grid("DENT", "School of Dental Medicine", ["Dental Medicine"],
                  "https://dental.tufts.edu/academics/faculty", _FLETCHER_SEL,
                  paginate={"param": "page", "start": 1, "max": 50}),
-         # The page's surname for a stored person -> the name their id was minted from.
-         "id_names": {"Taha Akhtar": "Taha Alansari"}},
+         # The page's surname for a stored person -> the name their id was first minted from.
+         "id_names": {"Taha Akhtar": "Taha Alansari",
+                      "Karina Irusa-Geldart": "Karina Irusa",
+                      "Nina Raeisian": "Nina Raeisian-Beigi"}},
         _prof("VET", "Cummings School of Veterinary Medicine",
               ["Veterinary Medicine", "Animal Science"], "vet"),
     ],

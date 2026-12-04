@@ -72,9 +72,10 @@ def test_dental_pager_reaches_the_last_of_forty_pages(monkeypatch):
     assert [r["pi_name"] for r in _read(monkeypatch, pages)] == names
 
 
-def test_a_dental_card_under_a_new_surname_keeps_the_stored_id():
+def test_dental_cards_under_a_new_surname_keep_the_ids_first_stored():
     dept = _dept()
     ids = {faculty_graph._normalize(SCHOOL, dept, {"name": page_name, "url": "https://x.example.edu/p"})["id"]
            for page_name in dept.get("id_names") or {}}
-    # The row stored on 2026-07-21 under the surname the page wrote then.
-    assert ids == {"faculty-tufts-dent-c76b7a43"}
+    # The rows stored on 2026-07-21 under the surnames the page wrote then. For
+    # the last two a second row was minted when the surname changed.
+    assert ids == {"faculty-tufts-dent-c76b7a43", "faculty-tufts-dent-5bdedd88", "faculty-tufts-dent-bad46d07"}
