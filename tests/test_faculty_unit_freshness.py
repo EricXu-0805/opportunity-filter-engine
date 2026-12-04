@@ -192,6 +192,46 @@ def test_a_sighting_since_the_streak_began_starts_the_count_again(monkeypatch):
     assert health["sources"][SOURCE]["faculty_unit_reads"]["unread"] == {}
 
 
+def test_a_few_rows_sighted_elsewhere_do_not_hide_a_roster_that_reads_nobody(monkeypatch):
+    """Three of a department's thirty people are also listed, and sighted, by
+    another unit. The department's own page reads nobody for weeks."""
+    health = _health(monkeypatch)
+    week = [MONDAY + timedelta(days=7 * n) for n in range(6)]
+    empty = {"chem": _entry()}
+    old = week[0] - timedelta(days=40)
+
+    def roster(sighted, when):
+        rows = _rows("chem", 30, old)
+        for row in rows[:sighted]:
+            row["metadata"]["last_seen_at"] = when.isoformat()
+        return rows
+
+    # Sighted on the day of the run itself, then between two runs.
+    _run(health, week[0], empty, roster(3, week[0]))
+    _run(health, week[1], empty, roster(3, week[1]))
+    assert _listed(health, week[1])["example/chem"] == {
+        "school": "example", "source": SOURCE, "unit": "chem", "active_rows": 30,
+        "last_seen_at": old.isoformat(), "days": 47, "runs": 2, "since": week[0].isoformat(),
+        "reason": "no_cards", "detail": None}
+    _run(health, week[2], empty, roster(3, week[1] + timedelta(days=3)))
+    assert _listed(health, week[2])["example/chem"]["runs"] == 3
+    # One row short of half is still not a read of the roster.
+    _run(health, week[3], empty, roster(14, week[3]))
+    listed = _listed(health, week[3])["example/chem"]
+    assert (listed["active_rows"], listed["runs"], listed["last_seen_at"]) == (30, 4, old.isoformat())
+
+    # Half of the roster read by hand between two runs starts the count again;
+    by_hand = week[3] + timedelta(days=3)
+    _run(health, week[4], empty, roster(15, by_hand))
+    assert _listed(health, week[4]) == {}
+    assert health["sources"][SOURCE]["faculty_unit_reads"]["unread"]["chem"] == {
+        "active_rows": 30, "last_seen_at": by_hand.isoformat(), "reason": "no_cards", "detail": None,
+        "runs": 1, "since": week[4].isoformat()}
+    # and half of it sighted on the day of a run was read that day.
+    _run(health, week[5], empty, roster(15, week[5]))
+    assert health["sources"][SOURCE]["faculty_unit_reads"]["unread"] == {}
+
+
 def test_each_unread_unit_carries_the_ledgers_reason(monkeypatch):
     health = _health(monkeypatch, SOURCE, "single_faculty", "uiuc_faculty")
     old = MONDAY - timedelta(days=20)

@@ -221,8 +221,9 @@ def _print_unread_units(unread: dict) -> None:
         return
     print()
     print(f"  faculty units that read nobody in {source_health.UNREAD_UNIT_MIN_RUNS} or more "
-          "consecutive runs of their school, by active rows x days since the last sighting "
-          "('-' no row was ever sighted; runs count from the first run that carried the unit's ledger):")
+          "consecutive runs of their school, by active rows x days since the last sighting from "
+          "before those runs ('-' there is none; runs count from the first run that carried the "
+          "unit's ledger):")
     for unit in unread["units"]:
         print("    " + source_health.unread_unit_line(unit))
     print("  " + source_health.unread_total_line(unread))

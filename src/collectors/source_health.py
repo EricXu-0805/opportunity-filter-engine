@@ -769,14 +769,17 @@ def record_faculty_unit_reads(ledger: dict, sources: dict, opps: list[dict], att
 
     ``faculty_unit_reads`` on a source row is ``active_rows`` (the source's
     active rows in ``opps``), ``unread`` and ``file_rosters``. An ``unread``
-    unit has its active rows, their newest source sighting, the ledger's
-    reason for this run (:func:`_unit_reads`), and ``runs``: how many
-    consecutive runs of the source, the first of them at ``since``, read
-    nobody for it. A unit the run read has no entry, nor has one without
-    active rows, nor one whose rows carry a sighting from the day of the run.
-    A sighting on or after the day the count began starts it again: someone
-    read the unit between two runs. A unit whose rows come from a committed
-    file has no page to read and is kept apart, with the day of the harvest.
+    unit has its active rows, the ledger's reason for this run
+    (:func:`_unit_reads`), ``runs``: how many consecutive runs of the source,
+    the first of them at ``since``, read nobody for it, and the newest source
+    sighting its rows carry from before that count began. A unit the run read
+    has no entry, nor has one without active rows, nor one half or more of
+    whose rows carry a sighting from the day of the run. Half or more of them
+    sighted on or after the day the count began starts it again: someone read
+    the unit between two runs. Fewer are people another unit lists too, and
+    they neither hide a roster that reads nobody nor restart its count. A unit
+    whose rows come from a committed file has no page to read and is kept
+    apart, with the day of the harvest.
 
     Only a source whose report speaks of units changes. One outside the
     day's shard, or whose run failed or was deferred, keeps what it had.
@@ -801,11 +804,11 @@ def record_faculty_unit_reads(ledger: dict, sources: dict, opps: list[dict], att
         unit = _unit_of(opp) if source == "uiuc_faculty" else _unit_id_of(opp)
         if not unit:
             continue
-        stat = stats[source].setdefault(unit, [0, None, None])
+        stat = stats[source].setdefault(unit, [0, [], None])
         stat[0] += 1
         seen = _parse(source_last_seen_at(opp))
-        if seen is not None and (stat[1] is None or seen > stat[1]):
-            stat[1] = seen
+        if seen is not None:
+            stat[1].append(seen.astimezone(UTC))
         stat[2] = stat[2] or files.get(source, {}).get(str(opp.get("id")).rpartition("-")[0])
 
     day = attempted_at.astimezone(UTC).date()
@@ -816,20 +819,21 @@ def record_faculty_unit_reads(ledger: dict, sources: dict, opps: list[dict], att
         previous = previous if isinstance(previous, dict) else {}
         unread: dict[str, dict] = {}
         file_rosters: dict[str, dict] = {}
-        for unit, (active, seen, harvested) in sorted(stats[source].items()):
+        for unit, (active, sightings, harvested) in sorted(stats[source].items()):
             if harvested:
                 file_rosters[unit] = {"active_rows": active, "harvested_on": harvested}
                 continue
             answer = units.get(unit, other)
-            if answer is None or (seen is not None and seen.astimezone(UTC).date() >= day):
+            if answer is None or 2 * sum(seen.date() >= day for seen in sightings) >= active:
                 continue
             before = previous.get(unit)
             since = _parse(before.get("since")) if isinstance(before, dict) else None
-            carried = since is not None and (
-                seen is None or seen.astimezone(UTC).date() < since.astimezone(UTC).date())
+            began = since.astimezone(UTC).date() if since is not None else day
+            carried = since is not None and 2 * sum(seen.date() >= began for seen in sightings) < active
+            earlier = [seen for seen in sightings if seen.date() < (began if carried else day)]
             unread[unit] = {
                 "active_rows": active,
-                "last_seen_at": _iso(seen) if seen is not None else None,
+                "last_seen_at": _iso(max(earlier)) if earlier else None,
                 "reason": answer[0],
                 "detail": answer[1],
                 "runs": (_count(before.get("runs")) or 0) + 1 if carried else 1,
@@ -845,9 +849,9 @@ def unread_faculty_units(ledger: dict, now: datetime | None = None) -> dict:
     """The units :func:`record_faculty_unit_reads` carries that read nobody in
     ``UNREAD_UNIT_MIN_RUNS`` or more consecutive runs, worst first.
 
-    Worst is active rows times ``days`` since the unit's newest sighting; a
-    unit none of whose rows was ever sighted has no ``days`` and is ranked by
-    the days since its count began. ``share`` is the listed rows over
+    Worst is active rows times ``days`` since the unit's newest sighting
+    from before its count began; a unit with no such sighting has no ``days``
+    and is ranked by the days since the count began. ``share`` is the listed rows over
     ``active_row_count``, every counted source's active faculty rows; None
     until a source has been counted. ``by_reason`` keeps, per reason, its
     units, its rows and its worst unit; ``by_school`` each counted school's
