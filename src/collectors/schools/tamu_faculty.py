@@ -277,8 +277,10 @@ _BUSH_SELECTORS = {
 }
 
 # Bush lists professors of the practice and senior fellows who teach; keep
-# fellow-titled faculty, drop staff/director-only cards.
-_BUSH_LADDER = {"require": r"professor|lecturer|\bfellow\b",
+# fellow-titled faculty. The faculty view titles a professor who holds an
+# office by the office alone ("Associate Dean for Research", "Director of
+# ..."), so a dean or director card there is a professor, not staff.
+_BUSH_LADDER = {"require": r"professor|lecturer|\bfellow\b|\bdean\b|\bdirector\b",
                 "drop": r"emerit|visiting"}
 
 

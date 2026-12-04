@@ -72,9 +72,13 @@ def test_bush_school_units_read_every_page_of_their_directory_view(monkeypatch, 
             ("Avery Sample", "Professor & Department Head, Example Studies"),
             ("Casey Retired", "Professor of the Practice Emerita, Example Studies"),
             ("Devon Visitor", "Visiting Professor of the Practice, Example Studies")]),
+        # The faculty view shows a professor who holds an office under the office alone.
         f"https://bush.tamu.edu/directory/page/2/{query}": _bush_page(team, 2, 3, [
             ("Blake Example", "Senior Lecturer, Example Studies"),
-            ("Gray Office", "Director of the Example Institute, Example Institute")]),
+            ("Gray Office", "Director of the Example Institute, Example Institute"),
+            ("Harper Bureau", "Associate Dean for Research, Example University, Example Studies"),
+            ("Jules Bench", "Research Scientist, Example Studies"),
+            ("Kit Guest", "Visiting Lecture, Example Studies")]),
         f"https://bush.tamu.edu/directory/page/3/{query}": _bush_page(team, 3, 3, [
             ("Indigo Bench", "Associate Professor of the Practice, Example Studies")]),
     }
@@ -92,6 +96,10 @@ def test_bush_school_units_read_every_page_of_their_directory_view(monkeypatch, 
         ("Avery Sample", "Professor & Department Head, Example Studies",
          "https://bush.tamu.edu/directory/avery-sample/"),
         ("Blake Example", "Senior Lecturer, Example Studies", "https://bush.tamu.edu/directory/blake-example/"),
+        ("Gray Office", "Director of the Example Institute, Example Institute",
+         "https://bush.tamu.edu/directory/gray-office/"),
+        ("Harper Bureau", "Associate Dean for Research, Example University, Example Studies",
+         "https://bush.tamu.edu/directory/harper-bureau/"),
         ("Indigo Bench", "Associate Professor of the Practice, Example Studies",
          "https://bush.tamu.edu/directory/indigo-bench/"),
     ]
