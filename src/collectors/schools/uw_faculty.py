@@ -595,6 +595,9 @@ SCHOOL: dict = {
          },
          # A FacetWP directory of everyone: the profile-type facet in the URL
          # keeps the school's own faculty (34 on 2026-11-27), 20 to a page.
+         # Its pages link no pager, so a page that fails cannot be told from
+         # the end of the roster: the unit re-reads people and retires nobody.
+         'roster_is_partial': True,
          'scrape': {'url': 'https://evans.uw.edu/about/directory/?_profile_type=01-evans-school-faculty',
                     'selectors': {'card': 'article.person-card',
                                   'name': 'h2.person-card__name a',

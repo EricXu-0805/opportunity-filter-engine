@@ -1,10 +1,14 @@
 """UW's directory-item department rosters and the Evans School directory were rebuilt; they must still be read."""
 
+import copy
+from datetime import date
+
 import pytest
 from bs4 import BeautifulSoup
 
 from src.collectors import faculty_graph, ucb_common
 from src.collectors.schools.uw_faculty import SCHOOL
+from src.normalizers.deactivate_stale_faculty import deactivate_stale_faculty, finalize_unit_ledger
 
 
 def _dept(short):
@@ -107,3 +111,24 @@ def test_evans_faculty_facet_is_read_across_its_pages(monkeypatch):
         ("Blake Example", "Example Endowed Professor", "blake-example@example.edu",
          "https://evans.uw.edu/profile/blake-example/"),
     ]
+
+
+def test_evans_keeps_a_stored_professor_listed_when_the_second_facet_page_is_not_read(monkeypatch):
+    """The facet prints no pager links, so a failed page 2 reads like the end of the roster."""
+    url = "https://evans.uw.edu/about/directory/?_profile_type=01-evans-school-faculty"
+    first = ('<main><div class="fwp-template"><div class="person-directory__grid">'
+             + _person("avery-sample", "Avery Sample", "Assistant Professor") + "</div></div></main>")
+    monkeypatch.setattr(ucb_common, "fetch_soup",
+                        lambda page, **_kwargs: BeautifulSoup(first, "html.parser") if page == url else None)
+    ledger: dict = {}
+    read = faculty_graph.fetch_and_normalize(dict(SCHOOL, departments=[_dept("Evans")]), deep=True, unit_ledger=ledger)
+    assert [row["pi_name"] for row in read] == ["Avery Sample"]
+    on_page_two = copy.deepcopy(read[0])
+    on_page_two.update(id="faculty-uw-evans-0000beef", pi_name="Blake Example",
+                       url="https://evans.uw.edu/profile/blake-example/", contact_email="blake-example@example.edu")
+    on_page_two["metadata"]["last_seen_at"] = "2026-09-09T00:00:00"
+    corpus = [*read, on_page_two]
+    finalize_unit_ledger(ledger, corpus, "uw_faculty")
+    result = deactivate_stale_faculty(corpus, {"uw_faculty": ledger}, today=date(2026, 12, 5))
+    assert on_page_two["metadata"]["is_active"] is not False
+    assert not result["newly_deactivated"]
