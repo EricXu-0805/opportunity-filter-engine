@@ -119,3 +119,26 @@ def test_bush_school_people_keep_the_ids_stored_under_their_older_spelling(short
             for page_name in dept["id_names"]]
     assert sorted(r["id"] for r in rows) == [f"faculty-tamu-{short.lower()}-{tail}" for tail in stored.split()]
     assert [r["pi_name"] for r in rows] == list(dept["id_names"])
+
+
+def test_a_bush_card_reviewed_as_another_colleges_professor_is_left_to_that_row(monkeypatch):
+    # The reviewed cards are in the config; here each is put on the directory view as it is there.
+    inta = next(d for d in SCHOOL["departments"] if d["short"] == "INTA")
+    reviewed = inta["scrape"]["selectors"]["reviewed_profile_links"]
+    assert {faculty_graph._id_tail("GEOG", name) for _card_link, name in reviewed} == {"geog-2318d940"}
+    for (card_link, name), home_page in reviewed.items():
+        slug = card_link.removeprefix("https://bush.tamu.edu/directory/").rstrip("/")
+        assert name.lower().replace(" ", "-") == slug
+        page = _bush_page(_BUSH_TEAMS["INTA"], 1, 1, [(name, "Associate Professor of the Practice, Example Studies")])
+        monkeypatch.setattr(
+            ucb_common, "fetch_soup",
+            lambda url, page=page, **_kwargs: (
+                BeautifulSoup(page, "html.parser") if url == inta["directory_url"] else None))
+        home = {"short": "GEOG", "name": "Department of Example Studies", "majors": ["Example Studies"],
+                "directory_url": "https://home.example.edu/people/",
+                "faculty": [faculty_graph.faculty(name, title="Associate Professor of the Practice", url=home_page,
+                                                  email="someone@example.edu")]}
+        stored = f"faculty-tamu-{faculty_graph._id_tail('GEOG', name)}"
+        with faculty_graph.run_start_ids(frozenset({stored})):
+            rows = faculty_graph.fetch_and_normalize({**SCHOOL, "departments": [home, inta]}, deep=True)
+        assert [r["id"] for r in rows] == [stored]

@@ -274,6 +274,13 @@ _BUSH_SELECTORS = {
     "name": "a.linked-card__link",
     "link": "a.linked-card__link",
     "title": "span.linked-card__title",
+    # A professor of the practice Geography also holds: the directory profile
+    # prints the address the Geography row stores (read 2026-12-03). With the
+    # Geography page as the card's link the row is left to the stored one.
+    "reviewed_profile_links": {
+        ("https://bush.tamu.edu/directory/elizabeth-sherman/", "Elizabeth Sherman"):
+            "https://artsci.tamu.edu/geography/contact/profiles/elizabeth-sherman.html",
+    },
 }
 
 # Bush lists professors of the practice and senior fellows who teach; keep
