@@ -47,8 +47,10 @@ _CAS_SELECTORS = {
 }
 # Departments moved to the college's newer directory-item card: the row is
 # still a .views-row, but name, rank and address sit in directory-item parts.
+# The rows of the page's own "Emeriti Faculty" block are left out: some of
+# those cards keep a plain "Professor of ..." title.
 _CAS_ITEM_SELECTORS = {
-    "card": ".views-row",
+    "card": ".views-row:not(.view-display-id-attachment_emeriti .views-row)",
     "name": "h2.directory-item__name > a",
     "link": "h2.directory-item__name > a",
     "title": "strong.directory-item__title",

@@ -41,7 +41,9 @@ _CARDS = "<main><h2>People</h2>" + "".join([
     _item("avery-sample", "Avery Sample", "Associate Professor", ["Sample Studies", "Example Theory"]),
     _item("blake-example", "Blake Example", "Professor Adjunct Professor, Examples"),
     _item("casey-retired", "Casey Retired", "Professor Emeritus"),
-]) + "</main>"
+]) + ('<div class="views-element-container"><div class="photo-directory view view-id-people'
+      ' view-display-id-attachment_emeriti"><header><h2>Emeriti Faculty</h2></header>'
+      + _item("harper-former", "Harper Former", "Professor of Examples") + "</div></div></main>")
 _SECOND = "<main><h2>People</h2>" + _item("devon-teaching", "Devon Teaching", "Associate Teaching Professor") + "</main>"
 
 
