@@ -1694,7 +1694,7 @@ def _store(incidents, calls):
 
 class TestOpsScanUnreadRosters:
     """One standing incident for faculty rosters that read nobody, whatever
-    their number, re-sighted only when the list changes materially."""
+    their number, sighted last in every scan while it stands."""
 
     @pytest.fixture(autouse=True)
     def every_source_is_in_rotation(self, monkeypatch):
@@ -1769,12 +1769,13 @@ class TestOpsScanUnreadRosters:
         body, mine, _, _ = self._scan(monkeypatch, tmp_path, over, incidents)
         assert len(mine) == 1 and body["detectors"]["unread_rosters"]["incident"] == "opened"
 
-    def test_ten_daily_scans_of_a_slowly_changing_list_write_to_the_queue_three_times(
+    def test_ten_daily_scans_sight_the_incident_daily_and_call_three_of_them_a_change(
             self, monkeypatch, tmp_path):
         """Day 0 opens it. On day 2 a school newly has more than a quarter of
         its rows unread. By day 9 the share has moved more than a point from
-        what the incident last said. A stale source in the same ledger, as
-        every standing incident kind does, is re-sighted on all ten days."""
+        what the incident said when it last changed. It is sighted on all ten
+        days, as a stale source in the same ledger is: the admin page shows
+        the incidents sighted most recently and nothing else shows one."""
         incidents: list = []
         written, stale_sightings, shares = [], 0, []
         for day in range(10):
@@ -1790,26 +1791,51 @@ class TestOpsScanUnreadRosters:
             shares.append(body["detectors"]["unread_rosters"]["share"])
         # 6.3% to 7.8% of the rows over the ten days, never falling.
         assert 0.063 < shares[0] < 0.064 and 0.077 < shares[-1] < 0.078 and shares == sorted(shares)
-        assert written == [(0, "opened"), (2, "updated"), (9, "updated")]
+        assert [day for day, _ in written] == list(range(10))
+        assert [(day, action) for day, action in written if action != "unchanged"] == [
+            (0, "opened"), (2, "updated"), (9, "updated")]
         assert stale_sightings == 10
         (stored,) = (row for row in incidents if row["dedup_key"] == ROSTERS_KEY)
         assert stored["status"] == "open"
         assert stored["detail"]["schools_over_quarter"] == ["beta"]
         assert stored["detail"]["total"] == "total: 27 units, 1555 rows, 7.8% of 20000 active faculty rows"
 
-    def test_an_acknowledged_or_suppressed_incident_is_left_alone_until_the_list_changes(
-            self, monkeypatch, tmp_path):
+    def test_every_scan_sights_the_incident_after_every_other(self, monkeypatch, tmp_path):
+        """The admin page asks for the 100 unresolved incidents sighted most
+        recently, and the scan re-sights well over 100 a day."""
+        ledger = _roster_ledger({"alpha": (10000, {"chem": 600})}, stale=("oldtown_faculty",))
+        incidents: list = []
+        for _day in range(3):
+            _scan_env(monkeypatch)
+            calls: list = []
+            # A stalled sweep: the detector the scan runs after all the others files too.
+            _install_supabase(monkeypatch, incidents=incidents, open_rows=[], calls=calls,
+                              heartbeats=[_heartbeat(overdue_seconds=7200)])
+            _write_artifacts(monkeypatch, tmp_path, source_health=ledger)
+            assert _run_scan().json()["errors"] == []
+            recorded = [p["p_dedup_key"] for p in _rpcs(calls, "record_ops_incident")]
+            assert {"collector_failure:stale_shard:oldtown_faculty", SWEEP_KEY} <= set(recorded)
+            assert recorded.count(ROSTERS_KEY) == 1 and recorded[-1] == ROSTERS_KEY
+            _store(incidents, calls)
+
+    def test_a_suppressed_incident_is_left_alone_until_the_list_changes(self, monkeypatch, tmp_path):
+        """031's RPC reopens a suppressed incident it is asked to record and
+        leaves an acknowledged one as the operator set it."""
         ledger = _roster_ledger({"alpha": (10000, {"chem": 600})})
-        for status in ("acknowledged", "investigating", "suppressed"):
+        moved = _roster_ledger({"alpha": (10000, {"chem": 720})})
+        for status, written, said in (("acknowledged", 1, "unchanged"), ("investigating", 1, "unchanged"),
+                                      ("suppressed", 0, "suppressed")):
             incidents: list = []
             self._scan(monkeypatch, tmp_path, ledger, incidents)
             incidents[0]["status"] = status
-            body, mine, recoveries, _ = self._scan(monkeypatch, tmp_path, ledger, incidents)
-            assert (mine, recoveries) == ([], []), status
-            assert body["detectors"]["unread_rosters"]["incident"] == "unchanged", status
-            moved = _roster_ledger({"alpha": (10000, {"chem": 720})})
+            for _day in range(2):
+                body, mine, recoveries, _ = self._scan(monkeypatch, tmp_path, ledger, incidents)
+                assert (len(mine), recoveries) == (written, []), status
+                assert body["detectors"]["unread_rosters"]["incident"] == said, status
+                assert incidents[0]["status"] == status
             body, mine, _, _ = self._scan(monkeypatch, tmp_path, moved, incidents)
             assert len(mine) == 1, status
+            assert body["detectors"]["unread_rosters"]["incident"] == "updated", status
 
     def test_an_unreadable_queue_writes_nothing(self, monkeypatch, tmp_path):
         """Without the stored incident the scan cannot tell a changed list

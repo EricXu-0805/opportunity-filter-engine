@@ -1698,9 +1698,9 @@ async def _scan_source_health(rec: _Recorder, summary: dict) -> None:
 # floor leaves 5% of all records. 2% is clear of the first two and opens well
 # before this cause alone can fail the third. On 2026-11-27 it was 9.4%.
 _UNREAD_ROSTERS_OPEN_SHARE = 0.02
-# What makes an open incident worth writing to again: the share moving this
-# far from what the incident last said, or a school newly having more than
-# this share of its own rows unread.
+# What makes a scan call the list changed: the share moving this far from
+# what the incident said when it opened or last changed, or a school newly
+# having more than this share of its own rows unread.
 _UNREAD_ROSTERS_MOVE = 0.01
 _UNREAD_SCHOOL_SHARE = 0.25
 _UNREAD_ROSTERS_WORST = 20
@@ -1715,15 +1715,17 @@ async def _scan_unread_rosters(rec: _Recorder, summary: dict) -> None:
     would bury the queue, so this is one for the corpus, carrying the top of
     the list ``scripts/source_freshness_report.py report`` prints.
 
-    Every other detector re-sights its incident on each scan. This one writes
-    only when it opens the incident and when the list has changed materially
-    since the incident last said so (``_UNREAD_ROSTERS_MOVE``,
-    ``_UNREAD_SCHOOL_SHARE``): 031's RPC is the only way to replace the detail,
-    and each call also moves the incident to the top of the queue and logs a
-    sighting. So between two writes the stored figures are up to a point
-    behind the report. A suppressed incident is treated the same way, because
-    the RPC reopens whatever it is asked to record. Under the threshold the
-    recovery closes it: the share is the whole claim the incident made.
+    Like every other detector this one re-sights its incident on each scan,
+    and ``ops_scan`` calls it last: nothing mails an incident, and the admin
+    page lists the 100 sighted most recently out of more than that many
+    re-sighted every day. ``incident`` in the scan summary says whether the
+    scan opened it, found the list changed materially since the incident
+    opened or last changed (``_UNREAD_ROSTERS_MOVE``, ``_UNREAD_SCHOOL_SHARE``;
+    ``last_change`` in the detail carries those figures) or found it
+    unchanged. A suppressed incident is written to only on such a change,
+    because 031's RPC reopens whatever it is asked to record. Under the
+    threshold the recovery closes it: the share is the whole claim the
+    incident made.
     """
     try:
         from src.collectors import source_health
@@ -1766,8 +1768,9 @@ async def _scan_unread_rosters(rec: _Recorder, summary: dict) -> None:
             action = "recovered" if ok else "recovery_failed"
     else:
         before = (stored or {}).get("detail")
-        before = before if isinstance(before, dict) else {}
-        said, named = before.get("share"), before.get("schools_over_quarter")
+        last = before.get("last_change") if isinstance(before, dict) else None
+        last = last if isinstance(last, dict) else {}
+        said, named = last.get("share"), last.get("schools_over_quarter")
         if stored is None or status == "resolved":
             action = "opened"
         elif (isinstance(said, bool) or not isinstance(said, int | float)
@@ -1776,7 +1779,9 @@ async def _scan_unread_rosters(rec: _Recorder, summary: dict) -> None:
             action = "updated"
         else:
             action = "unchanged"
-        if action != "unchanged":
+        if action == "unchanged" and status == "suppressed":
+            action = "suppressed"
+        else:
             ok = await rec.record(
                 kind="collector_failure",
                 dedup_key=UNREAD_ROSTERS_KEY,
@@ -1792,6 +1797,8 @@ async def _scan_unread_rosters(rec: _Recorder, summary: dict) -> None:
                     "share": share,
                     "opens_at": _UNREAD_ROSTERS_OPEN_SHARE,
                     "schools_over_quarter": schools,
+                    "last_change": (last if action == "unchanged"
+                                    else {"share": share, "schools_over_quarter": schools}),
                     "by_reason": {
                         source_health.unread_unit_reason({"reason": reason, "detail": None}):
                             f"{group['unit_count']} units, {group['row_count']} rows"
@@ -2182,15 +2189,6 @@ async def ops_scan(authorization: str | None = Header(default=None)):
             })
 
         try:
-            await _scan_unread_rosters(rec, summary)
-        except Exception as e:
-            logger.exception("ops-scan: unread_rosters detector crashed")
-            summary["errors"].append({
-                "detector": "unread_rosters",
-                "error": _truncate(f"{type(e).__name__}: {e}", 120),
-            })
-
-        try:
             await _scan_release_degradation(rec, summary, payload)
         except Exception as e:
             logger.exception("ops-scan: release_degradation detector crashed")
@@ -2232,6 +2230,16 @@ async def ops_scan(authorization: str | None = Header(default=None)):
             logger.exception("ops-scan: dead_man detector crashed")
             summary["errors"].append({
                 "detector": "dead_man",
+                "error": _truncate(f"{type(e).__name__}: {e}", 120),
+            })
+
+        # Last, so that it is the day's newest sighting.
+        try:
+            await _scan_unread_rosters(rec, summary)
+        except Exception as e:
+            logger.exception("ops-scan: unread_rosters detector crashed")
+            summary["errors"].append({
+                "detector": "unread_rosters",
                 "error": _truncate(f"{type(e).__name__}: {e}", 120),
             })
 
