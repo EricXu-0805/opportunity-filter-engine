@@ -274,7 +274,7 @@ SCHOOL: dict = {
         # its ladder.
         _views("LING", "Department of Linguistics", ["Linguistics"],
                "https://linguistics.uchicago.edu/people/linguistics-faculty-directory", max_pages=5,
-               ladder_filter={"drop": r"instructional|teaching fellow|postdoc|emerit"}) | {
+               ladder_filter={"require": r"\bprofessor\b", "drop": _HUM_DROP}) | {
             # The rebuilt directories respell some stored people; their ids stay.
             "profile_id_names": {
                 "linguistics.uchicago.edu/directory/diane-k-brentari": ("Diane K Brentari", "Diane Brentari"),

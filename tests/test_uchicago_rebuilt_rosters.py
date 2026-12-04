@@ -30,6 +30,8 @@ _FIRST = "<main><h1>Faculty</h1>" + "".join([
     _tile("blake-retired", "Blake Retired", "Professor Emeritus in the Department of Examples and the College"),
     _tile("casey-fellow", "Casey Fellow", "Teaching Fellow in the Department of Examples and the College"),
     _tile("devon-teaching", "Devon Teaching", "Assistant Instructional Professor in the Department of Examples"),
+    _tile("gray-lecturer", "Gray Lecturer", "Lecturer in the Department of Other Examples and the College"),
+    _tile("harper-instructor", "Harper Instructor", "Instructor in the Department of Examples and the College"),
 ]) + _PAGER + "</main>"
 _SECOND = "<main><h1>Faculty</h1>" + "".join([
     _tile("ellis-postdoc", "Ellis Postdoc", "Postdoctoral Researcher at the Rank of Instructor in the Department of Examples"),
