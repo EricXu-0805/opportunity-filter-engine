@@ -1729,15 +1729,15 @@ class TestOpsScanUnreadRosters:
         assert payload["p_title"] == "Faculty rosters are not being read"
         assert payload["p_summary"] == (
             "27 units holding 940 active rows read nobody in 2 or more consecutive runs: 8.5% of "
-            "11000 active faculty rows (this opens at 2.0%). Over a quarter of the school's rows "
-            "unread: beta.")
+            "11000 active faculty rows (opens at 2.0%, resolves under 1.5%). Over a quarter of the "
+            "school's rows unread: beta.")
         detail = payload["p_detail"]
         assert detail["share"] == pytest.approx(940 / 11000)
         assert detail["schools_over_quarter"] == ["beta"]
         assert detail["by_reason"] == {"fetch failed": "27 units, 940 rows"}
         assert body["detectors"]["unread_rosters"] == {
             "units": 27, "rows": 940, "active_rows": 11000, "share": 0.0855, "opens_at": 0.02,
-            "schools_over_quarter": ["beta"], "incident": "opened"}
+            "resolves_under": 0.015, "schools_over_quarter": ["beta"], "incident": "opened"}
 
         monkeypatch.setattr(source_health, "LEDGER_FILE", tmp_path / "source_health.json")
         assert cli.main(["report"]) == 0
@@ -1748,26 +1748,44 @@ class TestOpsScanUnreadRosters:
         assert detail["total"] == printed[start + 28] == (
             "total: 27 units, 940 rows, 8.5% of 11000 active faculty rows")
 
-    def test_under_the_threshold_nothing_opens_and_an_open_incident_resolves(self, monkeypatch, tmp_path):
-        under = _roster_ledger({"alpha": (10000, {"chem": 199})})
-        incidents: list = []
-        body, mine, recoveries, _ = self._scan(monkeypatch, tmp_path, under, incidents)
-        assert (mine, recoveries, body["detectors"]["unread_rosters"]["incident"]) == ([], [], "none")
+    def test_it_opens_at_two_percent_and_resolves_only_under_one_and_a_half(self, monkeypatch, tmp_path):
+        def ledger(rows):
+            return _roster_ledger({"alpha": (10000, {"chem": rows})})
 
-        over = _roster_ledger({"alpha": (10000, {"chem": 200})})
-        body, mine, _, _ = self._scan(monkeypatch, tmp_path, over, incidents)
+        incidents: list = []
+        body, mine, recoveries, _ = self._scan(monkeypatch, tmp_path, ledger(199), incidents)
+        assert (mine, recoveries, body["detectors"]["unread_rosters"]["incident"]) == ([], [], "none")
+        body, mine, _, _ = self._scan(monkeypatch, tmp_path, ledger(200), incidents)
         assert len(mine) == 1 and incidents[0]["status"] == "open"
-        body, mine, recoveries, _ = self._scan(monkeypatch, tmp_path, under, incidents)
+        # Back under the opening line it stands, and is sighted, down to 1.5%.
+        for rows in (199, 150):
+            body, mine, recoveries, _ = self._scan(monkeypatch, tmp_path, ledger(rows), incidents)
+            assert (len(mine), recoveries) == (1, []), rows
+            assert body["detectors"]["unread_rosters"]["incident"] == "unchanged"
+            assert f"{rows / 100:.1f}% of 10000 active faculty rows" in mine[0]["p_summary"]
+        body, mine, recoveries, _ = self._scan(monkeypatch, tmp_path, ledger(149), incidents)
         assert mine == []
         assert recoveries == [{"p_dedup_key": ROSTERS_KEY, "p_auto_resolve": True, "p_note": (
-            "1 units holding 199 active rows read nobody in 2 or more consecutive runs: 1.99% of "
-            "10000 active faculty rows, under the 2.0% this opens at")}]
+            "1 units holding 149 active rows read nobody in 2 or more consecutive runs: 1.49% of "
+            "10000 active faculty rows, under the 1.5% it resolves at")}]
         assert body["detectors"]["unread_rosters"]["incident"] == "recovered"
-        # Closed, it is not recovered a second time, and it opens again past the line.
-        body, mine, recoveries, _ = self._scan(monkeypatch, tmp_path, under, incidents)
-        assert (mine, recoveries) == ([], [])
-        body, mine, _, _ = self._scan(monkeypatch, tmp_path, over, incidents)
+        # Closed, it is not recovered a second time, and it opens again only at the opening line.
+        for rows in (149, 199):
+            body, mine, recoveries, _ = self._scan(monkeypatch, tmp_path, ledger(rows), incidents)
+            assert (mine, recoveries, body["detectors"]["unread_rosters"]["incident"]) == ([], [], "none")
+        body, mine, _, _ = self._scan(monkeypatch, tmp_path, ledger(200), incidents)
         assert len(mine) == 1 and body["detectors"]["unread_rosters"]["incident"] == "opened"
+
+    def test_a_share_wobbling_about_the_opening_line_opens_once_and_never_resolves(
+            self, monkeypatch, tmp_path):
+        incidents: list = []
+        said = []
+        for day in range(10):
+            ledger = _roster_ledger({"alpha": (10000, {"chem": 180 if day % 2 else 230})})
+            body, _, recoveries, _ = self._scan(monkeypatch, tmp_path, ledger, incidents)
+            assert recoveries == []
+            said.append(body["detectors"]["unread_rosters"]["incident"])
+        assert said == ["opened"] + ["unchanged"] * 9
 
     def test_ten_daily_scans_sight_the_incident_daily_and_call_three_of_them_a_change(
             self, monkeypatch, tmp_path):
