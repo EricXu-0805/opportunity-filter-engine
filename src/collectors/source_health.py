@@ -759,8 +759,11 @@ def _unit_reads(source: str, info: dict) -> tuple[dict, tuple | None] | None:
             units[unit] = (UNIT_FETCH_FAILED, reason)
         elif (_count(coverage.get("raw_roster_rows")) or 0) > 0:
             units[unit] = (UNIT_NONE_KEPT, None)
-        else:
+        elif "live_roster_count" in entry:
             units[unit] = (UNIT_NO_CARDS, None)
+        else:
+            # That summary said "ok" of a refused fetch too.
+            units[unit] = (UNIT_NO_ROWS, None)
     return units, (UNIT_NOT_ATTEMPTED, None)
 
 

@@ -288,7 +288,8 @@ def test_each_unread_unit_carries_the_ledgers_reason(monkeypatch):
         "example/nocards": ("no_cards", None),
         "example/dropped": ("none_kept", None),
         "example/later": ("not_attempted", "source_budget_spent"),
-        "example/legacyzero": ("no_cards", None),
+        # Whether its page was fetched went unrecorded then.
+        "example/legacyzero": ("no_rows", None),
         "example/noreader": ("not_attempted", None),
         "single/only": ("no_rows", None),
         "uiuc/Anthropology": ("no_rows", None),
