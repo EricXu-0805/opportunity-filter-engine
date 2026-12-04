@@ -60,6 +60,15 @@ def test_grid_person_elements_are_read_and_staff_emeriti_and_visitors_dropped(mo
     assert read == [("Avery Sample", "Associate Professor", f"{site}/people/avery-sample")]
 
 
+@pytest.mark.parametrize("short", ["JOUR", "SPH"])
+def test_a_grid_card_that_states_no_rank_is_not_read_as_faculty(monkeypatch, short):
+    # These two directories list staff beside faculty.
+    unranked = _grid_person("finley-unranked", "Finley Unranked", "").replace('<p slot="job-title"></p>', "")
+    page = f"<main>{_grid_person('avery-sample', 'Avery Sample', 'Senior Lecturer')}{unranked}</main>"
+    site, _asked, read = _read(monkeypatch, short, {"": page})
+    assert read == [("Avery Sample", "Senior Lecturer", f"{site}/people/avery-sample")]
+
+
 @pytest.mark.parametrize("short", ["ASTR", "ENTM"])
 def test_list_person_elements_are_read_and_emeriti_and_visitors_dropped(monkeypatch, short):
     site, _asked, read = _read(monkeypatch, short, {"": f"<main>{_people(_list_person)}</main>"})

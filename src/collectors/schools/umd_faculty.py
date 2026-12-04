@@ -271,8 +271,9 @@ def _profile_card(short: str, name: str, majors: list[str], url: str,
         "selectors": {"card": "umd-element-person", "name": "p[slot='name']",
                       "link": "p[slot='actions'] a", "title": "p[slot='job-title']"},
         # One page mixes Leadership/Faculty/Staff/Adjunct/Emeritus; staff
-        # carry non-academic titles, so the strict gate separates them.
-        "ladder_filter": _LADDER,
+        # carry non-academic titles, so the strict gate separates them. A
+        # card that states no rank is not shown to be faculty.
+        "ladder_filter": {**_LADDER, "require_present": True},
         "profile_enrich": {
             "email_selector": "a[href^='mailto:']",
             "email_drop": email_drop,
