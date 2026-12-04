@@ -127,7 +127,10 @@ _WP_SELECTORS = {
     "card": "li.results-list__item--faculty",
     "name": "p.card-title > a.card-link",
     "link": "p.card-title > a.card-link",
-    "title": "p.card-title + p",
+    # The lines above the separator. The first can name a chair or a deanship
+    # ("... Collegiate Chair of Engineering") with the rank on the line below.
+    "title": "p.card-title ~ p:not(hr ~ p)",
+    "leadership_title_re": r"\b(?:chair|dean)\b",
 }
 
 

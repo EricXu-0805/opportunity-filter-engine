@@ -53,6 +53,32 @@ def test_engineering_cards_are_read_across_pages_and_the_rank_gate_still_applies
     ]
 
 
+@pytest.mark.parametrize("short", ["AME", "CSE", "CEEES", "EE", "CBE"])
+def test_an_engineering_card_that_names_a_chair_or_deanship_first_is_read_by_the_rank_below_it(monkeypatch, short):
+    dept = next(d for d in SCHOOL["departments"] if d["short"] == short)
+    base = dept["scrape"]["url"]
+    site = base.removesuffix("/faculty/")
+    monkeypatch.setitem(dept["scrape"], "profile_enrich", None)  # the profile pass is not under test
+    page = _page(
+        _card(site, "gray-example", "Gray Example", "Invented Family Collegiate Chair of Engineering",
+              "<p>Professor, Invented Engineering</p>")
+        + _card(site, "harper-sample", "Harper Sample", "Invented Dean, College of Invention",
+                "<p>Professor of Invented Engineering</p>")
+        + _card(site, "indigo-adjunct", "Indigo Adjunct", "Associate Dean for Invention",
+                "<p>Adjunct Associate Professor</p>")
+        # A "Director, ..." first line is left unread, as before: some are a centre's
+        # staff holding a concurrent rank and listed under another unit.
+        + _card(site, "jules-staff", "Jules Staff", "Director of the Center for Invented Computing",
+                "<p>Concurrent Professor, Invented Engineering</p>"))
+    monkeypatch.setattr(ucb_common, "fetch_soup",
+                        lambda url, **_kwargs: BeautifulSoup(page, "html.parser") if url == base else None)
+    rows = [faculty_graph._normalize(SCHOOL, dept, s) for s in faculty_graph._scrape_directory(dept)]
+    assert [(r["pi_name"], r["metadata"]["faculty_title"]) for r in rows if r] == [
+        ("Gray Example", "Professor, Invented Engineering"),
+        ("Harper Sample", "Professor of Invented Engineering"),
+    ]
+
+
 def test_history_is_read_from_its_people_faculty_page(monkeypatch):
     def card(name_html: str, title: str) -> str:
         return f"""
