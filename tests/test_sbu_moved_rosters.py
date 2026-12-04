@@ -211,3 +211,29 @@ def test_people_the_new_pages_spell_differently_keep_their_stored_ids(short, sto
             for page_name in dept["id_names"]]
     assert {r["id"] for r in rows} == stored_ids
     assert [r["pi_name"] for r in rows] == list(dept["id_names"])
+
+
+def test_a_wgss_card_for_another_departments_professor_is_left_to_that_row(monkeypatch):
+    # The Faculty tab also lists people other departments hold, and its cards carry no address:
+    # the profile's address, read on every run, is what tells such a person from a new one.
+    monkeypatch.setattr(faculty_graph, "_PROFILE_ENRICH", False)
+    address, page, _expected = _UNITS["WGSS"]
+    profile = ('<html><head><title>Avery Sample | Department</title></head><body><h1>Avery Sample</h1>'
+               '<ul><li><p><a href="mailto:avery-sample@example.edu">avery-sample@example.edu</a></p></li></ul>'
+               '</body></html>')
+    pages = {address: page, f"{_PEOPLE}avery-sample.html": profile}
+    monkeypatch.setattr(ucb_common, "fetch_soup",
+                        lambda url, **_kwargs: BeautifulSoup(pages[url], "html.parser") if url in pages else None)
+    wgss = next(d for d in SCHOOL["departments"] if d["short"] == "WGSS")
+    assert [(s["name"], s["email"]) for s in faculty_graph._scrape_directory(wgss)] == [
+        ("Avery Sample", "avery-sample@example.edu")]
+
+    home = {"short": "HOME", "name": "Department of Example Studies", "majors": ["Example Studies"],
+            "directory_url": "https://home.example.edu/people/",
+            "faculty": [faculty_graph.faculty("Avery Sample", title="Professor",
+                                              url="https://home.example.edu/people/avery-sample",
+                                              email="avery-sample@example.edu")]}
+    stored = f"faculty-sbu-{faculty_graph._id_tail('HOME', 'Avery Sample')}"
+    with faculty_graph.run_start_ids(frozenset({stored})):
+        rows = faculty_graph.fetch_and_normalize({**SCHOOL, "departments": [home, wgss]}, deep=True)
+    assert [r["id"] for r in rows] == [stored]

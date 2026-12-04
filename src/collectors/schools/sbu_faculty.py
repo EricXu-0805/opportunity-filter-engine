@@ -125,12 +125,13 @@ _MAILTO_ENRICH = {
 
 def _deptdir(short: str, name: str, majors: list[str], url: str, *,
              section: dict | None = None, research: bool = False,
-             ladder: dict = _LADDER, enrich: bool = False) -> dict:
+             ladder: dict = _LADDER, enrich: bool | dict = False) -> dict:
     """A department on the new dept-faculty-directory theme.
 
     ``enrich`` turns on the mailto profile pass for the three depts whose
     LISTING cards omit the contact link (English, Biochem, Neurobiology) —
-    their profile pages publish a clean personal mailto (verified live).
+    their profile pages publish a clean personal mailto (verified live). A
+    dict is the unit's own pass (WGSS reads it on every run).
     """
     sel = dict(_DEPTDIR_SELECTORS)
     if research:
@@ -141,7 +142,7 @@ def _deptdir(short: str, name: str, majors: list[str], url: str, *,
     if section:
         scrape["section_filter"] = {"heading": "h3", **section}
     if enrich:
-        scrape["profile_enrich"] = _MAILTO_ENRICH
+        scrape["profile_enrich"] = enrich if isinstance(enrich, dict) else _MAILTO_ENRICH
     return {"short": short, "name": name, "majors": majors,
             "directory_url": url, "scrape": scrape}
 
@@ -499,9 +500,12 @@ SCHOOL: dict = {
         _deptdir("WGSS", "Department of Women's, Gender, and Sexuality Studies",
                  ["Women's, Gender, and Sexuality Studies"],
                  "https://www.stonybrook.edu/wgss/people/",
-                 # The Faculty tab only; the cards carry no address.
+                 # The Faculty tab only; the cards carry no address. The tab
+                 # also lists people Sociology, History and English hold, so
+                 # the profile's address is read on every run: it leaves each
+                 # of them to that department's row.
                  section={"tabs": True, "include": r"^faculty$"},
-                 ladder=_LADDER_LIGHT, enrich=True),
+                 ladder=_LADDER_LIGHT, enrich={**_MAILTO_ENRICH, "always": True}),
         # ---- School of Marine and Atmospheric Sciences ----------------------
         _somas("MAR", "Marine Sciences Division (SoMAS)",
                ["Marine Sciences", "Marine Vertebrate Biology"],
