@@ -1730,7 +1730,7 @@ class TestOpsScanUnreadRosters:
         assert payload["p_summary"] == (
             "27 units holding 940 active rows read nobody in 2 or more consecutive runs: 8.5% of "
             "11000 active faculty rows (opens at 2.0%, resolves under 1.5%). Over a quarter of the "
-            "school's rows unread: beta.")
+            "school's re-readable rows unread: beta.")
         detail = payload["p_detail"]
         assert detail["share"] == pytest.approx(940 / 11000)
         assert detail["schools_over_quarter"] == ["beta"]
@@ -1747,6 +1747,21 @@ class TestOpsScanUnreadRosters:
         assert detail["worst_units"][0].startswith("alpha/chem rows= 400 ")
         assert detail["total"] == printed[start + 28] == (
             "total: 27 units, 940 rows, 8.5% of 11000 active faculty rows")
+
+    def test_a_schools_quarter_is_of_the_rows_a_refresh_can_re_read(self, monkeypatch, tmp_path):
+        """Three quarters of beta's rows come from a committed file. Of the
+        thousand a refresh re-reads, three hundred are unread."""
+        ledger = _roster_ledger({"alpha": (10000, {"chem": 400}), "beta": (4000, {"phys": 300})})
+        ledger["sources"]["beta_faculty"]["faculty_unit_reads"]["file_rosters"] = {
+            "med": {"active_rows": 3000, "harvested_on": "2026-07-10"}}
+        _, (payload,), _, _ = self._scan(monkeypatch, tmp_path, ledger, [])
+        assert payload["p_detail"]["schools_over_quarter"] == ["beta"]
+        assert payload["p_summary"] == (
+            "2 units holding 700 active rows read nobody in 2 or more consecutive runs: 5.0% of "
+            "14000 active faculty rows (opens at 2.0%, resolves under 1.5%). Over a quarter of the "
+            "school's re-readable rows unread: beta.")
+        assert payload["p_detail"]["total"] == (
+            "total: 2 units, 700 rows, 5.0% of 14000 active faculty rows (3000 of them not re-readable)")
 
     def test_it_opens_at_two_percent_and_resolves_only_under_one_and_a_half(self, monkeypatch, tmp_path):
         def ledger(rows):

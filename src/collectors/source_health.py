@@ -855,9 +855,10 @@ def unread_faculty_units(ledger: dict, now: datetime | None = None) -> dict:
     ``active_row_count``, every counted source's active faculty rows; None
     until a source has been counted. ``by_reason`` keeps, per reason, its
     units, its rows and its worst unit; ``by_school`` each counted school's
-    active faculty rows and how many of them are in a listed unit.
-    ``not_rereadable`` are the units read from a committed file, which are
-    not among the unread.
+    active faculty rows a refresh can re-read and how many of them are in a
+    listed unit. ``not_rereadable`` are the units read from a committed file,
+    which are not among the unread: their rows are in ``active_row_count``
+    and in no school's.
     """
     now = now.astimezone(UTC) if now is not None else datetime.now(UTC)
     units: list[dict] = []
@@ -890,6 +891,7 @@ def unread_faculty_units(ledger: dict, now: datetime | None = None) -> dict:
                 not_rereadable.append({**where, "unit": unit,
                                        "active_rows": _count(entry.get("active_rows")) or 0,
                                        "harvested_on": entry.get("harvested_on")})
+                school["active_row_count"] -= not_rereadable[-1]["active_rows"]
 
     def weight(unit: dict) -> int:
         days = unit["days"]
@@ -938,6 +940,9 @@ def unread_total_line(unread: dict) -> str:
     """The totals of :func:`unread_faculty_units`, as the operator reads them."""
     share = (f", {unread['share']:.1%} of {unread['active_row_count']} active faculty rows"
              if unread["share"] is not None else "")
+    files = sum(unit["active_rows"] for unit in unread["not_rereadable"])
+    if share and files:
+        share += f" ({files} of them not re-readable)"
     return f"total: {unread['unit_count']} units, {unread['row_count']} rows{share}"
 
 

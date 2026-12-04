@@ -288,6 +288,10 @@ def test_file_rosters_are_reported_as_not_rereadable_and_never_as_unread(monkeyp
                                           "active_rows": 40, "harvested_on": "2026-07-10"}]
     assert (summary["unit_count"], summary["row_count"], summary["active_row_count"]) == (1, 10, 50)
     assert summary["share"] == 0.2
+    # Every row the school can re-read is unread: the file's forty are not among them.
+    assert summary["by_school"] == {"example": {"active_row_count": 10, "row_count": 10}}
+    assert sh.unread_total_line(summary) == (
+        "total: 1 units, 10 rows, 20.0% of 50 active faculty rows (40 of them not re-readable)")
 
 
 def test_the_report_lists_unread_units_worst_first_with_totals_and_reasons(monkeypatch, tmp_path, capsys):
@@ -323,7 +327,7 @@ def test_the_report_lists_unread_units_worst_first_with_totals_and_reasons(monke
         f"example/small rows= 3 last_seen={seen[20]} days= 20 runs= 2 fetch failed (http_404)",
     ]
     assert out[start + 5:] == [
-        "total: 4 units, 140 rows, 54.9% of 255 active faculty rows",
+        "total: 4 units, 140 rows, 54.9% of 255 active faculty rows (60 of them not re-readable)",
         "fetch failed 2 units 33 rows worst: example/old rows= 30 days= 90",
         "fetched, 0 cards 1 units 100 rows worst: example/big rows= 100 days= 20",
         "cards read, none kept 1 units 7 rows worst: sample/bio rows= 7 days= 30",

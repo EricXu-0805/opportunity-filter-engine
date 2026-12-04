@@ -1704,7 +1704,7 @@ _UNREAD_ROSTERS_OPEN_SHARE = 0.02
 _UNREAD_ROSTERS_RESOLVE_SHARE = 0.015
 # What makes a scan call the list changed: the share moving this far from
 # what the incident said when it opened or last changed, or a school newly
-# having more than this share of its own rows unread.
+# having more than this share of the rows a refresh can re-read unread.
 _UNREAD_ROSTERS_MOVE = 0.01
 _UNREAD_SCHOOL_SHARE = 0.25
 _UNREAD_ROSTERS_WORST = 20
@@ -1796,7 +1796,7 @@ async def _scan_unread_rosters(rec: _Recorder, summary: dict) -> None:
                     f"{counts}: {share:.1%} of {unread['active_row_count']} active faculty rows "
                     f"(opens at {_UNREAD_ROSTERS_OPEN_SHARE:.1%}, "
                     f"resolves under {_UNREAD_ROSTERS_RESOLVE_SHARE:.1%})."
-                    + (f" Over a quarter of the school's rows unread: {', '.join(schools)}."
+                    + (f" Over a quarter of the school's re-readable rows unread: {', '.join(schools)}."
                        if schools else "")
                 ),
                 detail={
