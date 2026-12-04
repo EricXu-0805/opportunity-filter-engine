@@ -100,12 +100,12 @@ def test_biology_is_read_from_the_people_page_filtered_to_faculty(monkeypatch):
         slug="bretired", name="Blake Retired", title="Professor Emeritus") + "</main>"
     dept = next(d for d in SCHOOL["departments"] if d["short"] == "BIOL")
     monkeypatch.setitem(dept["scrape"], "profile_enrich", None)
-    monkeypatch.setattr(ucb_common, "fetch_soup", lambda url, **_kwargs: BeautifulSoup(page, "html.parser"))
+    # The site lists its faculty only on the people page with this filter.
+    monkeypatch.setattr(ucb_common, "fetch_soup", lambda url, **_kwargs: BeautifulSoup(
+        page, "html.parser") if url == "https://biology.umd.edu/people?field_bio_people_types_target_id=848" else None)
     rows = [faculty_graph._normalize(SCHOOL, dept, s) for s in faculty_graph._scrape_directory(dept)]
     assert [(r["pi_name"], r["metadata"]["faculty_title"], r["url"], r["contact_email"]) for r in rows if r] == [
         ("Avery Sample", "Assistant Professor", "https://biology.umd.edu/people/asample", "asample@example.edu")]
-    assert dept["scrape"]["url"] == dept["directory_url"] == (
-        "https://biology.umd.edu/people?field_bio_people_types_target_id=848")
 
 
 def test_public_health_retires_nobody_because_its_pager_can_skip_a_person(monkeypatch):

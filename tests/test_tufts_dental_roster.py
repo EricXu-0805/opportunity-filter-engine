@@ -44,7 +44,9 @@ def _read(monkeypatch, pages: dict[str, str]) -> list[dict]:
     monkeypatch.setitem(dept["scrape"], "profile_enrich", None)  # the profile pass is not under test
 
     def fetch(url, **_kwargs):
-        page = pages.get(url.removeprefix(dept["scrape"]["url"]))
+        # The site serves the roster here now; its old address redirects.
+        roster = "https://dental.tufts.edu/academics/faculty"
+        page = pages.get(url.removeprefix(roster)) if url.startswith(roster) else None
         return BeautifulSoup(page, "html.parser") if page is not None else None
 
     monkeypatch.setattr(ucb_common, "fetch_soup", fetch)
@@ -68,11 +70,6 @@ def test_dental_pager_reaches_the_last_of_forty_pages(monkeypatch):
     pages = {"" if n == 0 else f"?page={n}": _page(_card(f"person-{n}", name, "Associate Professor"), n + 1 if n < 39 else None)
              for n, name in enumerate(names)}
     assert [r["pi_name"] for r in _read(monkeypatch, pages)] == names
-
-
-def test_dental_is_read_where_its_old_address_redirects():
-    dept = _dept()
-    assert dept["scrape"]["url"] == dept["directory_url"] == "https://dental.tufts.edu/academics/faculty"
 
 
 def test_a_dental_card_under_a_new_surname_keeps_the_stored_id():

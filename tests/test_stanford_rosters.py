@@ -134,8 +134,3 @@ def test_doerr_cards_are_read_and_an_emeritus_card_is_dropped(monkeypatch, short
         ("Avery Sample", "Professor of Earth System Science", f"{site}/people/avery-sample"),
         ("Blake Example", "Assistant Professor of Earth System Science", f"{site}/people/blake-example"),
     ]
-
-
-def test_earth_system_science_is_read_where_its_old_address_redirects():
-    dept = next(d for d in SCHOOL["departments"] if d["short"] == "ESYS")
-    assert dept["scrape"]["url"] == dept["directory_url"] == "https://earthsystemscience.stanford.edu/faculty/"

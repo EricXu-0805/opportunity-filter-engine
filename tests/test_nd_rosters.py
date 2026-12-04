@@ -93,11 +93,12 @@ def test_history_is_read_from_its_people_faculty_page(monkeypatch):
         "Casey Example", "Assistant Professor") + "</ul></main>"
     dept = next(d for d in SCHOOL["departments"] if d["short"] == "Hist")
     monkeypatch.setitem(dept["scrape"], "profile_enrich", None)  # the profile pass is not under test
-    monkeypatch.setattr(ucb_common, "fetch_soup", lambda url, **_kwargs: BeautifulSoup(page, "html.parser"))
+    # The site serves the roster here now; its old address answers 404.
+    monkeypatch.setattr(ucb_common, "fetch_soup", lambda url, **_kwargs: BeautifulSoup(
+        page, "html.parser") if url == "https://history.nd.edu/people/faculty/" else None)
     rows = [faculty_graph._normalize(SCHOOL, dept, s) for s in faculty_graph._scrape_directory(dept)]
     assert [(r["pi_name"], r["metadata"]["faculty_title"], r["url"]) for r in rows if r] == [
         ("Avery Sample", "Associate Professor", "https://history.nd.edu/people/faculty/avery-sample"),
         # a card without a profile link points at the roster
         ("Casey Example", "Assistant Professor", "https://history.nd.edu/people/faculty/"),
     ]
-    assert dept["scrape"]["url"] == dept["directory_url"] == "https://history.nd.edu/people/faculty/"

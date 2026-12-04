@@ -36,7 +36,9 @@ def _dept() -> dict:
 
 def test_steinhardt_person_cards_are_read_and_the_rank_gate_still_applies(monkeypatch):
     dept = _dept()
-    monkeypatch.setattr(ucb_common, "fetch_soup", lambda url, **_kwargs: BeautifulSoup(_PAGE, "html.parser"))
+    # The site serves the roster here now; its old address redirects.
+    monkeypatch.setattr(ucb_common, "fetch_soup", lambda url, **_kwargs: BeautifulSoup(
+        _PAGE, "html.parser") if url == "https://steinhardt.nyu.edu/about/faculty" else None)
     rows = [faculty_graph._normalize(SCHOOL, dept, s) for s in faculty_graph._scrape_directory(dept)]
     assert [(r["pi_name"], r["metadata"]["faculty_title"], r["url"], r["contact_email"]) for r in rows if r] == [
         ("Avery Sample", "Associate Professor of Music Technology",
@@ -48,8 +50,3 @@ def test_steinhardt_person_cards_are_read_and_the_rank_gate_still_applies(monkey
          "https://steinhardt.nyu.edu/user/104", "devon.visitor@example.edu"),
         ("Finley Adjunct", "Adjunct Instructor", "https://steinhardt.nyu.edu/user/106", "finley.adjunct@example.edu"),
     ]
-
-
-def test_steinhardt_is_read_where_its_old_address_redirects():
-    dept = _dept()
-    assert dept["scrape"]["url"] == dept["directory_url"] == "https://steinhardt.nyu.edu/about/faculty"
