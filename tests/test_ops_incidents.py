@@ -1870,6 +1870,9 @@ class TestOpsScanUnreadRosters:
             body, mine, _, _ = self._scan(monkeypatch, tmp_path, moved, incidents)
             assert len(mine) == 1, status
             assert body["detectors"]["unread_rosters"]["incident"] == "updated", status
+            # Written to again, it is told of a fall of more than a point as well.
+            body, _, _, _ = self._scan(monkeypatch, tmp_path, ledger, incidents)
+            assert body["detectors"]["unread_rosters"]["incident"] == "updated", status
 
     def test_a_suppression_stands_while_the_list_gets_better(self, monkeypatch, tmp_path):
         """Reopened only by what the operator has not seen: the share more
@@ -1890,6 +1893,12 @@ class TestOpsScanUnreadRosters:
         assert len(mine) == 1 and body["detectors"]["unread_rosters"]["incident"] == "updated"
 
         incidents[0]["status"] = "suppressed"
+        # Under the opening line a suppressed incident is neither recovered nor reopened:
+        # at 0.9%, and at 1.6% with gamma newly over a quarter.
+        for under in (ledger(100, phys=0),
+                      _roster_ledger({"alpha": (10000, {}), "gamma": (600, {"phys": 170})})):
+            body, mine, recoveries, _ = self._scan(monkeypatch, tmp_path, under, incidents)
+            assert (mine, recoveries, body["detectors"]["unread_rosters"]["incident"]) == ([], [], "none")
         body, mine, _, _ = self._scan(monkeypatch, tmp_path, ledger(720, phys=260), incidents)
         assert len(mine) == 1 and mine[0]["p_detail"]["schools_over_quarter"] == ["beta"]
 

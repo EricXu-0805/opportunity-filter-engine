@@ -234,7 +234,8 @@ def test_a_few_rows_sighted_elsewhere_do_not_hide_a_roster_that_reads_nobody(mon
         "last_seen_at": old.isoformat(), "days": 47, "runs": 2, "since": week[0].isoformat(),
         "reason": "no_cards", "detail": None}
     _run(health, week[2], empty, roster(3, week[1] + timedelta(days=3)))
-    assert _listed(health, week[2])["example/chem"]["runs"] == 3
+    listed = _listed(health, week[2])["example/chem"]
+    assert (listed["runs"], listed["last_seen_at"]) == (3, old.isoformat())
     # One row short of half is still not a read of the roster.
     _run(health, week[3], empty, roster(14, week[3]))
     listed = _listed(health, week[3])["example/chem"]
