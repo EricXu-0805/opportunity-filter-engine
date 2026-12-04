@@ -715,7 +715,7 @@ _CARD_TAXONOMY = ".views-field-term-node-tid a"
 _CARD_RESEARCH = {
     s: _CARD_TAXONOMY for s in (
         "PHYS", "MATH", "ASTR", "ECON", "LING", "GEOG", "HIST", "POLS", "PHIL",
-        "ENGL", "ANTH", "MUSIC", "ASIANLL", "SPANPORT", "SCAND", "SLAV", "GERM",
+        "ENGL", "ANTH", "MUSIC", "ASIANLL", "SPANPORT", "SLAV",
         "FRENCHIT", "GWSS", "AIS",
     )
 }
@@ -737,7 +737,6 @@ _PROFILE_ENRICH = {
     "ATMOS": {"research_items_selector": "section.faculty-expertise li"},
     "ART": {"research_items_selector": 'a.tags__link[href^="/fields/"]'},
     "DRAMA": {"research_items_selector": ".view-display-id-profile_fields_of_interest ul.tags__list a.tags__link"},
-    "SPHSC": {"research_items_selector": ".field-name-field-faculty-research-areas .field-item a"},
     "SEFS": {"research_items_selector": "div.article__categories ul.fac-terms li a"},
     "OCEAN": {"research_html_re": r'faculty-member-academic-title">Specialty</h2>\s*<h3 class="faculty-member-unit">(.*?)</h3>'},
     "FISH": {"research_items_selector": "ul.fac-cats li a"},
