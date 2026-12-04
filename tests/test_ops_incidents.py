@@ -1726,6 +1726,7 @@ class TestOpsScanUnreadRosters:
         (payload,) = mine
         assert others == []
         assert payload["p_kind"] == "collector_failure" and payload["p_failure_state"] == "partial"
+        assert payload["p_priority"] == "high"
         assert payload["p_title"] == "Faculty rosters are not being read"
         assert payload["p_summary"] == (
             "27 units holding 940 active rows read nobody in 2 or more consecutive runs: 8.5% of "

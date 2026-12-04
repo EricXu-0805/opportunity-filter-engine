@@ -360,8 +360,10 @@ def test_seeding_replays_saved_reports_oldest_first_over_the_rows_held_today(mon
     from scripts import source_freshness_report as cli
 
     health = _health(monkeypatch)
-    health["sources"][SOURCE]["faculty_unit_reads"] = {"active_rows": 1, "unread": {"gone": {"runs": 9}}}
     week = [MONDAY + timedelta(days=7 * n) for n in range(5)]
+    # Counts already in the ledger are not counted on from.
+    health["sources"][SOURCE]["faculty_unit_reads"] = {"active_rows": 1, "unread": {
+        "gone": {"runs": 9}, "phys": {"runs": 9, "since": (week[0] - timedelta(days=21)).isoformat()}}}
 
     def report(when, units, status="ok"):
         return {"source_health": {"generated_at": when.isoformat()},
@@ -394,3 +396,6 @@ def test_seeding_replays_saved_reports_oldest_first_over_the_rows_held_today(mon
         "new": {"active_rows": 5, "last_seen_at": None, "reason": "not_attempted", "detail": None,
                 "runs": 1, "since": "2026-11-23T06:00:00+00:00"},
     }}
+    once = json.dumps(health)
+    assert cli.seed_unit_reads(health, reports, shards) == 3
+    assert json.dumps(health) == once
