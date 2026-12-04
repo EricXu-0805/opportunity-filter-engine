@@ -1880,6 +1880,20 @@ class TestCollapseSamePersonFaculty:
         assert a["contact_email"] is None and b["contact_email"] is None
         assert res["nulled_by_school"] == {"uiuc": 2}
 
+    def test_same_email_one_person_spelled_with_and_without_accents_collapses(self):
+        """One department writes the name with its accents and another without:
+        the same address on both rows is the person's own, not a shared inbox,
+        so it must not be taken from both (no plain-letter word of two letters
+        or more is common to "Renée Dubé" and "Renee Dube")."""
+        a = _fac_rec("a", school="sbu", pi_name="Renée Dubé", dept="Biomedical Engineering",
+                     email="renee.dube@example.edu")
+        b = _fac_rec("b", school="sbu", pi_name="Renee Dube", dept="Ecology and Evolution",
+                     email="renee.dube@example.edu", keywords=["population ecology"])
+        res = fg.collapse_same_person_faculty([a, b], published_ids=frozenset({"a", "b"}))
+        assert res["nulled_by_school"] == {}
+        assert b["contact_email"] == "renee.dube@example.edu" and b["metadata"]["is_active"] is True
+        assert a["metadata"]["is_active"] is False and a["metadata"]["duplicate_of"] == "b"
+
     def test_umbrella_collapse_keeps_peer_appointment(self):
         """A College of Computing umbrella listing collapses into the specific
         home school, but a genuine second appointment (City & Regional Planning)
