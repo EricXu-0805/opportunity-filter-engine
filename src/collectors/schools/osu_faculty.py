@@ -374,6 +374,14 @@ SCHOOL: dict = {
                 },
                 "name_flip": True,
                 "ladder_filter": _LADDER_TEACH,
+                # The cards carry no address; each profile prints the person's
+                # own above the college's inbox. Read on every run: the page
+                # also lists Psychology's joint appointees, and the address is
+                # what leaves them to that department's row.
+                "profile_enrich": {"always": True,
+                                   "email_selector": "span.faculty-email a[href^='mailto:']",
+                                   "email_drop": _DEPT_INBOX_DROP,
+                                   "throttle": 0.2},
             },
         },
         # ---- John Glenn College of Public Affairs ---------------------------

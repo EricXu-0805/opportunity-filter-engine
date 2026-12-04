@@ -47,3 +47,39 @@ def test_faculty_cards_are_read_and_the_ladder_still_applies(monkeypatch):
         ("Blake Example", "Assistant Clinical Professor", "https://csw.osu.edu/people/our-faculty/example-blake"),
     ]
     assert dept["directory_url"] == _URL
+
+
+def _profile(name, address):
+    # The college's own inbox is in the page header and footer of every profile.
+    return (f'<html><head><title>{name} | College of Social Work</title></head><body>'
+            '<header><a href="mailto:office@example.edu">Contact us</a></header>'
+            f'<main><div class="single-faculty"><h1>{name}</h1><div class="contact-details">'
+            f'<div class="bux-card__meta"><span class="faculty-email"><a href="mailto:{address}">{address}</a>'
+            '</span></div></div></div></main>'
+            '<footer><p class="bux_footer__email"><a class="bux-link" href="mailto:office@example.edu">'
+            'office@example.edu</a></p></footer></body></html>')
+
+
+def test_each_address_is_read_from_the_profile_and_a_joint_appointee_is_left_to_the_other_row(monkeypatch):
+    # The cards carry no address, and the page also lists people another department holds.
+    monkeypatch.setattr(faculty_graph, "_PROFILE_ENRICH", False)
+    pages = {_URL: _PAGE,
+             "https://csw.osu.edu/people/our-faculty/sample-avery-phd": _profile("Avery Sample, PhD", "sample.1@example.edu"),
+             "https://csw.osu.edu/people/our-faculty/example-blake": _profile("Blake Example", "example.2@example.edu")}
+    monkeypatch.setattr(ucb_common, "fetch_soup",
+                        lambda url, **_kwargs: BeautifulSoup(pages[url], "html.parser") if url in pages else None)
+    csw = next(d for d in SCHOOL["departments"] if d["short"] == "CSW")
+    assert [(s["name"], s["email"]) for s in faculty_graph._scrape_directory(csw)] == [
+        ("Avery Sample", "sample.1@example.edu"), ("Blake Example", "example.2@example.edu")]
+
+    home = {"short": "HOME", "name": "Department of Example Studies", "majors": ["Example Studies"],
+            "directory_url": "https://home.example.edu/people",
+            "faculty": [faculty_graph.faculty("Avery Sample", title="Associate Professor",
+                                              url="https://home.example.edu/people/sample.1",
+                                              email="sample.1@example.edu")]}
+    stored = f"faculty-osu-{faculty_graph._id_tail('HOME', 'Avery Sample')}"
+    with faculty_graph.run_start_ids(frozenset({stored})):
+        rows = faculty_graph.fetch_and_normalize({**SCHOOL, "departments": [home, csw]}, deep=True)
+    assert [(r["id"], r["contact_email"]) for r in rows] == [
+        (stored, "sample.1@example.edu"),
+        (f"faculty-osu-{faculty_graph._id_tail('CSW', 'Blake Example')}", "example.2@example.edu")]
