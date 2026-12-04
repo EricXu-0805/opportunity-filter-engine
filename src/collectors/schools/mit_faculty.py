@@ -186,7 +186,12 @@ SCHOOL: dict = {
                "name": "h2.wp-block-post-title > a", "link": "h2.wp-block-post-title > a",
                "title": "div.is-text-field div.value",
                "research": "div.is-textarea-field div.value"},
-              enrich={"email_selector": "li a[href^='mailto:']",
+              # The listing has no address, and the page also lists people other
+              # departments hold: the address on each profile, read on every
+              # run, is what leaves a joint appointee to that row. The profile's
+              # EMAIL field holds it as a link or as plain text.
+              enrich={"always": True,
+                      "email_selector": "div.cp-email-field div.value",
                       "email_drop": r"^[^@]*$"}),
         _dept("EECS", "Department of Electrical Engineering and Computer Science",
               ["Electrical Engineering and Computer Science", "Computer Science"],

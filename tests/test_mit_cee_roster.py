@@ -31,14 +31,36 @@ _PAGE = ('<main><h1>Faculty</h1><ul class="columns-3 wp-block-post-template">'
          + '</ul></main>')
 
 
+def _profile(name, address, linked=True):
+    # The department's own address sits in the footer list the older profile pages kept the person's in.
+    shown = f'<a href="mailto:{address}">{address}</a>' if linked else address
+    return ('<html><head><title>' + name + ' - CEE</title></head><body><main><h1>' + name + '</h1>'
+            '<div class="is-acf-field is-text-field cp-email-field wp-block-mfb-meta-field-block">'
+            f'<div class="prefix">EMAIL</div><div class="value"><p>{shown}</p></div></div></main>'
+            '<footer><ul><li><a href="mailto:office@example.edu">Contact the department</a></li></ul></footer>'
+            '</body></html>')
+
+
+# Some profiles link the address, some print it as text.
+_PROFILES = {
+    "https://cee.example.edu/people_individual/avery-sample/": _profile("Avery Sample", "asample@example.edu"),
+    "https://cee.example.edu/people_individual/blake-example/": _profile(
+        "Blake Example", "bexample@example.edu", linked=False),
+}
+
+
+def _fetch(dept):
+    def fetch(url, **_kwargs):
+        if url == dept["directory_url"]:
+            return BeautifulSoup(_PAGE, "html.parser")
+        page = _PROFILES.get(url)
+        return BeautifulSoup(page, "html.parser") if page else None
+    return fetch
+
+
 def test_post_blocks_are_read_and_the_ladder_still_applies(monkeypatch):
     dept = next(d for d in SCHOOL["departments"] if d["short"] == "CEE")
-
-    def fetch(url, **_kwargs):
-        assert url == dept["directory_url"]
-        return BeautifulSoup(_PAGE, "html.parser")
-
-    monkeypatch.setattr(ucb_common, "fetch_soup", fetch)
+    monkeypatch.setattr(ucb_common, "fetch_soup", _fetch(dept))
     specs = faculty_graph._scrape_directory(dept)
     assert [(s["name"], s["title"], s["url"], s["research_areas"]) for s in specs] == [
         ("Avery Sample", "Example Career Development Professor, Associate Professor",
@@ -46,3 +68,33 @@ def test_post_blocks_are_read_and_the_ladder_still_applies(monkeypatch):
         ("Blake Example", "Professor, Associate Department Head",
          "https://cee.example.edu/people_individual/blake-example/", "Models urban water systems."),
     ]
+
+
+def test_the_address_is_read_from_each_profile_on_every_run(monkeypatch):
+    # The listing has no address, and a joint appointee is told from a new person only by it.
+    monkeypatch.setattr(faculty_graph, "_PROFILE_ENRICH", False)
+    dept = next(d for d in SCHOOL["departments"] if d["short"] == "CEE")
+    monkeypatch.setattr(ucb_common, "fetch_soup", _fetch(dept))
+    specs = faculty_graph._scrape_directory(dept)
+    assert [(s["name"], s["email"]) for s in specs] == [
+        ("Avery Sample", "asample@example.edu"), ("Blake Example", "bexample@example.edu")]
+
+
+def test_a_joint_appointee_is_left_to_the_row_another_department_holds(monkeypatch):
+    monkeypatch.setattr(faculty_graph, "_PROFILE_ENRICH", False)
+    cee = next(d for d in SCHOOL["departments"] if d["short"] == "CEE")
+    monkeypatch.setattr(ucb_common, "fetch_soup", _fetch(cee))
+    # Another department's listing gives the same person, stored there, with the same address.
+    home = {"short": "HOME", "name": "Department of Example Studies", "majors": ["Example Studies"],
+            "directory_url": "https://home.example.edu/people/",
+            "faculty": [faculty_graph.faculty("Avery Q. Sample", title="Professor",
+                                              url="https://home.example.edu/people/avery-sample",
+                                              email="asample@example.edu")]}
+    school = {**SCHOOL, "departments": [cee, home]}
+    stored = f"faculty-mit-{faculty_graph._id_tail('HOME', 'Avery Q. Sample')}"
+    with faculty_graph.run_start_ids(frozenset({stored})):
+        rows = faculty_graph.fetch_and_normalize(school, deep=True)
+    assert sorted((r["id"], r["pi_name"]) for r in rows) == sorted([
+        (stored, "Avery Q. Sample"),
+        (f"faculty-mit-{faculty_graph._id_tail('CEE', 'Blake Example')}", "Blake Example"),
+    ])
