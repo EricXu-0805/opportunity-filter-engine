@@ -1855,6 +1855,28 @@ class TestOpsScanUnreadRosters:
             assert len(mine) == 1, status
             assert body["detectors"]["unread_rosters"]["incident"] == "updated", status
 
+    def test_a_suppression_stands_while_the_list_gets_better(self, monkeypatch, tmp_path):
+        """Reopened only by what the operator has not seen: the share more
+        than a point over what the incident said, or another school over a quarter."""
+        def ledger(chem, phys=100):
+            return _roster_ledger({"alpha": (10000, {"chem": chem}), "beta": (1000, {"phys": phys})})
+
+        incidents: list = []
+        self._scan(monkeypatch, tmp_path, ledger(600), incidents)
+        incidents[0]["status"] = "suppressed"
+        # 6.4% falls to 4.5%, comes back and creeps to 7.3%: within a point of what it said.
+        for chem in (400, 600, 700):
+            body, mine, recoveries, _ = self._scan(monkeypatch, tmp_path, ledger(chem), incidents)
+            assert (mine, recoveries) == ([], []), chem
+            assert body["detectors"]["unread_rosters"]["incident"] == "suppressed", chem
+        assert incidents[0]["status"] == "suppressed"
+        body, mine, _, _ = self._scan(monkeypatch, tmp_path, ledger(720), incidents)
+        assert len(mine) == 1 and body["detectors"]["unread_rosters"]["incident"] == "updated"
+
+        incidents[0]["status"] = "suppressed"
+        body, mine, _, _ = self._scan(monkeypatch, tmp_path, ledger(720, phys=260), incidents)
+        assert len(mine) == 1 and mine[0]["p_detail"]["schools_over_quarter"] == ["beta"]
+
     def test_an_unreadable_queue_writes_nothing(self, monkeypatch, tmp_path):
         """Without the stored incident the scan cannot tell a changed list
         from the one it already reported, so it reports the failure instead."""

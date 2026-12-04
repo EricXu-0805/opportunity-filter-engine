@@ -1726,10 +1726,10 @@ async def _scan_unread_rosters(rec: _Recorder, summary: dict) -> None:
     scan opened it, found the list changed materially since the incident
     opened or last changed (``_UNREAD_ROSTERS_MOVE``, ``_UNREAD_SCHOOL_SHARE``;
     ``last_change`` in the detail carries those figures) or found it
-    unchanged. A suppressed incident is written to only on such a change,
-    because 031's RPC reopens whatever it is asked to record. Under
-    ``_UNREAD_ROSTERS_RESOLVE_SHARE`` the recovery closes it: the share is the
-    whole claim the incident made.
+    unchanged. A suppressed incident is written to only when the share has
+    risen that far or a school has newly crossed, because 031's RPC reopens
+    whatever it is asked to record. Under ``_UNREAD_ROSTERS_RESOLVE_SHARE``
+    the recovery closes it: the share is the whole claim the incident made.
     """
     try:
         from src.collectors import source_health
@@ -1779,8 +1779,9 @@ async def _scan_unread_rosters(rec: _Recorder, summary: dict) -> None:
         if stored is None or status == "resolved":
             action = "opened"
         elif (isinstance(said, bool) or not isinstance(said, int | float)
-              or not isinstance(named, list)
-              or abs(share - said) > _UNREAD_ROSTERS_MOVE or set(schools) - set(named)):
+              or not isinstance(named, list) or set(schools) - set(named)
+              # A suppression stands while the list gets better.
+              or (share - said if status == "suppressed" else abs(share - said)) > _UNREAD_ROSTERS_MOVE):
             action = "updated"
         else:
             action = "unchanged"
