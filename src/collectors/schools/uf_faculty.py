@@ -724,7 +724,9 @@ SCHOOL: dict = {
                               "name": "h3.ufclas-team-grid__name",
                               "link": ".ufclas-team-grid__image a",
                               "title": ".ufclas-team-grid__position",
-                              "email": ".ufclas-team-grid__email a[href^='mailto:']"},
+                              # One card's address ends ".efu". A card read
+                              # without an address keeps the stored one.
+                              "email": ".ufclas-team-grid__email a[href^='mailto:'][href$='.edu' i]"},
                 "ladder_filter": {"require": r"\bprofessor\b|\blecturer\b",
                                   "drop": r"emerit"},
             },

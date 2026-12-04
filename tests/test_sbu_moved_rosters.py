@@ -20,7 +20,8 @@ def _card(name, title="", *, email=True, link=True, tag=""):
         + (f'<p class="dept-faculty-directory__title">{title}</p>' if title else "")
         + (f'<p class="dept-faculty-directory__department">{tag}</p>' if tag else "")
         + ('<div class="dept-faculty-directory__contact"><a class="dept-faculty-directory__contact-link '
-           f'dept-faculty-directory__contact-link--email" href="mailto:{slug}@example.edu">Email</a></div>'
+           'dept-faculty-directory__contact-link--email" '
+           f'href="mailto:{email if isinstance(email, str) else slug + "@example.edu"}">Email</a></div>'
            if email else "")
         + "</article>")
 
@@ -111,12 +112,14 @@ _UNITS = {
             "Teaching Faculty & Instructors",
             [_card("Blake Example", "Assistant Professor of Practice"), _card("Gray Office", "Department Manager"),
              _card("Harper Parttime", "Adjunct Lecturer")],
-            "Research Faculty", [_card("Indigo Bench", "Research Assistant Professor")],
+            # The last card misspells the address's domain.
+            "Research Faculty", [_card("Indigo Bench", "Research Assistant Professor"),
+                                 _card("Kit Typo", "Research Professor", email="Kit-Typo@Example.com")],
             "Affiliated Faculty", [_card("Finley Outside", "Professor, Biomedical Engineering")],
             "Emeritus Faculty", [_card("Casey Retired", "Professor Emeritus")],
         )),
         [_row("Avery Sample", "Professor & Chair"), _row("Blake Example", "Assistant Professor of Practice"),
-         _row("Indigo Bench", "Research Assistant Professor")],
+         _row("Indigo Bench", "Research Assistant Professor"), _row("Kit Typo", "Research Professor", email=False)],
     ),
     "WGSS": (
         "https://www.stonybrook.edu/wgss/people/",

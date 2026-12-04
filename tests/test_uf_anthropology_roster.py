@@ -6,14 +6,15 @@ from src.collectors import faculty_graph, ucb_common
 from src.collectors.schools.uf_faculty import SCHOOL
 
 
-def _card(name, slug, position=None):
+def _card(name, slug, position=None, address=None):
+    address = address or f"{slug}@example.edu"
     return (
         '<article class="ufclas-team-grid__item"><div class="ufclas-team-grid__image">'
         f'<a href="https://anthro.example.edu/directory/{slug}/" aria-label="View bio for {name}">'
         '<img class="ufclas-team-grid__photo" alt="Headshot"></a></div>'
         f'<div class="ufclas-team-grid__content"><h3 class="ufclas-team-grid__name">{name}</h3>'
         + (f'<p class="ufclas-team-grid__position">{position}</p>' if position else "")
-        + f'<p class="ufclas-team-grid__email"><a href="mailto:{slug}@example.edu">{slug}@example.edu</a></p>'
+        + f'<p class="ufclas-team-grid__email"><a href="mailto:{address}">{address}</a></p>'
         '<p class="ufclas-team-grid__phone">555-0100</p>'
         f'<p class="ufclas-team-grid__bio"><a href="https://anthro.example.edu/directory/{slug}/">View Bio</a></p>'
         '</div></article>')
@@ -25,6 +26,8 @@ _PAGE = ('<main><h1>Core Faculty (A-Z)</h1><div class="ufclas-team-grid"><div cl
          + _card("Casey Retired", "casey-retired", "Professor Emeritus")
          + _card("Harper Lab", "harper-lab", "Research Assistant Scientist")
          + _card("Jules Untitled", "jules-untitled")
+         + _card("Kit Typo", "kit-typo", "Professor", address="kit-typo@example.efu")
+         + _card("Lane Upper", "lane-upper", "Professor", address="Lane-Upper@Sub.Example.EDU")
          + '</div></div></main>')
 
 
@@ -44,6 +47,9 @@ def test_team_grid_cards_are_read_and_the_ladder_still_applies(monkeypatch):
          "https://anthro.example.edu/directory/blake-example/"),
         # A card that prints no position is kept, without a rank.
         ("Jules Untitled", "", "jules-untitled@example.edu", "https://anthro.example.edu/directory/jules-untitled/"),
+        # A card whose address is misspelled is read without one: the stored address then stays.
+        ("Kit Typo", "Professor", None, "https://anthro.example.edu/directory/kit-typo/"),
+        ("Lane Upper", "Professor", "lane-upper@sub.example.edu", "https://anthro.example.edu/directory/lane-upper/"),
     ]
 
 

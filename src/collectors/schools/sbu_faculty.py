@@ -125,15 +125,19 @@ _MAILTO_ENRICH = {
 
 def _deptdir(short: str, name: str, majors: list[str], url: str, *,
              section: dict | None = None, research: bool = False,
-             ladder: dict = _LADDER, enrich: bool | dict = False) -> dict:
+             ladder: dict = _LADDER, enrich: bool | dict = False,
+             email: str | None = None) -> dict:
     """A department on the new dept-faculty-directory theme.
 
     ``enrich`` turns on the mailto profile pass for the three depts whose
     LISTING cards omit the contact link (English, Biochem, Neurobiology) —
     their profile pages publish a clean personal mailto (verified live). A
-    dict is the unit's own pass (WGSS reads it on every run).
+    dict is the unit's own pass (WGSS reads it on every run). ``email`` is
+    the unit's own address selector.
     """
     sel = dict(_DEPTDIR_SELECTORS)
+    if email:
+        sel["email"] = email
     if research:
         # Physics/EcoEvo/English/Anthropology fill the __department tag with a
         # research-group/areas line (elsewhere it's the unit name — skipped).
@@ -326,7 +330,10 @@ SCHOOL: dict = {
                        section={"include": r"^(?:tenure-line|research) faculty$"
                                            r"|^teaching faculty"},
                        ladder={**_LADDER_LIGHT,
-                               "require": r"\bprofessor\b|\blecturer\b"}),
+                               "require": r"\bprofessor\b|\blecturer\b"},
+                       # Two cards give the address as @stonybrook.com. A card
+                       # read without an address keeps the stored one.
+                       email=_DEPTDIR_SELECTORS["email"] + "[href$='.edu' i]"),
             "id_names": {"Jeff Ge": "Q. Jeffrey Ge",
                          'P. Scott "Scott" Carney': "P. Scott Carney",
                          "Karina Torres-Castro": "Karina Torres Castro"},
