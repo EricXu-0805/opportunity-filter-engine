@@ -587,18 +587,18 @@ SCHOOL: dict = {
                     # other department's row stores (2026-11-27 page). With
                     # that row's page as its link the card is left to it.
                     "reviewed_profile_links": {
-                    ("https://www.stonybrook.edu/business/faculty-research/faculty-directory/sandro-brusco.html",
-                     "Sandro Brusco"):
-                        "https://www.stonybrook.edu/commcms/economics/people/_bios/BRUSCO.php",
-                    ("https://www.stonybrook.edu/business/faculty-research/faculty-directory/yair-tauman.html",
-                     "Yair Tauman"):
-                        "https://www.stonybrook.edu/commcms/economics/people/_bios/TAUMAN.php",
-                    ("https://www.stonybrook.edu/business/faculty-research/faculty-directory/andrew-delton.html",
-                     "Andrew Delton"):
-                        "https://www.stonybrook.edu/commcms/polisci/people/_faculty/Delton_Andrew.php",
-                    ("https://www.stonybrook.edu/business/faculty-research/faculty-directory/danling-jiang.html",
-                     "Danling Jiang"):
-                        "https://www.stonybrook.edu/commcms/business/about/_faculty/profile/DanJiang",
+                        ("https://www.stonybrook.edu/business/faculty-research/faculty-directory/sandro-brusco.html",
+                         "Sandro Brusco"):
+                            "https://www.stonybrook.edu/commcms/economics/people/_bios/BRUSCO.php",
+                        ("https://www.stonybrook.edu/business/faculty-research/faculty-directory/yair-tauman.html",
+                         "Yair Tauman"):
+                            "https://www.stonybrook.edu/commcms/economics/people/_bios/TAUMAN.php",
+                        ("https://www.stonybrook.edu/business/faculty-research/faculty-directory/andrew-delton.html",
+                         "Andrew Delton"):
+                            "https://www.stonybrook.edu/commcms/polisci/people/_faculty/Delton_Andrew.php",
+                        ("https://www.stonybrook.edu/business/faculty-research/faculty-directory/danling-jiang.html",
+                         "Danling Jiang"):
+                            "https://www.stonybrook.edu/commcms/business/about/_faculty/profile/DanJiang",
                     },
                 },
                 "section_filter": {"tabs": True, "include": r"^all$"},
