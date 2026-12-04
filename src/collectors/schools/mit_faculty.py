@@ -185,12 +185,26 @@ SCHOOL: dict = {
               {"card": "li.wp-block-post.type-people",
                "name": "h2.wp-block-post-title > a", "link": "h2.wp-block-post-title > a",
                "title": "div.is-text-field div.value",
-               "research": "div.is-textarea-field div.value"},
+               "research": "div.is-textarea-field div.value",
+               # Two of the people other departments hold, each with the
+               # address that department's row stores on the CEE profile
+               # (read 2026-11-27 and 2026-12-03). With that row's page as
+               # its link the card is left to it whatever the profile pass
+               # reads.
+               "reviewed_profile_links": {
+                   ("https://cee.mit.edu/people_individual/caitlin-mueller/",
+                    "Caitlin Mueller"):
+                       "https://architecture.mit.edu/people/caitlin-mueller",
+                   ("https://cee.mit.edu/people_individual/patrick-jaillet/",
+                    "Patrick Jaillet"):
+                       "https://www.eecs.mit.edu/people/patrick-jaillet/",
+               }},
               # The listing has no address, and the page also lists people other
               # departments hold: the address on each profile, read on every
               # run, is what leaves a joint appointee to that row. The profile's
               # EMAIL field holds it as a link or as plain text.
               enrich={"always": True,
+                      "profile_url_re": r"^https://cee\.mit\.edu/",
                       "email_selector": "div.cp-email-field div.value",
                       "email_drop": r"^[^@]*$"}),
         _dept("EECS", "Department of Electrical Engineering and Computer Science",

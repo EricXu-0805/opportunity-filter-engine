@@ -302,3 +302,24 @@ def test_business_cards_reviewed_as_another_departments_professors_are_left_to_t
         assert [r["id"] for r in rows] == [stored]
         # The address pass reads the college's own profile pages only, not the other department's.
         assert asked == [bus["directory_url"]]
+
+
+def test_an_msce_card_reviewed_as_a_chemistry_professor_is_left_to_that_row(monkeypatch):
+    # The reviewed card is in the config; here it is put on the page as it is there.
+    msce = next(d for d in SCHOOL["departments"] if d["short"] == "MSCE")
+    reviewed = msce["scrape"]["selectors"]["reviewed_profile_links"]
+    assert [faculty_graph._id_tail("CHEM", name) for _card_link, name in reviewed] == ["chem-032929b0"]
+    ((card_link, name), home_page), = reviewed.items()
+    card = _card(name, "Professor").replace(f"{_PEOPLE}{name.lower().replace(' ', '-')}.html", card_link)
+    page = _directory((None, [card]))
+    monkeypatch.setattr(
+        ucb_common, "fetch_soup",
+        lambda url, **_kwargs: BeautifulSoup(page, "html.parser") if url == msce["directory_url"] else None)
+    # Chemistry's own listing has no address; its row is the stored one.
+    home = {"short": "CHEM", "name": "Department of Example Studies", "majors": ["Example Studies"],
+            "directory_url": "https://home.example.edu/people/",
+            "faculty": [faculty_graph.faculty(name, title="Professor", url=home_page)]}
+    stored = f"faculty-sbu-{faculty_graph._id_tail('CHEM', name)}"
+    with faculty_graph.run_start_ids(frozenset({stored})):
+        rows = faculty_graph.fetch_and_normalize({**SCHOOL, "departments": [msce, home]}, deep=True)
+    assert [r["id"] for r in rows] == [stored]

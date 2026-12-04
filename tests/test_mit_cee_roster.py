@@ -12,7 +12,7 @@ def _post(name, slug, title, intro):
         '<div class="wp-block-group cp-people-box-link">'
         '<figure class="wp-block-post-featured-image"><img alt="Headshot"></figure>'
         '<div class="wp-block-group cp-people-title">'
-        f'<h2 class="has-text-align-center wp-block-post-title"><a href="https://cee.example.edu/people_individual/'
+        f'<h2 class="has-text-align-center wp-block-post-title"><a href="https://cee.mit.edu/people_individual/'
         f'{slug}/" target="_self">{name}</a></h2>'
         '<div class="is-acf-field is-text-field has-text-align-center wp-block-mfb-meta-field-block">'
         f'<div class="value">{title}</div></div>'
@@ -43,8 +43,8 @@ def _profile(name, address, linked=True):
 
 # Some profiles link the address, some print it as text.
 _PROFILES = {
-    "https://cee.example.edu/people_individual/avery-sample/": _profile("Avery Sample", "asample@example.edu"),
-    "https://cee.example.edu/people_individual/blake-example/": _profile(
+    "https://cee.mit.edu/people_individual/avery-sample/": _profile("Avery Sample", "asample@example.edu"),
+    "https://cee.mit.edu/people_individual/blake-example/": _profile(
         "Blake Example", "bexample@example.edu", linked=False),
 }
 
@@ -64,9 +64,9 @@ def test_post_blocks_are_read_and_the_ladder_still_applies(monkeypatch):
     specs = faculty_graph._scrape_directory(dept)
     assert [(s["name"], s["title"], s["url"], s["research_areas"]) for s in specs] == [
         ("Avery Sample", "Example Career Development Professor, Associate Professor",
-         "https://cee.example.edu/people_individual/avery-sample/", "Studies the ecology of coastal microbes."),
+         "https://cee.mit.edu/people_individual/avery-sample/", "Studies the ecology of coastal microbes."),
         ("Blake Example", "Professor, Associate Department Head",
-         "https://cee.example.edu/people_individual/blake-example/", "Models urban water systems."),
+         "https://cee.mit.edu/people_individual/blake-example/", "Models urban water systems."),
     ]
 
 
@@ -98,3 +98,34 @@ def test_a_joint_appointee_is_left_to_the_row_another_department_holds(monkeypat
         (stored, "Avery Q. Sample"),
         (f"faculty-mit-{faculty_graph._id_tail('CEE', 'Blake Example')}", "Blake Example"),
     ])
+
+
+def test_cards_reviewed_as_another_departments_professors_are_left_to_those_rows(monkeypatch):
+    # The reviewed cards are in the config; here each is put on the page as it is there.
+    monkeypatch.setattr(faculty_graph, "_PROFILE_ENRICH", False)
+    cee = next(d for d in SCHOOL["departments"] if d["short"] == "CEE")
+    reviewed = cee["scrape"]["selectors"]["reviewed_profile_links"]
+    homes = ("ARCH", "EECS")
+    assert sorted(faculty_graph._id_tail(short, name) for (_card_link, name), short in zip(
+        reviewed, homes, strict=True)) == ["arch-818fbecb", "eecs-5e75b45f"]
+    for ((card_link, name), home_page), short in zip(reviewed.items(), homes, strict=True):
+        slug = card_link.removeprefix("https://cee.mit.edu/people_individual/").rstrip("/")
+        page = ('<main><ul class="wp-block-post-template">'
+                + _post(name, slug, "Professor", "Studies example systems.")
+                + '</ul></main>')
+        asked = []
+
+        def fetch(url, page=page, asked=asked, **_kwargs):
+            asked.append(url)
+            return BeautifulSoup(page, "html.parser") if url == cee["directory_url"] else None
+
+        monkeypatch.setattr(ucb_common, "fetch_soup", fetch)
+        home = {"short": short, "name": "Department of Example Studies", "majors": ["Example Studies"],
+                "directory_url": "https://home.example.edu/people/",
+                "faculty": [faculty_graph.faculty(name, title="Professor", url=home_page)]}
+        stored = f"faculty-mit-{faculty_graph._id_tail(short, name)}"
+        with faculty_graph.run_start_ids(frozenset({stored})):
+            rows = faculty_graph.fetch_and_normalize({**SCHOOL, "departments": [cee, home]}, deep=True)
+        assert [r["id"] for r in rows] == [stored]
+        # The address pass reads the department's own profile pages only.
+        assert asked == [cee["directory_url"]]
