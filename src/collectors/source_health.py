@@ -772,18 +772,17 @@ def record_faculty_unit_reads(ledger: dict, sources: dict, opps: list[dict], att
 
     ``faculty_unit_reads`` on a source row is ``active_rows`` (the source's
     active rows in ``opps``), ``counted_at`` (the run that last counted),
-    ``unread`` and ``file_rosters``. An ``unread``
-    unit has its active rows, the ledger's reason for this run
-    (:func:`_unit_reads`), ``runs``: how many consecutive runs of the source,
-    the first of them at ``since``, read nobody for it, and the newest source
-    sighting its rows carry from before that count began. A unit the run read
-    has no entry, nor has one without active rows, nor one half or more of
-    whose rows carry a sighting from the day of the run. Half or more of them
-    sighted on or after the day the count began starts it again: someone read
-    the unit between two runs. Fewer are people another unit lists too, and
-    they neither hide a roster that reads nobody nor restart its count. A unit
-    whose rows come from a committed file has no page to read and is kept
-    apart, with the day of the harvest.
+    ``unread`` and ``file_rosters``. An ``unread`` unit has its active rows,
+    the ledger's reason for this run (:func:`_unit_reads`), ``runs``: how
+    many consecutive runs of the source, the first of them at ``since``, read
+    nobody for it, and the newest source sighting its rows carry from before
+    that count began. A unit the run read has no entry, nor has one without
+    active rows, nor one half or more of whose rows carry a sighting from the
+    day of the run. Half or more of them sighted on or after the day the count
+    began starts it again: someone read the unit between two runs. Fewer are
+    people another unit lists too, and they neither hide a roster that reads
+    nobody nor restart its count. A unit whose rows come from a committed file
+    has no page to read and is kept apart, with the day of the harvest.
 
     Only a source whose report speaks of units changes. One outside the
     day's shard, or whose run failed or was deferred, keeps what it had. A
@@ -859,14 +858,14 @@ def unread_faculty_units(ledger: dict, now: datetime | None = None) -> dict:
 
     Worst is active rows times ``days`` since the unit's newest sighting
     from before its count began; a unit with no such sighting has no ``days``
-    and is ranked by the days since the count began. ``share`` is the listed rows over
-    ``active_row_count``, every counted source's active faculty rows; None
-    until a source has been counted. ``by_reason`` keeps, per reason, its
-    units, its rows and its worst unit; ``by_school`` each counted school's
-    active faculty rows a refresh can re-read and how many of them are in a
-    listed unit. ``not_rereadable`` are the units read from a committed file,
-    which are not among the unread: their rows are in ``active_row_count``
-    and in no school's.
+    and is ranked by the days since the count began. ``share`` is the listed
+    rows over ``active_row_count``, every counted source's active faculty
+    rows; None until a source has been counted. ``by_reason`` keeps, per
+    reason, its units, its rows and its worst unit; ``by_school`` each counted
+    school's active faculty rows a refresh can re-read and how many of them
+    are in a listed unit. ``not_rereadable`` are the units read from a
+    committed file, which are not among the unread: their rows are in
+    ``active_row_count`` and in no school's.
     """
     now = now.astimezone(UTC) if now is not None else datetime.now(UTC)
     units: list[dict] = []
