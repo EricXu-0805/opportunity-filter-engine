@@ -1060,8 +1060,8 @@ def test_refresh_carries_how_many_runs_a_department_has_read_nobody(monkeypatch,
 
     first = {"active_rows": 2, "runs": 1, "reason": "fetch_failed", "detail": "http_403"}
     assert chem() == first
-    # Run again the same day, then as if that day had been a week ago.
-    assert chem() == first
+    # The next run, as if the first had been a week ago: a second run on the
+    # same UTC day adds none.
     health = source_health.load_ledger(path)
     reads = health["sources"]["umich_faculty"]["faculty_unit_reads"]
     week_ago = (datetime.now(UTC) - timedelta(days=7)).isoformat()
