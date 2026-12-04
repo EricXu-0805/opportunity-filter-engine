@@ -97,3 +97,38 @@ def test_biology_is_read_from_the_people_page_filtered_to_faculty(monkeypatch):
         ("Avery Sample", "Assistant Professor", "https://biology.umd.edu/people/asample", "asample@example.edu")]
     assert dept["scrape"]["url"] == dept["directory_url"] == (
         "https://biology.umd.edu/people?field_bio_people_types_target_id=848")
+
+
+def test_public_health_retires_nobody_because_its_pager_can_skip_a_person(monkeypatch):
+    """The directory's order among people with one last name changes between
+    requests: a walk can show one of them on two pages and the other on none."""
+    from datetime import date
+
+    from src.normalizers.deactivate_stale_faculty import deactivate_stale_faculty, finalize_unit_ledger
+
+    dept = next(d for d in SCHOOL["departments"] if d["short"] == "SPH")
+    monkeypatch.setitem(dept["scrape"], "profile_enrich", None)
+    pager = '<nav><a href="?page=1">2</a></nav>'
+    pages = {"": "<main>" + _grid_person("avery-sample", "Avery Sample", "Professor")
+                 + _grid_person("blake-example", "Blake Example", "Professor") + pager + "</main>",
+             "?page=1": "<main>" + _grid_person("blake-example", "Blake Example", "Professor")
+                        + _grid_person("devon-model", "Devon Model", "Professor") + pager + "</main>"}
+
+    def fetch(url, **_kwargs):
+        page = pages.get(url.removeprefix(dept["scrape"]["url"]))
+        return BeautifulSoup(page, "html.parser") if page is not None else None
+
+    monkeypatch.setattr(ucb_common, "fetch_soup", fetch)
+    ledger: dict = {}
+    read = faculty_graph.fetch_and_normalize({**SCHOOL, "departments": [dept]}, deep=True, unit_ledger=ledger)
+    assert [r["pi_name"] for r in read] == ["Avery Sample", "Blake Example", "Devon Model"]
+    # Casey Example is on the roster; this walk served Blake Example in her slot.
+    skipped = {"id": "faculty-umd-sph-00000001", "pi_name": "Casey Example", "source": SCHOOL["source"],
+               "source_type": "faculty_research", "school": "umd",
+               "url": "https://sph.umd.edu/people/casey-example",
+               "metadata": {"is_active": True, "last_seen_at": "2026-07-27T00:00:00"}}
+    stored = [*read, skipped]
+    finalize_unit_ledger(ledger, stored, SCHOOL["source"])
+    result = deactivate_stale_faculty(stored, {SCHOOL["source"]: ledger}, today=date(2026, 12, 3))
+    assert result["newly_deactivated"] == 0 and skipped["metadata"]["is_active"] is True
+    assert (ledger["sph"]["retirement_authorized"], ledger["sph"]["failure_reason"]) == (False, "known_partial_roster")

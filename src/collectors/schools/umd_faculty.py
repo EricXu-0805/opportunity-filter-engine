@@ -451,13 +451,16 @@ SCHOOL: dict = {
                       # /directory meta-refreshes here; requests can't follow it.
                       "https://merrill.umd.edu/about/faculty-and-staff",
                       r"^[^@]*$|journalism@|merrill@"),
-        _profile_card("SPH", "School of Public Health",
-                      ["Public Health Science", "Kinesiology", "Family Science",
-                       "Behavioral and Community Health"],
-                      "https://sph.umd.edu/people/faculty-staff",
-                      r"^[^@]*$|sph-|info@",
-                      # 9 a page, 29 pages on 2026-11-27
-                      paginate={"param": "page", "start": 1, "max": 40}),
+        {**_profile_card("SPH", "School of Public Health",
+                         ["Public Health Science", "Kinesiology", "Family Science",
+                          "Behavioral and Community Health"],
+                         "https://sph.umd.edu/people/faculty-staff",
+                         r"^[^@]*$|sph-|info@",
+                         # 9 a page, 29 pages on 2026-11-27
+                         paginate={"param": "page", "start": 1, "max": 40}),
+         # The pager's order among people with one last name changes between
+         # requests, so a walk can show one of them twice and another on no page.
+         "roster_is_partial": True},
         # ---- College of Agriculture and Natural Resources --------------------
         _agnr("ANSC", "Department of Animal and Avian Sciences",
               ["Animal Sciences"], "https://ansc.umd.edu/people/faculty"),
