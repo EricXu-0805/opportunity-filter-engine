@@ -26,6 +26,9 @@ _PAGES = {
         _card("ellis-clinic", "Ellis Clinic, DMD", "Clinical Associate"),
         _card("finley-adjunct", "Finley Adjunct, DMD", "Adjunct Assistant Professor"),
         _card("gray-staff", "Gray Staff, PhD", "Research Associate"),
+        _card("indigo-former", "Indigo Former, DDS", "Emeritus Professor of Example Dentistry"),
+        _card("jules-courtesy", "Jules Courtesy, DMD", "Adjunct assistant Professor"),
+        _card("kit-research", "Kit Research, PhD", "Research Assistant Professor of Example Biology"),
     ]) + _PAGER + "</main>",
     _BASE + "page/2/": "<main>" + _card("harper-second", "Harper Second, DMD", "Associate Professor") + "</main>",
 }
@@ -43,5 +46,6 @@ def test_archive_cards_are_read_across_pages_and_the_ladder_still_applies(monkey
     assert [(s["name"], s["title"], s["url"]) for s in specs] == [
         ("Avery Sample", "Assistant Professor of Example Dentistry", _BASE + "avery-sample/"),
         ("Blake Example", "Professor Director, Example Research Center", _BASE + "blake-example/"),
+        ("Kit Research", "Research Assistant Professor of Example Biology", _BASE + "kit-research/"),
         ("Harper Second", "Associate Professor", _BASE + "harper-second/"),
     ]
