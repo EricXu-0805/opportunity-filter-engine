@@ -278,9 +278,11 @@ SCHOOL: dict = {
               ["Medicine", "Public Health", "Biomedical Sciences"], "medicine"),
         # Dental moved to the Fletcher card at /academics/faculty: 12 a page,
         # 40 pages on 2026-11-27.
-        _grid("DENT", "School of Dental Medicine", ["Dental Medicine"],
-              "https://dental.tufts.edu/academics/faculty", _FLETCHER_SEL,
-              paginate={"param": "page", "start": 1, "max": 50}),
+        {**_grid("DENT", "School of Dental Medicine", ["Dental Medicine"],
+                 "https://dental.tufts.edu/academics/faculty", _FLETCHER_SEL,
+                 paginate={"param": "page", "start": 1, "max": 50}),
+         # The page's surname for a stored person -> the name their id was minted from.
+         "id_names": {"Taha Akhtar": "Taha Alansari"}},
         _prof("VET", "Cummings School of Veterinary Medicine",
               ["Veterinary Medicine", "Animal Science"], "vet"),
     ],

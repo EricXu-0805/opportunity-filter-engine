@@ -73,3 +73,11 @@ def test_dental_pager_reaches_the_last_of_forty_pages(monkeypatch):
 def test_dental_is_read_where_its_old_address_redirects():
     dept = _dept()
     assert dept["scrape"]["url"] == dept["directory_url"] == "https://dental.tufts.edu/academics/faculty"
+
+
+def test_a_dental_card_under_a_new_surname_keeps_the_stored_id():
+    dept = _dept()
+    ids = {faculty_graph._normalize(SCHOOL, dept, {"name": page_name, "url": "https://x.example.edu/p"})["id"]
+           for page_name in dept.get("id_names") or {}}
+    # The row stored on 2026-07-21 under the surname the page wrote then.
+    assert ids == {"faculty-tufts-dent-c76b7a43"}
