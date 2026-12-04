@@ -137,7 +137,8 @@ def test_a_unit_is_listed_after_two_runs_that_read_nobody_and_dropped_when_read_
 
     _run(health, week[4], read, _rows("math", 30, week[4]) + _rows("chem", 12, week[4]))
     assert _listed(health, week[4]) == {}
-    assert health["sources"][SOURCE]["faculty_unit_reads"] == {"active_rows": 42, "unread": {}}
+    assert health["sources"][SOURCE]["faculty_unit_reads"] == {
+        "active_rows": 42, "counted_at": week[4].isoformat(), "unread": {}}
 
 
 def test_a_run_that_did_not_happen_advances_no_counter(monkeypatch):
@@ -158,6 +159,24 @@ def test_a_run_that_did_not_happen_advances_no_counter(monkeypatch):
     assert _listed(health, week[3])["example/chem"]["runs"] == 2
 
 
+def test_two_runs_of_a_school_on_one_day_count_once(monkeypatch):
+    health = _health(monkeypatch)
+    empty = {"chem": _entry()}
+    rows = _rows("chem", 12, MONDAY - timedelta(days=40))
+    _run(health, MONDAY, empty, rows)
+    # Run again by hand three hours later.
+    _run(health, MONDAY + timedelta(hours=3), empty, rows)
+    assert health["sources"][SOURCE]["faculty_unit_reads"]["unread"]["chem"]["runs"] == 1
+    assert _listed(health, MONDAY) == {}
+    _run(health, MONDAY + timedelta(days=7), empty, rows)
+    refused = {"chem": _entry(fetch="failed", reason="http_403")}
+    _run(health, MONDAY + timedelta(days=7, hours=2), refused, rows)
+    listed = _listed(health, MONDAY + timedelta(days=7))["example/chem"]
+    assert (listed["runs"], listed["since"], listed["reason"]) == (2, MONDAY.isoformat(), "fetch_failed")
+    _run(health, MONDAY + timedelta(days=14), refused, rows)
+    assert _listed(health, MONDAY + timedelta(days=14))["example/chem"]["runs"] == 3
+
+
 def test_a_unit_with_no_active_rows_is_not_listed(monkeypatch):
     health = _health(monkeypatch)
     empty = {"chem": _entry(), "phys": _entry()}
@@ -167,7 +186,8 @@ def test_a_unit_with_no_active_rows_is_not_listed(monkeypatch):
     for n in range(3):
         _run(health, MONDAY + timedelta(days=7 * n), empty, retired)
     assert _listed(health, MONDAY + timedelta(days=14)) == {}
-    assert health["sources"][SOURCE]["faculty_unit_reads"] == {"active_rows": 0, "unread": {}}
+    assert health["sources"][SOURCE]["faculty_unit_reads"] == {
+        "active_rows": 0, "counted_at": (MONDAY + timedelta(days=14)).isoformat(), "unread": {}}
 
 
 def test_a_sighting_since_the_streak_began_starts_the_count_again(monkeypatch):
@@ -365,7 +385,8 @@ def test_seeding_replays_saved_reports_oldest_first_over_the_rows_held_today(mon
     shards = {"example": _rows("chem", 8, week[0]) + _rows("phys", 6, week[0] - timedelta(days=50)) + seeds,
               "national": [{"id": "listing-1", "source": "example_listings", "metadata": {}}]}
     assert cli.seed_unit_reads(health, reports, shards) == 3
-    assert health["sources"][SOURCE]["faculty_unit_reads"] == {"active_rows": 19, "unread": {
+    assert health["sources"][SOURCE]["faculty_unit_reads"] == {
+        "active_rows": 19, "counted_at": "2026-11-23T06:00:00+00:00", "unread": {
         "chem": {"active_rows": 8, "last_seen_at": week[0].isoformat(), "reason": "no_cards", "detail": None,
                  "runs": 2, "since": week[1].isoformat()},
         "phys": {"active_rows": 6, "last_seen_at": (week[0] - timedelta(days=50)).isoformat(),

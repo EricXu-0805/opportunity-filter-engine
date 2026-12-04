@@ -1031,6 +1031,8 @@ def test_refresh_counts_the_professors_a_school_did_not_re_observe(monkeypatch, 
 
 
 def test_refresh_carries_how_many_runs_a_department_has_read_nobody(monkeypatch, tmp_path):
+    from datetime import UTC, datetime
+
     from src.collectors import source_health
 
     unread = [_seed_faculty("umich_faculty", f"faculty-umich-chem-0000ccc{i}", 60) for i in range(2)]
@@ -1047,14 +1049,25 @@ def test_refresh_carries_how_many_runs_a_department_has_read_nobody(monkeypatch,
         return [dict(bio)]
 
     monkeypatch.setattr(refresh_all, "fetch_umich_faculty", fetch)
-    for runs in (1, 2):
+    path = tmp_path / "source_health.json"
+
+    def chem():
         refresh_all.refresh_all(deep=True, schools={"umich"})
-        reads = source_health.load_ledger(tmp_path / "source_health.json")["sources"]["umich_faculty"][
-            "faculty_unit_reads"]
+        reads = source_health.load_ledger(path)["sources"]["umich_faculty"]["faculty_unit_reads"]
         assert reads["active_rows"] == 3
-        assert {k: reads["unread"]["chem"][k] for k in ("active_rows", "runs", "reason", "detail")} == {
-            "active_rows": 2, "runs": runs, "reason": "fetch_failed", "detail": "http_403"}
         assert reads["unread"]["chem"]["last_seen_at"][:10] == unread[0]["metadata"]["last_seen_at"][:10]
+        return {k: reads["unread"]["chem"][k] for k in ("active_rows", "runs", "reason", "detail")}
+
+    first = {"active_rows": 2, "runs": 1, "reason": "fetch_failed", "detail": "http_403"}
+    assert chem() == first
+    # Run again the same day, then as if that day had been a week ago.
+    assert chem() == first
+    health = source_health.load_ledger(path)
+    reads = health["sources"]["umich_faculty"]["faculty_unit_reads"]
+    week_ago = (datetime.now(UTC) - timedelta(days=7)).isoformat()
+    reads["counted_at"] = reads["unread"]["chem"]["since"] = week_ago
+    source_health.save_ledger(health, path)
+    assert chem() == {**first, "runs": 2}
 
 
 def test_refresh_counts_professors_in_the_rows_it_persists(monkeypatch, tmp_path):

@@ -768,7 +768,8 @@ def record_faculty_unit_reads(ledger: dict, sources: dict, opps: list[dict], att
     """Carry, per faculty source, the units that hold active rows and read nobody.
 
     ``faculty_unit_reads`` on a source row is ``active_rows`` (the source's
-    active rows in ``opps``), ``unread`` and ``file_rosters``. An ``unread``
+    active rows in ``opps``), ``counted_at`` (the run that last counted),
+    ``unread`` and ``file_rosters``. An ``unread``
     unit has its active rows, the ledger's reason for this run
     (:func:`_unit_reads`), ``runs``: how many consecutive runs of the source,
     the first of them at ``since``, read nobody for it, and the newest source
@@ -782,7 +783,8 @@ def record_faculty_unit_reads(ledger: dict, sources: dict, opps: list[dict], att
     apart, with the day of the harvest.
 
     Only a source whose report speaks of units changes. One outside the
-    day's shard, or whose run failed or was deferred, keeps what it had.
+    day's shard, or whose run failed or was deferred, keeps what it had. A
+    second run of a source on one UTC day adds no run to a count.
     """
     from src.normalizers.deactivate_stale_faculty import _unit_id_of, _unit_of
 
@@ -815,6 +817,8 @@ def record_faculty_unit_reads(ledger: dict, sources: dict, opps: list[dict], att
     for source, (units, other) in reads.items():
         row = ledger["sources"][source]
         previous = row.get("faculty_unit_reads")
+        counted = _parse(previous.get("counted_at")) if isinstance(previous, dict) else None
+        again = counted is not None and counted.astimezone(UTC).date() == day
         previous = previous.get("unread") if isinstance(previous, dict) else None
         previous = previous if isinstance(previous, dict) else {}
         unread: dict[str, dict] = {}
@@ -836,10 +840,11 @@ def record_faculty_unit_reads(ledger: dict, sources: dict, opps: list[dict], att
                 "last_seen_at": _iso(max(earlier)) if earlier else None,
                 "reason": answer[0],
                 "detail": answer[1],
-                "runs": (_count(before.get("runs")) or 0) + 1 if carried else 1,
+                "runs": (_count(before.get("runs")) or 0) + (0 if again else 1) if carried else 1,
                 "since": before["since"] if carried else _iso(attempted_at),
             }
-        row["faculty_unit_reads"] = {"active_rows": totals[source], "unread": unread}
+        row["faculty_unit_reads"] = {
+            "active_rows": totals[source], "counted_at": _iso(attempted_at), "unread": unread}
         if file_rosters:
             row["faculty_unit_reads"]["file_rosters"] = file_rosters
     return len(reads)
