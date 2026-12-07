@@ -347,6 +347,10 @@ SCHOOL: dict = {
             "scrape": {
                 "url": "https://history.nd.edu/people/faculty/",
                 "selectors": _HIST_SELECTORS,
+                # Reviewed 2026-12-07. Leaves one profile to the person's only
+                # stored row, American Studies' faculty-nd-amst-d963e6e3: a row
+                # minted here would archive that id or stand beside it.
+                "link_filter": r"^(?!.*/people/faculty/kathleen-sprows-cummings/?$)",
                 "ladder_filter": _LADDER,
                 "profile_enrich": _RESEARCH_ENRICH,
             },

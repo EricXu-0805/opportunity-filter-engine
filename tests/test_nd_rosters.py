@@ -1,5 +1,7 @@
 """Notre Dame's engineering sites changed their faculty cards and History moved its roster; both must still be read."""
 
+import re
+
 import pytest
 from bs4 import BeautifulSoup
 
@@ -79,17 +81,18 @@ def test_an_engineering_card_that_names_a_chair_or_deanship_first_is_read_by_the
     ]
 
 
-def test_history_is_read_from_its_people_faculty_page(monkeypatch):
-    def card(name_html: str, title: str) -> str:
-        return f"""
+def _hist_card(name_html: str, title: str) -> str:
+    return f"""
   <li class="card-container" data-query-item data-keywords="invented keywords" data-specialties="modern-europe|">
     <div class="card card--person"><figure class="avatar card-image"><img alt=""></figure>
       <div class="card-body"><p class="card-title person-name">{name_html}</p>
         <p class="person-title">{title}</p></div></div></li>"""
 
-    page = "<main><ul>" + card(
-        '<a class="card-link" href="/people/faculty/avery-sample">Avery Sample</a>', "Associate Professor") + card(
-        '<a class="card-link" href="/people/faculty/blake-visitor">Blake Visitor</a>', "Visiting Assistant Professor") + card(
+
+def test_history_is_read_from_its_people_faculty_page(monkeypatch):
+    page = "<main><ul>" + _hist_card(
+        '<a class="card-link" href="/people/faculty/avery-sample">Avery Sample</a>', "Associate Professor") + _hist_card(
+        '<a class="card-link" href="/people/faculty/blake-visitor">Blake Visitor</a>', "Visiting Assistant Professor") + _hist_card(
         "Casey Example", "Assistant Professor") + "</ul></main>"
     dept = next(d for d in SCHOOL["departments"] if d["short"] == "Hist")
     monkeypatch.setitem(dept["scrape"], "profile_enrich", None)  # the profile pass is not under test
@@ -102,3 +105,22 @@ def test_history_is_read_from_its_people_faculty_page(monkeypatch):
         # a card without a profile link points at the roster
         ("Casey Example", "Assistant Professor", "https://history.nd.edu/people/faculty/"),
     ]
+
+
+def test_history_leaves_a_person_american_studies_already_holds_to_that_row(monkeypatch):
+    dept = next(d for d in SCHOOL["departments"] if d["short"] == "Hist")
+    # The profile History holds back is spelled only in the config; the card here carries an invented name.
+    held = re.search(r"/people/faculty/([a-z-]+)", dept["scrape"].get("link_filter") or "")
+    assert held, "History holds back no profile: the card would mint a second id for a stored person"
+    slug = held.group(1)
+    page = "<main><ul>" + _hist_card(
+        '<a class="card-link" href="/people/faculty/avery-sample">Avery Sample</a>', "Associate Professor") + _hist_card(
+        f'<a class="card-link" href="/people/faculty/{slug}">Blake Example</a>', "Professor") + _hist_card(
+        # someone else whose profile address only begins the same way
+        f'<a class="card-link" href="/people/faculty/{slug}-sample">Devon Sample</a>', "Assistant Professor") + _hist_card(
+        "Casey Example", "Assistant Professor") + "</ul></main>"
+    monkeypatch.setitem(dept["scrape"], "profile_enrich", None)  # the profile pass is not under test
+    monkeypatch.setattr(ucb_common, "fetch_soup", lambda url, **_kwargs: BeautifulSoup(
+        page, "html.parser") if url == "https://history.nd.edu/people/faculty/" else None)
+    rows = [faculty_graph._normalize(SCHOOL, dept, s) for s in faculty_graph._scrape_directory(dept)]
+    assert [r["pi_name"] for r in rows if r] == ["Avery Sample", "Devon Sample", "Casey Example"]
