@@ -314,3 +314,40 @@ def test_enrich_names_no_pi_on_an_internship_listing(monkeypatch):
     assert (stats["skipped_program"], stats["inferred_pi"]) == (1, 1)
     assert program["pi_name"] == "Example Analytics"
     assert program["metadata"]["inferred_fields"] == {"pi_name": "rule:lab_title_surname"}
+
+
+def _listing_contact_field(inner):
+    return BeautifulSoup(
+        '<div class="field field--name-field-contact-email field--type-email field--label-inline">'
+        '<div class="field__label">Contact Email(s)</div><div class="field__items">'
+        f'<div class="field__item">{inner}</div></div></div>', "html.parser")
+
+
+def test_a_listing_contact_address_typed_with_a_capital_is_kept_in_lower_case():
+    """The listing's "Contact Email(s)" field links its address with mailto, so
+    nothing on the page can be glued onto it. One typed "Avery.sampleton@" was
+    stored as typed; the data-quality gate reads that shape as a label mashed
+    onto an address, and the national refresh failed on it."""
+    soup = _listing_contact_field(
+        '<a href="mailto:Avery.sampleton@example.edu">Avery.sampleton@example.edu</a>')
+    email = pi_enricher._extract_contact_from_sro(soup)["contact_email"]
+    assert email == "avery.sampleton@example.edu"
+    assert pi_enricher._is_likely_real_email(email)
+
+
+def test_a_listing_contact_address_without_a_link_is_stored_only_if_the_gate_accepts_it():
+    """Text without a mailto link can be two elements glued together, so it is
+    judged like every other address the enricher reads off a page."""
+    glued = _listing_contact_field("<strong>Coordinator</strong><span>avery.sample@example.edu</span>")
+    assert pi_enricher._extract_contact_from_sro(glued)["contact_email"] == "avery.sample@example.edu"
+    typed = _listing_contact_field("Avery.sampleton@example.edu")
+    assert "contact_email" not in pi_enricher._extract_contact_from_sro(typed)
+
+
+def test_a_generic_page_stores_no_labelled_address_the_gate_rejects():
+    """The address after a "Contact" heading was the one address a generic page
+    could give that skipped the corruption rule."""
+    soup = BeautifulSoup("<h3>Contact</h3><p>Coordinatoravery.sample@example.org</p>", "html.parser")
+    assert "contact_email" not in _extract_contact_from_generic_page(soup, ("example.edu",))
+    plain = BeautifulSoup("<h3>Contact</h3><p>avery.sample@example.org</p>", "html.parser")
+    assert _extract_contact_from_generic_page(plain, ("example.edu",))["contact_email"] == "avery.sample@example.org"
