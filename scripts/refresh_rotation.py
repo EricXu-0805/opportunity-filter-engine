@@ -672,6 +672,15 @@ def _due_cli(ledger_path: str, now: datetime) -> int:
         ledger = None
     reads = last_reads(ledger)
     now = now.astimezone(UTC)
+    for weekday, read in reads.items():
+        # A run stamps its read with its own clock. A later stamp was put in
+        # the ledger by hand, and as a read it would silence the group until
+        # that moment; ten minutes are left for a runner whose clock differs.
+        if read is not None and read > now + timedelta(minutes=10):
+            _annotate("warning", f"The ledger dates the last read of weekday {weekday} "
+                                 f"({','.join(WEEKLY_ROTATION[weekday])}) at {read:%Y-%m-%dT%H:%MZ}, which is "
+                                 "later than now. That is no read: the group counts as never read.")
+            reads[weekday] = None
     day = due_weekday(now, reads)
 
     def read_at(weekday: int) -> str:

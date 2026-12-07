@@ -980,6 +980,32 @@ class TestDueCli:
         out = _cli("--due", "--ledger", str(ledger))
         assert (out.returncode, out.stdout) == (0, "none\n"), out.stderr
 
+    def test_a_read_stamped_later_than_the_clock_is_no_read(self, tmp_path):
+        """A run stamps its read with its own clock, so a later one was put
+        there by hand, and taken for a read it silences its group until that
+        moment: with every stamp in June 2027 each fire ended green in the
+        guard. Ten minutes are left for a runner whose clock differs."""
+        now, june = _at("2026-12-04T18:27:00"), _at("2027-06-01T00:00:00")  # a Friday, every group read at 09:00
+
+        def due(**stamped):
+            reads = {**dict.fromkeys(range(1, 8), _at("2026-12-04T09:00:00")),
+                     **{int(day[1:]): at for day, at in stamped.items()}}
+            out = _cli("--due", "--ledger", str(self._ledger_file(tmp_path, reads)), "--now", "2026-12-04T18:27:00Z")
+            assert out.returncode == 0, out.stderr
+            return out.stdout, [line for line in out.stderr.splitlines() if line.startswith("::warning::")]
+
+        assert due() == ("none\n", [])
+        # Today's group: read today, and the log names the group and the stamp.
+        answer, [warning] = due(d5=june)
+        assert answer == "5\n" and "weekday 5 (stanford," in warning and "2027-06-01T00:00Z" in warning
+        # Another day's: it has never been read, so it is owed.
+        answer, [warning] = due(d2=june)
+        assert answer == "2\n" and "weekday 2 (ucb," in warning and "2027-06-01T00:00Z" in warning
+        answer, warnings = due(**{f"d{day}": june for day in range(1, 8)})
+        assert answer == "5\n" and len(warnings) == 7
+        assert due(d5=now + timedelta(minutes=10)) == ("none\n", [])
+        assert due(d5=now + timedelta(minutes=11))[0] == "5\n"
+
     @pytest.mark.parametrize("contents", ["", "{not json", '{"message": "Not Found"}', None])
     def test_a_ledger_it_cannot_read_leaves_the_days_own_group(self, tmp_path, contents):
         ledger = tmp_path / "source_health.json"
@@ -1422,6 +1448,18 @@ class TestAScheduledRunReadsWhatIsOwed:
         assert result.returncode == 0, result.stdout + result.stderr
         assert int(_outputs(tmp_path)["due"]) in {before, datetime.now(UTC).isoweekday()}
         assert "::warning::Could not read the ledger" in result.stderr
+
+    def test_a_ledger_stamped_in_the_future_does_not_end_the_run_in_the_guard(self, fake_gh, tmp_path):
+        before = datetime.now(UTC).isoweekday()
+        ahead = {f"d{day}": -timedelta(days=176) for day in range(1, 8)}
+        result, _ = fake_gh(_workflow_step("overlapping")["run"],
+                            {"runs": _runs((200, SCHEDULED)), "ledger": self._all_read(**ahead)},
+                            EVENT=SCHEDULED, RUN_ID="200")
+        assert result.returncode == 0, result.stdout + result.stderr
+        outputs = _outputs(tmp_path)
+        assert outputs.get("outcome") == "proceed"
+        assert int(outputs["due"]) in {before, datetime.now(UTC).isoweekday()}
+        assert result.stderr.count("::warning::") == 7
 
     def test_a_guard_that_cannot_answer_leaves_the_weekday_to_the_shard_step(self, fake_gh, tmp_path):
         # A copy of the script from before --due existed, on a branch dispatched by cron.
