@@ -1807,18 +1807,29 @@ async def _scan_unread_rosters(rec: _Recorder, summary: dict) -> None:
             # Nothing was counted for the other sources, so a share under
             # the line is no all clear: a live incident stays as it is.
             action = "held"
-        elif live:
-            ok = await rec.recover(
-                UNREAD_ROSTERS_KEY, auto_resolve=True,
-                note=(f"{counts}: {share:.2%} of {active}, "
-                      f"under the {_UNREAD_ROSTERS_RESOLVE_SHARE:.1%} it resolves at"),
-            )
-            action = "recovered" if ok else "recovery_failed"
+        elif live or (status == "suppressed" and share < _UNREAD_ROSTERS_RESOLVE_SHARE):
+            # A suppression ends with the episode it silenced, or what fails
+            # next would never be shown. 031's recovery passes over a
+            # suppressed row, so it is filed first, which reopens it.
+            if not live and not await rec.record(**incident):
+                action = "filing_failed"
+            else:
+                ok = await rec.recover(
+                    UNREAD_ROSTERS_KEY, auto_resolve=True,
+                    note=(f"{counts}: {share:.2%} of {active}, "
+                          f"under the {_UNREAD_ROSTERS_RESOLVE_SHARE:.1%} it resolves at"),
+                )
+                action = "recovered" if ok else "recovery_failed"
     else:
         before = (stored or {}).get("detail")
-        last = before.get("last_change") if isinstance(before, dict) else None
+        before = before if isinstance(before, dict) else {}
+        last = before.get("last_change")
         last = last if isinstance(last, dict) else {}
-        said, named = last.get("share"), last.get("schools_over_quarter")
+        # A suppression is measured from what the operator suppressed: the
+        # figures of the last scan before it, which may have moved since the
+        # last change.
+        seen = before if status == "suppressed" else last
+        said, named = seen.get("share"), seen.get("schools_over_quarter")
         if stored is None or status == "resolved":
             action = "opened"
         elif (isinstance(said, bool) or not isinstance(said, int | float)

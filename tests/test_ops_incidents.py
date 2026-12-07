@@ -1932,14 +1932,53 @@ class TestOpsScanUnreadRosters:
         assert len(mine) == 2 and body["detectors"]["unread_rosters"]["incident"] == "updated"
 
         incidents[0]["status"] = "suppressed"
-        # Under the opening line a suppressed incident is neither recovered nor reopened:
-        # at 0.9%, and at 1.6% with gamma newly over a quarter.
-        for under in (ledger(100, phys=0),
-                      _roster_ledger({"alpha": (10000, {}), "gamma": (600, {"phys": 170})})):
-            body, mine, recoveries, _ = self._scan(monkeypatch, tmp_path, under, incidents)
-            assert (mine, recoveries, body["detectors"]["unread_rosters"]["incident"]) == ([], [], "none")
+        # Between the two lines a suppressed incident is neither ended nor reopened:
+        # at 1.6%, with gamma newly over a quarter.
+        between = _roster_ledger({"alpha": (10000, {}), "gamma": (600, {"phys": 170})})
+        body, mine, recoveries, _ = self._scan(monkeypatch, tmp_path, between, incidents)
+        assert (mine, recoveries, body["detectors"]["unread_rosters"]["incident"]) == ([], [], "none")
         body, mine, _, _ = self._scan(monkeypatch, tmp_path, ledger(720, phys=260), incidents)
         assert len(mine) == 2 and mine[0]["p_detail"]["schools_over_quarter"] == ["beta"]
+
+    def _days(self, monkeypatch, tmp_path, incidents):
+        def scan(chem):
+            ledger = _roster_ledger({"alpha": (10000, {"chem": chem})})
+            body, mine, recoveries, _ = self._scan(monkeypatch, tmp_path, ledger, incidents)
+            return body["detectors"]["unread_rosters"]["incident"], len(mine), recoveries
+
+        return scan
+
+    def test_a_suppression_ends_when_its_episode_does(self, monkeypatch, tmp_path):
+        """Suppressed at 10.5%. The rosters are repaired, and weeks later
+        others stop being read: left suppressed, that would never be shown."""
+        incidents: list = []
+        scan = self._days(monkeypatch, tmp_path, incidents)
+        scan(1050)
+        incidents[0]["status"] = "suppressed"
+        assert scan(1050) == ("suppressed", 0, [])
+        # Under 1.5% the episode is over. 031's recovery passes over a suppressed
+        # row, so the scan files it, which reopens it, and then recovers it.
+        action, written, recoveries = scan(50)
+        assert (action, written, incidents[0]["status"]) == ("recovered", 1, "resolved")
+        assert recoveries == [{"p_dedup_key": ROSTERS_KEY, "p_auto_resolve": True, "p_note": (
+            "1 units holding 50 active rows read nobody in 2 or more consecutive runs: 0.50% of "
+            "10000 active faculty rows, under the 1.5% it resolves at")}]
+        assert scan(50) == ("none", 0, [])
+        # What fails next opens an incident the operator sees.
+        assert scan(900) == ("opened", 2, []) and incidents[0]["status"] == "open"
+
+    def test_a_suppression_is_measured_from_what_the_operator_saw(self, monkeypatch, tmp_path):
+        """Opened at 6.0%, the share creeps to 6.9% without a scan calling
+        it changed, and the operator suppresses what the page then says."""
+        incidents: list = []
+        scan = self._days(monkeypatch, tmp_path, incidents)
+        assert [scan(rows)[0] for rows in (600, 630, 660, 690)] == ["opened"] + ["unchanged"] * 3
+        detail = incidents[0]["detail"]
+        assert (detail["last_change"]["share"], detail["share"]) == (0.06, 0.069)
+        incidents[0]["status"] = "suppressed"
+        # 7.05% the next day is 0.15 point over what was on the page, and 7.89% is 0.99.
+        assert [scan(rows) for rows in (705, 789)] == [("suppressed", 0, [])] * 2
+        assert scan(791) == ("updated", 2, [])
 
     def _partly_counted(self, monkeypatch, tmp_path):
         """Scans of a ledger with two faculty sources, of which beta carries
@@ -1968,6 +2007,11 @@ class TestOpsScanUnreadRosters:
             mine, recoveries, found = scan(0, incidents)
             assert (mine, recoveries, incidents[0]["status"]) == ([], [], "open")
             assert (found["counted_sources"], found["faculty_sources"], found["incident"]) == (1, 2, "held")
+        # Nor is a suppression ended on such a count.
+        incidents[0]["status"] = "suppressed"
+        mine, recoveries, found = scan(0, incidents)
+        assert (mine, recoveries, incidents[0]["status"], found["incident"]) == ([], [], "suppressed", "held")
+        incidents[0]["status"] = "open"
         # Counted everywhere, the same list is a recovery.
         mine, recoveries, found = scan(0, incidents, beta_counted=True)
         assert (mine, incidents[0]["status"]) == ([], "resolved")
