@@ -446,7 +446,11 @@ SCHOOL: dict = {
                 # require "professor" to drop the Research Associates within it.
                 "field_filter": {"selector": "div.views-field-field-profile-type", "include": r"Faculty"},
                 "ladder_filter": {"require": r"professor", "drop": r"emerit|visiting|lecturer"},
-                **_held_elsewhere({"james-robinson": "faculty-uchicago-polisci-75c1f0dc"}),
+                # The second person has a stored Harris row, archived under the
+                # Physics row on 2026-12-05: read here again, the card would
+                # revive it and archive the Physics row in its place.
+                **_held_elsewhere({"james-robinson": "faculty-uchicago-polisci-75c1f0dc",
+                                   "robert-rosner": "faculty-uchicago-phys-e110a4d1"}),
                 # One A-Z list of everyone. It was 25 a page (?page=11 the last on
                 # 2026-10-09); on 2026-11-27 all 283 rows are on the first page,
                 # with no address, and ?page=N repeats it. The walk stays for the

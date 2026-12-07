@@ -148,3 +148,17 @@ def test_harris_directory_rows_are_read_and_only_ladder_faculty_kept(monkeypatch
         ("Avery Sample", "Assistant Professor", url + "/avery-sample"),
         ("Blake Example", "Example Family Professor; Director, Example Institute", url + "/blake-example"),
     ]
+
+
+def test_harris_leaves_the_person_the_corpus_keeps_under_physics_to_the_physics_row(monkeypatch):
+    """The corpus archived this person's Harris row under the Physics one; a card read here would undo that."""
+    dept = next(d for d in SCHOOL["departments"] if d["short"] == "HARRIS")
+    slug_of = {holder: slug for slug, holder in dept["scrape"]["held_elsewhere"].items()}
+    assert "faculty-uchicago-phys-e110a4d1" in slug_of
+    url = "https://harris.uchicago.edu/directory"
+    page = '<main><div class="directory2026">' + "".join([
+        _row(slug_of["faculty-uchicago-phys-e110a4d1"], "Avery Sample", "Faculty", "Example Distinguished Service Professor"),
+        _row("blake-example", "Blake Example", "Faculty", "Assistant Professor"),
+    ]) + "</div></main>"
+    monkeypatch.setattr(ucb_common, "fetch_soup", _fetcher({url: page}))
+    assert [s["url"] for s in faculty_graph._scrape_directory(dept)] == [url + "/blake-example"]
