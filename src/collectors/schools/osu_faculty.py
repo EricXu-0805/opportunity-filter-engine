@@ -371,14 +371,27 @@ SCHOOL: dict = {
                                    r"|[A-Z]{2,}[A-Za-z.()-]*)\.?)+\s*$"),
                     "title": "div.bux-card__subtitle",
                     "link": "a.bux-card__link",
+                    # Two professors Psychology holds, listed here too: each
+                    # one's profile here prints the address the Psychology row
+                    # stores (read 2026-12-03). With that row's page as its
+                    # link the card is left to it even in a run that cannot
+                    # fetch the profile.
+                    "reviewed_profile_links": {
+                        ("https://csw.osu.edu/people/our-faculty/davis-alan-phd", "Alan Davis"):
+                            "https://psychology.osu.edu/people/davis.5996",
+                        ("https://csw.osu.edu/people/our-faculty/lee-joyce-phd", "Joyce Lee"):
+                            "https://psychology.osu.edu/people/lee.10148",
+                    },
                 },
                 "name_flip": True,
                 "ladder_filter": _LADDER_TEACH,
                 # The cards carry no address; each profile prints the person's
-                # own above the college's inbox. Read on every run: the page
-                # also lists Psychology's joint appointees, and the address is
-                # what leaves them to that department's row.
+                # own above the college's inbox. Read on every run, from the
+                # college's own pages only: the page also lists Psychology's
+                # joint appointees, and for one not reviewed above the address
+                # is what leaves them to that department's row.
                 "profile_enrich": {"always": True,
+                                   "profile_url_re": r"^https://csw\.osu\.edu/",
                                    "email_selector": "span.faculty-email a[href^='mailto:']",
                                    "email_drop": _DEPT_INBOX_DROP,
                                    "throttle": 0.2},

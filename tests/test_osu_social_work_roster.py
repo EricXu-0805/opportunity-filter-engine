@@ -1,5 +1,6 @@
 """Ohio State Social Work moved its faculty page to BUX cards; the roster must still be read."""
 
+import pytest
 from bs4 import BeautifulSoup
 
 from src.collectors import faculty_graph, ucb_common
@@ -83,3 +84,54 @@ def test_each_address_is_read_from_the_profile_and_a_joint_appointee_is_left_to_
     assert [(r["id"], r["contact_email"]) for r in rows] == [
         (stored, "sample.1@example.edu"),
         (f"faculty-osu-{faculty_graph._id_tail('CSW', 'Blake Example')}", "example.2@example.edu")]
+
+
+# The two Psychology professors the page lists, by the id each card would get: Psychology's page
+# for the person, spelled from the card's own surname. No link is read from the reviewed table.
+_PSYCHOLOGY_PAGES = {
+    "csw-2d3e6225": "https://psychology.osu.edu/people/{last}.5996",
+    "csw-8b721172": "https://psychology.osu.edu/people/{last}.10148",
+}
+
+
+@pytest.mark.parametrize("card_id", sorted(_PSYCHOLOGY_PAGES))
+def test_a_reviewed_joint_appointee_is_left_to_the_psychology_row_when_the_profile_cannot_be_fetched(
+        monkeypatch, card_id):
+    # A card left to that row by its profile's address alone was given an id of its own, for good,
+    # the first time the profile could not be fetched.
+    monkeypatch.setattr(faculty_graph, "_PROFILE_ENRICH", False)
+    csw = next(d for d in SCHOOL["departments"] if d["short"] == "CSW")
+    reviewed = csw["scrape"]["selectors"].get("reviewed_profile_links", {})
+    names = {faculty_graph._id_tail("CSW", name): name for _card_link, name in reviewed}
+    assert card_id in sorted(names)
+    first, last = names[card_id].split()
+    avery = "https://csw.osu.edu/people/our-faculty/sample-avery-phd"
+    pages = {_URL: ('<main><div class="wp-block-columns bux-grid">'
+                    + _card("Sample, Avery, PhD", "Associate Professor", "sample-avery-phd")
+                    + _card(f"{last}, {first}, PhD", "Professor", f"{last}-{first}-phd".lower())
+                    + '</div></main>'),
+             avery: _profile("Avery Sample, PhD", "sample.1@example.edu")}
+    asked = []
+
+    def fetch(url, **_kwargs):
+        # The listing and the invented person's profile answer; nothing else does.
+        asked.append(url)
+        return BeautifulSoup(pages[url], "html.parser") if url in pages else None
+
+    monkeypatch.setattr(ucb_common, "fetch_soup", fetch)
+    home = {"short": "PSYCH", "name": "Department of Example Studies", "majors": ["Example Studies"],
+            "directory_url": "https://home.example.edu/people",
+            "faculty": [faculty_graph.faculty(names[card_id], title="Professor",
+                                              url=_PSYCHOLOGY_PAGES[card_id].format(last=last.lower()))]}
+    stored = f"faculty-osu-{faculty_graph._id_tail('PSYCH', names[card_id])}"
+    ledger = {}
+    with faculty_graph.run_start_ids(frozenset({stored})):
+        rows = faculty_graph.fetch_and_normalize({**SCHOOL, "departments": [home, csw]}, deep=True,
+                                                 unit_ledger=ledger)
+    assert [(r["id"], r["contact_email"]) for r in rows] == [
+        (stored, None),
+        (f"faculty-osu-{faculty_graph._id_tail('CSW', 'Avery Sample')}", "sample.1@example.edu")]
+    # Read on this page all the same: the unit has seen the person it leaves to Psychology.
+    assert f"faculty-osu-{card_id}" in ledger["csw"]["observed_entity_ids"]
+    # The address pass reads the college's own profile pages only, not Psychology's.
+    assert asked == [_URL, avery]
