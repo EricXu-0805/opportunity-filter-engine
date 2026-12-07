@@ -545,24 +545,38 @@ class TestDueWeekday:
             reads[day] = _at("2026-10-14T12:00:00")
         assert rotation.due_weekday(_at("2026-10-15T23:37:00"), reads) is None
 
-    def test_a_group_caught_up_the_day_before_its_weekday_is_not_read_again_on_it(self):
+    def test_a_group_read_the_day_before_its_weekday_is_still_read_on_it(self):
+        # Thursday's group, caught up on Wednesday for the week it missed. The
+        # day's own read is the run that carries the day: the internship list,
+        # the deadline pass, the check-in. Counting Wednesday's read as
+        # Thursday's left a Thursday on which both fires read nothing.
         reads = {day: _at("2026-09-09T12:00:00") for day in range(1, 8)}
-        reads[4] = _at("2026-09-09T08:38:00")  # Thursday's group, caught up on Wednesday
+        reads[4] = _at("2026-09-09T08:38:00")
         for thursday in ("2026-09-10T06:03:00", "2026-09-10T18:30:00"):
-            assert rotation.due_weekday(_at(thursday), {**reads, 3: _at("2026-09-09T09:00:00")}) != 4
-        # The week after it is read on its own day again.
-        later = {day: _at("2026-09-16T12:00:00") for day in range(1, 8)}
-        later[4] = reads[4]
-        assert rotation.due_weekday(_at("2026-09-17T06:03:00"), later) == 4
+            assert rotation.due_weekday(_at(thursday), reads) == 4
+        # Once read on its day it is not read again that day.
+        assert rotation.due_weekday(_at("2026-09-10T18:30:00"), {**reads, 4: _at("2026-09-10T09:40:00")}) is None
 
-    def test_owed_means_no_read_since_the_day_before_the_weekday_began(self):
-        # Wednesday 2026-12-02: Wednesday's group counts from Tuesday 00:00,
-        # Tuesday's from Monday 00:00, Thursday's from Wednesday 11-25 00:00.
+    def test_until_todays_group_is_read_today_a_run_reads_it(self):
+        """Whatever was read before today, a run starting today finds today's
+        group owed until a run that reached main has read it today."""
+        start = _at("2026-12-01T00:00:00")
+        for hours in range(0, 24 * 14, 7):
+            now = start + timedelta(hours=hours)
+            midnight = now.replace(hour=0)
+            for before in (timedelta(seconds=1), timedelta(hours=9), timedelta(days=3)):
+                reads = dict.fromkeys(range(1, 8), midnight - before)
+                assert rotation.due_weekday(now, reads) == now.isoweekday(), (now, before)
+            assert rotation.due_weekday(now, dict.fromkeys(range(1, 8), midnight)) is None
+
+    def test_owed_means_no_read_since_the_weekday_last_began(self):
+        # Wednesday 2026-12-02: Wednesday's group counts from Wednesday 00:00,
+        # Tuesday's from Tuesday 00:00, Thursday's from Thursday 11-26 00:00.
         fresh = {day: _at("2026-12-02T00:30:00") for day in range(1, 8)}
         now = _at("2026-12-02T12:00:00")
         assert rotation.due_weekday(now, fresh) is None
-        for day, since in ((3, "2026-12-01T00:00:00"), (2, "2026-11-30T00:00:00"), (4, "2026-11-25T00:00:00"),
-                           (1, "2026-11-29T00:00:00"), (7, "2026-11-28T00:00:00")):
+        for day, since in ((3, "2026-12-02T00:00:00"), (2, "2026-12-01T00:00:00"), (4, "2026-11-26T00:00:00"),
+                           (1, "2026-11-30T00:00:00"), (7, "2026-11-29T00:00:00")):
             assert rotation.due_weekday(now, {**fresh, day: _at(since)}) is None, day
             assert rotation.due_weekday(now, {**fresh, day: _at(since) - timedelta(seconds=1)}) == day, day
 
@@ -716,7 +730,9 @@ class TestDueCli:
         assert (out.returncode, out.stdout) == (0, "none\n"), out.stderr
 
     def test_without_now_it_asks_the_clock(self, tmp_path):
-        fresh = datetime.now(UTC) - timedelta(minutes=5)
+        # A minute ahead, so that midnight passing between this line and the
+        # answer does not turn a read of today into one of yesterday.
+        fresh = datetime.now(UTC) + timedelta(minutes=1)
         ledger = self._ledger_file(tmp_path, dict.fromkeys(range(1, 8), fresh))
         out = _cli("--due", "--ledger", str(ledger))
         assert (out.returncode, out.stdout) == (0, "none\n"), out.stderr
@@ -1105,9 +1121,13 @@ class TestAScheduledRunReadsWhatIsOwed:
 
     @staticmethod
     def _all_read(**ago):
-        """Every group read five minutes ago, but the named weekdays that long ago."""
+        """Every group read just now, but the named weekdays that long ago.
+
+        "Just now" is a minute ahead: a read of today must not become one of
+        yesterday because midnight passed before the step asked.
+        """
         now = datetime.now(UTC)
-        reads = dict.fromkeys(range(1, 8), now - timedelta(minutes=5))
+        reads = dict.fromkeys(range(1, 8), now + timedelta(minutes=1))
         reads.update({int(day[1:]): now - span for day, span in ago.items()})
         return _ledger_read(reads)
 

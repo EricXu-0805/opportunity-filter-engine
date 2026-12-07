@@ -200,14 +200,16 @@ def due_weekday(now: datetime, last_read: dict[int, datetime | None]) -> int | N
     and Tuesday's fifteen schools were left two weeks between reads.
 
     ``last_read`` is last_reads(). A group is owed when it has not been read
-    since 00:00 UTC of the day before its weekday last began. The run reads
-    today's group if that is owed, so a group whose runs keep failing never
-    takes another group's day; else the owed group read longest ago, whose
-    weekday passed without a run that reached main; else nothing.
+    since 00:00 UTC of the last day that was its weekday, today included. The
+    run reads today's group if that is owed, so a group whose runs keep
+    failing never takes another group's day; else the owed group read longest
+    ago, whose weekday passed without a run that reached main; else nothing.
 
     Whole days, not hours before ``now``: a group published at 02:00 has been
-    read when a late fire starts at 23:30 the same day, and one caught up on
-    the eve of its weekday has had that week's read.
+    read when a late fire starts at 23:30 the same day. A read on the eve of
+    its weekday is not that weekday's: the day's own run also carries the
+    internship list, the deadline pass and the check-in, so a day's fires read
+    nothing only after a read of that day's group reached main that day.
     """
     now = now.astimezone(UTC)
     today = now.isoweekday()
@@ -215,7 +217,7 @@ def due_weekday(now: datetime, last_read: dict[int, datetime | None]) -> int | N
     owed = []
     for day in WEEKLY_ROTATION:
         read = last_read.get(day)
-        if read is None or read < midnight - timedelta(days=(today - day) % 7 + 1):
+        if read is None or read < midnight - timedelta(days=(today - day) % 7):
             owed.append(day)
     if today in owed:
         return today

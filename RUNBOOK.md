@@ -28,7 +28,7 @@ top-of-hour schedules late). Each run takes a
 shard for a UTC weekday (1 = Monday) from `WEEKLY_ROTATION`
 in `scripts/refresh_rotation.py`, so each school is re-scraped once a week.
 The weekday is today's unless `data/processed/source_health.json` on `main`
-shows that shard read since yesterday 00:00 UTC; then it is a shard whose own
+shows that shard read since today 00:00 UTC; then it is a shard whose own
 weekday passed without a read that reached `main`, the one read longest ago
 first; with none of those the run ends in its first step and reads nothing
 (`due_weekday` in the same script; `--due --ledger data/processed/source_health.json`
