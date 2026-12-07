@@ -714,21 +714,25 @@ class TestDueWeekday:
         assert not ISOLATED_WEEKLY_SHARDS
 
 
-def _ledger(shards=None, sources=None):
+def _ledger(shards=None, sources=None, rosters=None):
+    """``rosters``: when each school's faculty source was last attempted; as published unless given."""
+    rosters = (shards or {}) if rosters is None else rosters
     return {
         "schema_version": 1,
         "shards": {school: {"last_publish_at": stamp} for school, stamp in (shards or {}).items()},
         "sources": {name: {"school": school, "last_attempt_at": stamp}
-                    for name, (school, stamp) in (sources or {}).items()},
+                    for name, (school, stamp) in {
+                        **{f"{school}_faculty": (school, stamp) for school, stamp in rosters.items()},
+                        **(sources or {})}.items()},
     }
 
 
-def _ledger_read(reads):
+def _ledger_read(reads, rosters=None):
     """A ledger in which each weekday's group was last read at ``reads[weekday]``."""
     shards = {school: reads[day].isoformat() for day in range(1, 7) if day in reads
               for school in WEEKLY_ROTATION[day]}
     sources = {"nsf_reu": ("national", reads[7].isoformat())} if 7 in reads else {}
-    return _ledger(shards, sources)
+    return _ledger(shards, sources, rosters)
 
 
 class TestLastReads:
@@ -798,15 +802,64 @@ class TestLastReads:
     def test_a_ledger_that_cannot_be_read_has_seen_nothing(self, ledger):
         assert rotation.last_reads(ledger) == dict.fromkeys(range(1, 8))
 
+    def test_a_school_was_read_when_its_roster_was_attempted_and_that_reached_main(self):
+        """A shard is published by every run that writes it: a quick dispatch
+        of the group, or of everything, reads no roster and stamps them all."""
+        monday, old, new = WEEKLY_ROTATION[1], datetime.fromisoformat(self._OLD), datetime.fromisoformat(self._NEW)
+        published = {school: self._NEW for school in monday}
+        attempted = {school: "2026-11-30T22:33:10.000001+00:00" for school in monday}
+        # The deep run: rosters attempted, then published four minutes on.
+        assert rotation.last_reads(_ledger(published, rosters=attempted))[1] == datetime.fromisoformat(
+            attempted["uiuc"])
+        # Published since without a roster read: the read is still the old one.
+        assert rotation.last_reads(_ledger(published, rosters={school: self._OLD for school in monday}))[1] == old
+        assert rotation.last_reads(_ledger(published, rosters={}))[1] is None
+        # A quick run does read the uiuc roster; one school is not its group.
+        assert rotation.last_reads(_ledger(published, rosters={school: self._OLD for school in monday}
+                                           | {"uiuc": self._NEW}))[1] == old
+        # Attempted and withheld: what the run read did not reach main.
+        withheld = {school: self._OLD for school in monday}
+        assert rotation.last_reads(_ledger(withheld, rosters=published))[1] == old
+        assert new > old
+
+    def test_a_school_with_a_source_per_department_was_read_at_the_newest_of_them(self):
+        tuesday = WEEKLY_ROTATION[2]
+        ledger = _ledger({school: self._NEW for school in tuesday}, rosters={
+            school: self._NEW for school in tuesday if school != "ucb"})
+        ledger["sources"]["ucb_eecs_faculty"] = {"school": "ucb", "last_attempt_at": self._OLD}
+        ledger["sources"]["ucb_physics_faculty"] = {"school": "ucb", "last_attempt_at": self._NEW}
+        # Not a roster: the campus programs are read by quick runs too.
+        ledger["sources"]["mit_external_research"] = {"school": "mit", "last_attempt_at": "2026-12-06T00:00:00+00:00"}
+        reads = rotation.last_reads(ledger)
+        assert reads[2] == datetime.fromisoformat(self._NEW)
+        del ledger["sources"]["ucb_physics_faculty"]
+        for school in tuesday[1:8]:
+            ledger["sources"][f"{school}_faculty"]["last_attempt_at"] = self._OLD
+        assert rotation.last_reads(ledger)[2] == datetime.fromisoformat(self._OLD)
+
+    def test_the_rows_that_say_a_roster_was_read_are_the_ones_only_a_deep_run_writes(self):
+        from src.collectors.refresh_contract import expected_sources, shard_of_source
+        from src.normalizers.deactivate_stale_faculty import FACULTY_SOURCES
+
+        assert all(name.endswith("_faculty") for name in FACULTY_SOURCES)
+        for day in range(1, 7):
+            for school in WEEKLY_ROTATION[day]:
+                deep = {name for name in expected_sources({school}, national=False, deep=True)
+                        if name.endswith("_faculty")}
+                assert deep and deep <= FACULTY_SOURCES, school
+                assert {shard_of_source(name) for name in deep} == {school}
+                quick = {name for name in expected_sources({school}, national=False, deep=False)
+                         if name.endswith("_faculty")}
+                assert quick == ({"uiuc_faculty"} if school == "uiuc" else set()), school
+
     def test_the_committed_ledger_answers_for_every_group(self):
         ledger = json.loads((_REPO / "data/processed/source_health.json").read_text())
         reads = rotation.last_reads(ledger)
         assert set(reads) == set(WEEKLY_ROTATION) and all(reads.values())
         for day in range(1, 7):
-            assert reads[day].isoformat() in {
-                ledger["shards"][school]["last_publish_at"] for school in WEEKLY_ROTATION[day]}
-        # The national shard is written again by every later school day.
-        assert reads[7] <= datetime.fromisoformat(ledger["shards"][NATIONAL_SHARD]["last_publish_at"])
+            newest = max(ledger["shards"][school]["last_publish_at"] for school in WEEKLY_ROTATION[day]
+                         if school in ledger["shards"])
+            assert reads[day] <= datetime.fromisoformat(newest)
 
 
 class TestDueCli:
@@ -828,6 +881,33 @@ class TestDueCli:
                                               2: _at("2026-12-02T18:40:00")})
         out = _cli("--due", "--ledger", str(ledger), "--now", "2026-12-02T23:00:00Z")
         assert (out.returncode, out.stdout) == (0, "none\n"), out.stderr
+
+    def test_a_deep_dispatch_of_a_group_is_its_read_and_a_quick_one_or_one_school_is_not(self, tmp_path):
+        # Wednesday 2026-12-02 after its own read: Tuesday's group waits.
+        reads = {**_WEEK_OF_1123, 3: _at("2026-12-02T05:09:06")}
+        before = {school: reads[day].isoformat() for day in range(1, 7) for school in WEEKLY_ROTATION[day]}
+        path = tmp_path / "source_health.json"
+
+        def due(dispatched, rosters):
+            path.write_text(json.dumps(_ledger_read({**reads, **dispatched}, {**before, **rosters})))
+            out = _cli("--due", "--ledger", str(path), "--now", "2026-12-02T23:00:00Z")
+            assert out.returncode == 0, out.stderr
+            return out.stdout.strip()
+
+        dispatch = _at("2026-12-02T18:40:00")
+        deep = {school: "2026-12-02T18:36:00+00:00" for school in WEEKLY_ROTATION[2]}
+        assert due({}, {}) == "2"
+        assert due({2: dispatch}, deep) == "none"
+        # deep=false, the dispatch form's default: every shard of the group
+        # is published again and no roster was read.
+        assert due({2: dispatch}, {}) == "2"
+        assert due({2: dispatch}, {"ucb": deep["ucb"]}) == "2"
+        # The same on the group's own day: Tuesday's fires after a quick dispatch.
+        path.write_text(json.dumps(_ledger_read({**_WEEK_OF_1123, 2: _at("2026-12-01T03:00:00")}, before)))
+        assert _cli("--due", "--ledger", str(path), "--now", "2026-12-01T06:07:00Z").stdout == "2\n"
+        path.write_text(json.dumps(_ledger_read({**_WEEK_OF_1123, 2: _at("2026-12-01T03:00:00")}, {
+            **before, **{school: "2026-12-01T02:56:00+00:00" for school in WEEKLY_ROTATION[2]}})))
+        assert _cli("--due", "--ledger", str(path), "--now", "2026-12-01T06:07:00Z").stdout == "none\n"
 
     def test_the_log_names_the_groups_it_leaves_for_a_later_run(self, tmp_path):
         # Monday 2026-12-07 as main stood: Sunday's run had failed and

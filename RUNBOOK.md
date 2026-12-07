@@ -34,9 +34,12 @@ is tomorrow; one that missed a single weekday before one that missed more;
 shards alike by turns, a day each); with none of those the run ends in its
 first step and reads nothing
 (`due_weekday` in the same script; `--due --ledger data/processed/source_health.json`
-prints the answer). GitHub starts these runs hours late and drops some, which
-is how a weekday can pass without a read; the second run of a day is there to
-read what the first left, and on most days that is nothing.
+prints the answer). A shard counts as read when a run whose data reached
+`main` attempted the rosters of at least half its schools: a manual dispatch
+of the whole shard with `deep=true` is its read, and one with `deep=false`, or
+of a single school, is not. GitHub starts these runs hours late and drops
+some, which is how a weekday can pass without a read; the second run of a day
+is there to read what the first left, and on most days that is nothing.
 Monday's shard carries `uiuc`, and Sunday (7) is `national`: the SRO catalog,
 NSF REU, SimplifyJobs internships and the campus programs open to students of
 every school (the 14 `<slug>_external_research` sources: 13 campus configs and

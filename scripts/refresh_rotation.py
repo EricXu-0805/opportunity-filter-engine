@@ -161,14 +161,22 @@ def last_reads(ledger) -> dict[int, datetime | None]:
     """When each weekday's group was last read by a run whose data reached main.
 
     ``ledger`` is data/processed/source_health.json as committed. A school
-    group's read is the moment at or after which at least half of its schools'
-    shards were last published. Not the oldest stamp: uiuc was withheld on
-    three Mondays of seven (2026-10-19, 11-09, 11-30), and each time Monday's
-    group would have been the one read longest ago for as long as that
-    lasted. Not the newest: one school dispatched by hand would pass for its
-    group. A run cut at its time budget publishes every school of its group,
-    the ones it did not reach with the rows they had, so it is the group's
-    read.
+    was read when its roster was last attempted, or when its shard was last
+    published if that is older: the attempt says a deep run read it, the
+    publish that what the run read reached main. The publish stamp alone
+    would not do. Every run that writes a shard stamps it, and a dispatch
+    with deep=false, the form's default, reads no roster. The rosters are the
+    school's ``*_faculty`` source rows, which only a deep run attempts (uiuc's
+    excepted, one school); a school with a source per department was read at
+    the newest of them.
+
+    A school group's read is the moment at or after which at least half of
+    its schools were read. Not the oldest: uiuc was withheld on three Mondays
+    of seven (2026-10-19, 11-09, 11-30), and each time Monday's group would
+    have been the one read longest ago for as long as that lasted. Not the
+    newest: one school dispatched by hand would pass for its group. A run cut
+    at its time budget stamps an attempt on the schools it did not reach and
+    publishes them with the rows they had, so it is the group's read.
 
     National.json is written on every scheduled day, for the internship list,
     so its publish stamp is new daily. Only the national group's own run
@@ -178,13 +186,25 @@ def last_reads(ledger) -> dict[int, datetime | None]:
     """
     shards = _rows(ledger.get("shards")) if isinstance(ledger, dict) else {}
     sources = _rows(ledger.get("sources")) if isinstance(ledger, dict) else {}
+    national, rosters = [], {}
+    for name, row in sources.items():
+        school = row.get("school") if isinstance(row, dict) else None
+        if not isinstance(school, str):
+            continue
+        attempt = _stamp(row.get("last_attempt_at"))
+        if school == NATIONAL_SHARD:
+            national.append(attempt)
+        elif attempt is not None and name.endswith("_faculty"):
+            rosters[school] = max(attempt, rosters.get(school, attempt))
     reads: dict[int, datetime | None] = {}
     for day, group in WEEKLY_ROTATION.items():
         if group == (NATIONAL_SHARD,):
-            stamps = [_stamp(row.get("last_attempt_at")) for row in sources.values()
-                      if isinstance(row, dict) and row.get("school") == NATIONAL_SHARD]
+            stamps = national
         else:
-            stamps = [_stamp(_rows(shards.get(school)).get("last_publish_at")) for school in group]
+            stamps = []
+            for school in group:
+                published = _stamp(_rows(shards.get(school)).get("last_publish_at"))
+                stamps.append(min(published, rosters[school]) if published and school in rosters else None)
         known = sorted((stamp for stamp in stamps if stamp is not None), reverse=True)
         half = (len(stamps) + 1) // 2
         reads[day] = known[half - 1] if half and len(known) >= half else None
