@@ -575,10 +575,25 @@ class TestDueWeekday:
         fresh = {day: _at("2026-12-02T00:30:00") for day in range(1, 8)}
         now = _at("2026-12-02T12:00:00")
         assert rotation.due_weekday(now, fresh) is None
-        for day, since in ((3, "2026-12-02T00:00:00"), (2, "2026-12-01T00:00:00"), (4, "2026-11-26T00:00:00"),
-                           (1, "2026-11-30T00:00:00"), (7, "2026-11-29T00:00:00")):
+        for day, since in ((3, "2026-12-02T00:00:00"), (2, "2026-12-01T00:00:00"), (1, "2026-11-30T00:00:00"),
+                           (7, "2026-11-29T00:00:00"), (6, "2026-11-28T00:00:00"), (5, "2026-11-27T00:00:00")):
             assert rotation.due_weekday(now, {**fresh, day: _at(since)}) is None, day
             assert rotation.due_weekday(now, {**fresh, day: _at(since) - timedelta(seconds=1)}) == day, day
+
+    def test_a_group_whose_weekday_is_tomorrow_waits_for_it(self):
+        # Thursday's group missed Thursday 2026-11-26. A spare run reads it on
+        # any day but the Wednesday after: Thursday's first run reads it
+        # whatever Wednesday did, so a read on Wednesday is a second scrape of
+        # sixteen schools within a day.
+        fresh = {day: _at("2026-12-02T00:30:00") for day in range(1, 8)}
+        missed = {**fresh, 4: _at("2026-11-19T18:00:00")}
+        assert rotation.due_weekday(_at("2026-12-02T18:27:00"), missed) is None
+        assert rotation.due_weekday(_at("2026-12-03T06:07:00"), missed) == 4
+        for spare in ("2026-11-27T18:27:00", "2026-11-28T18:27:00", "2026-11-29T18:27:00",
+                      "2026-11-30T18:27:00", "2026-12-01T18:27:00"):
+            now = _at(spare)
+            read_today = {day: now.replace(hour=0) for day in range(1, 8)}
+            assert rotation.due_weekday(now, {**read_today, 4: missed[4]}) == 4, spare
 
     def test_todays_group_goes_first_however_long_another_has_waited(self):
         # A group whose run keeps failing is the oldest at every start; it must
@@ -587,14 +602,95 @@ class TestDueWeekday:
         assert rotation.due_weekday(_at("2026-12-02T02:01:37"), reads) == 3
         assert rotation.due_weekday(_at("2026-12-02T02:01:37"), {**reads, 2: None}) == 3
 
-    def test_of_the_groups_that_missed_their_day_the_one_read_longest_ago_is_next(self):
+    def test_one_group_that_missed_its_day_has_every_spare_run_until_it_is_read(self):
         reads = {**_WEEK_OF_1123, 3: _at("2026-12-02T05:09:06")}
-        now = _at("2026-12-02T14:21:00")
-        assert rotation.due_weekday(now, {**reads, 1: _at("2026-11-23T21:29:11")}) == 1
-        assert rotation.due_weekday(now, {**reads, 1: _at("2026-11-26T00:00:00")}) == 2
-        # A group the ledger has never seen read is older than any date.
-        assert rotation.due_weekday(now, {**reads, 1: _at("2026-11-23T21:29:11"), 7: None}) == 7
-        assert rotation.due_weekday(now, {3: reads[3]}) == 1
+        assert rotation.due_weekday(_at("2026-12-02T14:21:00"), reads) == 2
+        # A group the ledger has never seen read has missed its day too.
+        assert rotation.due_weekday(_at("2026-12-02T14:21:00"), {**reads, 2: _at("2026-12-01T09:00:00"),
+                                                                  7: None}) == 7
+        for day in ("2026-12-03", "2026-12-04", "2026-12-05", "2026-12-06"):
+            now = _at(f"{day}T18:27:00")
+            reads[now.isoweekday()] = now.replace(hour=9)
+            assert rotation.due_weekday(now, reads) == 2, day
+
+    @pytest.mark.parametrize("missed", ["one weekday", "more"])
+    @pytest.mark.parametrize("waiting, days", [
+        ((1, 2), ("2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05")),
+        ((1, 2, 3), ("2026-12-03", "2026-12-04", "2026-12-05")),
+    ])
+    def test_groups_that_wait_alike_take_the_spare_runs_by_turns_one_day_each(self, waiting, days, missed):
+        """None of them is read in these days, as when each fails at every
+        try: with n waiting, any n days in a row give each of them one."""
+        monday = _at("2026-11-30T00:00:00")
+        behind = timedelta(days=7) if missed == "one weekday" else timedelta(days=40)
+        stale = {day: monday + timedelta(days=day - 1) - behind - timedelta(hours=day) * (missed == "more")
+                 for day in waiting}
+        picks = []
+        for day in days:
+            now = _at(f"{day}T18:27:00")
+            reads = {**dict.fromkeys(range(1, 8), now), **stale}
+            picks.append(rotation.due_weekday(now, reads))
+            # Every spare run of one day goes to the same group.
+            assert rotation.due_weekday(now.replace(hour=23), reads) == picks[-1]
+        for first in range(len(days) - len(waiting) + 1):
+            assert sorted(picks[first:first + len(waiting)]) == sorted(waiting), picks
+
+    def test_a_group_that_missed_one_weekday_goes_before_one_that_missed_more(self):
+        # Tuesday's group has not been read since October: two of its own days
+        # and the spare runs between them is a group that fails, and it is the
+        # one read longest ago at every start. Thursday's lost its fire once.
+        reads = {**_WEEK_OF_1123, 2: _at("2026-10-06T16:15:00"), 3: _at("2026-12-02T09:00:00")}
+        for day in ("2026-12-04", "2026-12-05", "2026-12-06", "2026-12-07", "2026-12-08"):
+            now = _at(f"{day}T18:27:00")
+            reads[now.isoweekday()] = now.replace(hour=9)
+            assert rotation.due_weekday(now, reads) == 4, day
+        reads[4] = _at("2026-12-08T21:30:00")
+        assert rotation.due_weekday(_at("2026-12-08T23:00:00"), reads) is None  # Tuesday's was read today
+        assert rotation.due_weekday(_at("2026-12-09T18:27:00"), {**reads, 3: _at("2026-12-09T09:00:00"),
+                                                                  2: _at("2026-10-06T16:15:00")}) == 2
+        # A group never seen read has missed more than one.
+        never = {**_WEEK_OF_1123, 2: None, 3: _at("2026-12-02T09:00:00"), 5: _at("2026-12-04T09:00:00")}
+        assert rotation.due_weekday(_at("2026-12-04T18:27:00"), never) == 4
+
+    def test_a_group_that_fails_at_every_try_does_not_keep_another_waiting_for_its_weekday(self):
+        """Tuesday's group has failed since October; Thursday's lost both
+        fires of 2026-12-03. Two fires a day, a run publishing three hours
+        after it starts unless it read Tuesday's group."""
+        reads = {**_WEEK_OF_1123, 2: _at("2026-10-06T16:15:00"), 3: _at("2026-12-02T09:00:00")}
+        read = []
+        for offset in range(7):
+            for fire in ("06:07:00", "18:27:00"):
+                now = _at(f"2026-12-04T{fire}") + timedelta(days=offset)
+                day = rotation.due_weekday(now, reads)
+                read.append((f"{now:%a %H}", day))
+                if day not in (None, 2):
+                    reads[day] = now + timedelta(hours=3)
+        # No group but Tuesday's lost its own day's first run to it,
+        assert [day for _, day in read[::2]] == [5, 6, 7, 1, 2, 3, 4]
+        # Thursday's group was read the day after the one it missed, and the
+        # failing group had the spare run of each day that was neither its
+        # own nor the eve of it.
+        assert dict(read[1::2]) == {"Fri 18": 4, "Sat 18": 2, "Sun 18": 2, "Mon 18": None, "Tue 18": 2,
+                                    "Wed 18": 2, "Thu 18": 2}
+
+    def test_the_monday_after_the_national_run_failed_with_tuesdays_group_thirteen_days_old(self):
+        # main on 2026-12-07 (def613143): the fire of Tuesday 12-01 read
+        # Wednesday's group and Sunday's run failed at the data-quality gate.
+        reads = {1: _at("2026-11-30T22:38:22"), 2: _at("2026-11-24T20:18:52"), 3: _at("2026-12-02T05:09:06"),
+                 4: _at("2026-12-03T09:45:56"), 5: _at("2026-12-04T18:47:07"), 6: _at("2026-12-05T19:34:27"),
+                 7: _at("2026-11-29T15:35:01")}
+        assert rotation.due_weekday(_at("2026-12-07T09:00:00"), reads) == 1
+        reads[1] = _at("2026-12-07T13:00:00")
+        # Tuesday's group has its own day tomorrow; the spare run is Sunday's.
+        assert rotation.due_weekday(_at("2026-12-07T18:27:00"), reads) == 7
+        failed = dict(reads)
+        reads[7] = _at("2026-12-07T19:30:00")
+        assert rotation.due_weekday(_at("2026-12-08T06:07:00"), reads) == 2
+        reads[2] = failed[2] = _at("2026-12-08T10:00:00")
+        # Nothing is owed from Tuesday's first run on, the second day,
+        assert rotation.due_weekday(_at("2026-12-08T18:27:00"), reads) is None
+        # unless the national run failed again: then it is tried again.
+        assert rotation.due_weekday(_at("2026-12-08T18:27:00"), failed) == 7
 
     def test_a_read_that_did_not_reach_main_leaves_the_group_owed(self):
         reads = dict(_WEEK_OF_1123)
@@ -605,6 +701,10 @@ class TestDueWeekday:
         assert rotation.due_weekday(_at("2026-12-02T10:00:00"), reads) == 3
         reads[3] = _at("2026-12-02T14:00:00")
         assert rotation.due_weekday(_at("2026-12-02T22:30:00"), reads) == 2
+        # That run was cancelled, or stopped at a gate: Thursday asks again.
+        assert rotation.due_weekday(_at("2026-12-03T06:07:00"), reads) == 4
+        reads[4] = _at("2026-12-03T09:45:56")
+        assert rotation.due_weekday(_at("2026-12-03T18:27:00"), reads) == 2
 
     def test_it_names_a_weekday_of_the_rotation_or_nothing(self):
         start = _at("2026-12-01T00:00:00")
@@ -728,6 +828,20 @@ class TestDueCli:
                                               2: _at("2026-12-02T18:40:00")})
         out = _cli("--due", "--ledger", str(ledger), "--now", "2026-12-02T23:00:00Z")
         assert (out.returncode, out.stdout) == (0, "none\n"), out.stderr
+
+    def test_the_log_names_the_groups_it_leaves_for_a_later_run(self, tmp_path):
+        # Monday 2026-12-07 as main stood: Sunday's run had failed and
+        # Tuesday's group was last read on 2026-11-24.
+        reads = {day: _at("2026-12-07T13:00:00") for day in range(1, 7)}
+        reads.update({2: _at("2026-11-24T20:18:52"), 7: _at("2026-11-29T15:35:01")})
+        out = _cli("--due", "--ledger", str(self._ledger_file(tmp_path, reads)), "--now", "2026-12-07T18:27:00Z")
+        assert (out.returncode, out.stdout) == (0, "7\n"), out.stderr
+        assert "Left for a later run: weekday 2 (last read 2026-11-24T20:18Z)" in out.stderr
+        reads[7] = _at("2026-12-07T19:30:00")
+        out = _cli("--due", "--ledger", str(self._ledger_file(tmp_path, reads)), "--now", "2026-12-07T22:00:00Z")
+        assert (out.returncode, out.stdout) == (0, "none\n"), out.stderr
+        assert "weekday 2 (last read 2026-11-24T20:18Z) has its own day tomorrow" in out.stderr
+        assert "reads no roster" in out.stderr
 
     def test_without_now_it_asks_the_clock(self, tmp_path):
         # A minute ahead, so that midnight passing between this line and the
@@ -1475,7 +1589,7 @@ class TestAlertStep:
         assert mail["subject"] == "JoinALab: data refresh FAILED (shard: uw)"
         assert mail["text"] == (
             "The scheduled data refresh failed.\n\nShard: uw\nRun: https://github.com/o/r/actions/runs/200\n\n"
-            "The corpus has not been updated. Only this shard's schools missed their refresh; the next "
+            "The corpus has not been updated. Only this shard's schools missed their refresh; a later "
             "scheduled run that its own day's group does not need reads them again. Repeated failures mean "
             "the pipeline is dead — check the Data-quality gate step first (that is where the last 7-run "
             "outage lived).")
@@ -1505,7 +1619,7 @@ class TestAlertStep:
         _, mails = self._run(fake_gh, tmp_path, event=SCHEDULED, run_id="200", status="failure", guard="proceed",
                              runs=_runs((200, SCHEDULED)), daily="simplify_internships")
         (mail,) = mails
-        assert ("Only this shard's schools missed their refresh; the next scheduled run that its own day's "
+        assert ("Only this shard's schools missed their refresh; a later scheduled run that its own day's "
                 "group does not need reads them again. The internship list was not updated either and is read "
                 "again the next day. Repeated failures mean the pipeline is dead") in mail["text"]
 

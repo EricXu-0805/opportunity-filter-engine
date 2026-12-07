@@ -29,8 +29,10 @@ shard for a UTC weekday (1 = Monday) from `WEEKLY_ROTATION`
 in `scripts/refresh_rotation.py`, so each school is re-scraped once a week.
 The weekday is today's unless `data/processed/source_health.json` on `main`
 shows that shard read since today 00:00 UTC; then it is a shard whose own
-weekday passed without a read that reached `main`, the one read longest ago
-first; with none of those the run ends in its first step and reads nothing
+weekday passed without a read that reached `main` (never the one whose weekday
+is tomorrow; one that missed a single weekday before one that missed more;
+shards alike by turns, a day each); with none of those the run ends in its
+first step and reads nothing
 (`due_weekday` in the same script; `--due --ledger data/processed/source_health.json`
 prints the answer). GitHub starts these runs hours late and drops some, which
 is how a weekday can pass without a read; the second run of a day is there to

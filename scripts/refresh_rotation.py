@@ -191,6 +191,29 @@ def last_reads(ledger) -> dict[int, datetime | None]:
     return reads
 
 
+def _owed(now: datetime, last_read: dict[int, datetime | None], *, weeks: int = 1) -> list[int]:
+    """Weekdays whose group has no read since its weekday last began, ``weeks`` weeks running."""
+    midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    return [
+        day for day in WEEKLY_ROTATION
+        if last_read.get(day) is None
+        or last_read[day] < midnight - timedelta(days=(now.isoweekday() - day) % 7 + 7 * (weeks - 1))
+    ]
+
+
+def _waiting(now: datetime, last_read: dict[int, datetime | None]) -> list[int]:
+    """The owed weekdays a spare run may read, the one whose turn it is first."""
+    today = now.isoweekday()
+    line = sorted(
+        (day for day in _owed(now, last_read) if (day - today) % 7 > 1),
+        key=lambda day: (last_read.get(day) is not None, last_read.get(day) or now, day),
+    )
+    failing = set(_owed(now, last_read, weeks=2))
+    line = [day for day in line if day not in failing] or line
+    turn = now.toordinal() % len(line) if line else 0
+    return line[turn:] + line[:turn]
+
+
 def due_weekday(now: datetime, last_read: dict[int, datetime | None]) -> int | None:
     """The weekday whose group a scheduled run starting at ``now`` reads, or None.
 
@@ -202,29 +225,29 @@ def due_weekday(now: datetime, last_read: dict[int, datetime | None]) -> int | N
     ``last_read`` is last_reads(). A group is owed when it has not been read
     since 00:00 UTC of the last day that was its weekday, today included. The
     run reads today's group if that is owed, so a group whose runs keep
-    failing never takes another group's day; else the owed group read longest
-    ago, whose weekday passed without a run that reached main; else nothing.
+    failing never takes another group's day; else a group that waits, owed
+    because its weekday passed without a run that reached main; else nothing.
 
     Whole days, not hours before ``now``: a group published at 02:00 has been
     read when a late fire starts at 23:30 the same day. A read on the eve of
     its weekday is not that weekday's: the day's own run also carries the
     internship list, the deadline pass and the check-in, so a day's fires read
-    nothing only after a read of that day's group reached main that day.
+    nothing only after a read of that day's group reached main that day. So a
+    group whose weekday is tomorrow does not wait: a read today would be
+    repeated by tomorrow's first run.
+
+    Of the groups that wait, those that missed one weekday go before those
+    that missed more, and groups alike take the spare runs by turns, one UTC
+    day each. The one read longest ago every time would be the group that
+    fails at each try, at every spare run, with a group that only lost its
+    fire waiting behind it for its own weekday. A group that two of its own
+    days and the spare runs between them could not read is that group.
     """
     now = now.astimezone(UTC)
-    today = now.isoweekday()
-    midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
-    owed = []
-    for day in WEEKLY_ROTATION:
-        read = last_read.get(day)
-        if read is None or read < midnight - timedelta(days=(today - day) % 7):
-            owed.append(day)
-    if today in owed:
-        return today
-    never = [day for day in owed if last_read.get(day) is None]
-    if never or not owed:
-        return never[0] if never else None
-    return min(owed, key=lambda day: (last_read[day], day))
+    if now.isoweekday() in _owed(now, last_read):
+        return now.isoweekday()
+    waiting = _waiting(now, last_read)
+    return waiting[0] if waiting else None
 
 
 def normalize_requested_shard(raw: str, *, allow_full: bool = False) -> str:
@@ -628,23 +651,28 @@ def _due_cli(ledger_path: str, now: datetime) -> int:
                              "scheduled run cannot tell what was read: it reads today's group.")
         ledger = None
     reads = last_reads(ledger)
+    now = now.astimezone(UTC)
     day = due_weekday(now, reads)
 
     def read_at(weekday: int) -> str:
         return f"{reads[weekday]:%Y-%m-%dT%H:%MZ}" if reads[weekday] else "never"
 
-    today = now.astimezone(UTC).isoweekday()
+    today = now.isoweekday()
+    later = ", ".join(f"{other} (last read {read_at(other)})"
+                      for other in _owed(now, reads) if other not in (day, today))
     if day is None:
-        _annotate("notice", f"Nothing is due: today's group was last read {read_at(today)} and no "
-                            "group has missed its weekday. This run reads no roster and opens no "
-                            "pull request.")
+        _annotate("notice", f"Nothing is due: today's group was last read {read_at(today)} and "
+                            + (f"weekday {later} has its own day tomorrow. " if later
+                               else "no group has missed its weekday. ")
+                            + "This run reads no roster and opens no pull request.")
     elif day == today:
         _annotate("info", f"Reading today's group, weekday {day} ({','.join(WEEKLY_ROTATION[day])}): "
                           f"last read {read_at(day)}.")
     else:
         _annotate("notice", f"Today's group was last read {read_at(today)}. Reading weekday {day} "
                             f"({','.join(WEEKLY_ROTATION[day])}) in its place: last read "
-                            f"{read_at(day)}, and its weekday passed without a run that reached main.")
+                            f"{read_at(day)}, and its weekday passed without a run that reached main."
+                            + (f" Left for a later run: weekday {later}." if later else ""))
     print(day if day is not None else "none")
     return 0
 
