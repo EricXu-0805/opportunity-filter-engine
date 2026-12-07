@@ -186,11 +186,12 @@ SCHOOL: dict = {
                "name": "h2.wp-block-post-title > a", "link": "h2.wp-block-post-title > a",
                "title": "div.is-text-field div.value",
                "research": "div.is-textarea-field div.value",
-               # Two of the people other departments hold, each with the
+               # Six of the people other departments hold, each with the
                # address that department's row stores on the CEE profile
-               # (read 2026-11-27 and 2026-12-03). With that row's page as
-               # its link the card is left to it whatever the profile pass
-               # reads.
+               # (read 2026-11-27, 2026-12-03 and 2026-12-07). With that
+               # row's page as its link the card is left to it whatever the
+               # profile pass reads, and in a run that cannot fetch the
+               # profile.
                "reviewed_profile_links": {
                    ("https://cee.mit.edu/people_individual/caitlin-mueller/",
                     "Caitlin Mueller"):
@@ -198,6 +199,18 @@ SCHOOL: dict = {
                    ("https://cee.mit.edu/people_individual/patrick-jaillet/",
                     "Patrick Jaillet"):
                        "https://www.eecs.mit.edu/people/patrick-jaillet/",
+                   ("https://cee.mit.edu/people_individual/oliver-jagoutz/",
+                    "Oliver Jagoutz"):
+                       "https://eaps.mit.edu/people/faculty/oliver-jagoutz/",
+                   ("https://cee.mit.edu/people_individual/haruko-murakami-wainwright/",
+                    "Haruko Murakami Wainwright"):
+                       "https://nse.mit.edu/people/haruko-wainwright/",
+                   ("https://cee.mit.edu/people_individual/cathy-wu/",
+                    "Cathy Wu"):
+                       "https://idss.mit.edu/staff/cathy-wu/",
+                   ("https://cee.mit.edu/people_individual/jesse-kroll/",
+                    "Jesse Kroll"):
+                       "https://cheme.mit.edu/profile/jesse-h-kroll/",
                }},
               # The listing has no address, and the page also lists people other
               # departments hold: the address on each profile, read on every

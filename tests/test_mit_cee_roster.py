@@ -1,5 +1,6 @@
 """MIT Civil and Environmental Engineering lists each person as a WordPress post block."""
 
+import pytest
 from bs4 import BeautifulSoup
 
 from src.collectors import faculty_graph, ucb_common
@@ -104,7 +105,8 @@ def test_cards_reviewed_as_another_departments_professors_are_left_to_those_rows
     # The reviewed cards are in the config; here each is put on the page as it is there.
     monkeypatch.setattr(faculty_graph, "_PROFILE_ENRICH", False)
     cee = next(d for d in SCHOOL["departments"] if d["short"] == "CEE")
-    reviewed = cee["scrape"]["selectors"]["reviewed_profile_links"]
+    # The table's first two entries; the four after them have their own test below.
+    reviewed = dict(list(cee["scrape"]["selectors"]["reviewed_profile_links"].items())[:2])
     homes = ("ARCH", "EECS")
     assert sorted(faculty_graph._id_tail(short, name) for (_card_link, name), short in zip(
         reviewed, homes, strict=True)) == ["arch-818fbecb", "eecs-5e75b45f"]
@@ -129,3 +131,62 @@ def test_cards_reviewed_as_another_departments_professors_are_left_to_those_rows
         assert [r["id"] for r in rows] == [stored]
         # The address pass reads the department's own profile pages only.
         assert asked == [cee["directory_url"]]
+
+
+# Four more of the people other departments hold, by the id each card would get: the department,
+# and its page for the person, spelled from the card's own first and last name. No link is read
+# from the reviewed table.
+_HELD_ELSEWHERE = {
+    "cee-5090b0e5": ("EAPS", "https://eaps.mit.edu/people/faculty/{first}-{last}/"),
+    "cee-64210735": ("NSE", "https://nse.mit.edu/people/{first}-{last}/"),
+    "cee-6d03eefd": ("IDSS", "https://idss.mit.edu/staff/{first}-{last}/"),
+    "cee-b117f621": ("CHEME", "https://cheme.mit.edu/profile/{first}-h-{last}/"),
+}
+
+
+@pytest.mark.parametrize("card_id", sorted(_HELD_ELSEWHERE))
+def test_a_reviewed_card_is_left_to_its_home_row_when_the_profile_cannot_be_fetched(monkeypatch, card_id):
+    # A card left to that row by its profile's address alone was given an id of its own the first
+    # time the profile could not be fetched.
+    monkeypatch.setattr(faculty_graph, "_PROFILE_ENRICH", False)
+    cee = next(d for d in SCHOOL["departments"] if d["short"] == "CEE")
+    names = {faculty_graph._id_tail("CEE", name): name
+             for _card_link, name in cee["scrape"]["selectors"]["reviewed_profile_links"]}
+    assert card_id in sorted(names)
+    name = names[card_id]
+    words = name.lower().split()
+    short, home_page = _HELD_ELSEWHERE[card_id]
+    avery = "https://cee.mit.edu/people_individual/avery-sample/"
+    pages = {cee["directory_url"]: (
+        '<main><ul class="wp-block-post-template">'
+        + _post("Avery Sample", "avery-sample", "Associate Professor", "Studies the ecology of coastal microbes.")
+        + _post(name, "-".join(words), "Professor", "Studies example systems.")
+        + '</ul></main>'),
+        avery: _PROFILES[avery]}
+    asked = []
+
+    def fetch(url, **_kwargs):
+        # The listing and the invented person's profile answer; nothing else does.
+        asked.append(url)
+        return BeautifulSoup(pages[url], "html.parser") if url in pages else None
+
+    monkeypatch.setattr(ucb_common, "fetch_soup", fetch)
+    home = {"short": short, "name": "Department of Example Studies", "majors": ["Example Studies"],
+            "directory_url": "https://home.example.edu/people/",
+            "faculty": [faculty_graph.faculty(name, title="Professor",
+                                              url=home_page.format(first=words[0], last=words[-1]))]}
+    # Each home department is read where the school's own order has it, before or after this one.
+    order = [d["short"] for d in SCHOOL["departments"]]
+    departments = [home, cee] if order.index(short) < order.index("CEE") else [cee, home]
+    stored = f"faculty-mit-{faculty_graph._id_tail(short, name)}"
+    ledger = {}
+    with faculty_graph.run_start_ids(frozenset({stored})):
+        rows = faculty_graph.fetch_and_normalize({**SCHOOL, "departments": departments}, deep=True,
+                                                 unit_ledger=ledger)
+    assert {r["id"]: r["contact_email"] for r in rows} == {
+        stored: None,
+        f"faculty-mit-{faculty_graph._id_tail('CEE', 'Avery Sample')}": "asample@example.edu"}
+    # Read on this page all the same: the unit has seen the person it leaves to the other row.
+    assert f"faculty-mit-{card_id}" in ledger["cee"]["observed_entity_ids"]
+    # The address pass reads the department's own profile pages only, not the other department's.
+    assert asked == [cee["directory_url"], avery]
