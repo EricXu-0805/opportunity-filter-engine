@@ -20,7 +20,7 @@ three:
 
 2. **USF Health "FacultyDirectory" app, server-rendered** (``health.usf.edu``) —
    the College of Public Health and the College of Nursing. Clean class-tagged
-   markup (``div.item`` / ``li.directory-person``) with the rank and a real
+   markup (``li.directory-person``) with the rank and a real
    ``mailto`` on every card; gated to ladder/teaching faculty on the rank field.
 
 3. **Two A&S link-list directories whose LISTING carries no email** — the School
@@ -399,15 +399,19 @@ SCHOOL: dict = {
             name_sel='p a[href*="/faculty/"], a[href^="mailto:"]',
             link_sel='a[href*="/faculty/"]', enrich=_CAS_EMAIL_ENRICH,
         ),
-        # Integrative Biology: grid, name is an <h4><a>; roster groups Leadership /
-        # Administrative / Faculty / Adjunct Instructors / Emeriti — drop the last
-        # two via the ladder drop list.
+        # Integrative Biology: grid, name is an <h4>, linked on all but a card or
+        # two; roster groups Leadership / Administrative / Faculty / Adjunct
+        # Instructors / Emeriti — drop the last two via the ladder drop list.
         _grid(
             "IB", "Department of Integrative Biology",
             ["Biology", "Ecology", "Evolution", "Marine Biology"],
-            f"{_AS}/ib/people/faculty/index.aspx",
-            name_sel="h4 a", ladder=_LADDER_DROP,
-        ),
+            f"{_AS}/ib/people/faculty.aspx",
+            name_sel="h4", link_sel="h4 a", ladder=_LADDER_DROP,
+        ) | {
+            "profile_id_names": {
+                "usf.edu/arts-sciences/departments/ib/people/faculty/andrew-kramer.aspx": ('Andrew "Drew" Kramer', "Andrew Kramer"),
+            },
+        },
         # History: grid, name is a <p><a>; research areas in a trailing <em>.
         # Groups Permanent / Visiting / Adjunct / Emeritus — ladder drop prunes.
         _grid(
@@ -483,8 +487,9 @@ SCHOOL: dict = {
         ),
         # ================= USF Health (health.usf.edu) =====================
         # College of Public Health: one combined roster (all departments) on the
-        # server-rendered FacultyDirectory app. Rank + department in div.job-title;
-        # gate to ladder/teaching faculty. Strip trailing credentials from names.
+        # server-rendered FacultyDirectory app. Rank + department in the primary
+        # position; gate to ladder/teaching faculty. The name is read from its
+        # first/last spans, which leaves the credentials span out.
         {
             "short": "COPH",
             "name": "College of Public Health",
@@ -494,12 +499,12 @@ SCHOOL: dict = {
             "scrape": {
                 "url": "https://health.usf.edu/publichealth/overviewcoph/faculty/",
                 "selectors": {
-                    "card": "div.item",
-                    "name": "span.gv-name",
-                    "link": "a.gv-link",
-                    "title": "div.job-title",
-                    "email": "div.email a",
-                    "name_strip": r",.*$",
+                    "card": "li.directory-person",
+                    "name": "div.name span.first",
+                    "name_last": "div.name span.last",
+                    "link": "a.directory-person-link",
+                    "title": "div.positions .primary",
+                    "email": "div.contact-email a",
                 },
                 "ladder_filter": _LADDER,
             },
