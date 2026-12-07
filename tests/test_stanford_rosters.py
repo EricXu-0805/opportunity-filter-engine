@@ -136,6 +136,20 @@ def test_doerr_cards_are_read_and_an_emeritus_card_is_dropped(monkeypatch, short
     ]
 
 
+def test_earth_system_science_is_read_where_its_site_serves_the_roster_now(monkeypatch):
+    dept = next(d for d in SCHOOL["departments"] if d["short"] == "ESYS")
+    # The site serves the roster here now; its old address redirects.
+    monkeypatch.setattr(ucb_common, "fetch_soup", lambda url, **_kwargs: BeautifulSoup(
+        _SDSS_PAGE, "html.parser") if url == "https://earthsystemscience.stanford.edu/faculty/" else None)
+    rows = [faculty_graph._normalize(SCHOOL, dept, s) for s in faculty_graph._scrape_directory(dept)]
+    assert [(r["pi_name"], r["metadata"]["faculty_title"], r["url"]) for r in rows if r] == [
+        ("Avery Sample", "Professor of Earth System Science",
+         "https://earthsystemscience.stanford.edu/people/avery-sample"),
+        ("Blake Example", "Assistant Professor of Earth System Science",
+         "https://earthsystemscience.stanford.edu/people/blake-example"),
+    ]
+
+
 def test_an_environmental_social_sciences_card_keeps_the_id_its_person_was_first_stored_under():
     dept = next(d for d in SCHOOL["departments"] if d["short"] == "ESOS")
     ids = {faculty_graph._normalize(SCHOOL, dept, {"name": page_name, "url": "https://x.example.edu/p"})["id"]
