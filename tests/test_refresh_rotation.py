@@ -797,6 +797,30 @@ class TestLastReads:
             daily = set(daily_national_sources(scheduled_shard(day)))
             assert daily <= national and 2 * len(daily) < len(national), day
 
+    def test_a_quick_run_of_national_or_of_everything_is_the_national_groups_read(self):
+        """Not so for a school group. A run with deep=false is to read the
+        national sources a deep one reads and stamps an attempt on each, and
+        no ledger row tells the two apart: a quick dispatch that reaches main
+        on a Sunday before the scheduled run takes that week's deep read
+        (RUNBOOK.md section 2 says so, and must stop if this does)."""
+        from src.collectors import source_health
+        from src.collectors.refresh_contract import expected_sources, shard_of_source
+
+        def stamp(ledger, sources, when):
+            # As refresh_all folds each source a run was to read.
+            for name in sources:
+                source_health.record_attempt(ledger, source=name, school=shard_of_source(name),
+                                             outcome=source_health.SUCCESS_NONZERO, emitted=1, baseline=1, now=when)
+
+        sunday, quick = _at("2026-12-06T07:00:00"), _at("2026-12-13T01:10:00")
+        for dispatched in (expected_sources(None, national=True, deep=False),    # schools=national
+                           expected_sources(None, national=False, deep=False)):  # schools empty: everything
+            ledger = source_health.empty_ledger()
+            stamp(ledger, expected_sources(None, national=True, deep=True), sunday)
+            assert rotation.last_reads(ledger)[7] == sunday
+            stamp(ledger, dispatched, quick)
+            assert rotation.last_reads(ledger)[7] == quick
+
     @pytest.mark.parametrize("ledger", [None, [], {}, {"shards": [], "sources": "x"},
                                         {"shards": {"uiuc": "x"}, "sources": {"nsf_reu": None}}])
     def test_a_ledger_that_cannot_be_read_has_seen_nothing(self, ledger):
@@ -882,7 +906,7 @@ class TestDueCli:
         out = _cli("--due", "--ledger", str(ledger), "--now", "2026-12-02T23:00:00Z")
         assert (out.returncode, out.stdout) == (0, "none\n"), out.stderr
 
-    def test_a_deep_dispatch_of_a_group_is_its_read_and_a_quick_one_or_one_school_is_not(self, tmp_path):
+    def test_a_deep_dispatch_of_a_school_group_is_its_read_and_a_quick_one_or_one_school_is_not(self, tmp_path):
         # Wednesday 2026-12-02 after its own read: Tuesday's group waits.
         reads = {**_WEEK_OF_1123, 3: _at("2026-12-02T05:09:06")}
         before = {school: reads[day].isoformat() for day in range(1, 7) for school in WEEKLY_ROTATION[day]}
