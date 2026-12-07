@@ -834,7 +834,7 @@ describe('MatchCard', () => {
       expect(link!.getAttribute('href')).toBe('https://opp.example');
     });
 
-    it('faculty record shows "Draft Email" + secondary "Faculty Page", never "Apply Now"', () => {
+    it('faculty record shows "Draft Email" + "Faculty Page", never "Apply Now"', () => {
       // application_url on a faculty record is the prof's directory page, not
       // an apply form — surfacing it as "Apply Now" dead-ends, so we don't.
       const match = makeMatch({
@@ -879,6 +879,70 @@ describe('MatchCard', () => {
       rerender(<MatchCard match={makeMatch(unanswered)} onDraftEmail={() => {}} />);
       expect(screen.getByRole('link', { name: 'card.viewFacultyPage' })).toHaveAttribute('href', person);
       expect(screen.queryByRole('link', { name: 'card.viewDepartmentDirectory' })).toBeNull();
+    });
+
+    // Owner's decision M04: with no usable contact on record, the page to read
+    // leads and drafting follows. The link is named for what the server says it is.
+    describe('a professor with and without a usable contact', () => {
+      const roster = 'https://chem.example.edu/people/faculty/';
+      const person = 'https://chem.example.edu/people/ada-example';
+      const base = { source: 'example_faculty', source_type: 'faculty_research', source_url: roster };
+      const own = { ...base, url: person, faculty_page: { kind: 'profile' as const, url: person } };
+      const listed = { ...base, url: roster, faculty_page: { kind: 'directory' as const, url: roster } };
+      const actions = (extra: Partial<Opportunity>) => {
+        render(<MatchCard match={makeMatch(extra)} onDraftEmail={() => {}} draftEmailReady />);
+        const draft = screen.getByRole('button', { name: 'card.draftEmail' });
+        return { draft, row: Array.from(draft.parentElement!.children) };
+      };
+
+      it.each([
+        ['unavailable', own, 'card.viewFacultyPage', person],
+        [undefined, own, 'card.viewFacultyPage', person],
+        ['unavailable', listed, 'card.viewDepartmentDirectory', roster],
+        [undefined, listed, 'card.viewDepartmentDirectory', roster],
+      ] as const)('leads with the page to read when the contact is %s', (status, links, label, href) => {
+        const { draft, row } = actions({ ...links, contact_email_status: status });
+        const link = screen.getByRole('link', { name: label });
+        expect(link).toHaveAttribute('href', href);
+        expect(link).toHaveClass('text-white', 'bg-indigo-600');
+        expect(row[0]).toBe(link);
+        expect(row[1]).toBe(draft);
+        expect(draft).not.toHaveClass('bg-indigo-600');
+        expect(draft).toBeEnabled();
+        // One link, under the name of what it is.
+        expect(screen.queryAllByRole('link', { name: /card\.view(FacultyPage|DepartmentDirectory)/ })).toHaveLength(1);
+      });
+
+      it.each([
+        ['sign_in_required', own, 'card.viewFacultyPage'],
+        ['revealed', own, 'card.viewFacultyPage'],
+        ['sign_in_required', listed, 'card.viewDepartmentDirectory'],
+        ['revealed', listed, 'card.viewDepartmentDirectory'],
+      ] as const)('keeps Draft email first and primary when the contact is %s', (status, links, label) => {
+        const { draft, row } = actions({ ...links, contact_email_status: status });
+        const link = screen.getByRole('link', { name: label });
+        expect(row[0]).toBe(draft);
+        expect(draft).toHaveClass('text-white', 'bg-indigo-600');
+        expect(link).not.toHaveClass('bg-indigo-600');
+        expect(row.indexOf(link)).toBeGreaterThan(row.indexOf(draft));
+      });
+
+      it('keeps Draft email primary when the server has not classified the link', () => {
+        // An older API or a cached match page: the old guess can call a roster the faculty page.
+        const { draft, row } = actions({ ...base, url: roster, contact_email_status: 'unavailable' });
+        expect(row[0]).toBe(draft);
+        expect(draft).toHaveClass('text-white', 'bg-indigo-600');
+        for (const link of screen.queryAllByRole('link', { name: /card\.view(FacultyPage|DepartmentDirectory)/ })) {
+          expect(link).not.toHaveClass('bg-indigo-600');
+        }
+      });
+
+      it.each(['unavailable', undefined] as const)('keeps Draft email primary when the row has no link at all (%s)', (status) => {
+        const { draft, row } = actions({ source: 'example_faculty', source_type: 'faculty_research', contact_email_status: status });
+        expect(row[0]).toBe(draft);
+        expect(draft).toHaveClass('text-white', 'bg-indigo-600');
+        expect(screen.queryByRole('link', { name: /card\.view(FacultyPage|DepartmentDirectory)/ })).toBeNull();
+      });
     });
 
     it('faculty "Draft Email" button triggers onDraftEmail', () => {
