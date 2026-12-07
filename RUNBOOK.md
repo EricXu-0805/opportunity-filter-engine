@@ -22,11 +22,19 @@ deploys a `main` commit only after its CI checks pass
 
 ## 2. Data refresh
 
-`.github/workflows/refresh-data.yml` runs every day at 06:07 UTC (every schedule
-here starts a few minutes past the hour, because GitHub starts top-of-hour
-schedules late). It takes the
-shard for the UTC weekday (`date -u +%u`, 1 = Monday) from `WEEKLY_ROTATION`
+`.github/workflows/refresh-data.yml` runs every day at 06:07 and 18:27 UTC
+(every schedule here starts a few minutes past the hour, because GitHub starts
+top-of-hour schedules late). Each run takes a
+shard for a UTC weekday (1 = Monday) from `WEEKLY_ROTATION`
 in `scripts/refresh_rotation.py`, so each school is re-scraped once a week.
+The weekday is today's unless `data/processed/source_health.json` on `main`
+shows that shard read since yesterday 00:00 UTC; then it is a shard whose own
+weekday passed without a read that reached `main`, the one read longest ago
+first; with none of those the run ends in its first step and reads nothing
+(`due_weekday` in the same script; `--due --ledger data/processed/source_health.json`
+prints the answer). GitHub starts these runs hours late and drops some, which
+is how a weekday can pass without a read; the second run of a day is there to
+read what the first left, and on most days that is nothing.
 Monday's shard carries `uiuc`, and Sunday (7) is `national`: the SRO catalog,
 NSF REU, SimplifyJobs internships and the campus programs open to students of
 every school (the 14 `<slug>_external_research` sources: 13 campus configs and
@@ -107,7 +115,9 @@ That check exists because 25 registered schools were once in no shard and
 went unrefreshed after onboarding. A school leaves the rotation only by
 leaving the product (`src/school_scope.py`).
 
-What one scheduled run does:
+What one scheduled run does, unless its first step found no shard owed a
+read (then it does none of this, stays green, sends no mail and does not
+check in):
 
 1. Scrapes its shard in deep mode, with a 240-minute source budget (210 on a
    day that also runs the Illinois Experts pass). The job itself times out at

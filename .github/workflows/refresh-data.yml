@@ -3,6 +3,14 @@ name: Refresh Opportunity Data
 # Daily per-school shard rotation (UTC day → shard). Every scheduled run is a
 # DEEP run for its shard — each shard's weekly run IS its deep run.
 #
+# Which day's shard a scheduled run reads is due_weekday() in
+# scripts/refresh_rotation.py, asked by the first step of the ledger main
+# carries: today's, unless a run has already read it; else one whose weekday
+# passed without a read; else none, and the run ends in that step. It used to
+# be the weekday the run started on, and GitHub starts scheduled runs hours
+# late and drops some: the fire of Tuesday 2026-12-01 started on Wednesday,
+# the next never ran, and Tuesday's shard went two weeks between reads.
+#
 # The day→schools table is NOT here: it lives in scripts/refresh_rotation.py
 # (WEEKLY_ROTATION), whose validate_rotation() proves it covers every
 # registered school exactly once. It used to be duplicated in this file and
@@ -19,12 +27,17 @@ name: Refresh Opportunity Data
 # ideally from a residential IP.
 #
 # First-week = the monthly per-profile enrichment (OFE_ENRICH_PROFILES) runs
-# on each school's OWN shard day in the first week of the month.
+# on each school's OWN shard day in the first week of the month. The gate is
+# the date of the run: a shard read late still gets it through the 7th, and
+# one made up for on the 8th waits for the next month or a dispatch.
 on:
   schedule:
     # :07, not :00: GitHub delays scheduled runs queued at the top of the
     # hour first, and under load drops some (tests/test_workflow_schedules.py).
     - cron: '7 6 * * *'    # daily 06:07 UTC — that day's shard, deep
+    # A second fire, far enough from the first to be delayed or dropped
+    # separately. It reads what the first left owed: on most days nothing.
+    - cron: '27 18 * * *'  # daily 18:27 UTC — a shard still owed a read, deep
   workflow_dispatch:
     inputs:
       deep:
@@ -131,6 +144,25 @@ jobs:
           gh api -H "Accept: application/vnd.github.raw+json" \
             "repos/$REPO/contents/scripts/refresh_rotation.py?ref=$REF" > "$GUARD" \
             || undecided "Could not read scripts/refresh_rotation.py at $REF."
+          # Which weekday's group a scheduled run reads: due_weekday() in the
+          # same script, asked of the ledger as the branch has it now. A run
+          # that waited behind another scheduled run starts after that one
+          # merged its data, so it sees what that one read. With nothing owed
+          # the run ends here, before it would cancel a manual run for no
+          # read of its own; the steps below are skipped. An empty ledger
+          # file is one that could not be read, and leaves today's group.
+          if [ "$EVENT" = schedule ]; then
+            LEDGER="$RUNNER_TEMP/source_health.json"
+            gh api -H "Accept: application/vnd.github.raw+json" \
+              "repos/$REPO/contents/data/processed/source_health.json?ref=$REF" > "$LEDGER" \
+              || : > "$LEDGER"
+            DUE=$(python3 "$GUARD" --due --ledger "$LEDGER") || DUE=""
+            case "$DUE" in
+              [1-7]) echo "due=$DUE" >> "$GITHUB_OUTPUT" ;;
+              none) echo "due=none" >> "$GITHUB_OUTPUT"; exit 0 ;;
+              *) echo "::warning::Could not tell which group is due; this scheduled run reads today's." ;;
+            esac
+          fi
           # An empty file tells the guard the listing failed.
           gh api "repos/$REPO/actions/workflows/refresh-data.yml/runs?status=in_progress&per_page=100" \
             > "$RUNS" || : > "$RUNS"
@@ -170,19 +202,27 @@ jobs:
       # run was created (the default). On 2026-11-20 run 44706638096 waited 3.5
       # hours in the queue, and its data PR (#1208) carried 13 schools' counts
       # from before #1207, which merged 16 seconds before its job started.
+      #
+      # This step and every one below it but the alert is skipped when the
+      # guard found no group owed a read (due == 'none'): to the steps that
+      # read and publish, a scheduled run without a shard is a full refresh.
       - uses: actions/checkout@v6
+        if: steps.guard.outputs.due != 'none'
         with:
           ref: ${{ github.ref }}
           persist-credentials: false
 
       - uses: actions/setup-python@v6
+        if: steps.guard.outputs.due != 'none'
         with:
           python-version: '3.11'
 
       - name: Install dependencies
+        if: steps.guard.outputs.due != 'none'
         run: pip install -r requirements.txt
 
       - name: Assemble corpus work file from shards
+        if: steps.guard.outputs.due != 'none'
         # git stores the corpus as per-school shards (100 MB blob limit); the
         # pipeline reads/writes the single assembled work file. assemble is a
         # no-op if a work file already exists (never clobber fresher data).
@@ -190,6 +230,7 @@ jobs:
 
       - name: Determine shard
         id: shard
+        if: steps.guard.outputs.due != 'none'
         # Delegated to scripts/refresh_rotation.py, which validate_rotation()
         # proves is an exact partition of every registered school. This table
         # used to be hardcoded here and drifted: 25 schools (every liberal-arts
@@ -205,7 +246,11 @@ jobs:
             SHARD=$(python3 scripts/refresh_rotation.py \
               --schools "${{ inputs.schools }}" --allow-full)
           else
-            SHARD=$(python3 scripts/refresh_rotation.py --day "$(date -u +%u)")
+            # The weekday the guard step found owed a read, which on a late
+            # or a spare fire is not always today's; today's when the guard
+            # had no answer.
+            DUE="${{ steps.guard.outputs.due }}"
+            SHARD=$(python3 scripts/refresh_rotation.py --day "${DUE:-$(date -u +%u)}")
             # The internship list closes listings every day and national.json
             # has one day of the week, so every scheduled day reads that one
             # list beside its schools (M193): in this run and this data PR,
@@ -218,6 +263,7 @@ jobs:
 
       - name: Determine scrape mode
         id: mode
+        if: steps.guard.outputs.due != 'none'
         # Scheduled shard runs are ALWAYS deep — each shard's weekly run is its
         # deep run. Manual dispatches honor the input.
         run: |
@@ -228,6 +274,7 @@ jobs:
           fi
 
       - name: Run data refresh
+        if: steps.guard.outputs.due != 'none'
         run: |
           SHARD="${{ steps.shard.outputs.shard }}"
           ARGS=""
@@ -335,7 +382,7 @@ jobs:
         # delay), only listed UIUC faculty with no specific keywords: 268 on
         # 2026-10-27, about 25 minutes. Each pass gets 30 minutes and takes
         # them in a different order every month.
-        if: steps.mode.outputs.deep == 'true'
+        if: steps.guard.outputs.due != 'none' && steps.mode.outputs.deep == 'true'
         run: |
           SHARD="${{ steps.shard.outputs.shard }}"
           if [[ -n "$SHARD" && ",$SHARD," != *",uiuc,"* ]]; then
@@ -349,12 +396,15 @@ jobs:
 
       # Daily, corpus-wide, cheap/offline passes — deliberately NOT sharded.
       - name: Retroactive enricher pass
+        if: steps.guard.outputs.due != 'none'
         run: python -m src.normalizers.enrich_processed --save
 
       - name: Deactivate past-deadline opportunities
+        if: steps.guard.outputs.due != 'none'
         run: python -m src.normalizers.deactivate_past --save
 
       - name: Data-quality gate
+        if: steps.guard.outputs.due != 'none'
         # Fail fast and attributably here if the fresh scrape produced dirty data,
         # rather than letting the downstream data PR's CI catch it late. The
         # tombstone invariant is the contact check the data PR failed on 09-21
@@ -365,6 +415,7 @@ jobs:
 
       - name: Check for changes
         id: changes
+        if: steps.guard.outputs.due != 'none'
         # The work file is untracked (shards are the committed form), so a
         # tracked-file diff can't answer this. Always proceed; the commit step's
         # `git diff --cached --quiet` after the split is the authoritative gate
@@ -373,7 +424,7 @@ jobs:
 
       - name: Open data-refresh PR and merge once required checks pass
         id: publish
-        if: steps.changes.outputs.changed == 'true'
+        if: steps.guard.outputs.due != 'none' && steps.changes.outputs.changed == 'true'
         env:
           GH_TOKEN: ${{ secrets.REFRESH_PAT }}
         run: |
@@ -618,8 +669,10 @@ jobs:
       # what actually happened for 8 days in August and 18 days before that.
       # Only the absence of these check-ins can say that, and only something
       # outside GitHub can notice the absence. Placed after the merge step so
-      # it means "data reached main", not "the runner booted".
+      # it means "data reached main", not "the runner booted"; a scheduled
+      # run that found nothing owed put nothing on main and does not check in.
       - name: Check in to the dead man's switch
+        if: steps.guard.outputs.due != 'none'
         run: |
           curl -sfSL -X POST \
             -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
@@ -677,7 +730,7 @@ jobs:
           # The internship list a scheduled day read beside its schools is named with them.
           SHARD="$SHARD${DAILY:+ + $DAILY}"
           SUBJECT="JoinALab: data refresh FAILED (shard: ${SHARD:-full})"
-          TEXT="The scheduled data refresh failed.${NL}${NL}Shard: ${SHARD:-full}${NL}Run: $RUN_URL${NL}${NL}The corpus has not been updated. Only this shard's schools missed their refresh; the rotation retries them next week.${DAILY:+ The internship list was not updated either and is read again the next day.} Repeated failures mean the pipeline is dead — check the Data-quality gate step first (that is where the last 7-run outage lived)."
+          TEXT="The scheduled data refresh failed.${NL}${NL}Shard: ${SHARD:-full}${NL}Run: $RUN_URL${NL}${NL}The corpus has not been updated. Only this shard's schools missed their refresh; the next scheduled run that its own day's group does not need reads them again.${DAILY:+ The internship list was not updated either and is read again the next day.} Repeated failures mean the pipeline is dead — check the Data-quality gate step first (that is where the last 7-run outage lived)."
           if [ "$JOB_STATUS" = success ] && [ -n "$WITHHELD" ]; then
             # Withheld schools, or else what a published shard went without,
             # bring a run that succeeded here.

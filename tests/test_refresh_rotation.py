@@ -609,6 +609,14 @@ def _ledger(shards=None, sources=None):
     }
 
 
+def _ledger_read(reads):
+    """A ledger in which each weekday's group was last read at ``reads[weekday]``."""
+    shards = {school: reads[day].isoformat() for day in range(1, 7) if day in reads
+              for school in WEEKLY_ROTATION[day]}
+    sources = {"nsf_reu": ("national", reads[7].isoformat())} if 7 in reads else {}
+    return _ledger(shards, sources)
+
+
 class TestLastReads:
     _OLD, _NEW = "2026-11-23T21:29:11.000001+00:00", "2026-11-30T22:38:22.960477+00:00"
 
@@ -689,10 +697,8 @@ class TestLastReads:
 
 class TestDueCli:
     def _ledger_file(self, tmp_path, reads=_WEEK_OF_1123):
-        shards = {school: reads[day].isoformat() for day in range(1, 7) for school in WEEKLY_ROTATION[day]}
-        sources = {"nsf_reu": ("national", reads[7].isoformat())}
         path = tmp_path / "source_health.json"
-        path.write_text(json.dumps(_ledger(shards, sources)))
+        path.write_text(json.dumps(_ledger_read(reads)))
         return path
 
     def test_prints_the_weekday_to_read_or_none(self, tmp_path):
@@ -933,6 +939,11 @@ if "/contents/scripts/refresh_rotation.py" in path:
         print('{"message": "Not Found"}')
         sys.exit(1)
     sys.stdout.write(open(scenario["script"]).read())
+elif "/contents/data/processed/source_health.json" in path:
+    if scenario.get("ledger_fails"):
+        print('{"message": "Not Found"}')
+        sys.exit(1)
+    json.dump(scenario.get("ledger", {"schema_version": 1, "shards": {}, "sources": {}}), sys.stdout)
 elif "/actions/workflows/refresh-data.yml/runs" in path:
     if scenario.get("list_fails"):
         print('{"message": "Server Error"}')
@@ -1072,7 +1083,149 @@ class TestOverlapStep:
     def test_the_step_reports_its_outcome_for_the_alert(self, fake_gh, tmp_path, event, scenario, outcome):
         assert _workflow_step("overlapping")["id"] == "guard"
         fake_gh(_workflow_step("overlapping")["run"], scenario, EVENT=event, RUN_ID="300")
-        assert (tmp_path / "github_output").read_text() == f"outcome={outcome}\n"
+        # A scheduled run's guard also writes the weekday it reads (TestAScheduledRunReadsWhatIsOwed).
+        lines = (tmp_path / "github_output").read_text().splitlines()
+        assert [line for line in lines if not line.startswith("due=")] == [f"outcome={outcome}"]
+
+
+def _outputs(tmp_path) -> dict:
+    return dict(line.split("=", 1) for line in (tmp_path / "github_output").read_text().splitlines())
+
+
+def _steps():
+    workflow = yaml.safe_load((_REPO / ".github/workflows/refresh-data.yml").read_text())
+    return workflow["jobs"]["refresh"]["steps"]
+
+
+class TestAScheduledRunReadsWhatIsOwed:
+    """The guard step asks due_weekday() of the ledger on main before anything
+    else, and the run reads that weekday's group, or ends there."""
+
+    _NOT_DUE = "steps.guard.outputs.due != 'none'"
+
+    @staticmethod
+    def _all_read(**ago):
+        """Every group read five minutes ago, but the named weekdays that long ago."""
+        now = datetime.now(UTC)
+        reads = dict.fromkeys(range(1, 8), now - timedelta(minutes=5))
+        reads.update({int(day[1:]): now - span for day, span in ago.items()})
+        return _ledger_read(reads)
+
+    def test_with_nothing_owed_the_run_ends_in_the_guard_and_cancels_no_manual_run(self, fake_gh, tmp_path):
+        result, calls = fake_gh(_workflow_step("overlapping")["run"],
+                                {"runs": _runs((100, MANUAL), (200, SCHEDULED)), "ledger": self._all_read()},
+                                EVENT=SCHEDULED, RUN_ID="200")
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert _outputs(tmp_path) == {"due": "none"}
+        assert _cancels(calls) == []
+        # It never got as far as listing the runs in progress.
+        assert not any("actions/workflows" in arg for call in calls for arg in call)
+        assert "::notice::Nothing is due" in result.stderr
+
+    def test_the_guard_hands_on_the_weekday_whose_group_missed_its_day(self, fake_gh, tmp_path):
+        today = datetime.now(UTC).isoweekday()
+        missed = (today - 2) % 7 + 1  # yesterday's
+        result, calls = fake_gh(
+            _workflow_step("overlapping")["run"],
+            {"runs": _runs((100, MANUAL), (200, SCHEDULED)), "ledger": self._all_read(**{f"d{missed}": timedelta(days=9)})},
+            EVENT=SCHEDULED, RUN_ID="200")
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert _outputs(tmp_path) == {"due": str(missed), "outcome": "cancel"}
+        # A run with a group to read is production: it still cancels the manual one.
+        assert _cancels(calls) == ["100"]
+
+    def test_an_unread_day_is_the_days_own_group(self, fake_gh, tmp_path):
+        before = datetime.now(UTC).isoweekday()
+        result, _ = fake_gh(_workflow_step("overlapping")["run"], {"runs": _runs((200, SCHEDULED))},
+                            EVENT=SCHEDULED, RUN_ID="200")
+        assert result.returncode == 0, result.stdout + result.stderr
+        outputs = _outputs(tmp_path)
+        assert outputs["outcome"] == "proceed"
+        assert int(outputs["due"]) in {before, datetime.now(UTC).isoweekday()}
+
+    def test_the_ledger_is_read_on_the_runs_branch_as_it_is_now_and_before_any_run_is_listed(self, fake_gh):
+        _, calls = fake_gh(_workflow_step("overlapping")["run"], {"runs": _runs((200, SCHEDULED))},
+                           EVENT=SCHEDULED, RUN_ID="200", REF="main")
+        paths = [next(arg for arg in call if arg.startswith("repos/")) for call in calls if call[:1] == ["api"]]
+        assert paths == ["repos/o/r/contents/scripts/refresh_rotation.py?ref=main",
+                         "repos/o/r/contents/data/processed/source_health.json?ref=main",
+                         "repos/o/r/actions/workflows/refresh-data.yml/runs?status=in_progress&per_page=100"]
+
+    def test_a_ledger_that_cannot_be_fetched_leaves_the_days_own_group(self, fake_gh, tmp_path):
+        before = datetime.now(UTC).isoweekday()
+        result, _ = fake_gh(_workflow_step("overlapping")["run"],
+                            {"runs": _runs((200, SCHEDULED)), "ledger_fails": True},
+                            EVENT=SCHEDULED, RUN_ID="200")
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert int(_outputs(tmp_path)["due"]) in {before, datetime.now(UTC).isoweekday()}
+        assert "::warning::Could not read the ledger" in result.stderr
+
+    def test_a_guard_that_cannot_answer_leaves_the_weekday_to_the_shard_step(self, fake_gh, tmp_path):
+        # A copy of the script from before --due existed, on a branch dispatched by cron.
+        old = tmp_path / "old_rotation.py"
+        old.write_text("import sys\nif '--overlap' in sys.argv:\n    print('proceed')\nelse:\n    sys.exit(2)\n")
+        result, _ = fake_gh(_workflow_step("overlapping")["run"],
+                            {"runs": _runs((200, SCHEDULED)), "script": str(old)},
+                            EVENT=SCHEDULED, RUN_ID="200")
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert _outputs(tmp_path) == {"outcome": "proceed"}
+        assert "::warning::Could not tell which group is due" in result.stdout
+
+    def test_a_manual_run_is_not_asked(self, fake_gh, tmp_path):
+        result, calls = fake_gh(_workflow_step("overlapping")["run"],
+                                {"runs": _runs((300, MANUAL)), "ledger": self._all_read()},
+                                EVENT=MANUAL, RUN_ID="300")
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert _outputs(tmp_path) == {"outcome": "proceed"}
+        assert not any("source_health.json" in arg for call in calls for arg in call)
+
+    def test_every_later_step_but_the_alert_is_skipped_when_nothing_is_owed(self):
+        """An empty shard means a full refresh to the steps below, so none of
+        them may run on a scheduled run that was handed no group."""
+        steps = _steps()
+        assert "overlapping" in steps[0]["name"] and "Alert operator" in steps[-1]["name"]
+        for step in steps[1:-1]:
+            assert self._NOT_DUE in str(step.get("if", "")), step.get("name") or step.get("uses")
+        # The conditions two of them already had still hold.
+        assert _workflow_step("Monthly Illinois Experts")["if"] == (
+            f"{self._NOT_DUE} && steps.mode.outputs.deep == 'true'")
+        assert _workflow_step("merge once required checks pass")["if"] == (
+            f"{self._NOT_DUE} && steps.changes.outputs.changed == 'true'")
+
+    def test_a_run_with_nothing_owed_checks_in_nowhere_and_mails_no_one(self):
+        # The check-in means data reached main, and the mail that a refresh failed.
+        assert _workflow_step("dead man's switch")["if"] == self._NOT_DUE
+        assert _workflow_step("Alert operator")["if"] == (
+            "failure() || cancelled() || steps.publish.outputs.withheld != '' || steps.publish.outputs.unread != ''")
+
+    def test_a_fire_created_while_another_runs_waits_and_then_asks_main_as_that_one_left_it(self):
+        """The second fire of a day finds the day's group read only because it
+        starts after the first has merged: scheduled runs queue in one
+        concurrency group, never cancelling the one in progress, and the
+        guard reads the ledger on the branch when its own job starts
+        (test_the_ledger_is_read_on_the_runs_branch_as_it_is_now...)."""
+        workflow = yaml.safe_load((_REPO / ".github/workflows/refresh-data.yml").read_text())
+        assert workflow["concurrency"] == {"group": "refresh-data-${{ github.event_name }}",
+                                           "cancel-in-progress": False}
+        assert len(workflow[True]["schedule"]) == 2
+        guard = _workflow_step("overlapping")
+        assert guard["env"]["REF"] == "${{ github.ref_name }}"
+        # Through the API, which answers for the branch's tip; not a file of
+        # the checkout, which does not exist yet, nor a cached raw URL.
+        assert "raw.githubusercontent" not in guard["run"]
+
+    def test_only_the_shard_step_asks_the_calendar_for_the_weekday_and_only_without_an_answer(self):
+        """Every later step names the group through steps.shard.outputs.shard:
+        the refresh, the pull request and commit subject, the check-in and
+        the alert. A second `date -u +%u` would name the day's group on a run
+        that read another."""
+        asked = [step.get("name") for step in _steps() if "+%u" in str(step.get("run", ""))]
+        assert asked == ["Determine shard"]
+        assert '--day "${DUE:-$(date -u +%u)}"' in _workflow_step("Determine shard")["run"]
+        publish = str(_workflow_step("merge once required checks pass")["run"])
+        assert 'SHARD="${{ steps.shard.outputs.shard }}"' in publish
+        assert '--label --shard "$SHARD${DAILY:+ + $DAILY}"' in publish
+        assert 'shard: ${SHARD:-full}' in publish
 
 
 class TestTheCommitARunWorksFrom:
@@ -1104,8 +1257,10 @@ class TestTheCommitARunWorksFrom:
                for name, value in guard["env"].items()}
         result, calls = fake_gh(guard["run"], {"runs": _runs((300, event))}, **env)
         assert result.returncode == 0, result.stdout + result.stderr
-        [read] = [call for call in calls if "/contents/" in call[-1]]
-        assert read[-1] == f"repos/o/r/contents/scripts/refresh_rotation.py?ref={branch}"
+        reads = [call[-1] for call in calls if "/contents/" in call[-1]]
+        # A scheduled run also reads the ledger there, to tell which group is owed.
+        ledger = [f"repos/o/r/contents/data/processed/source_health.json?ref={branch}"] * (event == SCHEDULED)
+        assert reads == [f"repos/o/r/contents/scripts/refresh_rotation.py?ref={branch}", *ledger]
 
     def test_no_step_names_the_commit_the_run_was_queued_on(self):
         """The checkout brings the code and the corpus, and no later step may go
@@ -1291,16 +1446,19 @@ class TestAlertStep:
         assert mail["text"].startswith("The scheduled data refresh failed.")
         assert mail["text"].endswith("\n\n" + self._UNREAD)
 
-    def test_a_failure_without_withheld_schools_keeps_its_old_text(self, fake_gh, tmp_path):
+    def test_a_failure_without_withheld_schools_says_when_they_are_read_again(self, fake_gh, tmp_path):
+        # It said the rotation retried them next week, which was so while a
+        # run read the group of the weekday it started on.
         _, mails = self._run(fake_gh, tmp_path, event=SCHEDULED, run_id="200", status="failure",
                              guard="proceed", runs=_runs((200, SCHEDULED)))
         (mail,) = mails
         assert mail["subject"] == "JoinALab: data refresh FAILED (shard: uw)"
         assert mail["text"] == (
             "The scheduled data refresh failed.\n\nShard: uw\nRun: https://github.com/o/r/actions/runs/200\n\n"
-            "The corpus has not been updated. Only this shard's schools missed their refresh; the rotation "
-            "retries them next week. Repeated failures mean the pipeline is dead — check the Data-quality "
-            "gate step first (that is where the last 7-run outage lived).")
+            "The corpus has not been updated. Only this shard's schools missed their refresh; the next "
+            "scheduled run that its own day's group does not need reads them again. Repeated failures mean "
+            "the pipeline is dead — check the Data-quality gate step first (that is where the last 7-run "
+            "outage lived).")
 
     # What the publish step writes when the internship list a school day also read came back empty.
     _UNREAD_LIST = ("Published without a fresh read (1), each keeping the rows it had:\n"
@@ -1323,13 +1481,13 @@ class TestAlertStep:
             assert mail["text"].endswith(unread or "(that is where the last 7-run outage lived).")
 
     def test_a_failed_day_does_not_say_the_internship_list_waits_a_week(self, fake_gh, tmp_path):
-        # The rotation brings a school back in a week; every scheduled day reads the list.
+        # A school waits for a run its own day's group does not need; every scheduled day reads the list.
         _, mails = self._run(fake_gh, tmp_path, event=SCHEDULED, run_id="200", status="failure", guard="proceed",
                              runs=_runs((200, SCHEDULED)), daily="simplify_internships")
         (mail,) = mails
-        assert ("Only this shard's schools missed their refresh; the rotation retries them next week. The "
-                "internship list was not updated either and is read again the next day. Repeated failures "
-                "mean the pipeline is dead") in mail["text"]
+        assert ("Only this shard's schools missed their refresh; the next scheduled run that its own day's "
+                "group does not need reads them again. The internship list was not updated either and is read "
+                "again the next day. Repeated failures mean the pipeline is dead") in mail["text"]
 
     # What the publish step writes when that list came back under half the size of what is held open.
     _COLLAPSED_LIST = ("Published from a list under half the size of what is held open (1); "
@@ -1484,9 +1642,10 @@ class TestTheInternshipListRidesEveryScheduledDay:
     """M193: the steps that decide a scheduled day also reads the internship
     list, and hand that to the refresh, the authorization and the split."""
 
-    def _shard_step(self, fake_gh, tmp_path, *, event, weekday="", schools=""):
+    def _shard_step(self, fake_gh, tmp_path, *, event, weekday="", schools="", due=""):
         script = str(_workflow_step("Determine shard")["run"])
-        for expression, value in {"github.event_name": event, "inputs.schools": schools}.items():
+        for expression, value in {"github.event_name": event, "inputs.schools": schools,
+                                  "steps.guard.outputs.due": due}.items():
             script = script.replace("${{ " + expression + " }}", value)
         assert "${{" not in script
         date = tmp_path / "bin" / "date"
@@ -1504,6 +1663,17 @@ class TestTheInternshipListRidesEveryScheduledDay:
         assert self._shard_step(fake_gh, tmp_path, event=SCHEDULED, weekday="7") == {"shard": "national", "daily": ""}
         for schools in ("uw,wisc", "national", ""):
             assert self._shard_step(fake_gh, tmp_path, event=MANUAL, schools=schools) == {"shard": schools, "daily": ""}
+
+    def test_a_scheduled_run_reads_the_weekday_the_guard_chose_whatever_the_day(self, fake_gh, tmp_path):
+        # Wednesday 2026-12-02, after Wednesday's group had been read: Tuesday's.
+        assert self._shard_step(fake_gh, tmp_path, event=SCHEDULED, weekday="3", due="2") == {
+            "shard": scheduled_shard(2), "daily": "simplify_internships"}
+        # The national group caught up on a Monday reads all of national, as on its own day.
+        assert self._shard_step(fake_gh, tmp_path, event=SCHEDULED, weekday="1", due="7") == {
+            "shard": "national", "daily": ""}
+        # A dispatch reads what it names.
+        assert self._shard_step(fake_gh, tmp_path, event=MANUAL, schools="uw,wisc", due="2") == {
+            "shard": "uw,wisc", "daily": ""}
 
     def test_the_refresh_is_asked_for_it_beside_the_days_schools(self):
         script = str(_workflow_step("Run data refresh")["run"])
