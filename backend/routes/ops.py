@@ -1762,6 +1762,40 @@ async def _scan_unread_rosters(rec: _Recorder, summary: dict) -> None:
     counts = (f"{unread['unit_count']} units holding {unread['row_count']} active rows read nobody "
               f"in {source_health.UNREAD_UNIT_MIN_RUNS} or more consecutive runs")
     active = f"{unread['active_row_count']} active faculty rows{source_health.unread_coverage(unread)}"
+    incident = {
+        "kind": "collector_failure",
+        "dedup_key": UNREAD_ROSTERS_KEY,
+        "title": "Faculty rosters are not being read",
+        "summary": (
+            f"{counts}: {share:.1%} of {active} "
+            f"(opens at {_UNREAD_ROSTERS_OPEN_SHARE:.1%}, "
+            f"resolves under {_UNREAD_ROSTERS_RESOLVE_SHARE:.1%})."
+            + (f" Over a quarter of the school's re-readable rows unread: {', '.join(schools)}."
+               if schools else "")
+        ),
+        "detail": {
+            "total": source_health.unread_total_line(unread),
+            "share": share,
+            "opens_at": _UNREAD_ROSTERS_OPEN_SHARE,
+            "resolves_under": _UNREAD_ROSTERS_RESOLVE_SHARE,
+            "schools_over_quarter": schools,
+            "last_change": {"share": share, "schools_over_quarter": schools},
+            "by_reason": {
+                source_health.unread_unit_reason({"reason": reason, "detail": None}):
+                    f"{group['unit_count']} units, {group['row_count']} rows"
+                for reason, group in unread["by_reason"].items()
+            },
+            "worst_units": [
+                " ".join(source_health.unread_unit_line(unit).split())
+                for unit in unread["units"][:_UNREAD_ROSTERS_WORST]
+            ],
+            "full_list": "python3 scripts/source_freshness_report.py report",
+        },
+        "scope": "faculty_rosters",
+        "priority": "high",
+        # Some rosters are read and some are not.
+        "failure_state": "partial",
+    }
     found, stored = await rec.lookup(UNREAD_ROSTERS_KEY)
     status = (stored or {}).get("status")
     live = stored is not None and status not in TERMINAL_STATUSES
@@ -1797,41 +1831,14 @@ async def _scan_unread_rosters(rec: _Recorder, summary: dict) -> None:
         if action == "unchanged" and status == "suppressed":
             action = "suppressed"
         else:
-            ok = await rec.record(
-                kind="collector_failure",
-                dedup_key=UNREAD_ROSTERS_KEY,
-                title="Faculty rosters are not being read",
-                summary=(
-                    f"{counts}: {share:.1%} of {active} "
-                    f"(opens at {_UNREAD_ROSTERS_OPEN_SHARE:.1%}, "
-                    f"resolves under {_UNREAD_ROSTERS_RESOLVE_SHARE:.1%})."
-                    + (f" Over a quarter of the school's re-readable rows unread: {', '.join(schools)}."
-                       if schools else "")
-                ),
-                detail={
-                    "total": source_health.unread_total_line(unread),
-                    "share": share,
-                    "opens_at": _UNREAD_ROSTERS_OPEN_SHARE,
-                    "resolves_under": _UNREAD_ROSTERS_RESOLVE_SHARE,
-                    "schools_over_quarter": schools,
-                    "last_change": (last if action == "unchanged"
-                                    else {"share": share, "schools_over_quarter": schools}),
-                    "by_reason": {
-                        source_health.unread_unit_reason({"reason": reason, "detail": None}):
-                            f"{group['unit_count']} units, {group['row_count']} rows"
-                        for reason, group in unread["by_reason"].items()
-                    },
-                    "worst_units": [
-                        " ".join(source_health.unread_unit_line(unit).split())
-                        for unit in unread["units"][:_UNREAD_ROSTERS_WORST]
-                    ],
-                    "full_list": "python3 scripts/source_freshness_report.py report",
-                },
-                scope="faculty_rosters",
-                priority="high",
-                # Some rosters are read and some are not.
-                failure_state="partial",
-            )
+            if action == "unchanged":
+                incident["detail"]["last_change"] = last
+            ok = await rec.record(**incident)
+            if ok and status in TERMINAL_STATUSES:
+                # 031 reopens a closed incident with the sentence it had and
+                # writes the sentence of an open one: sighted a second time,
+                # the row says today's figures beside today's detail.
+                ok = await rec.record(**incident)
             action = action if ok else "filing_failed"
 
     summary["detectors"]["unread_rosters"] = {

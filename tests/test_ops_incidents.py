@@ -1675,7 +1675,8 @@ def _roster_ledger(schools, *, stale=()):
 
 def _store(incidents, calls):
     """Apply the scan's RPCs to the stored rows the way 031's functions do,
-    as far as this detector reads them back: status and detail by dedup_key."""
+    as far as this detector reads them back and the admin page shows them:
+    status, detail and the sentence by dedup_key."""
     for call in calls:
         if call["method"] != "POST" or "/rpc/" not in call["url"]:
             continue
@@ -1685,7 +1686,11 @@ def _store(incidents, calls):
             if row is None:
                 incidents.append(row := {"dedup_key": payload["p_dedup_key"]})
             if row.get("status") in (None, "resolved", "suppressed"):
+                # The reopening branch leaves the sentence the closed row had.
+                row.setdefault("summary", payload["p_summary"])
                 row["status"] = "open"
+            else:
+                row["summary"] = payload["p_summary"]
             row["detail"] = payload["p_detail"]
         elif row is not None and row["status"] not in ("resolved", "suppressed") and payload["p_auto_resolve"]:
             row["status"] = "resolved"
@@ -1792,7 +1797,39 @@ class TestOpsScanUnreadRosters:
             body, mine, recoveries, _ = self._scan(monkeypatch, tmp_path, ledger(rows), incidents)
             assert (mine, recoveries, body["detectors"]["unread_rosters"]["incident"]) == ([], [], "none")
         body, mine, _, _ = self._scan(monkeypatch, tmp_path, ledger(200), incidents)
-        assert len(mine) == 1 and body["detectors"]["unread_rosters"]["incident"] == "opened"
+        assert len(mine) == 2 and body["detectors"]["unread_rosters"]["incident"] == "opened"
+
+    def test_a_reopened_incident_says_todays_figures(self, monkeypatch, tmp_path):
+        """031 keeps the sentence of a closed incident it reopens and writes
+        the sentence of one still open, so the scan that reopens sights twice."""
+        def scan(chem, phys=0):
+            ledger = _roster_ledger({"alpha": (10000, {"chem": chem}),
+                                     "beta": (1000, {"phys": phys} if phys else {})})
+            body, mine, _, _ = self._scan(monkeypatch, tmp_path, ledger, incidents)
+            return body["detectors"]["unread_rosters"]["incident"], mine
+
+        incidents: list = []
+        scan(990)
+        assert "990 active rows" in incidents[0]["summary"]
+        scan(110)
+        assert incidents[0]["status"] == "resolved"
+        # Resolved by the recovery, then by hand, then suppressed: each time the next scan reopens it.
+        for closed_as, chem, phys, said, units, percent, named in (
+                ("resolved", 275, 0, "opened", 1, "2.5%", ""),
+                ("resolved", 440, 0, "opened", 1, "4.0%", ""),
+                ("suppressed", 440, 260, "updated", 2, "6.4%",
+                 " Over a quarter of the school's re-readable rows unread: beta.")):
+            incidents[0]["status"] = closed_as
+            action, mine = scan(chem, phys)
+            assert (action, incidents[0]["status"]) == (said, "open")
+            assert incidents[0]["summary"] == (
+                f"{units} units holding {chem + phys} active rows read nobody in 2 or more consecutive "
+                f"runs: {percent} of 11000 active faculty rows (opens at 2.0%, resolves under 1.5%).{named}")
+            assert incidents[0]["detail"]["total"] == (
+                f"total: {units} units, {chem + phys} rows, {percent} of 11000 active faculty rows")
+            assert len(mine) == 2 and mine[0] == mine[1]
+        # A scan that reopens nothing sights it once.
+        assert len(scan(440, 260)[1]) == 1
 
     def test_a_share_wobbling_about_the_opening_line_opens_once_and_never_resolves(
             self, monkeypatch, tmp_path):
@@ -1870,7 +1907,7 @@ class TestOpsScanUnreadRosters:
                 assert body["detectors"]["unread_rosters"]["incident"] == said, status
                 assert incidents[0]["status"] == status
             body, mine, _, _ = self._scan(monkeypatch, tmp_path, moved, incidents)
-            assert len(mine) == 1, status
+            assert len(mine) == (2 if status == "suppressed" else 1), status
             assert body["detectors"]["unread_rosters"]["incident"] == "updated", status
             # Written to again, it is told of a fall of more than a point as well.
             body, _, _, _ = self._scan(monkeypatch, tmp_path, ledger, incidents)
@@ -1892,7 +1929,7 @@ class TestOpsScanUnreadRosters:
             assert body["detectors"]["unread_rosters"]["incident"] == "suppressed", chem
         assert incidents[0]["status"] == "suppressed"
         body, mine, _, _ = self._scan(monkeypatch, tmp_path, ledger(720), incidents)
-        assert len(mine) == 1 and body["detectors"]["unread_rosters"]["incident"] == "updated"
+        assert len(mine) == 2 and body["detectors"]["unread_rosters"]["incident"] == "updated"
 
         incidents[0]["status"] = "suppressed"
         # Under the opening line a suppressed incident is neither recovered nor reopened:
@@ -1902,7 +1939,7 @@ class TestOpsScanUnreadRosters:
             body, mine, recoveries, _ = self._scan(monkeypatch, tmp_path, under, incidents)
             assert (mine, recoveries, body["detectors"]["unread_rosters"]["incident"]) == ([], [], "none")
         body, mine, _, _ = self._scan(monkeypatch, tmp_path, ledger(720, phys=260), incidents)
-        assert len(mine) == 1 and mine[0]["p_detail"]["schools_over_quarter"] == ["beta"]
+        assert len(mine) == 2 and mine[0]["p_detail"]["schools_over_quarter"] == ["beta"]
 
     def _partly_counted(self, monkeypatch, tmp_path):
         """Scans of a ledger with two faculty sources, of which beta carries
