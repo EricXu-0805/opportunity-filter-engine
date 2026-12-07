@@ -939,7 +939,7 @@ def unread_faculty_units(ledger: dict, now: datetime | None = None) -> dict:
 
 _UNIT_REASON_TEXT = {
     UNIT_FETCH_FAILED: "fetch failed",
-    UNIT_NO_CARDS: "fetched, 0 cards",
+    UNIT_NO_CARDS: "0 cards, no fetch failure recorded",
     UNIT_NONE_KEPT: "cards read, none kept",
     UNIT_NOT_ATTEMPTED: "not attempted",
     UNIT_NO_ROWS: "0 rows, cause not recorded",

@@ -373,14 +373,14 @@ def test_the_report_lists_unread_units_worst_first_with_totals_and_reasons(monke
     # 30 rows x 90 days outranks 100 x 20; a unit that read nobody once is not here.
     assert out[start + 1:start + 5] == [
         f"example/old rows= 30 last_seen={seen[90]} days= 90 runs= 2 fetch failed (http_403)",
-        f"example/big rows= 100 last_seen={seen[20]} days= 20 runs= 2 fetched, 0 cards",
+        f"example/big rows= 100 last_seen={seen[20]} days= 20 runs= 2 0 cards, no fetch failure recorded",
         f"sample/bio rows= 7 last_seen={seen[30]} days= 30 runs= 2 cards read, none kept",
         f"example/small rows= 3 last_seen={seen[20]} days= 20 runs= 2 fetch failed (http_404)",
     ]
     assert out[start + 5:] == [
         "total: 4 units, 140 rows, 54.9% of 255 active faculty rows (60 of them not re-readable)",
         "fetch failed 2 units 33 rows worst: example/old rows= 30 days= 90",
-        "fetched, 0 cards 1 units 100 rows worst: example/big rows= 100 days= 20",
+        "0 cards, no fetch failure recorded 1 units 100 rows worst: example/big rows= 100 days= 20",
         "cards read, none kept 1 units 7 rows worst: sample/bio rows= 7 days= 30",
         "not re-readable (rows from a committed file, no page read): 1 units, 60 rows",
         "example/med rows= 60 harvested=2026-07-10",
