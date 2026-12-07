@@ -546,6 +546,7 @@ def test_a_kept_row_takes_another_units_date_only_through_an_observed_page(
                 "https://www.testu.edu/users/Ana-Belmonte/", 30, ["hydrology", "climate"])
     fresh = row("faculty-umich-ece-0000bbbb", "Ana Belmonte", "Electrical Engineering",
                 "https://www.testu.edu/users/ana-belmonte", 0)
+    fresh["metadata"]["first_seen_at"] = "2026-02-01T00:00:00"
     processed = _stub_with_processed_file(monkeypatch, tmp_path, [stale, fresh])
 
     def fetch(unit_ledger):
