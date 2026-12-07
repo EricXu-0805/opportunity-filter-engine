@@ -452,23 +452,21 @@ SCHOOL: dict = {
             "short": "DENT", "name": "School of Dental Medicine",
             "majors": ["Dental Medicine", "Oral Biology"],
             "directory_url": "https://www.dental.upenn.edu/faculty/",
-            # The archive pages (28 × 20 cards) carry the rank as a bare text
-            # node after the name — a rank-anchored title_re captures it, so
-            # the ladder cut happens at listing time. (A per-profile sitemap
-            # walk works too but dental.upenn.edu TLS-throttles 556 rapid
-            # fetches into a 2-hour crawl — the 28-page archive is the cheap
-            # path.) No public emails exist anywhere on this school's site.
+            # The archive pages (29 × 20 cards) carry the position in a span
+            # after the name; the whole span is the title, so the ladder cut
+            # happens at listing time on the page's own words ("Emeritus
+            # Professor", "Adjunct assistant Professor"). (A per-profile
+            # sitemap walk works too but dental.upenn.edu TLS-throttles 556
+            # rapid fetches into a 2-hour crawl — the 29-page archive is the
+            # cheap path.) No public emails exist anywhere on this school's site.
             "scrape": {
                 "url": "https://www.dental.upenn.edu/faculty/",
-                "selectors": {"card": "section.row.pt-3.mb-3",
-                              "name": "h2.page-title span",
-                              "link": "a.text-decoration-none",
-                              "name_strip": r",.*$",
-                              "title_re": (r"((?:Clinical\s+|Adjunct\s+|Visiting\s+"
-                                           r"|Interim\s+|Assistant\s+|Associate\s+)*"
-                                           r"(?:Professor|Instructor|Clinical Associate"
-                                           r"|Lecturer|Dean)(?:\s+of\s+.*)?)$")},
-                "paginate": {"mode": "path", "param": "page", "start": 2, "max": 28},
+                "selectors": {"card": "a.faculty-item",
+                              "name": "span.page-title",
+                              "link": ":self",
+                              "title": "span.faculty-position",
+                              "name_strip": r",.*$"},
+                "paginate": {"mode": "path", "param": "page", "start": 2, "max": 32},
                 "ladder_filter": {"require": r"\bprofessor\b",
                                   "drop": (r"\bclinical|\bemerit|\badjunct"
                                            r"|\blecturer|\binstructor|\bvisiting")},
