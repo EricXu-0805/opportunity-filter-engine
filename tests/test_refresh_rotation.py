@@ -885,6 +885,31 @@ class TestLastReads:
                          if school in ledger["shards"])
             assert reads[day] <= datetime.fromisoformat(newest)
 
+    def test_a_national_run_stamps_at_least_half_of_the_ledgers_national_rows(self):
+        """Or the national group is owed at every spare run though read every
+        Sunday: its read is the attempt half of the rows tagged national
+        share, dead rows included, and through 2026-10-17 a national run
+        stamped 3 of the 19.
+
+        The committed ledger is rewritten by every data pull request, and no
+        refresh can fail this: it adds a source row only through
+        record_attempt(school=shard_of_source(name)) and deletes none, and the
+        names that sends to national are the ones a national run reads, which
+        is asserted first. What can fail it is a change that takes sources out
+        of the national run and leaves their rows, or one that tags another
+        run's source national, each in its own pull request, or a ledger
+        edited by hand."""
+        from src.collectors.refresh_contract import expected_sources, shard_of_source
+
+        named = set(expected_sources(None, national=True, deep=True))
+        any_run = expected_sources(None, national=False, deep=True)  # every school and national
+        assert {name for name in any_run if shard_of_source(name) == NATIONAL_SHARD} == named
+        ledger = json.loads((_REPO / "data/processed/source_health.json").read_text())
+        rows = {name for name, row in ledger["sources"].items() if row.get("school") == NATIONAL_SHARD}
+        assert 2 * len(rows & named) >= len(rows), (
+            f"a national run stamps {len(rows & named)} of the {len(rows)} ledger rows tagged national; "
+            f"it does not name {sorted(rows - named)}")
+
 
 class TestDueCli:
     def _ledger_file(self, tmp_path, reads=_WEEK_OF_1123):
