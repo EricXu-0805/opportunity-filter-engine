@@ -96,7 +96,7 @@ def _psd(short: str, name: str, majors: list[str], url: str, *,
 # covers both.
 def _views(short: str, name: str, majors: list[str], url: str, *,
            max_pages: int, ladder_filter: dict | None = None,
-           link_filter: str | None = None) -> dict:
+           held_elsewhere: dict[str, str] | None = None) -> dict:
     return {"short": short, "name": name, "majors": majors, "directory_url": url,
             "scrape": {"url": url,
                        "selectors": {"card": "div.views-row",
@@ -107,18 +107,20 @@ def _views(short: str, name: str, majors: list[str], url: str, *,
                                      "research": "div.bio-interest"},
                        "paginate": {"param": "page", "start": 1, "max": max_pages},
                        "ladder_filter": ladder_filter or {"drop": r"emerit"},
-                       **({"link_filter": link_filter} if link_filter else {})}}
+                       **(_held_elsewhere(held_elsewhere) if held_elsewhere else {})}}
 
 
 # The rebuilt rosters (Harris, RLL, Music, TAPS) print no address on the card
 # and link their own site, so the school-wide de-dup has nothing to join a
 # card to the row another unit already holds for that person: the unit would
 # list them a second time under a new id. Those cards are left to the stored
-# row, by profile slug. Each was reviewed on 2026-12-03: the same full name
-# (one with a middle initial added) and an appointment line naming the holding
-# unit's department, or the stored row's address on the profile page.
-def _held_elsewhere(*slugs: str) -> str:
-    return rf"^(?!.*/directory/(?:{'|'.join(slugs)})$)"
+# row: profile slug -> the id of the row that holds the person. Each was
+# reviewed on 2026-12-07: the same full name (one with a middle initial added)
+# and an appointment line naming the holding unit's department, or the stored
+# row's address on the profile page.
+def _held_elsewhere(holders: dict[str, str]) -> dict:
+    return {"held_elsewhere": holders,
+            "link_filter": rf"^(?!.*/directory/(?:{'|'.join(holders)})$)"}
 
 
 # Humanities/arts teaching-track ranks that a ladder cold-email directory should
@@ -318,8 +320,9 @@ SCHOOL: dict = {
                ["Romance Languages and Literatures"],
                "https://rll.uchicago.edu/people/faculty-instructors", max_pages=7,
                ladder_filter={"require": r"\bprofessor\b", "drop": _HUM_DROP},
-               # held by English, TAPS and Anthropology
-               link_filter=_held_elsewhere("noemie-ndiaye", "khalid-lyamlahy", "francois-richard")) | {
+               held_elsewhere={"noemie-ndiaye": "faculty-uchicago-engl-ff52dec9",
+                               "khalid-lyamlahy": "faculty-uchicago-taps-03cc7c33",
+                               "francois-richard": "faculty-uchicago-anthro-a51f7a44"}) | {
             "profile_id_names": {
                 "rll.uchicago.edu/directory/noel-blanco-mourelle": ("Noel Blanco-Mourelle", "Noel Blanco Mourelle"),
             },
@@ -341,8 +344,9 @@ SCHOOL: dict = {
                # emeriti are mixed into this listing (unlike the other Family-B
                # pages), so the _HUM_DROP emerit token is load-bearing here.
                ladder_filter={"require": r"\bprofessor\b", "drop": _HUM_DROP},
-               # held by TAPS
-               link_filter=_held_elsewhere("martha-feldman", "philip-v-bohlman", "seth-brodsky")) | {
+               held_elsewhere={"martha-feldman": "faculty-uchicago-taps-264df4b6",
+                               "philip-v-bohlman": "faculty-uchicago-taps-aa76b1db",
+                               "seth-brodsky": "faculty-uchicago-taps-4d8566e9"}) | {
             "profile_id_names": {
                 "music.uchicago.edu/directory/anna-c-schultz": ("Anna C. Schultz", "Anna Schultz"),
             },
@@ -355,10 +359,14 @@ SCHOOL: dict = {
                # backfill (its enrich pass rate-limited the shared uchicago.edu
                # host and corrupted sibling listings in the batch run).
                ladder_filter={"require": r"\bprofessor\b", "drop": _HUM_DROP},
-               # held by RLL, English, EALC, Comparative Literature and Classics
-               link_filter=_held_elsewhere(
-                   "agnes-lugo-ortiz", "ellen-mackay-0", "john-h-muse", "judith-zeitlin",
-                   "leah-feldman", "noemie-ndiaye", "patrice-rankine", "tina-post")) | {
+               held_elsewhere={"agnes-lugo-ortiz": "faculty-uchicago-rll-097b7e33",
+                               "ellen-mackay-0": "faculty-uchicago-engl-58859362",
+                               "john-h-muse": "faculty-uchicago-engl-67e870b4",
+                               "judith-zeitlin": "faculty-uchicago-ealc-1ef9bea1",
+                               "leah-feldman": "faculty-uchicago-cmlt-78ed38bd",
+                               "noemie-ndiaye": "faculty-uchicago-engl-ff52dec9",
+                               "patrice-rankine": "faculty-uchicago-clas-c76c76fc",
+                               "tina-post": "faculty-uchicago-engl-e8a60241"}) | {
             "profile_id_names": {
                 "taps.uchicago.edu/directory/carlos-gustavo-halaburda": ("Carlos Gustavo Halaburda", "Carlos Halaburda"),
                 "taps.uchicago.edu/directory/matthew-jackson": ("Matthew Jackson", "Matthew Jesse Jackson"),
@@ -438,8 +446,7 @@ SCHOOL: dict = {
                 # require "professor" to drop the Research Associates within it.
                 "field_filter": {"selector": "div.views-field-field-profile-type", "include": r"Faculty"},
                 "ladder_filter": {"require": r"professor", "drop": r"emerit|visiting|lecturer"},
-                # held by Political Science
-                "link_filter": _held_elsewhere("james-robinson"),
+                **_held_elsewhere({"james-robinson": "faculty-uchicago-polisci-75c1f0dc"}),
                 # One A-Z list of everyone. It was 25 a page (?page=11 the last on
                 # 2026-10-09); on 2026-11-27 all 283 rows are on the first page,
                 # with no address, and ?page=N repeats it. The walk stays for the

@@ -95,6 +95,15 @@ def _sci_bio(short: str, name: str, majors: list[str], url: str) -> dict:
             "scrape": {"url": url, "selectors": _BIO_SEL, "ladder_filter": _SCI_LADDER}}
 
 
+# Three joint appointees on the Mathematics roster whose rows Computer Science
+# and Statistics hold: profile file name -> the id of the row that holds the
+# person (same name and profile file name, a title naming both departments;
+# reviewed 2026-12-07).
+_MATH_HELD_ELSEWHERE = {"esampert": "faculty-purdue-cs-fa59df83",
+                        "haiboliu": "faculty-purdue-stat-fecf53c5",
+                        "huan2554": "faculty-purdue-stat-3e962d2c"}
+
+
 # College of Agriculture: all nine departments come from one JSON roster API
 # (faculty_graph._fetch_coa_api), filtered by the department id from the college's
 # ListDepartment endpoint. Name + rank + public email + profile URL on the record.
@@ -267,13 +276,12 @@ SCHOOL: dict = {
                 # rebuilt; the card prints no address.
                 "selectors": _BIO_SEL,
                 "ladder_filter": _SCI_LADDER,
-                # Three joint appointees whose rows Computer Science and
-                # Statistics hold (same name and profile file name, a title
-                # naming both departments; reviewed 2026-12-03): with no
-                # address on the card the school-wide de-dup cannot join
-                # them, so their cards are left to the stored rows instead
+                # With no address on the card the school-wide de-dup cannot
+                # join a joint appointee to the row another department
+                # holds, so those cards are left to the stored rows instead
                 # of minting second ids.
-                "link_filter": r"^(?!.*/people/profile/(?:esampert|haiboliu|huan2554)\.html$)",
+                "held_elsewhere": _MATH_HELD_ELSEWHERE,
+                "link_filter": rf"^(?!.*/people/profile/(?:{'|'.join(_MATH_HELD_ELSEWHERE)})\.html$)",
                 # Each profile has a short comma line after a
                 # "<h6>Research Interest(s):</h6>" heading (bare text node, so a
                 # regex over the profile HTML, not a CSS selector); env-gated.

@@ -1,8 +1,15 @@
 """UChicago's Harris directory and four Arts & Humanities rosters were rebuilt; they must still be read."""
 
+import importlib
+import json
+import pkgutil
+import warnings
+from pathlib import Path
+
 import pytest
 from bs4 import BeautifulSoup
 
+import src.collectors.schools as schools
 from src.collectors import faculty_graph, ucb_common
 from src.collectors.schools import uchicago_faculty
 from src.collectors.schools.uchicago_faculty import SCHOOL
@@ -64,7 +71,7 @@ def test_a_card_whose_person_another_unit_holds_is_left_out_by_its_exact_profile
     """The cards print no address, so nothing else could join such a card to the stored row."""
     url = "https://examples.uchicago.edu/people/faculty"
     dept = uchicago_faculty._views("EXAMPLES", "Department of Examples", ["Examples"], url, max_pages=3,
-                                   link_filter=uchicago_faculty._held_elsewhere("avery-sample"))
+                                   held_elsewhere={"avery-sample": "faculty-uchicago-other-0000beef"})
     page = "<main>" + "".join([
         _tile("avery-sample", "Avery Sample", "Professor in the Department of Other Examples; Committee on Examples"),
         _tile("avery-sample-0", "Avery Sample", "Assistant Professor in the Department of Examples"),
@@ -78,6 +85,34 @@ def test_a_card_whose_person_another_unit_holds_is_left_out_by_its_exact_profile
     # The held-back card is accounted for, so the unit can still retire a professor who left.
     finalize_unit_ledger(ledger, rows, "uchicago_faculty")
     assert ledger["examples"]["retirement_authorized"] is True
+
+
+def test_every_card_left_to_another_unit_names_a_stored_row_of_that_other_unit():
+    """An entry is profile slug -> the id of the row that holds the person, in every school that keeps such a list."""
+    named, inactive = 0, []
+    for module in pkgutil.iter_modules(schools.__path__):
+        school = getattr(importlib.import_module(f"src.collectors.schools.{module.name}"), "SCHOOL", None)
+        units = [d for d in (school or {}).get("departments", []) if (d.get("scrape") or {}).get("held_elsewhere")]
+        if not units:
+            continue
+        shard = Path(__file__).parents[1] / "data/processed/shards" / f"{school['school_slug']}.json"
+        stored = {row["id"]: row for row in json.loads(shard.read_text(encoding="utf-8"))}
+        for dept in units:
+            for holder in dept["scrape"]["held_elsewhere"].values():
+                named += 1
+                unit = f"{school['school_slug']}/{dept['short']}"
+                # A refresh retires or archives a published row and never deletes
+                # its id, so no data pull request can break these two.
+                assert holder in stored, f"{unit}: {holder} is not a stored id"
+                assert not holder.startswith(f"faculty-{school['id_prefix']}-{dept['short'].lower()}-"), (
+                    f"{unit}: {holder} is the unit's own row, which the held-back card would never re-read")
+                if (stored[holder].get("metadata") or {}).get("is_active") is False:
+                    inactive.append(f"{unit} -> {holder}")
+    assert named
+    if inactive:
+        # A refresh can retire a holder, so this is reported and never asserted:
+        # the person is then listed nowhere until the entry is taken off the list.
+        warnings.warn(f"{len(inactive)} held-back card(s) name a row that is no longer active: {inactive}", stacklevel=1)
 
 
 def _row(slug, name, kind, job):
