@@ -522,10 +522,30 @@ SCHOOL: dict = {
                  "https://www.stonybrook.edu/wgss/people/",
                  # The Faculty tab only; the cards carry no address. The tab
                  # also lists people Sociology, History and English hold, so
-                 # the profile's address is read on every run: it leaves each
-                 # of them to that department's row.
+                 # the profile's address is read on every run, from the
+                 # department's own pages only: it leaves each of them to
+                 # that department's row.
                  section={"tabs": True, "include": r"^faculty$"},
-                 ladder=_LADDER_LIGHT, enrich={**_MAILTO_ENRICH, "always": True}),
+                 ladder=_LADDER_LIGHT,
+                 enrich={**_MAILTO_ENRICH, "always": True,
+                         "profile_url_re": r"^https://www\.stonybrook\.edu/wgss/"},
+                 # Five of them, four Sociology's and one History's: each
+                 # one's profile here prints the address the other row stores
+                 # (read 2026-12-03 and 2026-12-07). With that row's page as
+                 # its link the card is left to it even in a run that cannot
+                 # fetch the profile.
+                 selectors={"reviewed_profile_links": {
+                     ("https://www.stonybrook.edu/wgss/people/Angela-Jones.html", "Angela Jones"):
+                         "https://www.stonybrook.edu/commcms/wgss/people/angelajones",
+                     ("https://www.stonybrook.edu/wgss/people/Victoria-Hesford.html", "Victoria Hesford"):
+                         "https://www.stonybrook.edu/commcms/wgss/people/victoriahesford.php",
+                     ("https://www.stonybrook.edu/wgss/people/Manisha-Desai.html", "Manisha Desai"):
+                         "https://www.stonybrook.edu/sociology/people/manisha-desai.html",
+                     ("https://www.stonybrook.edu/wgss/people/Nancy-Hiemstra.html", "Nancy Hiemstra"):
+                         "https://www.stonybrook.edu/commcms/wgss/people/nancyhiemstra",
+                     ("https://www.stonybrook.edu/wgss/people/Cristina-Khan.html", "Cristina Khan"):
+                         "https://www.stonybrook.edu/commcms/wgss/people/cristinakhan",
+                 }}),
         # ---- School of Marine and Atmospheric Sciences ----------------------
         _somas("MAR", "Marine Sciences Division (SoMAS)",
                ["Marine Sciences", "Marine Vertebrate Biology"],

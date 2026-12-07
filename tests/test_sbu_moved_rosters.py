@@ -220,15 +220,19 @@ def test_people_the_new_pages_spell_differently_keep_their_stored_ids(short, sto
     assert [r["pi_name"] for r in rows] == list(dept["id_names"])
 
 
+_WGSS_PAGES = "https://www.stonybrook.edu/wgss/people/"
+_WGSS_PROFILE = ('<html><head><title>Avery Sample | Department</title></head><body><h1>Avery Sample</h1>'
+                 '<ul><li><p><a href="mailto:avery-sample@example.edu">avery-sample@example.edu</a></p></li></ul>'
+                 '</body></html>')
+
+
 def test_a_wgss_card_for_another_departments_professor_is_left_to_that_row(monkeypatch):
     # The Faculty tab also lists people other departments hold, and its cards carry no address:
     # the profile's address, read on every run, is what tells such a person from a new one.
     monkeypatch.setattr(faculty_graph, "_PROFILE_ENRICH", False)
     address, page, _expected = _UNITS["WGSS"]
-    profile = ('<html><head><title>Avery Sample | Department</title></head><body><h1>Avery Sample</h1>'
-               '<ul><li><p><a href="mailto:avery-sample@example.edu">avery-sample@example.edu</a></p></li></ul>'
-               '</body></html>')
-    pages = {address: page, f"{_PEOPLE}avery-sample.html": profile}
+    # The department's cards link its own profile pages; the pass reads no other.
+    pages = {address: page.replace(_PEOPLE, _WGSS_PAGES), f"{_WGSS_PAGES}avery-sample.html": _WGSS_PROFILE}
     monkeypatch.setattr(ucb_common, "fetch_soup",
                         lambda url, **_kwargs: BeautifulSoup(pages[url], "html.parser") if url in pages else None)
     wgss = next(d for d in SCHOOL["departments"] if d["short"] == "WGSS")
@@ -244,6 +248,64 @@ def test_a_wgss_card_for_another_departments_professor_is_left_to_that_row(monke
     with faculty_graph.run_start_ids(frozenset({stored})):
         rows = faculty_graph.fetch_and_normalize({**SCHOOL, "departments": [home, wgss]}, deep=True)
     assert [r["id"] for r in rows] == [stored]
+
+
+# Five professors Sociology and History hold whom the Faculty tab lists too, by the id each card
+# would get: the department, and the page its row links, spelled from the card's own name. No link
+# is read from the reviewed table.
+_WGSS_HELD_ELSEWHERE = {
+    "wgss-0320c55f": ("SOC", "https://www.stonybrook.edu/commcms/wgss/people/{first}{last}"),
+    "wgss-791d323f": ("HIST", "https://www.stonybrook.edu/commcms/wgss/people/{first}{last}.php"),
+    "wgss-e5fb0463": ("SOC", "https://www.stonybrook.edu/sociology/people/{first}-{last}.html"),
+    "wgss-e984bcf3": ("SOC", "https://www.stonybrook.edu/commcms/wgss/people/{first}{last}"),
+    "wgss-fa38cd8d": ("SOC", "https://www.stonybrook.edu/commcms/wgss/people/{first}{last}"),
+}
+
+
+@pytest.mark.parametrize("card_id", sorted(_WGSS_HELD_ELSEWHERE))
+def test_a_reviewed_wgss_card_is_left_to_its_home_row_when_the_profile_cannot_be_fetched(monkeypatch, card_id):
+    # A card left to that row by its profile's address alone was given an id of its own, for good,
+    # the first time the profile could not be fetched.
+    monkeypatch.setattr(faculty_graph, "_PROFILE_ENRICH", False)
+    wgss = next(d for d in SCHOOL["departments"] if d["short"] == "WGSS")
+    reviewed = wgss["scrape"]["selectors"].get("reviewed_profile_links", {})
+    names = {faculty_graph._id_tail("WGSS", name): name for _card_link, name in reviewed}
+    assert card_id in sorted(names)
+    name = names[card_id]
+    first, last = name.lower().split()
+    short, home_page = _WGSS_HELD_ELSEWHERE[card_id]
+
+    def card(person):
+        return _card(person, "Professor", email=False).replace(
+            f"{_PEOPLE}{person.lower().replace(' ', '-')}.html", f"{_WGSS_PAGES}{person.replace(' ', '-')}.html")
+
+    avery = f"{_WGSS_PAGES}Avery-Sample.html"
+    pages = {wgss["directory_url"]: _directory(("Faculty", [card("Avery Sample"), card(name)])),
+             avery: _WGSS_PROFILE}
+    asked = []
+
+    def fetch(url, **_kwargs):
+        # The listing and the invented person's profile answer; nothing else does.
+        asked.append(url)
+        return BeautifulSoup(pages[url], "html.parser") if url in pages else None
+
+    monkeypatch.setattr(ucb_common, "fetch_soup", fetch)
+    home = {"short": short, "name": "Department of Example Studies", "majors": ["Example Studies"],
+            "directory_url": "https://home.example.edu/people/",
+            "faculty": [faculty_graph.faculty(name, title="Professor",
+                                              url=home_page.format(first=first, last=last))]}
+    stored = f"faculty-sbu-{faculty_graph._id_tail(short, name)}"
+    ledger = {}
+    with faculty_graph.run_start_ids(frozenset({stored})):
+        rows = faculty_graph.fetch_and_normalize({**SCHOOL, "departments": [home, wgss]}, deep=True,
+                                                 unit_ledger=ledger)
+    assert [(r["id"], r["contact_email"]) for r in rows] == [
+        (stored, None),
+        (f"faculty-sbu-{faculty_graph._id_tail('WGSS', 'Avery Sample')}", "avery-sample@example.edu")]
+    # Read on this page all the same: the unit has seen the person it leaves to the other row.
+    assert f"faculty-sbu-{card_id}" in ledger["wgss"]["observed_entity_ids"]
+    # The address pass reads the department's own profile pages only, not the other department's.
+    assert asked == [wgss["directory_url"], avery]
 
 
 def test_a_business_address_is_the_profile_pages_not_the_directory_cards(monkeypatch):
