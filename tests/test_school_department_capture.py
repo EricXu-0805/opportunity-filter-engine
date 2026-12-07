@@ -1450,15 +1450,37 @@ class TestJhuMedicalSeedTwins:
 
     def test_a_keyword_richer_seed_record_survives_with_the_roster_major(
             self, monkeypatch, tmp_path):
+        # Neither id was published before the other and, as on most stored
+        # JHU rows, neither has a sighting: the keywords decide.
+        records = self._records(monkeypatch, tmp_path)
+        seed_cy = next(r for r in records if r["id"].startswith("faculty-jhu-som-")
+                       and r["pi_name"].startswith("Cy"))
+        seed_cy["keywords"] = ["tissue engineering", "biomaterials"]
+        roster_cy = next(r for r in records if r["id"].startswith("faculty-jhu-wse-bme-")
+                         and r["pi_name"].startswith("Cy"))
+        del roster_cy["metadata"]["last_seen_at"]
+        res = fg.collapse_same_person_faculty(records)
+        (cy,) = self._by_name(res["kept"])["cy placeholder"]
+        assert cy is seed_cy
+        assert cy["contact_email"] == "som.person2@jh.edu"
+        assert cy["keywords"] == ["tissue engineering", "biomaterials"]
+        assert "Biomedical Engineering" in cy["metadata"]["_faculty_major_labels"]
+
+    def test_a_roster_record_listed_this_run_keeps_the_person_and_takes_the_seed_keywords(
+            self, monkeypatch, tmp_path):
+        # The seed is a stored snapshot with no sighting of its own. First
+        # seen on one day, the row a roster listed keeps the person, and what
+        # the seed record knew reaches it as our inference.
         records = self._records(monkeypatch, tmp_path)
         seed_cy = next(r for r in records if r["id"].startswith("faculty-jhu-som-")
                        and r["pi_name"].startswith("Cy"))
         seed_cy["keywords"] = ["tissue engineering", "biomaterials"]
         res = fg.collapse_same_person_faculty(records)
         (cy,) = self._by_name(res["kept"])["cy placeholder"]
-        assert cy is seed_cy
-        assert cy["contact_email"] == "som.person2@jh.edu"
+        assert cy["id"].startswith("faculty-jhu-wse-bme-")
+        assert cy["contact_email"] == "cy.placeholder@jhu.edu"
         assert cy["keywords"] == ["tissue engineering", "biomaterials"]
+        assert fg.inferred_method(cy, "keywords") == fg.SAME_PERSON_KEYWORDS_METHOD
         assert "Biomedical Engineering" in cy["metadata"]["_faculty_major_labels"]
 
     def test_generic_seed_keywords_do_not_outweigh_the_roster_record(

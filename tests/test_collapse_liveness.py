@@ -1,13 +1,13 @@
-"""A same-person collapse keeps the richer row, and that row takes the newest
+"""A same-person collapse keeps the stored row, and that row takes the newest
 sighting when the sighting is its own (M140).
 
-Every pass that folds one person's rows into one picks the survivor for its
-research keywords, then its longer name. A row stored under a spelling the
-page no longer writes ("Ana Belmonte, Ph.D., P.E.") wins that contest against
-the row this run read ("Ana Belmonte"), so the person kept the old row's
-``last_seen_at`` after every refresh and read as stale. The uiuc dedups
-already carry the newest sighting onto the survivor (#815); these pin the same
-rule on every other path, without changing which row survives.
+Every pass that folds one person's rows into one keeps the id published
+first. A row stored under a spelling the page no longer writes ("Ana
+Belmonte, Ph.D., P.E.") is kept over the row this run read ("Ana Belmonte"),
+so the person kept the old row's ``last_seen_at`` after every refresh and
+read as stale. The uiuc dedups already carry the newest sighting onto the
+survivor (#815); these pin the same rule on every other path, without
+changing which row survives.
 
 Only a sighting of the survivor's own listing moves: a row of its own scrape
 unit under the same person's name, or a row on a profile page the refresh
@@ -57,7 +57,7 @@ def _row(rid, name, *, school="testu", dept="Department of Testing", url="",
 
 
 def _pairs():
-    """(pass, stored stale row that wins on richness, fresh row it absorbs,
+    """(pass, stored stale row, fresh row this run minted that it absorbs,
     profile pages the refresh observed, whether the fresh row's sighting is
     the stale row's own)."""
     for label, pages, own in (
@@ -147,7 +147,8 @@ def _pairs():
                          ids=[p[0] for p in _pairs()])
 def test_the_kept_row_takes_only_its_own_fresher_sighting(label, stale, fresh, pages, own):
     sid, name = stale["id"], stale["pi_name"]
-    out = fg.collapse_same_person_faculty([stale, fresh], person_pages=pages)
+    out = fg.collapse_same_person_faculty([stale, fresh], person_pages=pages,
+                                          published_ids=frozenset({sid}))
     # Which row survives, its id and its name are unchanged.
     assert [o["id"] for o in out["kept"]] == [sid]
     kept = out["kept"][0]
@@ -214,13 +215,14 @@ def _upsert(corpus, emitted):
             corpus.append(copy.deepcopy(row))
 
 
-def _refresh(corpus, ledger, day):
+def _refresh(corpus, ledger, day, published):
     """One weekly refresh after the merge, in the refresh_all order: retire,
-    then collapse with the profile pages the run observed."""
+    then collapse with the profile pages the run observed and the ids the
+    corpus held before the merge."""
     fetched = {"testu_faculty": ledger}
     deactivate_stale_faculty(corpus, fetched, today=day)
     return fg.collapse_same_person_faculty(
-        corpus, person_pages=observed_profile_pages(fetched))["kept"]
+        corpus, person_pages=observed_profile_pages(fetched), published_ids=published)["kept"]
 
 
 @pytest.mark.parametrize("shared", [False, True], ids=["own_pages", "school_directory_page"])
@@ -228,9 +230,9 @@ def test_a_row_its_own_department_dropped_still_retires(shared):
     """Mathematics stops listing a cross-listed professor after the first week;
     Statistics keeps listing them under the same address, on its own page or
     on the school directory page both departments' rows link. The Mathematics
-    row wins the collapse on richness, so if it took the Statistics sighting it
-    would never leave the grace window, showing a department no page states any
-    more. It retires after the grace and the Statistics row is shown."""
+    row is the stored one and keeps the person, so if it took the Statistics
+    sighting it would never leave the grace window, showing a department no page
+    states any more. It retires after the grace and the Statistics row is shown."""
     start = date(2026, 9, 1)
     directory = "https://www.testu.edu/people/faculty-directory/" if shared else None
     math = _row("faculty-testu-math-0000aaaa", "Pat Q. Smith", dept="Department of Mathematics",
@@ -249,15 +251,16 @@ def test_a_row_its_own_department_dropped_still_retires(shared):
             row["metadata"]["last_seen_at"] = _at(day)
         emitted = copy.deepcopy(stat)
         emitted["metadata"]["last_seen_at"] = _at(day)
+        published = frozenset(o["id"] for o in corpus)
         _upsert(corpus, [emitted])
         corpus = _refresh(corpus, {"math": _read("math", listed_math, day, directory),
-                                   "stat": _read("stat", [emitted], day, directory)}, day)
+                                   "stat": _read("stat", [emitted], day, directory)}, day, published)
         shown = [(o["id"], o["metadata"]["last_seen_at"], o["metadata"]["is_active"])
                  for o in corpus if o["contact_email"] == "person4@testu.edu"]
         if week < 3:
-            # Inside the grace: the richer row survives, with its own date.
+            # Inside the grace: the stored row survives, with its own date.
             assert shown == [(math["id"], _at(start), True)]
-    assert shown == [(stat["id"], _at(day), True)]
+    assert shown == [(math["id"], _at(start), False), (stat["id"], _at(day), True)]
 
 
 @pytest.mark.parametrize("left_name,listed_name", [
@@ -268,7 +271,7 @@ def test_a_row_its_own_department_dropped_still_retires(shared):
 ], ids=["first_name", "surname", "initial_and_surname", "two_shared_words"])
 def test_a_colleague_on_a_shared_inbox_does_not_keep_a_departed_row(left_name, listed_name):
     """One department's office inbox sits on two colleagues who share a name
-    word, so the collapse folds the listed one into the departed, richer one.
+    word, so the collapse folds the listed one into the departed, stored one.
     The listed colleague's sighting is not the departed one's: the departed row
     retires after the grace and the listed colleague is shown."""
     start = date(2026, 9, 1)
@@ -285,14 +288,15 @@ def test_a_colleague_on_a_shared_inbox_does_not_keep_a_departed_row(left_name, l
             left["metadata"]["last_seen_at"] = _at(day)
         emitted = copy.deepcopy(listed)
         emitted["metadata"]["last_seen_at"] = _at(day)
+        published = frozenset(o["id"] for o in corpus)
         _upsert(corpus, [emitted])
         read = [emitted] + ([left] if week == 0 else [])
-        corpus = _refresh(corpus, {"math": _read("math", read, day)}, day)
+        corpus = _refresh(corpus, {"math": _read("math", read, day)}, day, published)
         shown = [(o["pi_name"], o["metadata"]["last_seen_at"], o["metadata"]["is_active"])
                  for o in corpus if o["contact_email"] == inbox]
         if week < 3:
             assert shown == [(left_name, _at(start), True)]
-    assert shown == [(listed_name, _at(day), True)]
+    assert shown == [(left_name, _at(start), False), (listed_name, _at(day), True)]
 
 
 def test_a_unit_directory_page_is_nobodys_profile_page():
@@ -313,7 +317,8 @@ def test_a_unit_directory_page_is_nobodys_profile_page():
         recorded[unit]["observed_identities"] = [list(identity_key(row))]
     assert ["url", "testu.edu/people/faculty-directory"] in recorded["stat"]["observed_identities"]
     pages = observed_profile_pages({"testu_faculty": recorded})
-    out = fg.collapse_same_person_faculty([math, stat], person_pages=pages)
+    out = fg.collapse_same_person_faculty([math, stat], person_pages=pages,
+                                          published_ids=frozenset({math["id"]}))
     assert [o["id"] for o in out["kept"]] == [math["id"]]
     assert math["metadata"]["last_seen_at"] == OLD
 
@@ -332,8 +337,8 @@ def test_a_page_several_people_link_is_nobodys_profile_page():
               _row("faculty-testu-stat-0000dddd", "Kim Park", dept="Department of Statistics",
                    url=script + "19", seen=NEW)]
     page = canonical_profile_url(script + "17")
-    out = fg.collapse_same_person_faculty([math, stat, *others],
-                                          person_pages=frozenset({page}))
+    out = fg.collapse_same_person_faculty([math, stat, *others], person_pages=frozenset({page}),
+                                          published_ids=frozenset({math["id"]}))
     assert math["id"] in [o["id"] for o in out["kept"]]
     assert stat["id"] not in [o["id"] for o in out["kept"]]
     assert math["metadata"]["last_seen_at"] == OLD

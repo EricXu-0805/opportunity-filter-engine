@@ -2616,11 +2616,13 @@ class TestCollapseKeepsPublishedIds:
         assert tomb["metadata"]["duplicate_of"] == "own"
 
     @pytest.mark.parametrize("target_published", [False, True], ids=["minted", "published"])
-    def test_a_row_archived_under_a_row_the_run_deletes_follows_it(self, target_published):
+    def test_a_row_archived_under_a_row_the_run_drops_follows_it(self, target_published):
         """The retirement pass archives a moved list-page row under the row
         another unit read, before the collapse runs (M178). When the collapse
-        then deletes that row, minted this run, the archived one names the row
-        it was dropped into; a published target stays, with its own pointer."""
+        then drops that row, the archived one names the row it was dropped
+        into: a row minted this run is deleted, and a published one is kept
+        inactive with a pointer of its own, which a saved id is not followed
+        through."""
         kept = _fac_rec("kept", school="testu", pi_name="Avery Sample", dept="Physics",
                         url="https://phys.testu.edu/faculty", keywords=["optics"])
         target = _fac_rec("target", school="testu", pi_name="Avery Sample",
@@ -2636,10 +2638,202 @@ class TestCollapseKeepsPublishedIds:
             "kept", *(["target"] if target_published else []), "moved"]
         assert moved["metadata"] == {
             "is_active": False, "deactivated_at": "2026-11-01",
-            "deactivation_reason": fg.DUPLICATE_REASON,
-            "duplicate_of": "target" if target_published else "kept"}
+            "deactivation_reason": fg.DUPLICATE_REASON, "duplicate_of": "kept"}
         if target_published:
             assert target["metadata"]["duplicate_of"] == "kept"
+
+
+def _one_person_twice(collapse_pass, first_keywords=(), second_keywords=("optics", "lasers")):
+    """(first, second): one invented person in two rows that only
+    ``collapse_pass`` pairs. ``second`` is the row richness would keep."""
+    name = "Avery Sample"
+
+    def row(rid, dept, url, keywords, email=None, school="testu", pi_name=name):
+        return _fac_rec(rid, school=school, pi_name=pi_name, dept=dept, email=email, url=url,
+                        keywords=list(keywords))
+
+    if collapse_pass == "url_and_name":
+        return (row("first", "Applied Physics", "https://www.example.edu/people/avery-sample/", first_keywords),
+                row("second", "Physics", "https://www.example.edu/people/avery-sample", second_keywords,
+                    email="asample@example.edu"))
+    if collapse_pass == "syndicated_slug":
+        return (row("first", "Computing", "https://cs.example.edu/people/asample", first_keywords),
+                row("second", "Electrical Engineering", "https://ee.example.edu/people/asample", second_keywords))
+    if collapse_pass == "same_email":
+        return (row("first", "Chemical Engineering", "https://cheme.example.edu/q/2", first_keywords,
+                    email="asample@example.edu", pi_name="A. Sample"),
+                row("second", "Chemistry", "https://chem.example.edu/p/1", second_keywords,
+                    email="asample@example.edu"))
+    if collapse_pass == "medical_seed":
+        return (row("first", "School of Medicine — Biomedical Engineering", "https://med.example.edu/profiles/x1",
+                    first_keywords, email="avery.sample@med.example.edu", school="jhu"),
+                row("second", "Department of Biomedical Engineering", "https://bme.example.edu/people/x2",
+                    second_keywords, email="asample@example.edu", school="jhu"))
+    if collapse_pass == "campus_login":
+        return (row("first", "Computing", "https://cs.example.edu/q/8", first_keywords,
+                    email="asample7@cs.example.edu"),
+                row("second", "Statistics", "https://stat.example.edu/p/7", second_keywords,
+                    email="asample7@example.edu"))
+    assert collapse_pass == "umbrella"
+    return (row("first", "College of Computing", "https://cc.example.edu/people/1001", first_keywords,
+                school="gatech"),
+            row("second", "School of Interactive Computing", "https://ic.example.edu/people/avery-sample",
+                second_keywords, school="gatech"))
+
+
+class TestCollapseKeepsTheIdPublishedFirst:
+    """In every pass the person stays under the id published first, as in the
+    campus-login pass: a refresh never moves a saved professor to the id a
+    second roster minted later, however much fuller that roster's row is."""
+
+    RUN = "2026-12-05T16:00:00"
+
+    def _published_and_minted(self, collapse_pass):
+        published, minted = _one_person_twice(collapse_pass)
+        published["id"], minted["id"] = "published", "minted"
+        published["metadata"].update(first_seen_at="2026-06-29T10:00:00", last_seen_at=self.RUN)
+        minted["metadata"].update(first_seen_at=self.RUN, last_seen_at=self.RUN)
+        return published, minted
+
+    @pytest.mark.parametrize("collapse_pass", _COLLAPSE_PASSES)
+    def test_a_fuller_row_minted_today_is_folded_into_the_published_row_and_deleted(self, collapse_pass):
+        published, minted = self._published_and_minted(collapse_pass)
+        department = published["department"]
+        res = fg.collapse_same_person_faculty(
+            [published, minted], published_ids=frozenset({"published"}), today=date(2026, 12, 5))
+        assert [o["id"] for o in res["kept"]] == ["published"]
+        assert res["removed_by_school"] == {published["school"]: 1}
+        assert res["archived_by_school"] == {}
+        assert published["metadata"]["is_active"] is True
+        assert published["department"] == department
+        # What the minted row's page stated reaches the kept card as our inference.
+        assert published["keywords"] == ["optics", "lasers"]
+        assert is_inferred(published, "keywords")
+
+    def test_the_published_row_also_takes_the_address_it_lacks(self):
+        published, minted = self._published_and_minted("url_and_name")
+        fg.collapse_same_person_faculty([published, minted], published_ids=frozenset({"published"}))
+        assert published["contact_email"] == "asample@example.edu"
+
+    @pytest.mark.parametrize("collapse_pass", _COLLAPSE_PASSES)
+    def test_of_two_published_rows_the_one_first_seen_earlier_is_kept(self, collapse_pass):
+        older, newer = _one_person_twice(collapse_pass, first_keywords=("optics",))
+        older["metadata"].update(first_seen_at="2026-06-29T10:00:00", last_seen_at=self.RUN)
+        newer["metadata"].update(first_seen_at="2026-11-26T15:00:00", last_seen_at=self.RUN)
+        res = fg.collapse_same_person_faculty(
+            [newer, older], published_ids=frozenset({"first", "second"}), today=date(2026, 12, 5))
+        assert sorted(o["id"] for o in res["kept"]) == ["first", "second"]
+        assert older["metadata"]["is_active"] is True
+        assert {k: newer["metadata"][k] for k in ("is_active", "deactivation_reason", "duplicate_of")} == {
+            "is_active": False, "deactivation_reason": fg.DUPLICATE_REASON, "duplicate_of": "first"}
+        assert res["archived_by_school"] == {older["school"]: 1}
+        # Keywords read off the kept row's own page take nothing from another page.
+        assert older["keywords"] == ["optics"]
+        assert not is_inferred(older, "keywords")
+
+    def test_first_seen_on_one_day_the_row_listed_most_recently_is_kept(self):
+        stale, listed = _one_person_twice("same_email", first_keywords=("optics", "lasers", "imaging"))
+        stale["metadata"].update(first_seen_at="2026-07-19T10:02:00", last_seen_at="2026-08-27T09:00:00")
+        listed["metadata"].update(first_seen_at="2026-07-19T10:40:00", last_seen_at=self.RUN)
+        fg.collapse_same_person_faculty([stale, listed], published_ids=frozenset({"first", "second"}))
+        assert (listed["metadata"]["is_active"], stale["metadata"]["duplicate_of"]) == (True, "second")
+
+    def test_first_and_last_seen_on_the_same_days_the_richer_row_is_kept(self):
+        poorer, richer = _one_person_twice("same_email", first_keywords=("optics",))
+        for row, minute in ((poorer, "02"), (richer, "40")):
+            row["metadata"].update(first_seen_at=f"2026-07-19T10:{minute}:00", last_seen_at=self.RUN)
+        fg.collapse_same_person_faculty([poorer, richer], published_ids=frozenset({"first", "second"}))
+        assert (richer["metadata"]["is_active"], poorer["metadata"]["duplicate_of"]) == (True, "second")
+
+    def test_a_reviewed_appointment_is_kept_over_an_id_published_earlier(self, monkeypatch):
+        from src.normalizers import pitt_cs_appointments as reviewed
+
+        name = "Avery Sample"
+        department_url = "https://cs.example.edu/people/avery-sample"
+        college_url = "https://sci.example.edu/people/avery-sample"
+        appointment = reviewed.Appointment(name, college_url, "reviewed")
+        monkeypatch.setitem(reviewed._PROFILES, (department_url, name), appointment)
+        monkeypatch.setitem(reviewed._PROFILES, (college_url, name), appointment)
+        kept = _fac_rec("reviewed", school="pitt", pi_name=name, dept="Department of Computer Science",
+                        url=department_url)
+        older = _fac_rec("older", school="pitt", pi_name=name, dept="School of Computing and Information",
+                         url=college_url, keywords=["optics", "lasers"])
+        kept["metadata"].update(first_seen_at="2026-11-26T15:00:00", last_seen_at=self.RUN)
+        older["metadata"].update(first_seen_at="2026-06-29T10:00:00", last_seen_at=self.RUN)
+        fg.collapse_same_person_faculty([older, kept], published_ids=frozenset({"reviewed", "older"}))
+        assert (kept["metadata"]["is_active"], older["metadata"]["duplicate_of"]) == (True, "reviewed")
+
+    @staticmethod
+    def _refresh(rows, day, unread=()):
+        """One refresh of published rows: each roster that is read lists its
+        row again (active, seen that day, without the stamps, and with the
+        description the merge writes and the stored shard prunes), then the
+        collapse runs. Returns the pointer of each row left inactive."""
+        stamps = fg.duplicate_archive_stamps(rows)
+        for row in rows:
+            row.pop("description_raw", None)
+            if row["id"] not in unread:
+                row["description_raw"] = "Faculty research profile."
+                row["metadata"] = {k: v for k, v in row["metadata"].items()
+                                   if k not in ("deactivation_reason", "deactivated_at", "duplicate_of")
+                                   } | {"is_active": True, "last_seen_at": f"{day}T09:00:00"}
+        fg.collapse_same_person_faculty(rows, published_ids=frozenset(o["id"] for o in rows), archived=stamps)
+        return {o["id"]: o["metadata"].get("duplicate_of") for o in rows if o["metadata"]["is_active"] is False}
+
+    @pytest.mark.parametrize("collapse_pass", ["url_and_name", "syndicated_slug", "same_email"])
+    def test_one_unread_roster_does_not_change_the_kept_row_and_change_it_back(self, collapse_pass):
+        first, second = _one_person_twice(collapse_pass, first_keywords=("optics", "lasers"))
+        first["pi_name"] = second["pi_name"]
+        for row in (first, second):
+            row["metadata"]["first_seen_at"] = "2026-07-19T10:00:00"
+        rows = [first, second]
+        assert self._refresh(rows, "2026-11-21") == {"second": "first"}
+        assert self._refresh(rows, "2026-11-28", unread={"first"}) == {"second": "first"}
+        assert self._refresh(rows, "2026-12-05") == {"second": "first"}
+
+    @pytest.mark.parametrize("collapse_pass", _COLLAPSE_PASSES)
+    def test_the_published_row_is_kept_while_its_own_roster_is_unread(self, collapse_pass):
+        published, _ = self._published_and_minted(collapse_pass)
+        published["metadata"]["last_seen_at"] = "2026-11-21T15:00:00"
+        for _run in ("2026-11-28", "2026-12-05"):
+            _, minted = self._published_and_minted(collapse_pass)
+            res = fg.collapse_same_person_faculty(
+                [published, minted], published_ids=frozenset({"published"}))
+            assert [o["id"] for o in res["kept"]] == ["published"]
+            assert published["metadata"]["is_active"] is True
+
+    @pytest.mark.parametrize("collapse_pass", _COLLAPSE_PASSES)
+    def test_a_second_run_changes_nothing(self, collapse_pass):
+        import copy
+
+        published, minted = self._published_and_minted(collapse_pass)
+        fg.collapse_same_person_faculty([published, minted], published_ids=frozenset({"published"}))
+        after_first = copy.deepcopy(published)
+        _, minted = self._published_and_minted(collapse_pass)
+        res = fg.collapse_same_person_faculty([published, minted], published_ids=frozenset({"published"}))
+        assert [o["id"] for o in res["kept"]] == ["published"]
+        assert published == after_first
+
+    def test_a_pointer_at_a_row_archived_this_run_is_moved_to_the_kept_row(self):
+        """A row archived in an earlier run under a row this run archives must
+        not be left naming an inactive row: a saved id follows one pointer."""
+        newer, older = _one_person_twice("same_email", first_keywords=("optics",))
+        older["metadata"].update(first_seen_at="2026-06-29T10:00:00", last_seen_at=self.RUN)
+        newer["metadata"].update(first_seen_at="2026-11-26T15:00:00", last_seen_at=self.RUN)
+        earlier = _fac_rec("earlier", school="testu", pi_name="Avery Sample", dept="Materials",
+                           email="avery.sample@mse.example.edu", url="https://mse.example.edu/r/3",
+                           is_active=False)
+        earlier["metadata"].update(deactivated_at="2026-11-06", deactivation_reason=fg.DUPLICATE_REASON,
+                                   duplicate_of="first")
+        rows = [newer, older, earlier]
+        res = fg.collapse_same_person_faculty(
+            rows, published_ids=frozenset({"first", "second", "earlier"}), today=date(2026, 12, 5),
+            archived=fg.duplicate_archive_stamps(rows))
+        assert (older["metadata"]["is_active"], newer["metadata"]["duplicate_of"]) == (True, "second")
+        assert earlier["metadata"] == {
+            "is_active": False, "deactivated_at": "2026-11-06",
+            "deactivation_reason": fg.DUPLICATE_REASON, "duplicate_of": "second"}
+        assert sorted(o["id"] for o in res["kept"]) == ["earlier", "first", "second"]
 
 
 # --- WordPress-REST api source (UCLA-style, no network in tests) -------------
