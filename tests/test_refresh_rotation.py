@@ -706,6 +706,33 @@ class TestDueWeekday:
         reads[4] = _at("2026-12-03T09:45:56")
         assert rotation.due_weekday(_at("2026-12-03T18:27:00"), reads) == 2
 
+    def test_the_weekday_is_the_utc_one_whatever_offset_the_clock_carries(self):
+        # 20:00 on Wednesday in Chicago is 02:00 on Thursday in UTC, and the
+        # rotation's days are UTC days: Thursday's group, not Tuesday's as a
+        # spare run of that Wednesday.
+        reads = {**_WEEK_OF_1123, 3: _at("2026-12-02T09:00:00")}
+        chicago = datetime.fromisoformat("2026-12-02T20:00:00-06:00")
+        assert rotation.due_weekday(_at("2026-12-03T02:00:00"), reads) == 4
+        assert rotation.due_weekday(chicago, reads) == 4
+
+    def test_a_group_has_missed_more_from_the_second_weekday_it_missed(self):
+        """Where the line runs between a group that lost its fire and one
+        that fails. Thursday's missed 2026-12-03 and no other; Tuesday's was
+        last read one second before the Tuesday two weeks back began, so it
+        missed that one and the next."""
+        def picks(tuesdays_read):
+            found = []
+            for day in ("2026-12-04", "2026-12-05", "2026-12-06"):
+                now = _at(f"{day}T18:27:00")
+                found.append(rotation.due_weekday(now, {**dict.fromkeys(range(1, 8), now.replace(hour=9)),
+                                                        4: _at("2026-11-26T12:00:00"), 2: tuesdays_read}))
+            return found
+
+        assert picks(_at("2026-11-23T23:59:59")) == [4, 4, 4]
+        # Read at that midnight it missed one weekday, like Thursday's, and they take turns.
+        alike = picks(_at("2026-11-24T00:00:00"))
+        assert sorted(alike[:2]) == sorted(alike[1:]) == [2, 4]
+
     def test_it_names_a_weekday_of_the_rotation_or_nothing(self):
         start = _at("2026-12-01T00:00:00")
         for hours in range(0, 24 * 15, 5):
@@ -784,6 +811,15 @@ class TestLastReads:
         ledger["sources"]["retired_external_research"] = {"school": "national",
                                                           "last_attempt_at": "2026-07-31T06:59:41+00:00"}
         assert rotation.last_reads(ledger)[7] == datetime.fromisoformat(sunday)
+
+    def test_a_national_run_whose_shard_was_withheld_is_still_the_national_read(self):
+        """Its sources were attempted, and national.json kept what Saturday's
+        run wrote for the internship list. A school is read only once its
+        shard was published since; the national group is read, and waits a
+        week, as it did before the ledger chose the day."""
+        saturday, sunday = "2026-12-05T19:34:27.000001+00:00", "2026-12-06T04:20:00.000001+00:00"
+        sources = {name: ("national", sunday) for name in ("nsf_reu", "uiuc_sro", "simplify_internships")}
+        assert rotation.last_reads(_ledger({"national": saturday}, sources))[7] == datetime.fromisoformat(sunday)
 
     def test_the_sources_a_school_day_reads_stay_a_minority_of_the_national_runs(self):
         """What keeps the daily internship read from passing for the national
@@ -979,6 +1015,18 @@ class TestDueCli:
         ledger = self._ledger_file(tmp_path, dict.fromkeys(range(1, 8), fresh))
         out = _cli("--due", "--ledger", str(ledger))
         assert (out.returncode, out.stdout) == (0, "none\n"), out.stderr
+
+    def test_a_time_with_an_offset_is_the_utc_moment_it_names(self, tmp_path):
+        """Every run stamps +00:00 and the workflow passes no --now; a ledger
+        edited by hand, or a person asking, may not."""
+        # 19:30 on Tuesday in Chicago is Wednesday in UTC: Wednesday's read.
+        reads = {**dict.fromkeys(range(1, 8), _at("2026-12-01T12:00:00")),
+                 3: datetime.fromisoformat("2026-12-01T19:30:00-06:00")}
+        ledger = self._ledger_file(tmp_path, reads)
+        assert rotation.last_reads(json.loads(ledger.read_text()))[3] == _at("2026-12-02T01:30:00")
+        assert _cli("--due", "--ledger", str(ledger), "--now", "2026-12-02T08:00:00Z").stdout == "none\n"
+        # And 20:00 on Wednesday there is Thursday.
+        assert _cli("--due", "--ledger", str(ledger), "--now", "2026-12-02T20:00:00-06:00").stdout == "4\n"
 
     def test_a_read_stamped_later_than_the_clock_is_no_read(self, tmp_path):
         """A run stamps its read with its own clock, so a later one was put
@@ -1367,10 +1415,13 @@ class TestOverlapStep:
     ])
     def test_the_step_reports_its_outcome_for_the_alert(self, fake_gh, tmp_path, event, scenario, outcome):
         assert _workflow_step("overlapping")["id"] == "guard"
+        before = datetime.now(UTC).isoweekday()
         fake_gh(_workflow_step("overlapping")["run"], scenario, EVENT=event, RUN_ID="300")
-        # A scheduled run's guard also writes the weekday it reads (TestAScheduledRunReadsWhatIsOwed).
-        lines = (tmp_path / "github_output").read_text().splitlines()
-        assert [line for line in lines if not line.startswith("due=")] == [f"outcome={outcome}"]
+        # A scheduled run whose guard could ask writes the weekday it reads
+        # first: today's, the stand-in ledger being empty. Nothing else.
+        asked = event == SCHEDULED and not scenario.get("fetch_fails")
+        assert (tmp_path / "github_output").read_text() in {
+            f"due={day}\n" * asked + f"outcome={outcome}\n" for day in (before, datetime.now(UTC).isoweekday())}
 
 
 def _outputs(tmp_path) -> dict:
