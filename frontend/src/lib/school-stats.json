@@ -27,9 +27,9 @@
     },
     "bates": {
       "listing_count": 5,
-      "faculty_contact_count": 178,
+      "faculty_contact_count": 173,
       "unreviewed_count": 0,
-      "total_count": 183
+      "total_count": 178
     },
     "bc": {
       "listing_count": 4,
@@ -75,9 +75,9 @@
     },
     "caltech": {
       "listing_count": 13,
-      "faculty_contact_count": 432,
+      "faculty_contact_count": 427,
       "unreviewed_count": 0,
-      "total_count": 445
+      "total_count": 440
     },
     "carleton": {
       "listing_count": 5,
@@ -99,9 +99,9 @@
     },
     "clemson": {
       "listing_count": 2,
-      "faculty_contact_count": 903,
+      "faculty_contact_count": 904,
       "unreviewed_count": 0,
-      "total_count": 905
+      "total_count": 906
     },
     "cmc": {
       "listing_count": 9,
@@ -141,9 +141,9 @@
     },
     "columbia": {
       "listing_count": 6,
-      "faculty_contact_count": 1063,
+      "faculty_contact_count": 1062,
       "unreviewed_count": 0,
-      "total_count": 1069
+      "total_count": 1068
     },
     "cornell": {
       "listing_count": 4,
@@ -189,9 +189,9 @@
     },
     "gatech": {
       "listing_count": 18,
-      "faculty_contact_count": 1340,
+      "faculty_contact_count": 1356,
       "unreviewed_count": 0,
-      "total_count": 1358
+      "total_count": 1374
     },
     "georgetown": {
       "listing_count": 6,
@@ -243,9 +243,9 @@
     },
     "jhu": {
       "listing_count": 25,
-      "faculty_contact_count": 4557,
+      "faculty_contact_count": 4443,
       "unreviewed_count": 0,
-      "total_count": 4582
+      "total_count": 4468
     },
     "kenyon": {
       "listing_count": 10,
@@ -273,9 +273,9 @@
     },
     "miami": {
       "listing_count": 2,
-      "faculty_contact_count": 477,
+      "faculty_contact_count": 478,
       "unreviewed_count": 0,
-      "total_count": 479
+      "total_count": 480
     },
     "middlebury": {
       "listing_count": 6,
@@ -309,9 +309,9 @@
     },
     "neu": {
       "listing_count": 7,
-      "faculty_contact_count": 2060,
+      "faculty_contact_count": 2059,
       "unreviewed_count": 0,
-      "total_count": 2067
+      "total_count": 2066
     },
     "njit": {
       "listing_count": 4,
@@ -321,9 +321,9 @@
     },
     "northwestern": {
       "listing_count": 19,
-      "faculty_contact_count": 2807,
+      "faculty_contact_count": 2803,
       "unreviewed_count": 0,
-      "total_count": 2826
+      "total_count": 2822
     },
     "nyu": {
       "listing_count": 9,
@@ -339,9 +339,9 @@
     },
     "osu": {
       "listing_count": 6,
-      "faculty_contact_count": 2511,
+      "faculty_contact_count": 2514,
       "unreviewed_count": 0,
-      "total_count": 2517
+      "total_count": 2520
     },
     "pitt": {
       "listing_count": 3,
@@ -357,9 +357,9 @@
     },
     "princeton": {
       "listing_count": 14,
-      "faculty_contact_count": 614,
+      "faculty_contact_count": 610,
       "unreviewed_count": 0,
-      "total_count": 628
+      "total_count": 624
     },
     "psu": {
       "listing_count": 9,
@@ -411,9 +411,9 @@
     },
     "stanford": {
       "listing_count": 22,
-      "faculty_contact_count": 1366,
+      "faculty_contact_count": 1365,
       "unreviewed_count": 0,
-      "total_count": 1388
+      "total_count": 1387
     },
     "stevens": {
       "listing_count": 3,
@@ -459,15 +459,15 @@
     },
     "uchicago": {
       "listing_count": 10,
-      "faculty_contact_count": 1199,
+      "faculty_contact_count": 1192,
       "unreviewed_count": 0,
-      "total_count": 1209
+      "total_count": 1202
     },
     "uci": {
       "listing_count": 15,
-      "faculty_contact_count": 1300,
+      "faculty_contact_count": 1299,
       "unreviewed_count": 0,
-      "total_count": 1315
+      "total_count": 1314
     },
     "ucla": {
       "listing_count": 18,
@@ -489,9 +489,9 @@
     },
     "ucsb": {
       "listing_count": 101,
-      "faculty_contact_count": 841,
+      "faculty_contact_count": 821,
       "unreviewed_count": 0,
-      "total_count": 942
+      "total_count": 922
     },
     "ucsc": {
       "listing_count": 3,
@@ -501,9 +501,9 @@
     },
     "ucsd": {
       "listing_count": 30,
-      "faculty_contact_count": 1454,
+      "faculty_contact_count": 1438,
       "unreviewed_count": 0,
-      "total_count": 1484
+      "total_count": 1468
     },
     "udel": {
       "listing_count": 3,
@@ -513,9 +513,9 @@
     },
     "uf": {
       "listing_count": 5,
-      "faculty_contact_count": 2125,
+      "faculty_contact_count": 2127,
       "unreviewed_count": 0,
-      "total_count": 2130
+      "total_count": 2132
     },
     "uga": {
       "listing_count": 5,
@@ -543,9 +543,9 @@
     },
     "umass": {
       "listing_count": 9,
-      "faculty_contact_count": 1560,
+      "faculty_contact_count": 1550,
       "unreviewed_count": 0,
-      "total_count": 1569
+      "total_count": 1559
     },
     "umd": {
       "listing_count": 6,
@@ -573,15 +573,15 @@
     },
     "unl": {
       "listing_count": 3,
-      "faculty_contact_count": 1263,
+      "faculty_contact_count": 1264,
       "unreviewed_count": 0,
-      "total_count": 1266
+      "total_count": 1267
     },
     "upenn": {
       "listing_count": 18,
-      "faculty_contact_count": 1854,
+      "faculty_contact_count": 1851,
       "unreviewed_count": 0,
-      "total_count": 1872
+      "total_count": 1869
     },
     "usc": {
       "listing_count": 6,
@@ -603,9 +603,9 @@
     },
     "utdallas": {
       "listing_count": 3,
-      "faculty_contact_count": 1098,
+      "faculty_contact_count": 1097,
       "unreviewed_count": 0,
-      "total_count": 1101
+      "total_count": 1100
     },
     "utexas": {
       "listing_count": 22,
@@ -615,9 +615,9 @@
     },
     "utk": {
       "listing_count": 4,
-      "faculty_contact_count": 1053,
+      "faculty_contact_count": 1054,
       "unreviewed_count": 0,
-      "total_count": 1057
+      "total_count": 1058
     },
     "uva": {
       "listing_count": 5,
@@ -651,9 +651,9 @@
     },
     "washu": {
       "listing_count": 6,
-      "faculty_contact_count": 1092,
+      "faculty_contact_count": 1091,
       "unreviewed_count": 0,
-      "total_count": 1098
+      "total_count": 1097
     },
     "wellesley": {
       "listing_count": 6,
@@ -692,5 +692,5 @@
       "total_count": 1254
     }
   },
-  "national_count": 5688
+  "national_count": 5607
 }
