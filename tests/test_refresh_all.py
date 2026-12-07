@@ -1060,14 +1060,35 @@ def test_refresh_carries_how_many_runs_a_department_has_read_nobody(monkeypatch,
 
     first = {"active_rows": 2, "runs": 1, "reason": "fetch_failed", "detail": "http_403"}
     assert chem() == first
-    # The next run, as if the first had been a week ago: a second run on the
-    # same UTC day adds none.
+    # The next run, as if the first had been a week ago.
     health = source_health.load_ledger(path)
     reads = health["sources"]["umich_faculty"]["faculty_unit_reads"]
     week_ago = (datetime.now(UTC) - timedelta(days=7)).isoformat()
     reads["counted_at"] = reads["unread"]["chem"]["since"] = week_ago
     source_health.save_ledger(health, path)
     assert chem() == {**first, "runs": 2}
+
+
+def test_a_crash_in_the_unit_count_does_not_cost_the_refresh_its_sightings(monkeypatch, tmp_path):
+    from datetime import UTC, datetime
+
+    from src.collectors import source_health
+
+    unread = [_seed_faculty("umich_faculty", f"faculty-umich-chem-0000ccc{i}", 60) for i in range(2)]
+    bio = _seed_faculty("umich_faculty", "faculty-umich-bio-0000dddd", 0)
+    _stub_with_processed_file(monkeypatch, tmp_path, [*unread, bio])
+    monkeypatch.setattr(refresh_all, "fetch_umich_faculty", lambda unit_ledger: [dict(bio)])
+
+    def crash(*args, **kwargs):
+        raise RuntimeError("unit ledger shape")
+
+    monkeypatch.setattr(source_health, "record_faculty_unit_reads", crash)
+    refresh_all.refresh_all(deep=True, schools={"umich"})
+    ledger = source_health.load_ledger(tmp_path / "source_health.json")
+    assert ledger["sources"]["umich_faculty"]["faculty_sightings"] == {"active": 3, "reobserved": 1}
+    assert "faculty_unit_reads" not in ledger["sources"]["umich_faculty"]
+    assert source_health.public_school_freshness(ledger, datetime.now(UTC), {"umich_faculty"})[
+        "umich"]["status"] == "stale"
 
 
 def test_refresh_counts_professors_in_the_rows_it_persists(monkeypatch, tmp_path):

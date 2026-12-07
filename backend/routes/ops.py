@@ -1699,8 +1699,9 @@ async def _scan_source_health(rec: _Recorder, summary: dict) -> None:
 # before this cause alone can fail the third. On 2026-11-27 it was 9.4%.
 _UNREAD_ROSTERS_OPEN_SHARE = 0.02
 # Once open it resolves only under this lower line. With one line a share
-# that wobbled about it would open and close the incident day after day: by
-# replay the share stood between 2.10% and 2.12% from 2026-09-30 to 10-07.
+# that wobbled about it would open and close the incident day after day, and
+# by replay the share stood only just over the opening line for the week
+# after it first crossed it (2026-09-30).
 _UNREAD_ROSTERS_RESOLVE_SHARE = 0.015
 # What makes a scan call the list changed: the share moving this far from
 # what the incident said when it opened or last changed, or a school newly
@@ -1727,13 +1728,19 @@ async def _scan_unread_rosters(rec: _Recorder, summary: dict) -> None:
     opened or last changed (``_UNREAD_ROSTERS_MOVE``, ``_UNREAD_SCHOOL_SHARE``;
     ``last_change`` in the detail carries those figures) or found it
     unchanged. A suppressed incident is written to only when the share has
-    risen that far or a school has newly crossed, because 031's RPC reopens
-    whatever it is asked to record. Under ``_UNREAD_ROSTERS_RESOLVE_SHARE``
-    the recovery closes it: the share is the whole claim the incident made.
-    That claim covers the faculty sources that carry counts. While some carry
-    none (a seed a refresh overwrote, a new school whose first run failed) the
-    sentence says how many do, and a share under the line is ``held``: no
-    recovery, since the rosters not counted may be the ones not read.
+    risen that far over what the operator suppressed or a school has newly
+    crossed, because 031's RPC reopens whatever it is asked to record. That
+    RPC writes the sentence on an open row only, so a scan that reopens the
+    incident files it twice.
+
+    Under ``_UNREAD_ROSTERS_RESOLVE_SHARE`` the recovery closes a live
+    incident, the share being the whole claim it made, and a suppressed one
+    is filed and then recovered, so that it too ends resolved and the next
+    failure opens an incident that is shown. That claim covers the faculty
+    sources that carry counts. While some carry none (a seed a refresh
+    overwrote, a new school whose first run failed) the sentence says how
+    many do, and a share under the line is ``held``: no recovery, since the
+    rosters not counted may be the ones not read.
     """
     try:
         from src.collectors import source_health

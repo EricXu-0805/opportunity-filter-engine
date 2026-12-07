@@ -314,7 +314,7 @@ def test_file_rosters_are_reported_as_not_rereadable_and_never_as_unread(monkeyp
     # Every row the school can re-read is unread: the file's forty are not among them.
     assert summary["by_school"] == {"example": {"active_row_count": 10, "row_count": 10}}
     assert sh.unread_total_line(summary) == (
-        "total: 1 units, 10 rows, 20.0% of 50 active faculty rows (40 of them not re-readable)")
+        "total: 1 units, 10 rows, 20.0% of 50 active faculty rows (40 of the 50 not re-readable)")
 
 
 def test_counts_on_some_faculty_sources_only_are_said_to_cover_those(monkeypatch):
@@ -344,6 +344,12 @@ def test_counts_on_some_faculty_sources_only_are_said_to_cover_those(monkeypatch
     assert (summary["counted_source_count"], summary["faculty_source_count"]) == (3, 3)
     assert sh.unread_total_line(summary) == "total: 1 units, 10 rows, 52.6% of 19 active faculty rows"
 
+    # A source since taken off the list keeps its counts, and stands in for no faculty source.
+    health["sources"]["later_faculty"] = {"school": "later"}
+    monkeypatch.setattr(sh, "faculty_source_names", lambda: frozenset({SOURCE, "sample_faculty", "later_faculty"}))
+    summary = sh.unread_faculty_units(health, week[3])
+    assert (summary["counted_source_count"], summary["faculty_source_count"]) == (2, 3)
+
 
 def test_the_report_lists_unread_units_worst_first_with_totals_and_reasons(monkeypatch, tmp_path, capsys):
     from scripts import source_freshness_report as cli
@@ -372,19 +378,35 @@ def test_the_report_lists_unread_units_worst_first_with_totals_and_reasons(monke
     seen = {d: (now - timedelta(days=d)).date().isoformat() for d in (20, 30, 90)}
     # 30 rows x 90 days outranks 100 x 20; a unit that read nobody once is not here.
     assert out[start + 1:start + 5] == [
-        f"example/old rows= 30 last_seen={seen[90]} days= 90 runs= 2 fetch failed (http_403)",
-        f"example/big rows= 100 last_seen={seen[20]} days= 20 runs= 2 0 cards, no fetch failure recorded",
-        f"sample/bio rows= 7 last_seen={seen[30]} days= 30 runs= 2 cards read, none kept",
-        f"example/small rows= 3 last_seen={seen[20]} days= 20 runs= 2 fetch failed (http_404)",
+        f"example/old rows= 30 last_seen={seen[90]} days= 90 runs= 2: fetch failed (http_403)",
+        f"example/big rows= 100 last_seen={seen[20]} days= 20 runs= 2: 0 cards, no fetch failure recorded",
+        f"sample/bio rows= 7 last_seen={seen[30]} days= 30 runs= 2: cards read, none kept",
+        f"example/small rows= 3 last_seen={seen[20]} days= 20 runs= 2: fetch failed (http_404)",
     ]
     assert out[start + 5:] == [
-        "total: 4 units, 140 rows, 54.9% of 255 active faculty rows (60 of them not re-readable)",
+        "total: 4 units, 140 rows, 54.9% of 255 active faculty rows (60 of the 255 not re-readable)",
         "fetch failed 2 units 33 rows worst: example/old rows= 30 days= 90",
         "0 cards, no fetch failure recorded 1 units 100 rows worst: example/big rows= 100 days= 20",
         "cards read, none kept 1 units 7 rows worst: sample/bio rows= 7 days= 30",
         "not re-readable (rows from a committed file, no page read): 1 units, 60 rows",
         "example/med rows= 60 harvested=2026-07-10",
     ]
+
+
+def test_a_ledger_without_counts_prints_no_list_of_unread_units(monkeypatch, tmp_path, capsys):
+    """Until a source has been counted there is no total to print: "0 units,
+    0 rows" would read as every roster having been read."""
+    from scripts import source_freshness_report as cli
+
+    health = _health(monkeypatch)
+    assert sh.unread_faculty_units(health, MONDAY)["active_row_count"] is None
+    path = tmp_path / "source_health.json"
+    sh.save_ledger(health, path)
+    monkeypatch.setattr(sh, "LEDGER_FILE", path)
+    assert cli.main(["report"]) == 0
+    out = capsys.readouterr().out
+    assert "corpus source freshness" in out and "school_count" in out
+    assert "read nobody" not in out and "total:" not in out
 
 
 def test_seeding_replays_saved_reports_oldest_first_over_the_rows_held_today(monkeypatch):
@@ -432,9 +454,13 @@ def test_seeding_replays_saved_reports_oldest_first_over_the_rows_held_today(mon
     assert json.dumps(health) == once
 
 
-def _committed(tmp_path, reports):
-    """A repository whose history is ``reports``, oldest first, each
-    committed as data/processed/collector_status.json."""
+def _seedable(monkeypatch, tmp_path):
+    """The seed command pointed at a repository of its own: two committed
+    reports in which chemistry reads nobody, twelve stored rows, and a ledger
+    file with two faculty sources and no counts."""
+    from scripts import source_freshness_report as cli
+
+    health = _health(monkeypatch, SOURCE, "sample_faculty")
     repo = tmp_path / "repo"
     status = repo / "data" / "processed" / "collector_status.json"
     status.parent.mkdir(parents=True)
@@ -445,27 +471,41 @@ def _committed(tmp_path, reports):
     git("init", "-q")
     git("config", "user.name", "Seed Test")
     git("config", "user.email", "seed@example.invalid")
-    for n, report in enumerate(reports):
-        status.write_text(json.dumps(report))
+    for n in range(2):
+        status.write_text(json.dumps({
+            "source_health": {"generated_at": (MONDAY + timedelta(days=7 * n)).isoformat()},
+            "sources": {SOURCE: {"status": "ok", "fetched": 1, "stale_unit_ledger": {"chem": _entry()}}}}))
         git("add", "data")
         git("commit", "-qm", f"run {n}")
-    return repo
-
-
-def test_seeding_refuses_a_shallow_clone_and_a_replay_that_counts_fewer_sources(monkeypatch, tmp_path, capsys):
-    from scripts import source_freshness_report as cli
-
-    health = _health(monkeypatch, SOURCE, "sample_faculty")
-    repo = _committed(tmp_path, [
-        {"source_health": {"generated_at": (MONDAY + timedelta(days=7 * n)).isoformat()},
-         "sources": {SOURCE: {"status": "ok", "fetched": 1, "stale_unit_ledger": {"chem": _entry()}}}}
-        for n in range(2)])
     shards = tmp_path / "shards"
     shards.mkdir()
     (shards / "example.json").write_text(json.dumps(_rows("chem", 12, MONDAY - timedelta(days=40))))
     monkeypatch.setattr(cli, "SHARDS_DIR", shards)
+    monkeypatch.setattr(cli, "PROJECT_ROOT", repo)
     path = tmp_path / "source_health.json"
+    sh.save_ledger(health, path)
     monkeypatch.setattr(sh, "LEDGER_FILE", path)
+    return cli, health, repo, path
+
+
+def test_a_dry_run_of_the_seed_prints_the_list_and_writes_nothing(monkeypatch, tmp_path, capsys):
+    cli, _, _, path = _seedable(monkeypatch, tmp_path)
+    before = path.read_bytes()
+    assert cli.main(["seed-unit-reads", "--dry-run"]) == 0
+    out = [" ".join(line.split()) for line in capsys.readouterr().out.splitlines()]
+    assert out[0] == "seed-unit-reads --dry-run: replayed 2 source run(s); would record:"
+    (listed,) = (line for line in out if line.startswith("example/"))
+    assert listed.startswith("example/chem rows= 12 last_seen=2026-09-23 ")
+    assert listed.endswith(" runs= 2: 0 cards, no fetch failure recorded")
+    assert "total: 1 units, 12 rows, 100.0% of 12 active faculty rows, counted 1 of 2 faculty sources" in out
+    assert path.read_bytes() == before
+    assert cli.main(["seed-unit-reads"]) == 0
+    assert capsys.readouterr().out == "seed-unit-reads: replayed 2 source run(s) into source_health.json\n"
+    assert path.read_bytes() != before
+
+
+def test_seeding_refuses_a_shallow_clone_and_a_replay_that_counts_fewer_sources(monkeypatch, tmp_path, capsys):
+    cli, health, repo, path = _seedable(monkeypatch, tmp_path)
 
     def refused(root, sentence):
         before = path.read_bytes()
@@ -479,7 +519,6 @@ def test_seeding_refuses_a_shallow_clone_and_a_replay_that_counts_fewer_sources(
     shallow = tmp_path / "shallow"
     subprocess.run(["git", "clone", "-q", "--depth", "1", repo.as_uri(), str(shallow)],
                    check=True, capture_output=True)
-    sh.save_ledger(health, path)
     refused(shallow, "this is a shallow clone, and the counts are rebuilt from every committed "
                      "collector_status.json")
 

@@ -965,7 +965,8 @@ def unread_total_line(unread: dict) -> str:
              if unread["share"] is not None else "")
     files = sum(unit["active_rows"] for unit in unread["not_rereadable"])
     if share and files:
-        share += f" ({files} of them not re-readable)"
+        # Of the active rows, none of them among the listed ones.
+        share += f" ({files} of the {unread['active_row_count']} not re-readable)"
     return (f"total: {unread['unit_count']} units, {unread['row_count']} rows{share}"
             f"{unread_coverage(unread)}")
 
@@ -975,7 +976,7 @@ def unread_unit_line(unit: dict) -> str:
     days = "-" if unit["days"] is None else unit["days"]
     return (f"{unit['school'] + '/' + unit['unit']:<24} rows={unit['active_rows']:5} "
             f"last_seen={(unit['last_seen_at'] or '-')[:10]:10} days={days:>4} "
-            f"runs={unit['runs']:3}  {unread_unit_reason(unit)}")
+            f"runs={unit['runs']:3}: {unread_unit_reason(unit)}")
 
 
 def school_rows(

@@ -21,6 +21,7 @@ project, and no test asserts on a value the route did not have to compute.
 from __future__ import annotations
 
 import ast
+import inspect
 import json
 import re
 from datetime import UTC, datetime, timedelta
@@ -1753,6 +1754,8 @@ class TestOpsScanUnreadRosters:
         start = next(n for n, line in enumerate(printed) if line.startswith("faculty units that read nobody"))
         assert detail["worst_units"] == printed[start + 1:start + 21]
         assert detail["worst_units"][0].startswith("alpha/chem rows= 400 ")
+        # Collapsed to single spaces, the run count must not run into a reason that begins with a number.
+        assert detail["worst_units"][0].endswith(" days= 30 runs= 3: fetch failed (http_403)")
         assert detail["total"] == printed[start + 28] == (
             "total: 27 units, 940 rows, 8.5% of 11000 active faculty rows")
 
@@ -1769,7 +1772,7 @@ class TestOpsScanUnreadRosters:
             "14000 active faculty rows (opens at 2.0%, resolves under 1.5%). Over a quarter of the "
             "school's re-readable rows unread: beta.")
         assert payload["p_detail"]["total"] == (
-            "total: 2 units, 700 rows, 5.0% of 14000 active faculty rows (3000 of them not re-readable)")
+            "total: 2 units, 700 rows, 5.0% of 14000 active faculty rows (3000 of the 14000 not re-readable)")
 
     def test_it_opens_at_two_percent_and_resolves_only_under_one_and_a_half(self, monkeypatch, tmp_path):
         def ledger(rows):
@@ -2038,6 +2041,77 @@ class TestOpsScanUnreadRosters:
         mine, _, found = scan(720, incidents)
         assert (len(mine), found["incident"]) == (1, "updated")
         assert "7.2% of 10000 active faculty rows, counted 1 of 2 faculty sources" in mine[0]["p_summary"]
+
+    def test_a_school_newly_over_a_quarter_reopens_a_suppression(self, monkeypatch, tmp_path):
+        def scan(phys):
+            ledger = _roster_ledger({"alpha": (10000, {"chem": 600}), "beta": (1000, {"phys": phys})})
+            body, mine, _, _ = self._scan(monkeypatch, tmp_path, ledger, incidents)
+            return body["detectors"]["unread_rosters"]["incident"], mine
+
+        incidents: list = []
+        scan(240)
+        incidents[0]["status"] = "suppressed"
+        assert scan(240) == ("suppressed", [])
+        # Twenty rows more are 0.18 point of the share, and take beta from 24% to 26%.
+        action, mine = scan(260)
+        assert (action, len(mine), incidents[0]["status"]) == ("updated", 2, "open")
+        assert incidents[0]["summary"].endswith(" Over a quarter of the school's re-readable rows unread: beta.")
+
+    def test_no_detector_is_called_after_this_one(self, monkeypatch, tmp_path):
+        """Asked of the scan itself: a detector called later would be the
+        newer sighting on the day it files, whichever it is."""
+        detectors = [name for name, fn in vars(ops_mod).items()
+                     if name.startswith("_scan_") and inspect.iscoroutinefunction(fn)]
+        called: list = []
+
+        def recording(name, detector):
+            async def call(*args, **kwargs):
+                called.append(name)
+                return await detector(*args, **kwargs)
+            return call
+
+        for name in detectors:
+            monkeypatch.setattr(ops_mod, name, recording(name, getattr(ops_mod, name)))
+        self._scan(monkeypatch, tmp_path, _roster_ledger({"alpha": (10000, {"chem": 600})}), [])
+        assert len(detectors) > 5 and sorted(called) == sorted(detectors)
+        assert called[-1] == "_scan_unread_rosters"
+
+    def test_a_crash_in_the_detector_is_reported_and_the_scan_still_answers(self, monkeypatch, tmp_path):
+        from src.collectors import source_health
+
+        def crash(*args, **kwargs):
+            raise RuntimeError("ledger shape")
+
+        monkeypatch.setattr(source_health, "unread_faculty_units", crash)
+        ledger = _roster_ledger({"alpha": (10000, {"chem": 600})}, stale=("oldtown_faculty",))
+        body, mine, _, others = self._scan(monkeypatch, tmp_path, ledger, [])
+        assert {"detector": "unread_rosters", "error": "RuntimeError: ledger shape"} in body["errors"]
+        assert mine == [] and "unread_rosters" not in body["detectors"]
+        # What the other detectors found is still filed and counted.
+        assert "collector_failure:stale_shard:oldtown_faculty" in others
+        assert body["opened"] == len(others) and body["checked_at"]
+
+    def test_a_write_the_queue_rejects_is_not_reported_as_made(self, monkeypatch, tmp_path):
+        over = _roster_ledger({"alpha": (10000, {"chem": 600})})
+        under = _roster_ledger({"alpha": (10000, {"chem": 100})})
+        for ledger, status, said, attempted in (
+                (over, None, "filing_failed", ["record_ops_incident"]),
+                # A reopening whose filing is rejected is not filed a second time.
+                (over, "resolved", "filing_failed", ["record_ops_incident"]),
+                (under, "open", "recovery_failed", ["record_ops_recovery"]),
+                # A suppression whose filing is rejected is not then recovered.
+                (under, "suppressed", "filing_failed", ["record_ops_incident"])):
+            _scan_env(monkeypatch)
+            calls: list = []
+            stored = [{"dedup_key": ROSTERS_KEY, "status": status, "detail": {}}] if status else []
+            _install_supabase(monkeypatch, incidents=stored, open_rows=[], calls=calls, rpc_status=500)
+            _write_artifacts(monkeypatch, tmp_path, source_health=ledger)
+            body = _run_scan().json()
+            assert body["detectors"]["unread_rosters"]["incident"] == said, (status, said)
+            assert [call["url"].rsplit("/", 1)[1] for call in calls
+                    if call["method"] == "POST" and call["json"].get("p_dedup_key") == ROSTERS_KEY] == attempted
+            assert {"rpc": attempted[0], "status": 500} in body["errors"]
+            assert (body["opened"], body["recovered"]) == (0, 0)
 
     def test_an_unreadable_queue_writes_nothing(self, monkeypatch, tmp_path):
         """Without the stored incident the scan cannot tell a changed list
