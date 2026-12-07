@@ -1722,6 +1722,7 @@ class TestOpsScanUnreadRosters:
 
         small = {f"u{n:02}": 30 - n for n in range(25)}
         ledger = _roster_ledger({"alpha": (10000, {"chem": 400, "phys": 90}), "beta": (1000, small)})
+        monkeypatch.setattr(source_health, "faculty_source_names", lambda: frozenset(ledger["sources"]))
         body, mine, _, others = self._scan(monkeypatch, tmp_path, ledger, [])
         (payload,) = mine
         assert others == []
@@ -1737,8 +1738,9 @@ class TestOpsScanUnreadRosters:
         assert detail["schools_over_quarter"] == ["beta"]
         assert detail["by_reason"] == {"fetch failed": "27 units, 940 rows"}
         assert body["detectors"]["unread_rosters"] == {
-            "units": 27, "rows": 940, "active_rows": 11000, "share": 0.0855, "opens_at": 0.02,
-            "resolves_under": 0.015, "schools_over_quarter": ["beta"], "incident": "opened"}
+            "units": 27, "rows": 940, "active_rows": 11000, "counted_sources": 2, "faculty_sources": 2,
+            "share": 0.0855, "opens_at": 0.02, "resolves_under": 0.015,
+            "schools_over_quarter": ["beta"], "incident": "opened"}
 
         monkeypatch.setattr(source_health, "LEDGER_FILE", tmp_path / "source_health.json")
         assert cli.main(["report"]) == 0
@@ -1901,6 +1903,60 @@ class TestOpsScanUnreadRosters:
             assert (mine, recoveries, body["detectors"]["unread_rosters"]["incident"]) == ([], [], "none")
         body, mine, _, _ = self._scan(monkeypatch, tmp_path, ledger(720, phys=260), incidents)
         assert len(mine) == 1 and mine[0]["p_detail"]["schools_over_quarter"] == ["beta"]
+
+    def _partly_counted(self, monkeypatch, tmp_path):
+        """Scans of a ledger with two faculty sources, of which beta carries
+        counts only when asked: a seed overwritten by a refresh already in
+        flight, or a new school whose first run failed."""
+        from src.collectors import source_health
+
+        monkeypatch.setattr(source_health, "faculty_source_names",
+                            lambda: frozenset({"alpha_faculty", "beta_faculty"}))
+
+        def scan(chem, incidents, *, beta_counted=False):
+            ledger = _roster_ledger({"alpha": (10000, {"chem": chem} if chem else {}), "beta": (1000, {})})
+            if not beta_counted:
+                del ledger["sources"]["beta_faculty"]["faculty_unit_reads"]
+            body, mine, recoveries, _ = self._scan(monkeypatch, tmp_path, ledger, incidents)
+            return mine, recoveries, body["detectors"]["unread_rosters"]
+
+        return scan
+
+    def test_counts_on_some_sources_only_never_resolve_the_incident(self, monkeypatch, tmp_path):
+        scan = self._partly_counted(monkeypatch, tmp_path)
+        incidents: list = []
+        scan(600, incidents)
+        # Under the line nothing was counted for beta: no recovery, and the incident stays as it is.
+        for _day in range(2):
+            mine, recoveries, found = scan(0, incidents)
+            assert (mine, recoveries, incidents[0]["status"]) == ([], [], "open")
+            assert (found["counted_sources"], found["faculty_sources"], found["incident"]) == (1, 2, "held")
+        # Counted everywhere, the same list is a recovery.
+        mine, recoveries, found = scan(0, incidents, beta_counted=True)
+        assert (mine, incidents[0]["status"]) == ([], "resolved")
+        assert [note["p_note"] for note in recoveries] == [
+            "0 units holding 0 active rows read nobody in 2 or more consecutive runs: 0.00% of "
+            "11000 active faculty rows, under the 1.5% it resolves at"]
+        assert (found["counted_sources"], found["faculty_sources"], found["incident"]) == (2, 2, "recovered")
+        # Nothing stored and nothing listed is no all clear either.
+        mine, recoveries, found = scan(0, [])
+        assert (mine, recoveries, found["incident"]) == ([], [], "held")
+
+    def test_counts_on_some_sources_only_still_open_and_update_and_say_how_far(self, monkeypatch, tmp_path):
+        """The share is of what was counted, which is true as far as it goes."""
+        scan = self._partly_counted(monkeypatch, tmp_path)
+        incidents: list = []
+        (payload,), _, found = scan(600, incidents)
+        assert payload["p_summary"] == (
+            "1 units holding 600 active rows read nobody in 2 or more consecutive runs: 6.0% of "
+            "10000 active faculty rows, counted 1 of 2 faculty sources (opens at 2.0%, resolves "
+            "under 1.5%).")
+        assert payload["p_detail"]["total"] == (
+            "total: 1 units, 600 rows, 6.0% of 10000 active faculty rows, counted 1 of 2 faculty sources")
+        assert (found["counted_sources"], found["faculty_sources"], found["incident"]) == (1, 2, "opened")
+        mine, _, found = scan(720, incidents)
+        assert (len(mine), found["incident"]) == (1, "updated")
+        assert "7.2% of 10000 active faculty rows, counted 1 of 2 faculty sources" in mine[0]["p_summary"]
 
     def test_an_unreadable_queue_writes_nothing(self, monkeypatch, tmp_path):
         """Without the stored incident the scan cannot tell a changed list

@@ -865,7 +865,10 @@ def unread_faculty_units(ledger: dict, now: datetime | None = None) -> dict:
     school's active faculty rows a refresh can re-read and how many of them
     are in a listed unit. ``not_rereadable`` are the units read from a
     committed file, which are not among the unread: their rows are in
-    ``active_row_count`` and in no school's.
+    ``active_row_count`` and in no school's. ``counted_source_count`` of the
+    ledger's ``faculty_source_count`` faculty sources carry counts: while
+    fewer do, nothing can be listed for the others and their rows are in no
+    share.
     """
     now = now.astimezone(UTC) if now is not None else datetime.now(UTC)
     units: list[dict] = []
@@ -873,10 +876,14 @@ def unread_faculty_units(ledger: dict, now: datetime | None = None) -> dict:
     by_school: dict = {}
     active = 0
     counted = False
+    faculty = faculty_source_names()
+    sources = with_counts = 0
     for source, row in sorted((ledger.get("sources") or {}).items()):
         block = row.get("faculty_unit_reads") if isinstance(row, dict) else None
+        sources += source in faculty
         if not isinstance(block, dict):
             continue
+        with_counts += source in faculty
         counted = True
         active += _count(block.get("active_rows")) or 0
         where = {"school": row.get("school"), "source": source}
@@ -925,6 +932,8 @@ def unread_faculty_units(ledger: dict, now: datetime | None = None) -> dict:
         "by_reason": by_reason,
         "by_school": by_school,
         "not_rereadable": not_rereadable,
+        "counted_source_count": with_counts,
+        "faculty_source_count": sources,
     }
 
 
@@ -943,6 +952,13 @@ def unread_unit_reason(unit: dict) -> str:
     return f"{text} ({unit['detail']})" if unit.get("detail") else text
 
 
+def unread_coverage(unread: dict) -> str:
+    """How far :func:`unread_faculty_units` was counted, said only when some
+    faculty source carries no counts: a total of the rest is no all clear."""
+    counted, sources = unread["counted_source_count"], unread["faculty_source_count"]
+    return f", counted {counted} of {sources} faculty sources" if counted < sources else ""
+
+
 def unread_total_line(unread: dict) -> str:
     """The totals of :func:`unread_faculty_units`, as the operator reads them."""
     share = (f", {unread['share']:.1%} of {unread['active_row_count']} active faculty rows"
@@ -950,7 +966,8 @@ def unread_total_line(unread: dict) -> str:
     files = sum(unit["active_rows"] for unit in unread["not_rereadable"])
     if share and files:
         share += f" ({files} of them not re-readable)"
-    return f"total: {unread['unit_count']} units, {unread['row_count']} rows{share}"
+    return (f"total: {unread['unit_count']} units, {unread['row_count']} rows{share}"
+            f"{unread_coverage(unread)}")
 
 
 def unread_unit_line(unit: dict) -> str:

@@ -21,7 +21,9 @@
               has committed, how many consecutive runs each faculty unit has
               read nobody, so the report need not wait two runs of each
               school to list one. ``--dry-run`` prints the list and writes
-              nothing.
+              nothing. Nothing is written from a shallow clone, which holds
+              only some of those files, or when fewer sources would carry
+              counts than the ledger has.
 
 The bootstrap derives ``last_success_at`` from the newest ``last_seen_at``
 among a source's ACTIVE records: the timestamp a real harvest stamped on the
@@ -343,7 +345,21 @@ def main(argv: list[str] | None = None) -> int:
 
     now = datetime.now(UTC)
     if args.command == "seed-unit-reads":
-        folded = seed_unit_reads(ledger, _committed_reports(), _shard_records())
+        shallow = subprocess.run(
+            ["git", "-C", str(PROJECT_ROOT), "rev-parse", "--is-shallow-repository"],
+            capture_output=True, text=True, check=True).stdout.strip() == "true"
+        had = source_health.unread_faculty_units(ledger, now)["counted_source_count"]
+        folded = 0 if shallow else seed_unit_reads(ledger, _committed_reports(), _shard_records())
+        has = source_health.unread_faculty_units(ledger, now)["counted_source_count"]
+        if shallow or has < had:
+            # Either way the ledger would say less than it does, and a total
+            # over fewer sources reads as rosters having been read.
+            print("seed-unit-reads: nothing written: " + (
+                "this is a shallow clone, and the counts are rebuilt from every committed "
+                "collector_status.json" if shallow else
+                f"the replay counts {has} faculty sources and the ledger it would replace has "
+                f"counts for {had}"), file=sys.stderr)
+            return 1
         if args.dry_run:
             print(f"seed-unit-reads --dry-run: replayed {folded} source run(s); would record:")
             _print_unread_units(source_health.unread_faculty_units(ledger, now))

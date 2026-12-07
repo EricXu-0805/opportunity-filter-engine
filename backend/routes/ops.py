@@ -1730,6 +1730,10 @@ async def _scan_unread_rosters(rec: _Recorder, summary: dict) -> None:
     risen that far or a school has newly crossed, because 031's RPC reopens
     whatever it is asked to record. Under ``_UNREAD_ROSTERS_RESOLVE_SHARE``
     the recovery closes it: the share is the whole claim the incident made.
+    That claim covers the faculty sources that carry counts. While some carry
+    none (a seed a refresh overwrote, a new school whose first run failed) the
+    sentence says how many do, and a share under the line is ``held``: no
+    recovery, since the rosters not counted may be the ones not read.
     """
     try:
         from src.collectors import source_health
@@ -1757,6 +1761,7 @@ async def _scan_unread_rosters(rec: _Recorder, summary: dict) -> None:
         if rows["row_count"] > _UNREAD_SCHOOL_SHARE * rows["active_row_count"])
     counts = (f"{unread['unit_count']} units holding {unread['row_count']} active rows read nobody "
               f"in {source_health.UNREAD_UNIT_MIN_RUNS} or more consecutive runs")
+    active = f"{unread['active_row_count']} active faculty rows{source_health.unread_coverage(unread)}"
     found, stored = await rec.lookup(UNREAD_ROSTERS_KEY)
     status = (stored or {}).get("status")
     live = stored is not None and status not in TERMINAL_STATUSES
@@ -1764,10 +1769,14 @@ async def _scan_unread_rosters(rec: _Recorder, summary: dict) -> None:
         action = "lookup_failed"
     elif share < (_UNREAD_ROSTERS_RESOLVE_SHARE if live else _UNREAD_ROSTERS_OPEN_SHARE):
         action = "none"
-        if live:
+        if unread["counted_source_count"] < unread["faculty_source_count"]:
+            # Nothing was counted for the other sources, so a share under
+            # the line is no all clear: a live incident stays as it is.
+            action = "held"
+        elif live:
             ok = await rec.recover(
                 UNREAD_ROSTERS_KEY, auto_resolve=True,
-                note=(f"{counts}: {share:.2%} of {unread['active_row_count']} active faculty rows, "
+                note=(f"{counts}: {share:.2%} of {active}, "
                       f"under the {_UNREAD_ROSTERS_RESOLVE_SHARE:.1%} it resolves at"),
             )
             action = "recovered" if ok else "recovery_failed"
@@ -1793,7 +1802,7 @@ async def _scan_unread_rosters(rec: _Recorder, summary: dict) -> None:
                 dedup_key=UNREAD_ROSTERS_KEY,
                 title="Faculty rosters are not being read",
                 summary=(
-                    f"{counts}: {share:.1%} of {unread['active_row_count']} active faculty rows "
+                    f"{counts}: {share:.1%} of {active} "
                     f"(opens at {_UNREAD_ROSTERS_OPEN_SHARE:.1%}, "
                     f"resolves under {_UNREAD_ROSTERS_RESOLVE_SHARE:.1%})."
                     + (f" Over a quarter of the school's re-readable rows unread: {', '.join(schools)}."
@@ -1829,6 +1838,8 @@ async def _scan_unread_rosters(rec: _Recorder, summary: dict) -> None:
         "units": unread["unit_count"],
         "rows": unread["row_count"],
         "active_rows": unread["active_row_count"],
+        "counted_sources": unread["counted_source_count"],
+        "faculty_sources": unread["faculty_source_count"],
         "share": round(share, 4),
         "opens_at": _UNREAD_ROSTERS_OPEN_SHARE,
         "resolves_under": _UNREAD_ROSTERS_RESOLVE_SHARE,
