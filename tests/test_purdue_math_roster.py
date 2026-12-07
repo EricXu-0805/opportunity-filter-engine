@@ -43,3 +43,24 @@ def test_people_grid_is_read_and_the_ladder_still_applies(monkeypatch):
         ("Avery Sample", "Associate Professor of Mathematics", base + "asample.html"),
         ("Blake Example", "Department Head of Mathematics and Professor", base + "bexample.html"),
     ]
+
+
+def test_a_joint_appointee_whose_row_another_department_holds_is_left_out_by_the_exact_profile_file_name(monkeypatch):
+    """The card prints no address, so nothing else could join it to the row the other department holds."""
+    dept = next(d for d in SCHOOL["departments"] if d["short"] == "MATH")
+    held = list(dept["scrape"]["held_elsewhere"])
+    firsts = ("Casey", "Devon", "Ellis", "Finley", "Gray", "Harper")
+    page = '<main><div class="people-faculty-row">' + "".join([
+        _item("asample", "Avery Sample", "Associate Professor of Mathematics"),
+        *(_item(login, f"{firsts[n]} Joint", "Professor of Mathematics and Examples") for n, login in enumerate(held)),
+        _item(held[0] + "2", "Blake Namesake", "Assistant Professor of Mathematics"),
+    ]) + "</div></main>"
+
+    def fetch(url, **_kwargs):
+        assert url == dept["directory_url"]
+        return BeautifulSoup(page, "html.parser")
+
+    monkeypatch.setattr(ucb_common, "fetch_soup", fetch)
+    base = "https://www.math.purdue.edu/people/profile/"
+    assert [s["url"] for s in faculty_graph._scrape_directory(dept)] == [
+        base + "asample.html", base + held[0] + "2.html"]

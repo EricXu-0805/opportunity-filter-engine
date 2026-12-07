@@ -67,6 +67,24 @@ def test_directory_item_cards_are_read_and_emeriti_dropped(monkeypatch, short, s
     assert specs[0]["keywords"] == ["Sample Studies", "Example Theory"]
 
 
+def test_speech_and_hearing_asks_for_no_profile_page_on_the_monthly_profile_pass(monkeypatch):
+    """The rebuilt profile pages hold no research field beyond the tags the roster card already carries."""
+    dept = _dept("SPHSC")
+    pages = {dept["directory_url"]: _CARDS, "https://sphsc.washington.edu/people/teaching-professors-lecturers": _SECOND}
+    asked = []
+
+    def fetch(url, **_kwargs):
+        asked.append(url)
+        return BeautifulSoup(pages[url], "html.parser") if url in pages else None
+
+    monkeypatch.setattr(ucb_common, "fetch_soup", fetch)
+    monkeypatch.setattr(faculty_graph, "_PROFILE_ENRICH", True)
+    specs = faculty_graph._scrape_directory(dept)
+    # Two of the three cards read carry no tag, so a profile pass would have asked for their pages.
+    assert [bool(s["keywords"]) for s in specs] == [True, False, False]
+    assert asked == list(pages)
+
+
 def _table(heading, rows):
     body = "".join(
         f'<tr><td class="views-field views-field-field-last-name"><a href="https://amath.washington.edu/people/{slug}">'
