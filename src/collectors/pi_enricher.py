@@ -269,29 +269,28 @@ def _extract_contact_from_sro(soup: BeautifulSoup, domains: tuple[str, ...] = _D
                 break
 
     refused = False
-    if contact_div:
-        item = contact_div.select_one(".field__item")
-        if item:
-            # An address the field links with mailto cannot have a neighbouring
-            # element glued onto it, so it is kept, in lower case: typed with a
-            # capital ("Avery.sampleton@") it has the shape _CAPS_MASHED_LOCAL
-            # and the data-quality gate reject, which stopped a national refresh.
-            # One the gate rejects in lower case too is not stored.
-            link = item.select_one("a[href^='mailto:']")
-            linked = (link["href"][len("mailto:"):].split("?")[0].strip() if link else "").lower()
-            if (re.fullmatch(r"[a-z0-9_.+-]+@[a-z0-9.-]+\.[a-z]{2,}", linked)
-                    and _is_likely_real_email(linked)):
-                result["contact_email"] = linked
-            else:
-                email_text = item.get_text(" ", strip=True)
-                named = re.findall(r"[a-zA-Z0-9_.+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}", email_text)
-                emails = [e for e in named if _is_likely_real_email(e)]
-                if emails:
-                    result["contact_email"] = emails[0]
-                else:
-                    # The field named someone and the address was refused: the
-                    # next address on the page is another person's.
-                    refused = bool(named or linked)
+    # "Contact Email(s)": each address is its own item.
+    for item in contact_div.select(".field__item") if contact_div else ():
+        # An address the field links with mailto cannot have a neighbouring
+        # element glued onto it, so it is kept, in lower case: typed with a
+        # capital ("Avery.sampleton@") it has the shape _CAPS_MASHED_LOCAL
+        # and the data-quality gate reject, which stopped a national refresh.
+        # One the gate rejects in lower case too is not stored.
+        link = item.select_one("a[href^='mailto:']")
+        linked = (link["href"][len("mailto:"):].split("?")[0].strip() if link else "").lower()
+        if (re.fullmatch(r"[a-z0-9_.+-]+@[a-z0-9.-]+\.[a-z]{2,}", linked)
+                and _is_likely_real_email(linked)):
+            result["contact_email"] = linked
+            break
+        email_text = item.get_text(" ", strip=True)
+        named = re.findall(r"[a-zA-Z0-9_.+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}", email_text)
+        emails = [e for e in named if _is_likely_real_email(e)]
+        if emails:
+            result["contact_email"] = emails[0]
+            break
+        # The field named someone and the address was refused: the next
+        # address on the page is another person's.
+        refused = refused or bool(named or linked)
 
     mentor_div = None
     for div in soup.select("div.field"):

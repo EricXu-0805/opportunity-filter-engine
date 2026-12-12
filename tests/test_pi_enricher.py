@@ -352,6 +352,8 @@ def test_a_refused_listing_contact_address_is_not_replaced_by_another_on_the_pag
     housing = BeautifulSoup('<p>Housing: <a href="mailto:housing@example.edu">housing@example.edu</a></p>',
                             "html.parser")
     for inner in ('<a href="mailto:lab555-0142@example.edu">lab555-0142@example.edu</a>',
+                  '<a href="mailto:lab555-0142@example.edu">Email the lab</a>',
+                  '<a href="mailto:avery.sample@example.edu,blake.sample@example.edu">Email the lab</a>',
                   "Avery.sampleton@example.edu"):
         soup = _listing_contact_field(inner)
         soup.append(BeautifulSoup(str(housing), "html.parser"))
@@ -361,9 +363,35 @@ def test_a_refused_listing_contact_address_is_not_replaced_by_another_on_the_pag
     assert pi_enricher._extract_contact_from_sro(nobody, ("example.edu",))["contact_email"] == "housing@example.edu"
 
 
+@pytest.mark.parametrize("href", [
+    "mailto:Avery.Sample@example.edu?subject=Summer%20position",
+    "mailto: Avery.Sample@example.edu ",
+])
+def test_a_linked_listing_address_is_the_address_alone(href):
+    soup = _listing_contact_field(f'<a href="{href}">Email the lab</a>')
+    assert pi_enricher._extract_contact_from_sro(soup)["contact_email"] == "avery.sample@example.edu"
+
+
+def test_an_accepted_listing_contact_address_is_not_replaced_by_one_earlier_on_the_page():
+    soup = BeautifulSoup("<p>Housing: housing@example.edu</p>", "html.parser")
+    soup.append(_listing_contact_field(
+        '<a href="mailto:avery.sample@example.edu">avery.sample@example.edu</a>'))
+    assert pi_enricher._extract_contact_from_sro(soup, ("example.edu",))["contact_email"] == "avery.sample@example.edu"
+
+
+def test_a_second_listing_contact_address_is_read_when_the_first_is_refused():
+    """The field is "Contact Email(s)", one item per address. With the first
+    refused the page scan is off, so an address in the second was lost."""
+    soup = _listing_contact_field(
+        '<a href="mailto:lab555-0142@example.edu">lab555-0142@example.edu</a></div>'
+        '<div class="field__item"><a href="mailto:Blake.Sample@example.edu">Blake.Sample@example.edu</a>')
+    assert pi_enricher._extract_contact_from_sro(soup)["contact_email"] == "blake.sample@example.edu"
+
+
 def test_a_listing_contact_address_without_a_link_is_stored_only_if_the_gate_accepts_it():
-    """Text without a mailto link can be two elements glued together, so it is
-    judged like every other address the enricher reads off a page."""
+    """Text without a mailto link is read with a space between its elements, so
+    a label beside the address is not glued onto it, and the address is judged
+    like every other one the enricher reads off a page."""
     glued = _listing_contact_field("<strong>Coordinator</strong><span>avery.sample@example.edu</span>")
     assert pi_enricher._extract_contact_from_sro(glued)["contact_email"] == "avery.sample@example.edu"
     typed = _listing_contact_field("Avery.sampleton@example.edu")
