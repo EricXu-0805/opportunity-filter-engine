@@ -4,10 +4,11 @@ Scrape-first, like UW/GT — UIUC-parity coverage across all seven schools, each
 on a server-rendered directory (Stanford Profiles' CAP API is auth-gated, so we
 scrape the dept pages directly):
 
-  * **School of Engineering** depts share a "stanford-person" node template
-    (``.node.stanford-person.node-title`` → ``h3 a``) — name + profile link
-    only. EE is a server-rendered "orglist" Views grid (paginated, keyworded by
-    research area); ICME's advising-faculty page is link-filtered to its core PIs.
+  * **School of Engineering** depts share a person-card template
+    (``article.su-card--minimal`` → ``h3.su-card__link > a``) — name, profile
+    link and the rank as loose text. EE is a server-rendered "orglist" Views
+    grid (paginated, keyworded by research area); ICME's advising-faculty page
+    is link-filtered to its core PIs.
   * **Humanities & Sciences** depts render a "Views" grid of ``div.hb-card``
     whose ``.views-field-field-hs-person-research`` lists each research area as
     its own taxonomy link — so the sciences land fully keyworded at UIUC parity;
@@ -28,20 +29,43 @@ from __future__ import annotations
 
 from .. import faculty_graph
 
-# Shared Stanford School of Engineering "stanford-person" directory selectors.
+# Shared Stanford School of Engineering person-card selectors. The rank is
+# loose text after the name heading.
 _SU_PERSON = {
-    "card": ".node.stanford-person.node-title",
-    "name": "h3 a",
-    "link": "h3 a",
+    "card": "article.su-card.su-card--minimal",
+    "name": "h3.su-card__link > a",
+    "link": "h3.su-card__link > a",
+    "title_html_re": r"</h3>\s*([^<]+)",
+}
+# Some departments list former faculty under their own heading with a bare
+# "Professor" on the card.
+_SU_SECTIONS = {"exclude": r"emerit|in memoriam", "heading": "h2"}
+# The "Load More People" link is a ?page=1 second page.
+_SU_MORE = {"param": "page", "start": 1, "max": 4}
+
+# Shared Doerr School of Sustainability department person-card selectors.
+_SDSS_PERSON = {
+    "card": "div.sdss-person-card",
+    "name": "h4.sdss-person-card__name",
+    "link": "a",
+    "title": "p.sdss-person-card__title",
 }
 
 # Humanities & Sciences "Views" grid: research areas are per-area taxonomy links.
 _HS_RESEARCH = ".views-field-field-hs-person-research a"
 
 
-def _su(short: str, name: str, majors: list[str], url: str) -> dict:
-    return {"short": short, "name": name, "majors": majors,
-            "directory_url": url, "scrape": {"url": url, "selectors": _SU_PERSON}}
+def _su(short: str, name: str, majors: list[str], url: str, *,
+        paginate: dict | None = None, id_names: dict[str, str] | None = None) -> dict:
+    scrape = {"url": url, "selectors": _SU_PERSON, "section_filter": _SU_SECTIONS}
+    if paginate:
+        scrape["paginate"] = paginate
+    dept = {"short": short, "name": name, "majors": majors,
+            "directory_url": url, "scrape": scrape}
+    if id_names:
+        # The page's spelling of a stored person's name -> the name their id was minted from.
+        dept["id_names"] = id_names
+    return dept
 
 
 def _hb(short: str, name: str, majors: list[str], url: str, *,
@@ -71,13 +95,19 @@ SCHOOL: dict = {
     ),
     "departments": [
         _su("ME", "Department of Mechanical Engineering",
-            ["Mechanical Engineering"], "https://me.stanford.edu/people/faculty"),
+            ["Mechanical Engineering"], "https://me.stanford.edu/people/faculty",
+            id_names={"Arun Majumdar": "Dr. Arun Majumdar"}),
         _su("BIOE", "Department of Bioengineering",
-            ["Bioengineering"], "https://bioengineering.stanford.edu/people/faculty"),
+            ["Bioengineering"], "https://bioengineering.stanford.edu/people/faculty",
+            paginate=_SU_MORE),
         _su("AA", "Department of Aeronautics & Astronautics",
             ["Aeronautics & Astronautics", "Aerospace Engineering"], "https://aa.stanford.edu/people/faculty"),
-        _su("MSE", "Department of Materials Science & Engineering",
-            ["Materials Science & Engineering"], "https://mse.stanford.edu/people/faculty"),
+        {**_su("MSE", "Department of Materials Science & Engineering",
+               ["Materials Science & Engineering"], "https://mse.stanford.edu/people/faculty"),
+         # Its "Load More People" page lists only By Courtesy people, whose
+         # appointments are in other departments; it is not read, so absence
+         # proves nothing.
+         "roster_is_partial": True},
         _su("CHEME", "Department of Chemical Engineering",
             ["Chemical Engineering"], "https://cheme.stanford.edu/people/faculty"),
         _su("CEE", "Department of Civil & Environmental Engineering",
@@ -117,9 +147,8 @@ SCHOOL: dict = {
          'majors': ['Management Science & Engineering'],
          'directory_url': 'https://msande.stanford.edu/people/faculty',
          'scrape': {'url': 'https://msande.stanford.edu/people/faculty',
-                    'selectors': {'card': '.node.stanford-person.node-title',
-                                  'name': 'h3 a',
-                                  'link': 'h3 a'}}},
+                    'selectors': _SU_PERSON,
+                    'section_filter': _SU_SECTIONS}},
         {'short': 'ICME',
          'name': 'Institute for Computational & Mathematical Engineering',
          'majors': ['Computational & Mathematical Engineering'],
@@ -370,21 +399,18 @@ SCHOOL: dict = {
         {'short': 'ESYS',
          'name': 'Department of Earth System Science',
          'majors': ['Earth Systems', 'Earth System Science'],
-         'directory_url': 'https://earthsystemscience.stanford.edu/faculty/faculty',
-         'scrape': {'url': 'https://earthsystemscience.stanford.edu/faculty/faculty',
-                    'selectors': {'card': 'ul.su-list-unstyled.grid-container-4 > li',
-                                  'name': '.views-field-title h2',
-                                  'link': '.views-field-title a',
-                                  'title': '.views-field-su-person-full-title'}}},
+         'directory_url': 'https://earthsystemscience.stanford.edu/faculty/',
+         'scrape': {'url': 'https://earthsystemscience.stanford.edu/faculty/',
+                    'selectors': _SDSS_PERSON}},
         {'short': 'ESOS',
          'name': 'Department of Environmental Social Sciences',
          'majors': ['Environmental Social Sciences', 'Earth Systems'],
          'directory_url': 'https://esos.stanford.edu/people',
+         # The page dropped a middle name on 2026-08-28 and a second row was
+         # minted; the card goes back to the id the person was first stored under.
+         'id_names': {'Hunt Allcott': 'Hunt Volney Allcott'},
          'scrape': {'url': 'https://esos.stanford.edu/people',
-                    'selectors': {'card': 'ul.su-list-unstyled.grid-container-4 > li',
-                                  'name': '.views-field-title h2',
-                                  'link': '.views-field-title a',
-                                  'title': '.views-field-su-person-full-title'},
+                    'selectors': _SDSS_PERSON,
                     'name_flip': True}},
         {'short': 'ESE',
          'name': 'Department of Energy Science & Engineering',
@@ -400,28 +426,20 @@ SCHOOL: dict = {
          'majors': ['Earth Systems', 'Geological Sciences', 'Earth & Planetary Sciences'],
          'directory_url': 'https://epsci.stanford.edu/people/faculty',
          'scrape': {'url': 'https://epsci.stanford.edu/people/faculty',
-                    'selectors': {'card': 'ul.su-list-unstyled.grid-container-4 > li',
-                                  'name': '.views-field-title h2',
-                                  'link': '.views-field-title a',
-                                  'title': '.views-field-su-person-full-title'}}},
+                    'selectors': _SDSS_PERSON}},
         {'short': 'OCEANS',
          'name': 'Department of Oceans',
          'majors': ['Earth Systems', 'Oceans'],
          'directory_url': 'https://oceans.stanford.edu/people/oceans-department-0/faculty',
+         'id_names': {'Andrés de Loera': 'Andrés De Loera'},
          'scrape': {'url': 'https://oceans.stanford.edu/people/oceans-department-0/faculty',
-                    'selectors': {'card': 'ul.su-list-unstyled.grid-container-4 > li',
-                                  'name': '.views-field-title h2',
-                                  'link': '.views-field-title a',
-                                  'title': '.views-field-su-person-full-title'}}},
+                    'selectors': _SDSS_PERSON}},
         {'short': 'GEOPHYSICS',
          'name': 'Department of Geophysics',
          'majors': ['Geophysics'],
-         'directory_url': 'https://geophysics.stanford.edu/people/people/people/faculty/faculty',
-         'scrape': {'url': 'https://geophysics.stanford.edu/people/people/people/faculty/faculty',
-                    'selectors': {'card': 'ul.su-list-unstyled.grid-container-4 > li',
-                                  'name': '.views-field-title h2',
-                                  'link': '.views-field-title a',
-                                  'title': '.views-field-su-person-full-title'}}},
+         'directory_url': 'https://geophysics.stanford.edu/people/faculty/',
+         'scrape': {'url': 'https://geophysics.stanford.edu/people/faculty/',
+                    'selectors': _SDSS_PERSON}},
         {'short': 'EDUC',
          'name': 'Graduate School of Education',
          'majors': ['Education'],
@@ -449,17 +467,15 @@ SCHOOL: dict = {
          'majors': ['Biochemistry'],
          'directory_url': 'https://biochemistry.stanford.edu/people/faculty',
          'scrape': {'url': 'https://biochemistry.stanford.edu/people/faculty',
-                    'selectors': {'card': '.node.stanford-person.node-title',
-                                  'name': 'h3 a',
-                                  'link': 'h3 a'}}},
+                    'selectors': _SU_PERSON,
+                    'section_filter': _SU_SECTIONS}},
         {'short': 'MCP',
          'name': 'Department of Molecular & Cellular Physiology',
          'majors': ['Molecular & Cellular Physiology', 'Physiology'],
          'directory_url': 'https://mcp.stanford.edu/people/mcp-faculty',
          'scrape': {'url': 'https://mcp.stanford.edu/people/mcp-faculty',
-                    'selectors': {'card': '.node.stanford-person.node-title',
-                                  'name': 'h3 a',
-                                  'link': 'h3 a'}}},
+                    'selectors': _SU_PERSON,
+                    'section_filter': _SU_SECTIONS}},
         {'short': 'NEURO',
          'name': 'Department of Neurobiology',
          'majors': ['Neurobiology', 'Biology'],
