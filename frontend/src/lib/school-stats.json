@@ -93,15 +93,15 @@
     },
     "cincinnati": {
       "listing_count": 2,
-      "faculty_contact_count": 1050,
+      "faculty_contact_count": 1049,
       "unreviewed_count": 0,
-      "total_count": 1052
+      "total_count": 1051
     },
     "clemson": {
       "listing_count": 2,
-      "faculty_contact_count": 904,
+      "faculty_contact_count": 905,
       "unreviewed_count": 0,
-      "total_count": 906
+      "total_count": 907
     },
     "cmc": {
       "listing_count": 9,
@@ -111,9 +111,9 @@
     },
     "cmu": {
       "listing_count": 44,
-      "faculty_contact_count": 867,
+      "faculty_contact_count": 866,
       "unreviewed_count": 0,
-      "total_count": 911
+      "total_count": 910
     },
     "colby": {
       "listing_count": 4,
@@ -273,9 +273,9 @@
     },
     "miami": {
       "listing_count": 2,
-      "faculty_contact_count": 478,
+      "faculty_contact_count": 476,
       "unreviewed_count": 0,
-      "total_count": 480
+      "total_count": 478
     },
     "middlebury": {
       "listing_count": 6,
@@ -357,9 +357,9 @@
     },
     "princeton": {
       "listing_count": 14,
-      "faculty_contact_count": 610,
+      "faculty_contact_count": 608,
       "unreviewed_count": 0,
-      "total_count": 624
+      "total_count": 622
     },
     "psu": {
       "listing_count": 9,
@@ -495,15 +495,15 @@
     },
     "ucsc": {
       "listing_count": 3,
-      "faculty_contact_count": 740,
+      "faculty_contact_count": 739,
       "unreviewed_count": 0,
-      "total_count": 743
+      "total_count": 742
     },
     "ucsd": {
       "listing_count": 30,
-      "faculty_contact_count": 1438,
+      "faculty_contact_count": 1439,
       "unreviewed_count": 0,
-      "total_count": 1468
+      "total_count": 1469
     },
     "udel": {
       "listing_count": 3,
@@ -651,9 +651,9 @@
     },
     "washu": {
       "listing_count": 6,
-      "faculty_contact_count": 1091,
+      "faculty_contact_count": 1093,
       "unreviewed_count": 0,
-      "total_count": 1097
+      "total_count": 1099
     },
     "wellesley": {
       "listing_count": 6,
@@ -692,5 +692,5 @@
       "total_count": 1254
     }
   },
-  "national_count": 5573
+  "national_count": 5588
 }
