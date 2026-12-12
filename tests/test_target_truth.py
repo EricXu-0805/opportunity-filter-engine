@@ -597,9 +597,19 @@ class TestServedCorpusRegression:
         assert not leaked, f"{len(leaked)} reference records still actionable, e.g. {leaked[:5]}"
 
     def test_the_shield_does_not_retire_the_rest_of_the_corpus(self, served_corpus):
-        """Guard against over-reach: the unstamped majority stays actionable."""
-        actionable = sum(1 for r in served_corpus.values() if target_truth(r).actionable)
-        assert actionable > len(served_corpus) * 0.9
+        """Guard against over-reach: the unstamped majority stays actionable.
+
+        Counted over the rows still published. A deactivated row never leaves
+        the shard, so their count only grows, and a share of the whole corpus
+        drifts under the line with the shield unchanged.
+        """
+        published = [
+            r
+            for r in served_corpus.values()
+            if (r.get("metadata") or {}).get("is_active") is not False
+        ]
+        actionable = sum(1 for r in published if target_truth(r).actionable)
+        assert actionable > len(published) * 0.9
 
 
 class TestTheUnreviewedRowsAreNamed:
@@ -1110,6 +1120,48 @@ def test_archived_secondary_shows_the_source_verified_appointment_and_its_live_p
     assert archived["verified_secondary_appointment"] == REVIEWS[secondary_id].title
     assert archived["contact_email_status"] == "unavailable"
     assert "verified_secondary_appointment" not in _detail(primary_id, "current").json()
+
+
+def test_a_retired_title_typed_into_the_review_table_is_not_shown_as_a_cited_appointment(monkeypatch):
+    from src.normalizers import reviewed_faculty_profiles as reviewed
+
+    page = "https://faculty.example.edu/people/r-vale"
+    roster = "https://faculty.example.edu/people"
+    title = "Professor Emeritus"
+    review = reviewed.ProfileReview("example", "Chemistry", "R. Vale", page, page, roster,
+                                    datetime(2026, 11, 26, 12, tzinfo=UTC), title=title)
+    record_id = "faculty-example-chem-00000000"
+    monkeypatch.setitem(reviewed.REVIEWS, record_id, review)
+    receipt = {"previous_url": page, "source_url": roster, "reviewed_on": "2026-11-26", "previous_title": "Professor"}
+    meta = {"faculty_title": title, "is_active": False, "deactivation_reason": "retired_title",
+            "faculty_profile_review": receipt}
+    row = {"id": record_id, "school": "example", "department": "Chemistry", "pi_name": "R. Vale", "title": "R. Vale",
+           "source": "example_faculty", "source_type": "faculty_research", "url": page, "source_url": page,
+           "metadata": meta, "historical_faculty_appointment": {"title": "Unverified job", "source_url": page}}
+    monkeypatch.setattr(opportunities_module, "load_opportunities_by_id", lambda: {record_id: row})
+    detail = _detail(record_id, "current").json()
+    # The table holds a title a reviewer typed and a link, not words read from the page.
+    assert "historical_faculty_appointment" not in detail
+    assert detail["target_truth"]["reason_code"] == "inactive" and detail["contact_email_status"] == "unavailable"
+    # The same row with a dated reading of those words from its own page shows them.
+    meta["faculty_title_observation"] = {"profile": page, "source": page, "title": title, "name": "R. Vale",
+                                         "checked_on": "2026-11-26"}
+    assert _detail(record_id, "current").json()["historical_faculty_appointment"] == {"title": title, "source_url": page}
+
+
+def test_older_retirement_can_use_a_named_title_observation(monkeypatch):
+    url = "https://faculty.example.edu/a-sample"
+    source = "https://faculty.example.edu/directory"
+    title = "Senior Lecturer (retired)"
+    receipt = {"profile": url, "source": source, "title": title, "name": "A. Sample", "checked_on": "2026-11-26"}
+    meta = {"faculty_title": title, "is_active": False, "deactivation_reason": "listed_as_retired",
+            "faculty_title_observation": receipt}
+    row = {"id": "older-lecturer", "title": "A. Sample", "pi_name": "A. Sample", "source_type": "faculty_research",
+           "url": url, "source_url": url, "metadata": meta}
+    monkeypatch.setattr(opportunities_module, "load_opportunities_by_id", lambda: {row["id"]: row})
+    assert _detail(row["id"], "current").json()["historical_faculty_appointment"] == {"title": title, "source_url": source}
+    receipt["name"] = "Different person"
+    assert "historical_faculty_appointment" not in _detail(row["id"], "current").json()
 
 
 class TestHistoricalDetailCapabilityBridge:

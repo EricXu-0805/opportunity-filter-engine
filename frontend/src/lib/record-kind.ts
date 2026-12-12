@@ -46,8 +46,25 @@ export function opportunityRecordKind(
 }
 
 /** The source confirms a way to inquire. It says nothing about a vacancy. */
+export function hasFacultyInquiryContact(opp: { contact_email_status?: string }): boolean {
+  return opp.contact_email_status === 'sign_in_required' || opp.contact_email_status === 'revealed';
+}
+
+/**
+ * Owner's decision M04: for a professor with no confirmed way to inquire, the
+ * page to read leads and drafting an email follows. `pageUrl` is the person's
+ * own page or, failing that, the department directory they are listed on.
+ */
+export function facultyPageLeads(
+  opp: { contact_email_status?: string; faculty_page?: unknown }, pageUrl: string | undefined, actionable: boolean,
+): boolean {
+  // A link the server has not classified (an older API, a cached match page)
+  // can be a roster under the name "faculty page": it stays the secondary link.
+  return !!pageUrl && actionable && opp.faculty_page != null && !hasFacultyInquiryContact(opp);
+}
+
 export function facultyOutreachLabel(opp: { contact_email_status?: string }): string {
-  return opp.contact_email_status === 'sign_in_required' || opp.contact_email_status === 'revealed'
+  return hasFacultyInquiryContact(opp)
     ? 'card.facultyInquiryUnconfirmed'
     : 'card.facultyContactUnconfirmed';
 }
