@@ -9,9 +9,9 @@
     },
     "arizona": {
       "listing_count": 4,
-      "faculty_contact_count": 1464,
+      "faculty_contact_count": 1478,
       "unreviewed_count": 0,
-      "total_count": 1468
+      "total_count": 1482
     },
     "asu": {
       "listing_count": 6,
@@ -39,9 +39,9 @@
     },
     "boulder": {
       "listing_count": 9,
-      "faculty_contact_count": 1600,
+      "faculty_contact_count": 1601,
       "unreviewed_count": 0,
-      "total_count": 1609
+      "total_count": 1610
     },
     "bowdoin": {
       "listing_count": 7,
@@ -51,9 +51,9 @@
     },
     "brown": {
       "listing_count": 3,
-      "faculty_contact_count": 1189,
+      "faculty_contact_count": 1188,
       "unreviewed_count": 0,
-      "total_count": 1192
+      "total_count": 1191
     },
     "brynmawr": {
       "listing_count": 5,
@@ -93,15 +93,15 @@
     },
     "cincinnati": {
       "listing_count": 2,
-      "faculty_contact_count": 1050,
+      "faculty_contact_count": 1049,
       "unreviewed_count": 0,
-      "total_count": 1052
+      "total_count": 1051
     },
     "clemson": {
       "listing_count": 2,
-      "faculty_contact_count": 904,
+      "faculty_contact_count": 905,
       "unreviewed_count": 0,
-      "total_count": 906
+      "total_count": 907
     },
     "cmc": {
       "listing_count": 9,
@@ -111,9 +111,9 @@
     },
     "cmu": {
       "listing_count": 44,
-      "faculty_contact_count": 867,
+      "faculty_contact_count": 866,
       "unreviewed_count": 0,
-      "total_count": 911
+      "total_count": 910
     },
     "colby": {
       "listing_count": 4,
@@ -147,9 +147,9 @@
     },
     "cornell": {
       "listing_count": 4,
-      "faculty_contact_count": 1579,
+      "faculty_contact_count": 1581,
       "unreviewed_count": 0,
-      "total_count": 1583
+      "total_count": 1585
     },
     "dartmouth": {
       "listing_count": 7,
@@ -225,9 +225,9 @@
     },
     "houston": {
       "listing_count": 6,
-      "faculty_contact_count": 1080,
+      "faculty_contact_count": 1082,
       "unreviewed_count": 0,
-      "total_count": 1086
+      "total_count": 1088
     },
     "iastate": {
       "listing_count": 4,
@@ -273,9 +273,9 @@
     },
     "miami": {
       "listing_count": 2,
-      "faculty_contact_count": 478,
+      "faculty_contact_count": 476,
       "unreviewed_count": 0,
-      "total_count": 480
+      "total_count": 478
     },
     "middlebury": {
       "listing_count": 6,
@@ -302,10 +302,10 @@
       "total_count": 2182
     },
     "nd": {
-      "listing_count": 7,
+      "listing_count": 6,
       "faculty_contact_count": 1258,
       "unreviewed_count": 0,
-      "total_count": 1265
+      "total_count": 1264
     },
     "neu": {
       "listing_count": 7,
@@ -345,9 +345,9 @@
     },
     "pitt": {
       "listing_count": 3,
-      "faculty_contact_count": 1095,
+      "faculty_contact_count": 1096,
       "unreviewed_count": 0,
-      "total_count": 1098
+      "total_count": 1099
     },
     "pomona": {
       "listing_count": 6,
@@ -357,9 +357,9 @@
     },
     "princeton": {
       "listing_count": 14,
-      "faculty_contact_count": 610,
+      "faculty_contact_count": 608,
       "unreviewed_count": 0,
-      "total_count": 624
+      "total_count": 622
     },
     "psu": {
       "listing_count": 9,
@@ -429,9 +429,9 @@
     },
     "syracuse": {
       "listing_count": 4,
-      "faculty_contact_count": 817,
+      "faculty_contact_count": 821,
       "unreviewed_count": 0,
-      "total_count": 821
+      "total_count": 825
     },
     "tamu": {
       "listing_count": 7,
@@ -471,9 +471,9 @@
     },
     "ucla": {
       "listing_count": 18,
-      "faculty_contact_count": 2003,
+      "faculty_contact_count": 1991,
       "unreviewed_count": 0,
-      "total_count": 2021
+      "total_count": 2009
     },
     "uconn": {
       "listing_count": 5,
@@ -495,15 +495,15 @@
     },
     "ucsc": {
       "listing_count": 3,
-      "faculty_contact_count": 740,
+      "faculty_contact_count": 739,
       "unreviewed_count": 0,
-      "total_count": 743
+      "total_count": 742
     },
     "ucsd": {
       "listing_count": 30,
-      "faculty_contact_count": 1438,
+      "faculty_contact_count": 1439,
       "unreviewed_count": 0,
-      "total_count": 1468
+      "total_count": 1469
     },
     "udel": {
       "listing_count": 3,
@@ -519,9 +519,9 @@
     },
     "uga": {
       "listing_count": 5,
-      "faculty_contact_count": 2118,
+      "faculty_contact_count": 2119,
       "unreviewed_count": 0,
-      "total_count": 2123
+      "total_count": 2124
     },
     "uiowa": {
       "listing_count": 3,
@@ -609,9 +609,9 @@
     },
     "utexas": {
       "listing_count": 22,
-      "faculty_contact_count": 2213,
+      "faculty_contact_count": 2214,
       "unreviewed_count": 0,
-      "total_count": 2235
+      "total_count": 2236
     },
     "utk": {
       "listing_count": 4,
@@ -633,9 +633,9 @@
     },
     "vanderbilt": {
       "listing_count": 3,
-      "faculty_contact_count": 1152,
+      "faculty_contact_count": 1153,
       "unreviewed_count": 0,
-      "total_count": 1155
+      "total_count": 1156
     },
     "vassar": {
       "listing_count": 6,
@@ -645,15 +645,15 @@
     },
     "vt": {
       "listing_count": 7,
-      "faculty_contact_count": 1849,
+      "faculty_contact_count": 1857,
       "unreviewed_count": 0,
-      "total_count": 1856
+      "total_count": 1864
     },
     "washu": {
       "listing_count": 6,
-      "faculty_contact_count": 1091,
+      "faculty_contact_count": 1093,
       "unreviewed_count": 0,
-      "total_count": 1097
+      "total_count": 1099
     },
     "wellesley": {
       "listing_count": 6,
@@ -692,5 +692,5 @@
       "total_count": 1254
     }
   },
-  "national_count": 5573
+  "national_count": 5588
 }
