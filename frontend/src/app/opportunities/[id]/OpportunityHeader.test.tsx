@@ -207,6 +207,20 @@ describe('OpportunityHeader MVP release surface', () => {
   });
 
   it.each([
+    [undefined, true],
+    ['unavailable', true],
+    ['sign_in_required', false],
+    ['revealed', false],
+  ] as const)('emphasizes the individual faculty page when contact is unavailable (%s)', (status, primary) => {
+    const person = 'https://example.edu/profiles/example-professor';
+    renderHeader({ opp: facultyOpp({ url: person, contact_email_status: status }) });
+    const link = screen.getByRole('link', { name: 'detail.viewFacultyProfile' });
+    expect(link).toHaveAttribute('href', person);
+    expect(link.classList.contains('bg-indigo-600')).toBe(primary);
+    expect(screen.getByRole('button', { name: 'detail.draftEmail' })).toBeInTheDocument();
+  });
+
+  it.each([
     [undefined, 'https://chass.ncsu.edu/people/jrclayt2/'],
     ['https://chass.ncsu.edu/group/faculty/', undefined],
   ])('offers only the reviewed directory for an inactive contact whose profile belongs to someone else', (directory, oldUrl) => {
@@ -259,6 +273,19 @@ describe('OpportunityHeader MVP release surface', () => {
   });
 
   it.each([
+    [undefined, true], ['unavailable', true], ['sign_in_required', false], ['revealed', false],
+  ] as const)('emphasizes the department directory, under that name, only when contact is unavailable (%s)', (status, primary) => {
+    renderHeader({ opp: facultyOpp({
+      source_url: roster, url: roster, faculty_page: { kind: 'directory', url: roster }, contact_email_status: status,
+    }) });
+    const link = screen.getByRole('link', { name: 'detail.viewDepartmentDirectory' });
+    expect(link).toHaveAttribute('href', roster);
+    expect(link.classList.contains('bg-indigo-600')).toBe(primary);
+    expect(screen.getByRole('button', { name: 'detail.draftEmail' }).classList.contains('bg-indigo-600')).toBe(false);
+    expect(screen.queryByRole('link', { name: 'detail.viewFacultyProfile' })).toBeNull();
+  });
+
+  it.each([
     { kind: 'profile', url: 'javascript:alert(1)' }, { kind: 'lab', url: personal },
   ])('labels a link with an unreadable answer from the server as a source (%j)', (answer) => {
     renderHeader({ opp: facultyOpp({ source_url: roster, url: personal, faculty_page: answer }) });
@@ -272,6 +299,12 @@ describe('OpportunityHeader MVP release surface', () => {
     renderHeader({ opp: facultyOpp({ source_url: personal, url: personal, faculty_page: answer }) });
     expect(screen.getByRole('link', { name: 'detail.viewFacultyProfile' })).toHaveAttribute('href', personal);
     expect(screen.queryByRole('link', { name: 'detail.viewDepartmentDirectory' })).toBeNull();
+  });
+
+  it.each([undefined, null])('does not emphasize a link the server has not classified (%j)', (answer) => {
+    // An older API: the old guess can call a roster the faculty profile.
+    renderHeader({ opp: facultyOpp({ source_url: personal, url: personal, faculty_page: answer, contact_email_status: 'unavailable' }) });
+    expect(screen.getByRole('link', { name: 'detail.viewFacultyProfile' }).classList.contains('bg-indigo-600')).toBe(false);
   });
 
   it('labels a faculty directory record as a contact, not a confirmed opening', () => {

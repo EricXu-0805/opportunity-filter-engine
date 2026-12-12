@@ -23,11 +23,12 @@ render on any of them). Live-verified 2026-07-24.
   the engine's retired-title guard.
 
 * **Materials Science & Engineering — hand-built photo grid (own selector).**
-  ``/matsci/faculty`` is NOT the Views template: a flat ``<ul>`` of
-  ``li[style*="flex-basis"]`` photo tiles with the name in one of two shapes — an
-  ``.overlay`` caption anchor or a bare bold-styled anchor. The tile carries NO
-  rank and lists only core faculty (Staff/Emeritus on separate tabs), so no title
-  gate; the same engineering profile_enrich pass fills email from each profile.
+  ``/matsci/faculty`` is NOT the Views template: ``div.grid-template-columns``
+  photo tiles, a photo paragraph then the name as a bold anchor. The tile carries
+  NO rank (Staff/Emeritus on separate tabs), so no title gate; a
+  ``section_filter`` leaves out the tiles under the page's "Affiliated Faculty"
+  heading, whose home is another department; the same engineering profile_enrich
+  pass fills email from each profile.
 
 * **College of Arts & Sciences — "substratum/cas-profile" Drupal (15 depts).**
   Every departmental subdomain (``*.cas.lehigh.edu/faculty-staff`` plus Art,
@@ -48,7 +49,7 @@ render on any of them). Live-verified 2026-07-24.
 * **College of Business — Drupal directory view, server-side filtered (6 depts).**
   ``business.lehigh.edu/directory?type=1&category=<id>`` returns one department's
   FACULTY only (``type=1`` = faculty, ``category`` = the department taxonomy term).
-  Each person is a ``li.az-profile`` with the name in ``span.field--name-title``, a
+  Each person is a ``li.az-profile`` with the name in the info block's ``h3 a``, a
   ``.az-profile-image a`` profile link, a ``mailto`` email and a ``<p>`` of
   "Rank Department". A ``title_re`` lifts the clean rank from the card text; a
   ``ladder_filter`` drops any adjunct/visiting/emeritus. ~100% emailed.
@@ -126,14 +127,17 @@ def _eng(short: str, name: str, majors: list[str], url: str) -> dict:
 
 
 # ---- Materials Science & Engineering: hand-built photo grid -----------------
-# li photo tiles; name in an .overlay caption anchor or a bare bold anchor. No
-# rank on the tile and the page is core-faculty-only, so no title gate. Email
+# Photo tiles; the name is the bold anchor that holds text (an affiliated tile
+# also wraps its photo link in <b>). No rank on the tile, so no title gate. Email
 # comes from the same engineering profile_enrich pass.
 _MATSCI_SEL = {
-    "card": 'li[style*="flex-basis"]',
-    "name": '.overlay a, a[style*="font-weight: bold"]',
-    "link": '.overlay a, a[style*="font-weight: bold"]',
+    "card": "div.grid-template-columns",
+    "name": "p > b > a:not(:has(img))",
+    "link": "p > b > a:not(:has(img))",
 }
+# The core tiles follow the page's h1; the tiles after the "Affiliated Faculty"
+# h3 belong to other departments.
+_MATSCI_SECTION = {"heading": "h3", "exclude": r"affiliated"}
 
 
 # ---- College of Arts & Sciences: substratum/cas-profile Drupal --------------
@@ -182,12 +186,12 @@ def _cas(short: str, name: str, majors: list[str], url: str) -> dict:
 
 # ---- College of Business: Drupal directory view (server-side filtered) ------
 # ?type=1 (faculty) & category=<term> returns one department's faculty. Name in
-# span.field--name-title, profile link in .az-profile-image a, mailto email, and
+# the info block's h3 a, profile link in .az-profile-image a, mailto email, and
 # a <p> of "Rank Department". title_re lifts the clean rank; the ladder drops any
 # adjunct/visiting/emeritus.
 _BIZ_SEL = {
     "card": "li.az-profile",
-    "name": "span.field--name-title",
+    "name": "div.az-profile-info > h3 > a",
     "link": ".az-profile-image a",
     "email": "a[href^='mailto:']",
     # The name field appends alumni class-years / degrees to a few faculty
@@ -298,6 +302,7 @@ SCHOOL: dict = {
             "scrape": {
                 "url": "https://engineering.lehigh.edu/matsci/faculty",
                 "selectors": _MATSCI_SEL,
+                "section_filter": _MATSCI_SECTION,
                 "profile_enrich": _ENG_ENRICH,
             },
         },
@@ -351,8 +356,16 @@ SCHOOL: dict = {
         _biz("DATA", "Department of Decision and Technology Analytics",
              ["Business Analytics", "Business Information Systems",
               "Supply Chain Management"], "148"),
-        _biz("ECON", "Department of Economics", ["Economics"], "150"),
-        _biz("FIN", "Perella Department of Finance", ["Finance"], "152"),
+        # The directory respelled these two people and their profile links; the
+        # stored ids were minted from the earlier spelling.
+        _biz("ECON", "Department of Economics", ["Economics"], "150") | {
+            "profile_id_names": {"business.lehigh.edu/directory/felipe-araujo": (
+                "Felipe A. Araujo", "Felipe Augusto de Araujo")},
+        },
+        _biz("FIN", "Perella Department of Finance", ["Finance"], "152") | {
+            "profile_id_names": {"business.lehigh.edu/directory/s-mckay-price": (
+                "S. McKay Price", "McKay Price")},
+        },
         _biz("MGT", "Department of Management", ["Management"], "153"),
         _biz("MKT", "Department of Marketing", ["Marketing"], "154"),
         # ---- College of Health (person-grid) ------------------------------

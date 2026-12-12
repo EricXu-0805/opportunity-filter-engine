@@ -3439,6 +3439,8 @@ export const en = {
     },
     source: 'Source: {source}',
     lastVerified: 'Last verified: {date}',
+    historicalFacultyAppointment: 'Historical faculty appointment',
+    universitySource: 'University source',
     lastSeenListed: 'Last seen listed: {date}',
     loading: 'Loading opportunity...',
     unavailable: {
@@ -3538,6 +3540,7 @@ export const en = {
         department: 'Department',
         principal_investigator: 'Principal investigator',
         faculty_rank: 'Rank',
+        faculty_directory_section: 'Department directory section',
         lab_or_program: 'Lab or program',
         research_areas: 'Research areas',
         class_year: 'Class year',
@@ -8935,6 +8938,8 @@ export const zh = {
     },
     source: '来源：{source}',
     lastVerified: '上次校验：{date}',
+    historicalFacultyAppointment: '历史教师职务',
+    universitySource: '校方依据',
     lastSeenListed: '最后看到在列：{date}',
     loading: '正在加载机会…',
     unavailable: {
@@ -9027,6 +9032,7 @@ export const zh = {
         department: '院系',
         principal_investigator: '负责人',
         faculty_rank: '职称',
+        faculty_directory_section: '院系名录分组',
         lab_or_program: '实验室或项目',
         research_areas: '研究领域',
         class_year: '年级',

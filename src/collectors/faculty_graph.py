@@ -2209,6 +2209,8 @@ def _scrape_directory(dept: dict, walks: dict | None = None,
                                "(%s); the unit retires nobody this run",
                                dept.get("short"), ", ".join(cfg["id_namespaces"]))
         people = _apply_profile_enrich(people, cfg.get("profile_enrich"))
+        if observe_roster := cfg.get("observe_roster"):
+            observe_roster(soup)
     except Exception as e:  # noqa: BLE001
         logger.warning("faculty_graph: scrape parse failed for %s: %s", dept.get("short"), e)
         # Rows counted before the failure would read as a fully parsed roster.
@@ -2932,6 +2934,8 @@ def _enrich_profile(
             return result(("", "", [], None, False), reason=error.reason)
     if soup is None:
         return result(("", "", [], None, False))
+    if observe_profile := enrich.get("observe_profile"):
+        observe_profile(soup, url, expected_name)
     body = re.sub(r"\s+", " ", soup.get_text(" ", strip=True))
     pos = ""
     if enrich.get("title_selector"):

@@ -55,7 +55,7 @@ import {
   targetStatusReason,
   type TargetStatusReason,
 } from '@/lib/target-truth';
-import { facultyOutreachLabel } from '@/lib/record-kind';
+import { facultyOutreachLabel, facultyPageLeads } from '@/lib/record-kind';
 import { RELEASE_SCOPE } from '@/lib/release-scope';
 import { useResultModalHistory, type ModalCloseRequest } from '@/app/results/use-result-modal-history';
 import { cleanCompensation } from '@/app/opportunities/[id]/detail-utils';
@@ -289,7 +289,24 @@ export default function MatchCard({ detailHref, isViewed, onViewOpportunity, mat
   const facultyDirectory = isFaculty && !facultyPageUrl ? facultyDirectoryUrl(opp) : undefined;
   const sourcePageUrl = !isFaculty && !applyUrl ? opportunitySourceUrl(opp) : undefined;
   const showApplyNow = !!applyUrl;
-  const emailIsPrimary = isFaculty || !showApplyNow;
+  const facultyPageIsPrimary = facultyPageLeads(opp, facultyPageUrl || facultyDirectory, posture === 'actionable');
+  const emailIsPrimary = (isFaculty || !showApplyNow) && !facultyPageIsPrimary;
+  // The person's own page is the "Faculty page"; a roster they are listed on is
+  // named as the department directory. It leads the actions only when there is
+  // no confirmed contact to draft to; otherwise it is the secondary link.
+  const facultyLink = isFaculty && (facultyPageUrl || facultyDirectory) ? (
+    <a
+      href={facultyPageUrl || facultyDirectory}
+      target="_blank"
+      rel="noopener noreferrer"
+      className={facultyPageIsPrimary
+        ? 'inline-flex items-center gap-2 px-5 py-2.5 text-[13px] font-semibold text-white bg-indigo-600 rounded-xl hover:bg-indigo-700 shadow-sm hover:shadow transition-all duration-200'
+        : 'inline-flex items-center gap-2 px-4 py-2 text-[13px] font-medium text-gray-600 bg-black/[0.04] rounded-xl hover:bg-black/[0.08] transition-colors duration-200'}
+    >
+      <ExternalLink className="w-3.5 h-3.5" />
+      {t(facultyPageUrl ? 'card.viewFacultyPage' : 'card.viewDepartmentDirectory')}
+    </a>
+  ) : null;
   // The page's résumé editor (onOpenResume) opens on the same check as a
   // draft; the card's own fallback editor needs only the owner.
   const renovateReady = ownerReady && (!onOpenResume || draftEmailReady);
@@ -519,6 +536,7 @@ export default function MatchCard({ detailHref, isViewed, onViewOpportunity, mat
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {facultyPageIsPrimary && facultyLink}
           {showApplyNow ? (
             <a
               href={applyUrl}
@@ -576,20 +594,8 @@ export default function MatchCard({ detailHref, isViewed, onViewOpportunity, mat
               {t('card.renovateResume')}
             </button>
           )}
-          {/* Faculty: the person's own page is a secondary "Faculty page", not
-              the primary CTA; a roster they are listed on is named as the
-              department directory. Non-faculty with no apply portal: "Details". */}
-          {isFaculty && (facultyPageUrl || facultyDirectory) ? (
-            <a
-              href={facultyPageUrl || facultyDirectory}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-2 px-4 py-2 text-[13px] font-medium text-gray-600 bg-black/[0.04] rounded-xl hover:bg-black/[0.08] transition-colors duration-200"
-            >
-              <ExternalLink className="w-3.5 h-3.5" />
-              {t(facultyPageUrl ? 'card.viewFacultyPage' : 'card.viewDepartmentDirectory')}
-            </a>
-          ) : sourcePageUrl ? (
+          {/* Non-faculty with no apply portal: "Details". */}
+          {facultyLink ? !facultyPageIsPrimary && facultyLink : sourcePageUrl ? (
             <a
               href={sourcePageUrl}
               target="_blank"
