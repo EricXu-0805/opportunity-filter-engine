@@ -634,6 +634,72 @@ def test_stable_id_carry_moves_complete_bundle_without_refreshing_timestamp():
     assert incoming["metadata"]["incoming"] is True
 
 
+@pytest.mark.parametrize("reason", ["duplicate_of_live_record", "absent_from_directory_rescrape"])
+def test_a_row_archived_since_it_was_proven_keeps_its_proof_when_read_again(reason):
+    """Being archived is not a rejection. A row kept inactive as the duplicate
+    of a live one is read again whenever its department lists the person, and
+    ``verified_send_target`` refuses every deactivated row, so the stored claim
+    read as failed and the address came back beside a tombstone."""
+    existing = _bound_record()
+    existing["metadata"].update({"is_active": False, "deactivation_reason": reason})
+    incoming = {
+        "id": "faculty-ada",
+        "source": "ucb_test_faculty",
+        "organization": "University of California, Berkeley",
+        "pi_name": "Ada Lovelace",
+        "url": PROFILE_URL,
+        "department": "Test Department",
+        "keywords": [],
+        "metadata": {},
+    }
+    original_timestamp = existing["metadata"]["contact_verified_at"]
+    _carry_forward_enrichment(existing, incoming)
+    assert incoming["contact_email"] == "ada@berkeley.edu"
+    assert incoming["metadata"].get("identity_bound") is True
+    assert incoming["metadata"]["contact_verified_at"] == original_timestamp
+    assert verified_send_target(incoming) == "ada@berkeley.edu"
+    assert existing["metadata"]["is_active"] is False
+
+
+def test_an_archived_row_whose_proof_ran_out_is_judged_like_a_live_one():
+    """Only the liveness bar is set aside. An archived row's proof still has
+    to be complete and in date to be carried."""
+    existing = _bound_record(observed_at=NOW - timedelta(days=61))
+    existing["metadata"].update({"is_active": False, "deactivation_reason": "duplicate_of_live_record"})
+    incoming = {"id": "faculty-ada", "source": "ucb_test_faculty",
+                "organization": "University of California, Berkeley", "pi_name": "Ada Lovelace",
+                "url": PROFILE_URL, "department": "Test Department", "keywords": [], "metadata": {}}
+    _carry_forward_enrichment(existing, incoming)
+    assert _no_bound_evidence(incoming["metadata"])
+
+
+@pytest.mark.parametrize("reason", ["profile_identity_mismatch", "profile_page_gone", "listed_as_emeritus", None])
+def test_a_row_deactivated_by_a_finding_does_not_pass_its_proof_on(reason):
+    """A name that did not match, a profile taken down, a title: the row was
+    deactivated for what was found, and its proof is not carried as if live."""
+    existing = _bound_record()
+    existing["metadata"].update({"is_active": False, "deactivation_reason": reason})
+    incoming = {"id": "faculty-ada", "source": "ucb_test_faculty",
+                "organization": "University of California, Berkeley", "pi_name": "Ada Lovelace",
+                "url": PROFILE_URL, "department": "Test Department", "keywords": [], "metadata": {}}
+    _carry_forward_enrichment(existing, incoming)
+    assert _no_bound_evidence(incoming["metadata"])
+    assert verified_send_target(incoming) == ""
+
+
+def test_the_reason_a_roster_absence_writes_is_one_the_carry_treats_as_archived():
+    """The reason is spelled where the row is retired and again where the
+    carry reads it. Renamed in one place, the carry would fall back to judging
+    the row as a send target without a test saying so."""
+    from src.collectors import uiuc_faculty
+    from src.normalizers import deactivate_stale_faculty
+
+    row: dict = {}
+    deactivate_stale_faculty._retire(row, NOW.date())
+    assert row["metadata"]["deactivation_reason"] in uiuc_faculty._ARCHIVED_REASONS
+    assert deactivate_stale_faculty.DUPLICATE_REASON in uiuc_faculty._ARCHIVED_REASONS
+
+
 def test_new_same_email_observation_wins_over_older_carried_claim():
     existing = _bound_record(observed_at=NOW - timedelta(days=5))
     incoming = _bound_record(observed_at=NOW)
