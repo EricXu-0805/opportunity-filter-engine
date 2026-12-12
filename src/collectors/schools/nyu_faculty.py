@@ -54,9 +54,9 @@ Selector families
 
 * ``steinhardt`` — the NYU Steinhardt School of Culture, Education, and Human
   Development directory (steinhardt.nyu.edu, Drupal). One page renders all
-  ~320 faculty as ``div.teaser`` cards with the name
-  (``.teaser__title-link``), rank (``.teaser__subtitle``) and an inline
-  mailto (``a.teaser__link``). The department exposed-filter is client-side
+  ~320 faculty as ``div.person-card__inner`` cards with the name
+  (``a.person-card__link``), rank (``h3.person-card__job-title``) and an inline
+  mailto (``a.person-card__email-link``). The department exposed-filter is client-side
   only (no per-card department attribute, no server/AJAX filter), so
   Steinhardt lands as ONE school-level department entry; the rank gate keeps
   professor/lecturer/instructor/artist and drops emeriti.
@@ -213,13 +213,13 @@ _PHYS_SELECTORS = {
 _AS_ENRICH = {"email_selector": "a[href^='mailto:']", "throttle": 0.3}
 
 
-# ---- Steinhardt (steinhardt.nyu.edu Drupal teaser directory) ---------------
+# ---- Steinhardt (steinhardt.nyu.edu Drupal person-card directory) ----------
 _STEIN_SELECTORS = {
-    "card": "div.teaser:has(a.teaser__title-link)",
-    "name": "a.teaser__title-link",
-    "link": "a.teaser__title-link",
-    "title": ".teaser__subtitle",
-    "email": "a.teaser__link[href^='mailto:']",
+    "card": "div.person-card__inner",
+    "name": "h2.person-card__name > a.person-card__link",
+    "link": "h2.person-card__name > a.person-card__link",
+    "title": "h3.person-card__job-title",
+    "email": "a.person-card__email-link[href^='mailto:']",
 }
 
 
@@ -428,8 +428,8 @@ SCHOOL: dict = {
                     "Music", "Art and Art Professions", "Nutrition and Food Studies",
                     "Physical Therapy", "Occupational Therapy",
                     "Communicative Sciences and Disorders", "Applied Statistics"],
-         "directory_url": "https://steinhardt.nyu.edu/faculty",
-         "scrape": {"url": "https://steinhardt.nyu.edu/faculty",
+         "directory_url": "https://steinhardt.nyu.edu/about/faculty",
+         "scrape": {"url": "https://steinhardt.nyu.edu/about/faculty",
                     "selectors": _STEIN_SELECTORS,
                     "ladder_filter": _LADDER_ARTS}},
         # ---- Faculty of Arts and Science: legacy sciences -----------------
