@@ -13,15 +13,14 @@ All wired directories are server-rendered plain HTML (no WAF challenges at a
   "Last, First" (``name_flip``); a few rows append "IN MEMORIAM" to the name —
   ``field_filter`` drops those cards. Profiles carry a plain mailto and a
   semicolon-separated ``#faculty_research_interests`` list (enrich pass).
-* CMNS "team-block" theme (chem/cbmg/aosc): email is ON the listing. The bare
-  /people/faculty pages are empty JS views (chem's /views/ajax 403s), but
-  chem's per-letter pages /people/a..z are server-rendered and pre-filtered to
-  Faculty — chem is 26 one-letter departments; cbmg/aosc render server-side
-  when the people-type taxonomy rides the querystring.
-* "person-block" variant (astro/ento), same query-filtered rendering. Astro
-  profiles carry clean research-area tags + mailto (enrich).
-* Biology "post-block" cards, 12/page: no title and no email on the listing;
-  profile carries the mailto (enrich; profile research is prose — NOT used).
+* CMNS "team-block" theme (chem/cbmg/aosc/biology): email is ON the listing.
+  The bare /people/faculty pages are empty JS views (chem's /views/ajax 403s),
+  but chem's per-letter pages /people/a..z are server-rendered and pre-filtered
+  to Faculty — chem is 26 one-letter departments; cbmg/aosc/biology render
+  server-side when the people-type taxonomy rides the querystring.
+* Campus ``umd-element-person`` elements with the name as the profile link
+  (astro/ento), same query-filtered rendering. Astro profiles carry clean
+  research-area tags + mailto (enrich).
 * BSOS table rows (geog/psyc/gvpt/anth): "Last, First" name + rank text in one
   cell (``title_re`` extracts; a titleless staff row keeps the raw name cell
   and fails the require-gate), plain-text email in a sibling cell. Cell
@@ -30,9 +29,10 @@ All wired directories are server-rendered plain HTML (no WAF challenges at a
   a rank line and an optional mailto. Physics links to personal profiles in
   explicit appointment groups. Math labels individual links "Website".
   The older K2 layouts are also supported.
-* "profile-card" theme (merrill journalism / SPH): whole roster on one page,
-  faculty + staff + adjunct mixed — strict require-professor gate (staff carry
-  non-academic titles). Merrill's /directory meta-refreshes to
+* Campus ``umd-element-person`` elements with a "View Profile" action (merrill
+  journalism / SPH): faculty + staff + adjunct mixed — strict require-professor
+  gate (staff carry non-academic titles). Merrill's roster is one page, SPH's
+  is 9 a page behind ``?page=N``. Merrill's /directory meta-refreshes to
   /about/faculty-and-staff (requests doesn't follow meta refresh — scrape the
   target directly). Profile mailto verified (enrich, email-only: merrill's
   research list has no selectable markup, SPH's is unverified).
@@ -84,7 +84,7 @@ _TITLE_RE = (
     r"(?:\s+Emerit(?:us|a|i))?)\b"
 )
 
-# Rosters that mix every rank (CS, K2, profile-card, iSchool, BSOS, AGNR):
+# Rosters that mix every rank (CS, K2, merrill/SPH, iSchool, BSOS, AGNR):
 # keep ladder + teaching faculty, drop emeriti/adjunct/affiliate/visiting.
 _LADDER = {
     "require": r"\bprofessor\b|\blecturer\b",
@@ -176,13 +176,13 @@ def _chem_letter(letter: str) -> dict:
                  f"https://chem.umd.edu/people/{letter}")
 
 
-# ---- "person-block" variant (astro, ento) ----------------------------------
+# ---- campus person element, name as the profile link (astro, ento) ----------
 def _person_block(short: str, name: str, majors: list[str], url: str,
-                  title_selector: str, enrich: dict | None = None) -> dict:
+                  enrich: dict | None = None) -> dict:
     scrape: dict = {
         "url": url,
-        "selectors": {"card": "div.person-block-container", "name": "p.person-name a",
-                      "link": "p.person-name a", "title": title_selector},
+        "selectors": {"card": "umd-element-person", "name": "a[slot='name']",
+                      "link": "a[slot='name']", "title": "p[slot='job-title']"},
         "ladder_filter": _LADDER_LIGHT,
     }
     if enrich:
@@ -263,25 +263,27 @@ def _ischool(short: str, job_type: str) -> dict:
     }
 
 
-# ---- "profile-card" theme (merrill, sph) ------------------------------------
+# ---- campus person element with a "View Profile" action (merrill, sph) ------
 def _profile_card(short: str, name: str, majors: list[str], url: str,
-                  name_selector: str, email_drop: str) -> dict:
-    return {
-        "short": short, "name": name, "majors": majors, "directory_url": url,
-        "scrape": {
-            "url": url,
-            "selectors": {"card": "div.profile-card", "name": name_selector,
-                          "link": "a.card-cta", "title": "div.profile-card-title"},
-            # One page mixes Leadership/Faculty/Staff/Adjunct/Emeritus; staff
-            # carry non-academic titles, so the strict gate separates them.
-            "ladder_filter": _LADDER,
-            "profile_enrich": {
-                "email_selector": "a[href^='mailto:']",
-                "email_drop": email_drop,
-                "throttle": 0.2,
-            },
+                  email_drop: str, paginate: dict | None = None) -> dict:
+    scrape: dict = {
+        "url": url,
+        "selectors": {"card": "umd-element-person", "name": "p[slot='name']",
+                      "link": "p[slot='actions'] a", "title": "p[slot='job-title']"},
+        # One page mixes Leadership/Faculty/Staff/Adjunct/Emeritus; staff
+        # carry non-academic titles, so the strict gate separates them. A
+        # card that states no rank is not shown to be faculty.
+        "ladder_filter": {**_LADDER, "require_present": True},
+        "profile_enrich": {
+            "email_selector": "a[href^='mailto:']",
+            "email_drop": email_drop,
+            "throttle": 0.2,
         },
     }
+    if paginate:
+        scrape["paginate"] = paginate
+    return {"short": short, "name": name, "majors": majors, "directory_url": url,
+            "scrape": scrape}
 
 
 # ---- AGNR hand-maintained tables (ansc, psla, enst) -------------------------
@@ -390,34 +392,19 @@ SCHOOL: dict = {
         _team("AOSC", "Department of Atmospheric and Oceanic Science",
               ["Atmospheric and Oceanic Science"],
               "https://aosc.umd.edu/people?field_post_category_target_id=21"),
-        _person_block(
+        {**_person_block(
             "ASTR", "Department of Astronomy", ["Astronomy"],
             "https://www.astro.umd.edu/people/?field_astronomy_people_types_target_id=624",
-            "p.person-job",
             enrich={"email_selector": "a[href^='mailto:']",
                     "email_drop": r"^[^@]*$|webmaster",
                     "research_items_selector":
                         ".person-bio-description .field--name-name.field--type-string",
                     "throttle": 0.2}),
-        {
-            "short": "BIOL", "name": "Department of Biology",
-            "majors": ["Biological Sciences", "Biology"],
-            "directory_url": "https://biology.umd.edu/people/faculty",
-            "scrape": {
-                "url": "https://biology.umd.edu/people/faculty",
-                # No rank and no email on the listing (title defaults to
-                # "Professor" on a faculty-scoped roster); profile research is
-                # prose — email-only enrich.
-                "selectors": {"card": "div.post-block", "name": ".post-title a",
-                              "link": ".post-title a"},
-                "paginate": {"param": "page", "start": 1, "max": 5},
-                "profile_enrich": {
-                    "email_selector": "a[href^='mailto:']",
-                    "email_drop": r"^[^@]*$|biol-help|help@|webmaster",
-                    "throttle": 0.2,
-                },
-            },
-        },
+         # The page dropped the full stop after a stored person's initial.
+         "id_names": {"Douglas P Hamilton": "Douglas P. Hamilton"}},
+        # /people/faculty is no longer public; term 848 = Faculty on /people.
+        _team("BIOL", "Department of Biology", ["Biological Sciences", "Biology"],
+              "https://biology.umd.edu/people?field_bio_people_types_target_id=848"),
         # ---- A. James Clark School of Engineering --------------------------
         _clark("ECE", "Department of Electrical and Computer Engineering",
                ["Electrical Engineering", "Computer Engineering"], "ece"),
@@ -464,12 +451,17 @@ SCHOOL: dict = {
                       ["Journalism"],
                       # /directory meta-refreshes here; requests can't follow it.
                       "https://merrill.umd.edu/about/faculty-and-staff",
-                      "h2.card-title", r"^[^@]*$|journalism@|merrill@"),
-        _profile_card("SPH", "School of Public Health",
-                      ["Public Health Science", "Kinesiology", "Family Science",
-                       "Behavioral and Community Health"],
-                      "https://sph.umd.edu/people/faculty-staff",
-                      "h3.card-title", r"^[^@]*$|sph-|info@"),
+                      r"^[^@]*$|journalism@|merrill@"),
+        {**_profile_card("SPH", "School of Public Health",
+                         ["Public Health Science", "Kinesiology", "Family Science",
+                          "Behavioral and Community Health"],
+                         "https://sph.umd.edu/people/faculty-staff",
+                         r"^[^@]*$|sph-|info@",
+                         # 9 a page, 29 pages on 2026-11-27
+                         paginate={"param": "page", "start": 1, "max": 40}),
+         # The pager's order among people with one last name changes between
+         # requests, so a walk can show one of them twice and another on no page.
+         "roster_is_partial": True},
         # ---- College of Agriculture and Natural Resources --------------------
         _agnr("ANSC", "Department of Animal and Avian Sciences",
               ["Animal Sciences"], "https://ansc.umd.edu/people/faculty"),
@@ -489,11 +481,10 @@ SCHOOL: dict = {
         _agnr("ENST", "Department of Environmental Science and Technology",
               ["Environmental Science and Technology"],
               "https://enst.umd.edu/people/faculty"),
-        # ---- College of Agriculture and Natural Resources (person-block) ----
+        # ---- College of Agriculture and Natural Resources (person element) ---
         _person_block(
             "ENTM", "Department of Entomology", ["Biological Sciences", "Entomology"],
             "https://entomology.umd.edu/people?field_ent_people_types_target_id=335",
-            ".person-contact-container .field__item",
             enrich={"email_selector": "a[href^='mailto:']",
                     "email_drop": r"^[^@]*$|webmaster",
                     "throttle": 0.2}),
