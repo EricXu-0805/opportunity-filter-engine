@@ -1,5 +1,7 @@
 """Ohio State Social Work moved its faculty page to BUX cards; the roster must still be read."""
 
+import hashlib
+
 import pytest
 from bs4 import BeautifulSoup
 
@@ -86,11 +88,11 @@ def test_each_address_is_read_from_the_profile_and_a_joint_appointee_is_left_to_
         (f"faculty-osu-{faculty_graph._id_tail('CSW', 'Blake Example')}", "example.2@example.edu")]
 
 
-# The two Psychology professors the page lists, by the id each card would get: Psychology's page
-# for the person, spelled from the card's own surname. No link is read from the reviewed table.
+# The two Psychology professors the page lists, by the id each card would get: a digest of
+# Psychology's page for the person, so a reviewed link that changes fails here without being spelled.
 _PSYCHOLOGY_PAGES = {
-    "csw-2d3e6225": "https://psychology.osu.edu/people/{last}.5996",
-    "csw-8b721172": "https://psychology.osu.edu/people/{last}.10148",
+    "csw-2d3e6225": "fe80ffa3c2a1b49c",
+    "csw-8b721172": "e875182e58d97e81",
 }
 
 
@@ -104,6 +106,8 @@ def test_a_reviewed_joint_appointee_is_left_to_the_psychology_row_when_the_profi
     reviewed = csw["scrape"]["selectors"].get("reviewed_profile_links", {})
     names = {faculty_graph._id_tail("CSW", name): name for _card_link, name in reviewed}
     assert card_id in sorted(names)
+    home_page = next(link for (_card_link, name), link in reviewed.items() if name == names[card_id])
+    assert hashlib.sha256(home_page.encode()).hexdigest()[:16] == _PSYCHOLOGY_PAGES[card_id]
     first, last = names[card_id].split()
     avery = "https://csw.osu.edu/people/our-faculty/sample-avery-phd"
     pages = {_URL: ('<main><div class="wp-block-columns bux-grid">'
@@ -121,8 +125,7 @@ def test_a_reviewed_joint_appointee_is_left_to_the_psychology_row_when_the_profi
     monkeypatch.setattr(ucb_common, "fetch_soup", fetch)
     home = {"short": "PSYCH", "name": "Department of Example Studies", "majors": ["Example Studies"],
             "directory_url": "https://home.example.edu/people",
-            "faculty": [faculty_graph.faculty(names[card_id], title="Professor",
-                                              url=_PSYCHOLOGY_PAGES[card_id].format(last=last.lower()))]}
+            "faculty": [faculty_graph.faculty(names[card_id], title="Professor", url=home_page)]}
     stored = f"faculty-osu-{faculty_graph._id_tail('PSYCH', names[card_id])}"
     ledger = {}
     with faculty_graph.run_start_ids(frozenset({stored})):

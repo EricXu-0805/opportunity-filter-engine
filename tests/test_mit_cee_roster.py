@@ -1,5 +1,7 @@
 """MIT Civil and Environmental Engineering lists each person as a WordPress post block."""
 
+import hashlib
+
 import pytest
 from bs4 import BeautifulSoup
 
@@ -134,13 +136,13 @@ def test_cards_reviewed_as_another_departments_professors_are_left_to_those_rows
 
 
 # Four more of the people other departments hold, by the id each card would get: the department,
-# and its page for the person, spelled from the card's own first and last name. No link is read
-# from the reviewed table.
+# and a digest of its page for the person, so a reviewed link that changes fails here without
+# being spelled.
 _HELD_ELSEWHERE = {
-    "cee-5090b0e5": ("EAPS", "https://eaps.mit.edu/people/faculty/{first}-{last}/"),
-    "cee-64210735": ("NSE", "https://nse.mit.edu/people/{first}-{last}/"),
-    "cee-6d03eefd": ("IDSS", "https://idss.mit.edu/staff/{first}-{last}/"),
-    "cee-b117f621": ("CHEME", "https://cheme.mit.edu/profile/{first}-h-{last}/"),
+    "cee-5090b0e5": ("EAPS", "75ba910b5b5b7d3c"),
+    "cee-64210735": ("NSE", "5392c1e6c2e42081"),
+    "cee-6d03eefd": ("IDSS", "445cc2cbf81f3d90"),
+    "cee-b117f621": ("CHEME", "00271380d778b82a"),
 }
 
 
@@ -150,12 +152,14 @@ def test_a_reviewed_card_is_left_to_its_home_row_when_the_profile_cannot_be_fetc
     # time the profile could not be fetched.
     monkeypatch.setattr(faculty_graph, "_PROFILE_ENRICH", False)
     cee = next(d for d in SCHOOL["departments"] if d["short"] == "CEE")
-    names = {faculty_graph._id_tail("CEE", name): name
-             for _card_link, name in cee["scrape"]["selectors"]["reviewed_profile_links"]}
+    reviewed = cee["scrape"]["selectors"]["reviewed_profile_links"]
+    names = {faculty_graph._id_tail("CEE", name): name for _card_link, name in reviewed}
     assert card_id in sorted(names)
     name = names[card_id]
     words = name.lower().split()
-    short, home_page = _HELD_ELSEWHERE[card_id]
+    short, digest = _HELD_ELSEWHERE[card_id]
+    home_page = next(link for (_card_link, listed), link in reviewed.items() if listed == name)
+    assert hashlib.sha256(home_page.encode()).hexdigest()[:16] == digest
     avery = "https://cee.mit.edu/people_individual/avery-sample/"
     pages = {cee["directory_url"]: (
         '<main><ul class="wp-block-post-template">'
@@ -173,8 +177,7 @@ def test_a_reviewed_card_is_left_to_its_home_row_when_the_profile_cannot_be_fetc
     monkeypatch.setattr(ucb_common, "fetch_soup", fetch)
     home = {"short": short, "name": "Department of Example Studies", "majors": ["Example Studies"],
             "directory_url": "https://home.example.edu/people/",
-            "faculty": [faculty_graph.faculty(name, title="Professor",
-                                              url=home_page.format(first=words[0], last=words[-1]))]}
+            "faculty": [faculty_graph.faculty(name, title="Professor", url=home_page)]}
     # Each home department is read where the school's own order has it, before or after this one.
     order = [d["short"] for d in SCHOOL["departments"]]
     departments = [home, cee] if order.index(short) < order.index("CEE") else [cee, home]
