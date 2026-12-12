@@ -665,7 +665,7 @@ def test_an_archived_row_whose_proof_ran_out_is_judged_like_a_live_one():
     """Only the liveness bar is set aside. An archived row's proof still has
     to be complete and in date to be carried."""
     existing = _bound_record(observed_at=NOW - timedelta(days=61))
-    existing["metadata"]["is_active"] = False
+    existing["metadata"].update({"is_active": False, "deactivation_reason": "duplicate_of_live_record"})
     incoming = {"id": "faculty-ada", "source": "ucb_test_faculty",
                 "organization": "University of California, Berkeley", "pi_name": "Ada Lovelace",
                 "url": PROFILE_URL, "department": "Test Department", "keywords": [], "metadata": {}}
@@ -685,6 +685,19 @@ def test_a_row_deactivated_by_a_finding_does_not_pass_its_proof_on(reason):
     _carry_forward_enrichment(existing, incoming)
     assert _no_bound_evidence(incoming["metadata"])
     assert verified_send_target(incoming) == ""
+
+
+def test_the_reason_a_roster_absence_writes_is_one_the_carry_treats_as_archived():
+    """The reason is spelled where the row is retired and again where the
+    carry reads it. Renamed in one place, the carry would fall back to judging
+    the row as a send target without a test saying so."""
+    from src.collectors import uiuc_faculty
+    from src.normalizers import deactivate_stale_faculty
+
+    row: dict = {}
+    deactivate_stale_faculty._retire(row, NOW.date())
+    assert row["metadata"]["deactivation_reason"] in uiuc_faculty._ARCHIVED_REASONS
+    assert deactivate_stale_faculty.DUPLICATE_REASON in uiuc_faculty._ARCHIVED_REASONS
 
 
 def test_new_same_email_observation_wins_over_older_carried_claim():
