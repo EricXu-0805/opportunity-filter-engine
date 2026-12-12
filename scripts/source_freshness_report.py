@@ -232,7 +232,7 @@ def _print_unread_units(unread: dict) -> None:
     for group in unread["by_reason"].values():
         worst = group["worst"]
         days = "-" if worst["days"] is None else worst["days"]
-        print(f"    {source_health.unread_unit_reason({**worst, 'detail': None}):26} "
+        print(f"    {source_health.unread_unit_reason({**worst, 'detail': None}):34} "
               f"{group['unit_count']:4} units {group['row_count']:6} rows  "
               f"worst: {worst['school']}/{worst['unit']} rows={worst['active_rows']:5} days={days:>4}")
     files = unread["not_rereadable"]

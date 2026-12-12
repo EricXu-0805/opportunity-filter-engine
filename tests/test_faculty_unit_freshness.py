@@ -139,7 +139,7 @@ def test_a_unit_is_listed_after_two_runs_that_read_nobody_and_dropped_when_read_
     _run(health, week[4], read, _rows("math", 30, week[4]) + _rows("chem", 12, week[4]))
     assert _listed(health, week[4]) == {}
     assert health["sources"][SOURCE]["faculty_unit_reads"] == {
-        "active_rows": 42, "counted_at": week[4].isoformat(), "unread": {}}
+        "active_rows": 42, "counted_at": week[4].isoformat(), "runs": 5, "unread": {}}
 
 
 def test_a_run_that_did_not_happen_advances_no_counter(monkeypatch):
@@ -168,6 +168,7 @@ def test_two_runs_of_a_school_on_one_day_count_once(monkeypatch):
     # Run again by hand three hours later.
     _run(health, MONDAY + timedelta(hours=3), empty, rows)
     assert health["sources"][SOURCE]["faculty_unit_reads"]["unread"]["chem"]["runs"] == 1
+    assert health["sources"][SOURCE]["faculty_unit_reads"]["runs"] == 1
     assert _listed(health, MONDAY) == {}
     _run(health, MONDAY + timedelta(days=7), empty, rows)
     refused = {"chem": _entry(fetch="failed", reason="http_403")}
@@ -188,7 +189,11 @@ def test_a_unit_with_no_active_rows_is_not_listed(monkeypatch):
         _run(health, MONDAY + timedelta(days=7 * n), empty, retired)
     assert _listed(health, MONDAY + timedelta(days=14)) == {}
     assert health["sources"][SOURCE]["faculty_unit_reads"] == {
-        "active_rows": 0, "counted_at": (MONDAY + timedelta(days=14)).isoformat(), "unread": {}}
+        "active_rows": 0, "counted_at": (MONDAY + timedelta(days=14)).isoformat(), "runs": 3,
+        "unread": {}}
+    # Counted, and holding nobody: none of nothing is unread, which is not "not counted".
+    summary = sh.unread_faculty_units(health, MONDAY + timedelta(days=14))
+    assert (summary["active_row_count"], summary["share"]) == (0, 0.0)
 
 
 def test_a_sighting_since_the_streak_began_starts_the_count_again(monkeypatch):
@@ -317,38 +322,96 @@ def test_file_rosters_are_reported_as_not_rereadable_and_never_as_unread(monkeyp
         "total: 1 units, 10 rows, 20.0% of 50 active faculty rows (40 of the 50 not re-readable)")
 
 
-def test_counts_on_some_faculty_sources_only_are_said_to_cover_those(monkeypatch):
-    """Nothing can be listed for a source without counts, and its rows are
-    in no share: a seed a refresh overwrote, or one that was never run."""
-    health = _health(monkeypatch, SOURCE, "sample_faculty", "new_faculty")
+def test_a_source_is_counted_once_two_of_its_runs_were(monkeypatch):
+    """One run can list nobody, so a source with one is not yet among the
+    counted: its rows are in no share, and "0 units" of it is no all clear."""
+    health = _health(monkeypatch)
+    rows = _rows("chem", 10, MONDAY - timedelta(days=30))
+    _run(health, MONDAY, {"chem": _entry()}, rows)
+    # Run again by hand the same day: still one run.
+    _run(health, MONDAY + timedelta(hours=3), {"chem": _entry()}, rows)
+    summary = sh.unread_faculty_units(health, MONDAY)
+    assert health["sources"][SOURCE]["faculty_unit_reads"]["runs"] == 1
+    assert (summary["counted_source_count"], summary["faculty_source_count"]) == (0, 1)
+    assert summary["uncounted_sources"] == [SOURCE]
+    assert (summary["active_row_count"], summary["share"], summary["by_school"]) == (None, None, {})
+    assert sh.unread_total_line(summary) == "total: 0 units, 0 rows, counted 0 of 1 faculty sources"
+
+    _run(health, MONDAY + timedelta(days=7), {"chem": _entry()}, rows)
+    summary = sh.unread_faculty_units(health, MONDAY + timedelta(days=7))
+    assert health["sources"][SOURCE]["faculty_unit_reads"]["runs"] == 2
+    assert (summary["counted_source_count"], summary["uncounted_sources"]) == (1, [])
+    assert (summary["active_row_count"], summary["share"]) == (10, 1.0)
+
+
+def test_counts_that_begin_again_everywhere_say_nothing_until_the_second_run(monkeypatch):
+    """A ledger written over by a refresh that began before the counts did
+    loses every block. The run after it leaves each source one run and every
+    unit at one: no list, and no share of zero either."""
+    health = _health(monkeypatch, SOURCE, "sample_faculty")
     week = [MONDAY + timedelta(days=7 * n) for n in range(4)]
+    chem, bio = _rows("chem", 10, MONDAY - timedelta(days=30)), _rows("bio", 7, MONDAY - timedelta(days=30),
+                                                                      "sample_faculty")
+
+    def run(when):
+        _run(health, when, {"chem": _entry()}, chem)
+        _run(health, when, {"bio": _entry()}, bio, source="sample_faculty")
+
+    run(week[0])
+    run(week[1])
+    assert sh.unread_faculty_units(health, week[1])["share"] == 1.0
+    for row in health["sources"].values():
+        del row["faculty_unit_reads"]
+    run(week[2])
+    summary = sh.unread_faculty_units(health, week[2])
+    assert (summary["counted_source_count"], summary["faculty_source_count"]) == (0, 2)
+    assert (summary["unit_count"], summary["active_row_count"], summary["share"]) == (0, None, None)
+    run(week[3])
+    summary = sh.unread_faculty_units(health, week[3])
+    assert (summary["counted_source_count"], summary["unit_count"], summary["share"]) == (2, 2, 1.0)
+
+
+def test_counts_on_some_faculty_sources_only_are_said_to_cover_those(monkeypatch):
+    """Nothing can be listed for a source without two counted runs, and its
+    rows are in no share: a seed a refresh overwrote, or one that was never run."""
+    health = _health(monkeypatch, SOURCE, "sample_faculty", "new_faculty")
+    week = [MONDAY + timedelta(days=7 * n) for n in range(5)]
     rows = _rows("chem", 10, MONDAY - timedelta(days=30))
     for when in week[:2]:
         _run(health, when, {"chem": _entry()}, rows)
     summary = sh.unread_faculty_units(health, week[1])
     assert (summary["counted_source_count"], summary["faculty_source_count"]) == (1, 3)
+    assert summary["uncounted_sources"] == ["new_faculty", "sample_faculty"]
     assert sh.unread_total_line(summary) == (
         "total: 1 units, 10 rows, 100.0% of 10 active faculty rows, counted 1 of 3 faculty sources")
 
-    # A school added since, whose first run fails entirely, is in the ledger without counts.
-    _run(health, week[2], {"bio": _entry(live=5, raw=5)}, _rows("bio", 5, week[2], "sample_faculty"),
-         source="sample_faculty")
+    # A school added since, whose first run fails entirely, is in the ledger without counts,
+    # and one run of another counts its rows into nothing yet.
+    bio = _rows("bio", 5, week[2], "sample_faculty")
+    _run(health, week[2], {"bio": _entry(live=5, raw=5)}, bio, source="sample_faculty")
     _run(health, week[2], {}, [], source="new_faculty", status="error")
     summary = sh.unread_faculty_units(health, week[2])
-    assert (summary["counted_source_count"], summary["faculty_source_count"]) == (2, 3)
+    assert (summary["counted_source_count"], summary["faculty_source_count"]) == (1, 3)
+    assert sh.unread_total_line(summary) == (
+        "total: 1 units, 10 rows, 100.0% of 10 active faculty rows, counted 1 of 3 faculty sources")
+    _run(health, week[3], {"bio": _entry(live=5, raw=5)}, bio, source="sample_faculty")
+    art = _rows("art", 4, week[3], "new_faculty")
+    _run(health, week[3], {"art": _entry(live=4, raw=4)}, art, source="new_faculty")
+    summary = sh.unread_faculty_units(health, week[3])
+    assert (summary["counted_source_count"], summary["uncounted_sources"]) == (2, ["new_faculty"])
     assert sh.unread_total_line(summary) == (
         "total: 1 units, 10 rows, 66.7% of 15 active faculty rows, counted 2 of 3 faculty sources")
-    _run(health, week[3], {"art": _entry(live=4, raw=4)}, _rows("art", 4, week[3], "new_faculty"),
-         source="new_faculty")
-    summary = sh.unread_faculty_units(health, week[3])
+    _run(health, week[4], {"art": _entry(live=4, raw=4)}, art, source="new_faculty")
+    summary = sh.unread_faculty_units(health, week[4])
     assert (summary["counted_source_count"], summary["faculty_source_count"]) == (3, 3)
     assert sh.unread_total_line(summary) == "total: 1 units, 10 rows, 52.6% of 19 active faculty rows"
 
     # A source since taken off the list keeps its counts, and stands in for no faculty source.
     health["sources"]["later_faculty"] = {"school": "later"}
     monkeypatch.setattr(sh, "faculty_source_names", lambda: frozenset({SOURCE, "sample_faculty", "later_faculty"}))
-    summary = sh.unread_faculty_units(health, week[3])
+    summary = sh.unread_faculty_units(health, week[4])
     assert (summary["counted_source_count"], summary["faculty_source_count"]) == (2, 3)
+    assert summary["uncounted_sources"] == ["later_faculty"]
 
 
 def test_the_report_lists_unread_units_worst_first_with_totals_and_reasons(monkeypatch, tmp_path, capsys):
@@ -415,7 +478,7 @@ def test_seeding_replays_saved_reports_oldest_first_over_the_rows_held_today(mon
     health = _health(monkeypatch)
     week = [MONDAY + timedelta(days=7 * n) for n in range(5)]
     # Counts already in the ledger are not counted on from.
-    health["sources"][SOURCE]["faculty_unit_reads"] = {"active_rows": 1, "unread": {
+    health["sources"][SOURCE]["faculty_unit_reads"] = {"active_rows": 1, "runs": 9, "unread": {
         "gone": {"runs": 9}, "phys": {"runs": 9, "since": (week[0] - timedelta(days=21)).isoformat()}}}
 
     def report(when, units, status="ok"):
@@ -441,7 +504,7 @@ def test_seeding_replays_saved_reports_oldest_first_over_the_rows_held_today(mon
               "national": [{"id": "listing-1", "source": "example_listings", "metadata": {}}]}
     assert cli.seed_unit_reads(health, reports, shards) == 3
     assert health["sources"][SOURCE]["faculty_unit_reads"] == {
-        "active_rows": 19, "counted_at": "2026-11-23T06:00:00+00:00", "unread": {
+        "active_rows": 19, "counted_at": "2026-11-23T06:00:00+00:00", "runs": 3, "unread": {
         "chem": {"active_rows": 8, "last_seen_at": week[0].isoformat(), "reason": "no_cards", "detail": None,
                  "runs": 2, "since": week[1].isoformat()},
         "phys": {"active_rows": 6, "last_seen_at": (week[0] - timedelta(days=50)).isoformat(),
@@ -524,7 +587,7 @@ def test_seeding_refuses_a_shallow_clone_and_a_replay_that_counts_fewer_sources(
 
     # The whole history counts one source where the ledger has counts for two.
     for source in (SOURCE, "sample_faculty"):
-        health["sources"][source]["faculty_unit_reads"] = {"active_rows": 1, "unread": {}}
+        health["sources"][source]["faculty_unit_reads"] = {"active_rows": 1, "runs": 2, "unread": {}}
     sh.save_ledger(health, path)
     refused(repo, "the replay counts 1 faculty sources and the ledger it would replace has "
                   "counts for 2")

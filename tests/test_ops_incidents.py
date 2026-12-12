@@ -1650,10 +1650,11 @@ class TestOpsScanSourceHealth:
 ROSTERS_KEY = "collector_failure:unread_rosters"
 
 
-def _roster_ledger(schools, *, stale=()):
-    """schools: {school: (active rows, {unit: rows})}, each unit unread for
-    three runs and last sighted 30 days ago. ``stale`` sources last succeeded
-    60 days ago; every other source succeeded an hour ago."""
+def _roster_ledger(schools, *, stale=(), runs=3):
+    """schools: {school: (active rows, {unit: rows})}, each source counted in
+    ``runs`` runs, each unit unread in all of them and last sighted 30 days
+    ago. ``stale`` sources last succeeded 60 days ago; every other source
+    succeeded an hour ago."""
     now = datetime.now(UTC)
 
     def source(school, success):
@@ -1665,9 +1666,9 @@ def _roster_ledger(schools, *, stale=()):
     sources = {name: source(name.removesuffix("_faculty"), now - timedelta(days=60)) for name in stale}
     for school, (active, units) in schools.items():
         sources[f"{school}_faculty"] = {**source(school, now - timedelta(hours=1)), "faculty_unit_reads": {
-            "active_rows": active,
+            "active_rows": active, "runs": runs,
             "unread": {unit: {"active_rows": rows, "last_seen_at": (now - timedelta(days=30)).isoformat(),
-                              "reason": "fetch_failed", "detail": "http_403", "runs": 3,
+                              "reason": "fetch_failed", "detail": "http_403", "runs": runs,
                               "since": (now - timedelta(days=21)).isoformat()}
                        for unit, rows in units.items()},
         }}
@@ -1745,7 +1746,7 @@ class TestOpsScanUnreadRosters:
         assert detail["by_reason"] == {"fetch failed": "27 units, 940 rows"}
         assert body["detectors"]["unread_rosters"] == {
             "units": 27, "rows": 940, "active_rows": 11000, "counted_sources": 2, "faculty_sources": 2,
-            "share": 0.0855, "opens_at": 0.02, "resolves_under": 0.015,
+            "uncounted_sources": [], "share": 0.0855, "opens_at": 0.02, "resolves_under": 0.015,
             "schools_over_quarter": ["beta"], "incident": "opened"}
 
         monkeypatch.setattr(source_health, "LEDGER_FILE", tmp_path / "source_health.json")
@@ -1962,13 +1963,31 @@ class TestOpsScanUnreadRosters:
         # Under 1.5% the episode is over. 031's recovery passes over a suppressed
         # row, so the scan files it, which reopens it, and then recovers it.
         action, written, recoveries = scan(50)
-        assert (action, written, incidents[0]["status"]) == ("recovered", 1, "resolved")
+        assert (action, written, incidents[0]["status"]) == ("recovered", 2, "resolved")
         assert recoveries == [{"p_dedup_key": ROSTERS_KEY, "p_auto_resolve": True, "p_note": (
             "1 units holding 50 active rows read nobody in 2 or more consecutive runs: 0.50% of "
             "10000 active faculty rows, under the 1.5% it resolves at")}]
         assert scan(50) == ("none", 0, [])
         # What fails next opens an incident the operator sees.
         assert scan(900) == ("opened", 2, []) and incidents[0]["status"] == "open"
+
+    def test_a_suppression_reopened_to_end_says_todays_figures_if_the_recovery_is_rejected(
+            self, monkeypatch, tmp_path):
+        """031 reopens a suppressed row with the sentence it had. Filed once
+        and then not recovered, the open row would say 10.5% beside a list of 0.5%."""
+        incidents: list = []
+        scan = self._days(monkeypatch, tmp_path, incidents)
+        scan(1050)
+        incidents[0]["status"] = "suppressed"
+
+        async def rejected(self, *args, **kwargs):
+            return False
+
+        monkeypatch.setattr(ops_mod._Recorder, "recover", rejected)
+        action, written, _ = scan(50)
+        assert (action, written, incidents[0]["status"]) == ("recovery_failed", 2, "open")
+        assert incidents[0]["summary"].startswith("1 units holding 50 active rows read nobody")
+        assert incidents[0]["detail"]["share"] == 0.005
 
     def test_a_suppression_is_measured_from_what_the_operator_saw(self, monkeypatch, tmp_path):
         """Opened at 6.0%, the share creeps to 6.9% without a scan calling
@@ -1992,9 +2011,11 @@ class TestOpsScanUnreadRosters:
         monkeypatch.setattr(source_health, "faculty_source_names",
                             lambda: frozenset({"alpha_faculty", "beta_faculty"}))
 
-        def scan(chem, incidents, *, beta_counted=False):
+        def scan(chem, incidents, *, beta_counted=False, beta_runs=None):
             ledger = _roster_ledger({"alpha": (10000, {"chem": chem} if chem else {}), "beta": (1000, {})})
-            if not beta_counted:
+            if beta_runs:
+                ledger["sources"]["beta_faculty"]["faculty_unit_reads"]["runs"] = beta_runs
+            elif not beta_counted:
                 del ledger["sources"]["beta_faculty"]["faculty_unit_reads"]
             body, mine, recoveries, _ = self._scan(monkeypatch, tmp_path, ledger, incidents)
             return mine, recoveries, body["detectors"]["unread_rosters"]
@@ -2005,16 +2026,28 @@ class TestOpsScanUnreadRosters:
         scan = self._partly_counted(monkeypatch, tmp_path)
         incidents: list = []
         scan(600, incidents)
-        # Under the line nothing was counted for beta: no recovery, and the incident stays as it is.
+        # Under the line nothing was counted for beta: no recovery. The incident is sighted all
+        # the same, or it would leave the page with the sentence of the day it opened.
         for _day in range(2):
             mine, recoveries, found = scan(0, incidents)
-            assert (mine, recoveries, incidents[0]["status"]) == ([], [], "open")
+            assert (len(mine), recoveries, incidents[0]["status"]) == (1, [], "open")
+            assert incidents[0]["summary"] == (
+                "0 units holding 0 active rows read nobody in 2 or more consecutive runs: 0.0% of "
+                "10000 active faculty rows, counted 1 of 2 faculty sources (opens at 2.0%, resolves "
+                "under 1.5% once all 2 are counted).")
+            # What the last change said is kept: the scan that ends the hold measures from it.
+            assert incidents[0]["detail"]["last_change"] == {"share": 0.06, "schools_over_quarter": []}
             assert (found["counted_sources"], found["faculty_sources"], found["incident"]) == (1, 2, "held")
-        # Nor is a suppression ended on such a count.
+            assert found["uncounted_sources"] == ["beta_faculty"]
+        # Nor is a suppression ended on such a count, or written to.
         incidents[0]["status"] = "suppressed"
         mine, recoveries, found = scan(0, incidents)
         assert (mine, recoveries, incidents[0]["status"], found["incident"]) == ([], [], "suppressed", "held")
         incidents[0]["status"] = "open"
+        # One run of beta lists nobody whatever it read: still not counted.
+        mine, recoveries, found = scan(0, incidents, beta_runs=1)
+        assert (len(mine), recoveries, incidents[0]["status"]) == (1, [], "open")
+        assert (found["counted_sources"], found["faculty_sources"], found["incident"]) == (1, 2, "held")
         # Counted everywhere, the same list is a recovery.
         mine, recoveries, found = scan(0, incidents, beta_counted=True)
         assert (mine, incidents[0]["status"]) == ([], "resolved")
@@ -2026,6 +2059,51 @@ class TestOpsScanUnreadRosters:
         mine, recoveries, found = scan(0, [])
         assert (mine, recoveries, found["incident"]) == ([], [], "held")
 
+    def test_counts_that_began_again_everywhere_hold_the_incident_open(self, monkeypatch, tmp_path):
+        """A refresh in flight when the counts were written saves its own
+        ledger over them. A week later every source has one run again and
+        every unit one: nothing is listed, which is no recovery."""
+        from src.collectors import source_health
+
+        monkeypatch.setattr(source_health, "faculty_source_names",
+                            lambda: frozenset({"alpha_faculty", "beta_faculty"}))
+        schools = {"alpha": (10000, {"chem": 600}), "beta": (1000, {})}
+        incidents: list = []
+        self._scan(monkeypatch, tmp_path, _roster_ledger(schools), incidents)
+        opened = incidents[0]["detail"]["last_change"]
+        again = _roster_ledger(schools, runs=1)
+        for _day in range(2):
+            body, mine, recoveries, _ = self._scan(monkeypatch, tmp_path, again, incidents)
+            found = body["detectors"]["unread_rosters"]
+            assert (len(mine), recoveries, incidents[0]["status"]) == (1, [], "open")
+            assert (found["share"], found["counted_sources"], found["faculty_sources"],
+                    found["incident"]) == (None, 0, 2, "held")
+            assert found["uncounted_sources"] == ["alpha_faculty", "beta_faculty"]
+            assert incidents[0]["summary"] == (
+                "No faculty source has 2 counted runs yet, counted 0 of 2 faculty sources "
+                "(opens at 2.0%, resolves under 1.5% once all 2 are counted).")
+            assert incidents[0]["detail"]["last_change"] == opened
+        # The same ledger with nothing live to keep on the page is a reported skip,
+        skip = {"detector": "unread_rosters", "reason": "no faculty source has 2 counted runs yet"}
+        body, mine, recoveries, _ = self._scan(monkeypatch, tmp_path, again, [])
+        assert (mine, recoveries) == ([], []) and skip in body["skipped"]
+        assert "unread_rosters" not in body["detectors"]
+        # The second run everywhere lists chemistry again: the incident it was, unchanged.
+        twice = _roster_ledger(schools, runs=2)
+        body, mine, recoveries, _ = self._scan(monkeypatch, tmp_path, twice, incidents)
+        assert (len(mine), recoveries, body["detectors"]["unread_rosters"]["incident"]) == (1, [], "unchanged")
+        assert "5.5% of 11000 active faculty rows (opens at 2.0%, resolves under 1.5%)." in incidents[0]["summary"]
+
+        # Suppressed while it said that nothing was counted, it is not written to;
+        self._scan(monkeypatch, tmp_path, again, incidents)
+        incidents[0]["status"] = "suppressed"
+        body, mine, recoveries, _ = self._scan(monkeypatch, tmp_path, again, incidents)
+        assert (mine, recoveries, incidents[0]["status"]) == ([], [], "suppressed") and skip in body["skipped"]
+        # and the first share over the line is more than the operator suppressed.
+        body, mine, recoveries, _ = self._scan(monkeypatch, tmp_path, twice, incidents)
+        assert (len(mine), recoveries, body["detectors"]["unread_rosters"]["incident"]) == (2, [], "updated")
+        assert incidents[0]["status"] == "open" and incidents[0]["summary"].startswith("1 units holding 600 ")
+
     def test_counts_on_some_sources_only_still_open_and_update_and_say_how_far(self, monkeypatch, tmp_path):
         """The share is of what was counted, which is true as far as it goes."""
         scan = self._partly_counted(monkeypatch, tmp_path)
@@ -2034,7 +2112,7 @@ class TestOpsScanUnreadRosters:
         assert payload["p_summary"] == (
             "1 units holding 600 active rows read nobody in 2 or more consecutive runs: 6.0% of "
             "10000 active faculty rows, counted 1 of 2 faculty sources (opens at 2.0%, resolves "
-            "under 1.5%).")
+            "under 1.5% once all 2 are counted).")
         assert payload["p_detail"]["total"] == (
             "total: 1 units, 600 rows, 6.0% of 10000 active faculty rows, counted 1 of 2 faculty sources")
         assert (found["counted_sources"], found["faculty_sources"], found["incident"]) == (1, 2, "opened")
@@ -2133,7 +2211,8 @@ class TestOpsScanUnreadRosters:
         _write_artifacts(monkeypatch, tmp_path, source_health=_health_ledger({
             "ucb_eecs_faculty": ("ucb", datetime.now(UTC).isoformat(), "success_nonzero", 145)}))
         body = _run_scan().json()
-        assert {"detector": "unread_rosters", "reason": "no faculty unit reads recorded yet"} in body["skipped"]
+        assert {"detector": "unread_rosters",
+                "reason": "no faculty source has 2 counted runs yet"} in body["skipped"]
         assert _rpcs(calls, "record_ops_incident") == []
 
     def test_the_standing_incident_is_counted_in_the_queue_and_does_not_block_a_release(self, monkeypatch):
