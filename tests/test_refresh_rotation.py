@@ -613,18 +613,15 @@ class TestDueWeekday:
             reads[now.isoweekday()] = now.replace(hour=9)
             assert rotation.due_weekday(now, reads) == 2, day
 
-    @pytest.mark.parametrize("missed", ["one weekday", "more"])
     @pytest.mark.parametrize("waiting, days", [
         ((1, 2), ("2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05")),
         ((1, 2, 3), ("2026-12-03", "2026-12-04", "2026-12-05")),
     ])
-    def test_groups_that_wait_alike_take_the_spare_runs_by_turns_one_day_each(self, waiting, days, missed):
+    def test_groups_that_missed_one_weekday_take_the_spare_runs_by_turns_one_day_each(self, waiting, days):
         """None of them is read in these days, as when each fails at every
         try: with n waiting, any n days in a row give each of them one."""
         monday = _at("2026-11-30T00:00:00")
-        behind = timedelta(days=7) if missed == "one weekday" else timedelta(days=40)
-        stale = {day: monday + timedelta(days=day - 1) - behind - timedelta(hours=day) * (missed == "more")
-                 for day in waiting}
+        stale = {day: monday + timedelta(days=day - 1) - timedelta(days=7) for day in waiting}
         picks = []
         for day in days:
             now = _at(f"{day}T18:27:00")
@@ -634,6 +631,22 @@ class TestDueWeekday:
             assert rotation.due_weekday(now.replace(hour=23), reads) == picks[-1]
         for first in range(len(days) - len(waiting) + 1):
             assert sorted(picks[first:first + len(waiting)]) == sorted(waiting), picks
+
+    def test_a_group_that_missed_more_has_its_weekday_and_the_spare_runs_of_one_day_a_week(self):
+        """Monday's and Tuesday's groups have failed since October and every
+        other group is read each morning. Each of the two has its own weekday
+        and the spare runs of the third day after it, and they never share a
+        day. At every spare run a failing group was read seven times a week."""
+        picks = {}
+        for offset in range(9):
+            now = _at("2026-12-02T18:27:00") + timedelta(days=offset)
+            reads = {**dict.fromkeys(range(1, 8), now.replace(hour=9)),
+                     1: _at("2026-10-05T16:00:00"), 2: _at("2026-10-06T16:15:00")}
+            picks[f"{now:%a %d}"] = rotation.due_weekday(now, reads)
+            # Every spare run of one day goes to the same group.
+            assert rotation.due_weekday(now.replace(hour=23), reads) == picks[f"{now:%a %d}"]
+        assert picks == {"Wed 02": None, "Thu 03": 1, "Fri 04": 2, "Sat 05": None, "Sun 06": None,
+                         "Mon 07": 1, "Tue 08": 2, "Wed 09": None, "Thu 10": 1}
 
     def test_a_group_that_missed_one_weekday_goes_before_one_that_missed_more(self):
         # Tuesday's group has not been read since October: two of its own days
@@ -646,8 +659,12 @@ class TestDueWeekday:
             assert rotation.due_weekday(now, reads) == 4, day
         reads[4] = _at("2026-12-08T21:30:00")
         assert rotation.due_weekday(_at("2026-12-08T23:00:00"), reads) is None  # Tuesday's was read today
-        assert rotation.due_weekday(_at("2026-12-09T18:27:00"), {**reads, 3: _at("2026-12-09T09:00:00"),
-                                                                  2: _at("2026-10-06T16:15:00")}) == 2
+        # With nobody ahead of it, Tuesday's group has the spare runs of its
+        # third day, Friday, and of no other.
+        late = {**reads, 2: _at("2026-10-06T16:15:00"), 3: _at("2026-12-09T09:00:00")}
+        assert rotation.due_weekday(_at("2026-12-09T18:27:00"), late) is None
+        late.update({4: _at("2026-12-10T09:00:00"), 5: _at("2026-12-11T09:00:00")})
+        assert rotation.due_weekday(_at("2026-12-11T18:27:00"), late) == 2
         # A group never seen read has missed more than one.
         never = {**_WEEK_OF_1123, 2: None, 3: _at("2026-12-02T09:00:00"), 5: _at("2026-12-04T09:00:00")}
         assert rotation.due_weekday(_at("2026-12-04T18:27:00"), never) == 4
@@ -667,11 +684,11 @@ class TestDueWeekday:
                     reads[day] = now + timedelta(hours=3)
         # No group but Tuesday's lost its own day's first run to it,
         assert [day for _, day in read[::2]] == [5, 6, 7, 1, 2, 3, 4]
-        # Thursday's group was read the day after the one it missed, and the
-        # failing group had the spare run of each day that was neither its
-        # own nor the eve of it.
-        assert dict(read[1::2]) == {"Fri 18": 4, "Sat 18": 2, "Sun 18": 2, "Mon 18": None, "Tue 18": 2,
-                                    "Wed 18": 2, "Thu 18": 2}
+        # Thursday's group was read the day after the one it missed. That
+        # was Friday, the one day whose spare run the failing group may have,
+        # so this week it had the two runs of its own day and no other.
+        assert dict(read[1::2]) == {"Fri 18": 4, "Sat 18": None, "Sun 18": None, "Mon 18": None, "Tue 18": 2,
+                                    "Wed 18": None, "Thu 18": None}
 
     def test_the_monday_after_the_national_run_failed_with_tuesdays_group_thirteen_days_old(self):
         # main on 2026-12-07 (def613143): the fire of Tuesday 12-01 read
@@ -1467,7 +1484,7 @@ class TestAScheduledRunReadsWhatIsOwed:
         missed = (today - 2) % 7 + 1  # yesterday's
         result, calls = fake_gh(
             _workflow_step("overlapping")["run"],
-            {"runs": _runs((100, MANUAL), (200, SCHEDULED)), "ledger": self._all_read(**{f"d{missed}": timedelta(days=9)})},
+            {"runs": _runs((100, MANUAL), (200, SCHEDULED)), "ledger": self._all_read(**{f"d{missed}": timedelta(days=5)})},
             EVENT=SCHEDULED, RUN_ID="200")
         assert result.returncode == 0, result.stdout + result.stderr
         assert _outputs(tmp_path) == {"due": str(missed), "outcome": "cancel"}

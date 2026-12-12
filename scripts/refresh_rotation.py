@@ -221,6 +221,15 @@ def _owed(now: datetime, last_read: dict[int, datetime | None], *, weeks: int = 
     ]
 
 
+# A group that has missed two of its weekdays is tried on its own weekday
+# and, of the spare runs, only on those of the third day after it. At every
+# spare run it was read seven times a week for as long as it failed, 15 to 26
+# universities and a mail each time. Midway between two of its own weekdays,
+# so a repair is picked up within four days; a fixed distance, so two such
+# groups never share a day.
+_SPARE_DAY_OF_A_FAILING_GROUP = 3
+
+
 def _waiting(now: datetime, last_read: dict[int, datetime | None]) -> list[int]:
     """The owed weekdays a spare run may read, the one whose turn it is first."""
     today = now.isoweekday()
@@ -229,7 +238,9 @@ def _waiting(now: datetime, last_read: dict[int, datetime | None]) -> list[int]:
         key=lambda day: (last_read.get(day) is not None, last_read.get(day) or now, day),
     )
     failing = set(_owed(now, last_read, weeks=2))
-    line = [day for day in line if day not in failing] or line
+    line = [day for day in line if day not in failing] or [
+        day for day in line if (today - day) % 7 == _SPARE_DAY_OF_A_FAILING_GROUP
+    ]
     turn = now.toordinal() % len(line) if line else 0
     return line[turn:] + line[:turn]
 
@@ -261,7 +272,9 @@ def due_weekday(now: datetime, last_read: dict[int, datetime | None]) -> int | N
     day each. The one read longest ago every time would be the group that
     fails at each try, at every spare run, with a group that only lost its
     fire waiting behind it for its own weekday. A group that two of its own
-    days and the spare runs between them could not read is that group.
+    days and the spare runs between them could not read is that group: it
+    keeps its weekday, and of the spare runs it has those of one day a week
+    (_SPARE_DAY_OF_A_FAILING_GROUP).
     """
     now = now.astimezone(UTC)
     if now.isoweekday() in _owed(now, last_read):

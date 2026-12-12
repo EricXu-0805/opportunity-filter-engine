@@ -36,7 +36,9 @@ on:
     # hour first, and under load drops some (tests/test_workflow_schedules.py).
     - cron: '7 6 * * *'    # daily 06:07 UTC — that day's shard, deep
     # A second fire, far enough from the first to be delayed or dropped
-    # separately. It reads what the first left owed: on most days nothing.
+    # separately. It reads what the first left owed: nothing on 90 days of 95
+    # if every run publishes, something on about half of them with the
+    # failures the real runs had (RUNBOOK.md section 2).
     - cron: '27 18 * * *'  # daily 18:27 UTC — a shard still owed a read, deep
   workflow_dispatch:
     inputs:
@@ -91,13 +93,15 @@ jobs:
     # The refresh step stops scraping at its source budget (below), but the
     # run is not done then: the PR step waits for the data PR's CI, 20-37 min
     # on most days and up to 67 when main moved and the PR was replayed
-    # (2026-09-20), and on the first Monday of the month the Experts pass adds
-    # up to 30. At 300 that tail did not fit, so every run that spent its
-    # budget was cancelled. GitHub allows 360.
+    # (2026-09-20), and a deep read of Monday's shard in the first seven days
+    # of the month adds up to 30 for the Experts pass. At 300 that tail did
+    # not fit, so every run that spent its budget was cancelled. GitHub
+    # allows 360.
     timeout-minutes: 350
     permissions:
       contents: write
-      # The overlap guard below cancels a manual run a scheduled one overtakes.
+      # The overlap guard below cancels a manual run that a scheduled one with
+      # a shard to read overtakes.
       actions: write
 
     steps:
@@ -109,8 +113,8 @@ jobs:
       # scraping lost this way).
       #
       # Production wins. A manual recovery dispatch defers to any refresh in
-      # progress; a scheduled refresh cancels a manual one and waits for it to
-      # stop. Only manual runs used to check, so on 2026-10-02 a cron that fired
+      # progress; a scheduled refresh with a shard to read cancels a manual
+      # one and waits for it to stop. Only manual runs used to check, so on 2026-10-02 a cron that fired
       # 5.5 h late ran for two hours beside a manual dispatch of the same
       # shard. The decision is overlap_decision() in scripts/refresh_rotation.py,
       # read through the API on this run's branch as it is now, which is what
@@ -376,8 +380,9 @@ jobs:
         # Pure fingerprints change slowly, so the per-person Experts scrape runs
         # ~monthly, not weekly — the keyword-richer dedup keeps its concepts when
         # the weekly broad re-scrape re-fetches the same faculty. uiuc = Monday,
-        # so this fires on the first Monday of the month (same cadence as when
-        # every deep run was a Monday full run). Folds into the data-refresh PR
+        # so this fires on a deep read of Monday's shard in days 1 to 7 of the
+        # month: the first Monday, or a catch-up or a retry of that shard on
+        # another of those days (twice in a month when both happen). Folds into the data-refresh PR
         # below. Polite: 5 s between lookups (the site's robots.txt crawl
         # delay), only listed UIUC faculty with no specific keywords: 268 on
         # 2026-10-27, about 25 minutes. Each pass gets 30 minutes and takes

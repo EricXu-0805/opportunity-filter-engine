@@ -29,8 +29,8 @@ _WORKFLOWS = Path(__file__).resolve().parents[1] / ".github" / "workflows"
 # workflow, as they were on the hour. Only the minute may differ.
 _KEPT = {
     # Two fires a day since GitHub began starting runs hours late and dropping
-    # some: the second reads what the first left owed, which on most days is
-    # nothing (due_weekday in scripts/refresh_rotation.py).
+    # some: the second reads what the first left owed (due_weekday in
+    # scripts/refresh_rotation.py; RUNBOOK.md section 2 has how often).
     "refresh-data.yml": ("6 * * *", "18 * * *"),
     "ops-scan.yml": ("11 * * *",),
     "campus-seed-health.yml": ("12 * * 0",),
