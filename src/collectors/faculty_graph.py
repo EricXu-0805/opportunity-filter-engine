@@ -4630,7 +4630,7 @@ SAME_PERSON_KEYWORDS_METHOD = "derived:same_person_roster"
 
 
 def _take_from_duplicate(survivor: dict, loser: dict) -> None:
-    """Give the kept row of the campus-login pass what the dropped row knew
+    """Give a row kept for being published first what the dropped row knew
     and it does not, each with the stamp that says where it came from:
 
     * the address, when the dropped row's may be shown to a student and the
@@ -4669,8 +4669,8 @@ def _merge_faculty_fields(survivor: dict, loser: dict,
     dropped duplicate, so collapsing never loses a usable address or URL.
 
     The survivor also takes the newer sighting when it is the survivor's own
-    (``_carry_sighting``): it is chosen for richness, so an old row under a
-    spelling the page no longer writes would otherwise keep its old
+    (``_carry_sighting``): it is the id published first, so an old row under
+    a spelling the page no longer writes would otherwise keep its old
     ``last_seen_at`` after every refresh."""
     _carry_sighting(survivor, loser, person_pages)
     if (not (survivor.get("contact_email") or "").strip() and (loser.get("contact_email") or "").strip()
@@ -4685,20 +4685,25 @@ def _merge_faculty_fields(survivor: dict, loser: dict,
             app["application_url"] = lapp["application_url"]
 
 
-def _pick_richer(group: list[dict], umbrella: frozenset[str]) -> dict:
-    """Keep a verified primary appointment, otherwise the keyword-richest and most specific record."""
+def _reviewed_appointment(group: list[dict]) -> dict | None:
+    """The row of ``group`` a reviewed decision keeps the person under, if any."""
     from src.normalizers.reviewed_faculty_profiles import reviewed_primary_appointment
-
-    from .uiuc_faculty import _faculty_is_richer
 
     if appointment := reviewed_cs_appointment(group[0]):
         if all(reviewed_cs_appointment(row) == appointment for row in group):
             original = next((row for row in group if row.get("id") == appointment.published_id), None)
             if original is not None:
                 return original
-    primary = reviewed_primary_appointment(group)
-    if primary is not None:
-        return primary
+    return reviewed_primary_appointment(group)
+
+
+def _pick_richer(group: list[dict], umbrella: frozenset[str]) -> dict:
+    """Keep a verified primary appointment, otherwise the keyword-richest and most specific record."""
+    from .uiuc_faculty import _faculty_is_richer
+
+    reviewed = _reviewed_appointment(group)
+    if reviewed is not None:
+        return reviewed
     best = group[0]
     for o in group[1:]:
         if _faculty_is_richer(o, best):
@@ -4769,12 +4774,20 @@ def collapse_same_person_faculty(opps: list[dict],
     """Collapse duplicate ACTIVE faculty for the same person at one school and
     prevent recreation on the next merge.
 
-    Two passes, both school-scoped and conservative:
+    The passes are school-scoped and conservative. In each the id published
+    first is kept: a row the corpus held before this run over one the run
+    minted, then the earlier ``first_seen_at`` day; of rows first seen on one
+    day, the one its own roster listed most recently, then the richer one. A
+    row the person is already kept under (``archived`` names it for another
+    row of the group) stays the kept one while it is active. A reviewed
+    appointment is kept before any of that (in the campus-login pass, among
+    the rows those counts leave equal). A row kept over a richer one takes
+    what that row knew and it does not (``_take_from_duplicate``).
 
     * **Same contact_email.** A cross-appointed professor listed under two
       departments (different profile URLs) shares one personal address. When the
       records also share a name token (the surname), they are one person: keep
-      the keyword-richer record, merge the loser's email/link, delete the loser.
+      one record, merge the loser's email/link, delete the loser.
       When they do NOT share a name (a scraped department/advising inbox on two
       different people, e.g. two Law professors on one assistant's address), the
       email is a mis-scraped shared inbox — null it on both rather than merge,
@@ -4783,13 +4796,9 @@ def collapse_same_person_faculty(opps: list[dict],
     * **Same campus login.** Two addresses with one mailbox name on two mail
       domains, under one person's name (``_one_person``), are one person when
       the mailbox name is an issued id (it holds a digit) or the rows share
-      one more fact (``_same_person_facts``). The id published first is kept;
-      of rows first seen on one day, the one its own roster listed most
-      recently, then the richer one. A row the person is already kept under
-      (``archived`` names it for another row of the group) stays the kept
-      one while it is active. It takes what the other row knew and it
-      does not (``_take_from_duplicate``), and the person's own page where
-      it linked a page several people share.
+      one more fact (``_same_person_facts``). The kept row takes what the
+      other row knew and it does not (``_take_from_duplicate``), and the
+      person's own page where it linked a page several people share.
 
     * **Same normalized name, both without email.** Only collapsed when one
       record sits under an umbrella roster of the other (``_UMBRELLA_DEPTS``);
@@ -4820,14 +4829,50 @@ def collapse_same_person_faculty(opps: list[dict],
     dropped: dict[int, tuple[dict, dict, str]] = {}
     nulled_by_school: Counter = Counter()
 
-    def merge_fields(survivor: dict, loser: dict) -> None:
+    def merge_fields(survivor: dict, loser: dict, richer: dict | None = None) -> None:
         # Another department's read cannot renew a row whose own roster
         # demonstrably dropped it, even when both link the same personal page.
         allowed = frozenset() if survivor.get("id") in unlisted_profile_ids else pages
         _merge_faculty_fields(survivor, loser, allowed)
+        # ``richer`` is the row the pass would keep for its content. A row kept
+        # for its age instead takes what that content adds; a row kept on both
+        # counts is merged exactly as before.
+        if richer is not None and survivor is not richer:
+            _take_from_duplicate(survivor, loser)
 
     def drop(survivor: dict, o: dict, school) -> None:
         dropped[id(o)] = (o, survivor, school)
+
+    def day(o: dict, key: str) -> str:
+        return str((o.get("metadata") or {}).get(key) or "")[:10]
+
+    def age(o: dict) -> tuple:
+        return o.get("id") not in published_ids, day(o, "first_seen_at") or "9"
+
+    # The id published first keeps the person; it is not the keyword-richer
+    # row, so a refresh never moves a saved professor to the id a second
+    # roster minted later. Two rosters read in one run give their rows one
+    # first day, and minutes do not make an id older: of those the row its
+    # own roster listed most recently is kept, then the richer one. That
+    # chooses a pair's kept row once. A roster that is not read in one run
+    # leaves its rows their old day (and the stored shard keeps the raw
+    # description only of a row listed in the run), so the other row would be
+    # the most recently listed, or the richer, for that run and the person
+    # would change id and change back: the row a stored pointer already
+    # names stays kept.
+    def listed_first(group: list[dict]) -> list[dict]:
+        kept_before = {((archived or {}).get(o.get("id")) or {}).get("duplicate_of") for o in group} - {None}
+        stored = [o for o in group if o.get("id") in kept_before] or group
+        oldest = [o for o in stored if age(o) == min(map(age, stored))]
+        latest = max(day(o, "last_seen_at") for o in oldest)
+        return [o for o in oldest if day(o, "last_seen_at") == latest]
+
+    def first_published(group: list[dict], richer: dict) -> dict:
+        reviewed = _reviewed_appointment(group)
+        if reviewed is not None:
+            return reviewed
+        tied = listed_first(group)
+        return richer if any(o is richer for o in tied) else _pick_richer(tied, frozenset())
 
     # Pass 0 — same school + same profile URL + same name is ONE person,
     # regardless of email. A cross-listed professor emitted by two department
@@ -4852,11 +4897,12 @@ def collapse_same_person_faculty(opps: list[dict],
     for (school, _u, _nn), group in by_url_name.items():
         if len(group) < 2:
             continue
-        survivor = _pick_richer(group, frozenset())
+        richer = _pick_richer(group, frozenset())
+        survivor = first_published(group, richer)
         for o in group:
             if o is survivor:
                 continue
-            merge_fields(survivor, o)
+            merge_fields(survivor, o, richer)
             drop(survivor, o, school)
 
     # Same profile SLUG syndicated across two department sites (Caltech CMS +
@@ -4866,10 +4912,10 @@ def collapse_same_person_faculty(opps: list[dict],
     # often captured the mailto while the other didn't, which is exactly the
     # pair every email-keyed pass misses. Distinct from a genuine joint
     # appointment with per-department profiles: those carry department-specific
-    # research blurbs, so the loser's keywords must be a NON-empty subset of
-    # the survivor's (identical, or a syndicated stub) — shared content is the
-    # evidence of syndication; two keyword-less stubs on different hosts carry
-    # no evidence and stay.
+    # research blurbs, so a row's keywords must be a subset of the richest
+    # row's, which must have some (identical, or a syndicated stub) — shared
+    # content is the evidence of syndication; two keyword-less stubs on
+    # different hosts carry no evidence and stay.
     by_tail: dict[tuple[str, str, str], list[dict]] = defaultdict(list)
     for o in active:
         if id(o) in dropped:
@@ -4881,20 +4927,23 @@ def collapse_same_person_faculty(opps: list[dict],
     for (school, _nn, _tail), tgroup in by_tail.items():
         if len(tgroup) < 2:
             continue
-        survivor = _pick_richer(tgroup, frozenset())
-        skw = {k.lower() for k in (survivor.get("keywords") or [])}
-        for o in tgroup:
+        richer = _pick_richer(tgroup, frozenset())
+        rkw = {k.lower() for k in (richer.get("keywords") or [])}
+        # Evidence gate: the RICHEST row must carry content and another row
+        # must be a subset of it — identical keywords, a syndicated stub, or a
+        # keyword-less stub (nothing department-specific to preserve). Two
+        # keyword-less records on different hosts (Stanford ME + BioE
+        # stubs) carry no evidence either way and stay.
+        same = [o for o in tgroup
+                if o is richer or (rkw and {k.lower() for k in (o.get("keywords") or [])} <= rkw)]
+        if len(same) < 2:
+            continue
+        survivor = first_published(same, richer)
+        for o in same:
             if o is survivor:
                 continue
-            okw = {k.lower() for k in (o.get("keywords") or [])}
-            # Evidence gate: the SURVIVOR must carry content and the loser must
-            # be a subset of it — identical keywords, a syndicated stub, or a
-            # keyword-less stub (nothing department-specific to preserve). Two
-            # keyword-less records on different hosts (Stanford ME + BioE
-            # stubs) carry no evidence either way and stay.
-            if skw and okw <= skw:
-                merge_fields(survivor, o)
-                drop(survivor, o, school)
+            merge_fields(survivor, o, richer)
+            drop(survivor, o, school)
 
     by_email: dict[tuple[str, str], list[dict]] = defaultdict(list)
     for o in active:
@@ -4908,11 +4957,12 @@ def collapse_same_person_faculty(opps: list[dict],
             continue
         common = set.intersection(*(_name_tokens(o.get("pi_name")) for o in group))
         if common:
-            survivor = _pick_richer(group, frozenset())
+            richer = _pick_richer(group, frozenset())
+            survivor = first_published(group, richer)
             for o in group:
                 if o is survivor:
                     continue
-                merge_fields(survivor, o)
+                merge_fields(survivor, o, richer)
                 drop(survivor, o, school)
         else:
             for o in group:
@@ -4922,9 +4972,10 @@ def collapse_same_person_faculty(opps: list[dict],
     # A medical-seed record and a department roster record for one person
     # (``_MEDICAL_SEED_PREFIXES``): same name, and the seed's appointment is
     # the roster's department. The roster is the department's own page,
-    # re-observed every run with the address it publishes, so it keeps the
-    # person unless the seed record holds more research keywords. The survivor
-    # also takes the other record's major labels: the person is in both.
+    # re-observed every run with the address it publishes, so of two ids
+    # published together it keeps the person unless the seed record holds
+    # more research keywords. The survivor also takes the other record's
+    # major labels: the person is in both.
     from .uiuc_faculty import _faculty_specific_keywords
     seeds: dict[tuple, dict] = {}
     rosters: dict[tuple, dict] = {}
@@ -4942,10 +4993,12 @@ def collapse_same_person_faculty(opps: list[dict],
         roster = rosters.get(key)
         if roster is None:
             continue
-        survivor, loser = roster, seed
+        richer = roster
         if len(_faculty_specific_keywords(seed)) > len(_faculty_specific_keywords(roster)):
-            survivor, loser = seed, roster
-        merge_fields(survivor, loser)
+            richer = seed
+        survivor = first_published([seed, roster], richer)
+        loser = seed if survivor is roster else roster
+        merge_fields(survivor, loser, richer)
         labels = list((survivor.get("metadata") or {}).get(FACULTY_MAJOR_LABELS_MARKER) or [])
         for label in (loser.get("metadata") or {}).get(FACULTY_MAJOR_LABELS_MARKER) or []:
             if label not in labels:
@@ -4960,23 +5013,9 @@ def collapse_same_person_faculty(opps: list[dict],
     # logins. A login built from the name (jdoe, no digit) is no evidence
     # beyond the name either: two professors of one name hold it on two of a
     # university's mail systems, so such a pair also needs a stored fact in
-    # common. The id published first keeps the person; it is not the
-    # keyword-richer row, so a refresh never moves a saved professor to the
-    # id a second roster minted later. Two rosters read in one run give
-    # their rows one first day, and minutes do not make an id older: of
-    # those the row its own roster listed most recently is kept, then the
-    # richer one. That chooses a pair's kept row once. A roster that is not
-    # read in one run leaves its rows their old day, so the other row would
-    # be the most recently listed for that run and the person would change
-    # id and change back: the row a stored pointer already names stays kept.
+    # common.
     def title_of(o: dict) -> tuple:
         return o.get("school"), tuple(_plain_words((o.get("metadata") or {}).get("faculty_title")))
-
-    def day(o: dict, key: str) -> str:
-        return str((o.get("metadata") or {}).get(key) or "")[:10]
-
-    def age(o: dict) -> tuple:
-        return o.get("id") not in published_ids, day(o, "first_seen_at") or "9"
 
     title_holders = Counter(title_of(o) for o in active)
     linked: dict[tuple, list] = defaultdict(list)
@@ -4996,11 +5035,7 @@ def collapse_same_person_faculty(opps: list[dict],
     for (school, login), group in by_login.items():
         if len(group) < 2 or not _one_person([o.get("pi_name") for o in group]):
             continue
-        kept_before = {((archived or {}).get(o.get("id")) or {}).get("duplicate_of") for o in group} - {None}
-        stored = [o for o in group if o.get("id") in kept_before] or group
-        oldest = [o for o in stored if age(o) == min(map(age, stored))]
-        latest = max(day(o, "last_seen_at") for o in oldest)
-        survivor = _pick_richer([o for o in oldest if day(o, "last_seen_at") == latest], frozenset())
+        survivor = _pick_richer(listed_first(group), frozenset())
         issued = any(c.isdigit() for c in login)
         held_here = Counter(title_of(o) for o in group)
         for o in group:
@@ -5014,9 +5049,9 @@ def collapse_same_person_faculty(opps: list[dict],
             _take_from_duplicate(survivor, o)
             # The person's own page instead of a page several people share.
             # Once both rows link one page under one spelling of the name,
-            # the same-page pass above chooses between them by richness
-            # whenever the dropped row is listed again: the link moves only
-            # if that pass could not displace the row kept here.
+            # the same-page pass above pairs them whenever the dropped row is
+            # listed again: the link moves only if the row kept here is also
+            # the one that pass would keep for its content.
             if link and (_norm_person_name(o.get("pi_name")) != _norm_person_name(survivor.get("pi_name"))
                          or _pick_richer([x for x in group if x is survivor or x is o], frozenset()) is survivor):
                 survivor["url"] = link
@@ -5049,11 +5084,12 @@ def collapse_same_person_faculty(opps: list[dict],
         for dgroup in by_url.values():
             if len(dgroup) < 2:
                 continue
-            survivor = _pick_richer(dgroup, frozenset())
+            richer = _pick_richer(dgroup, frozenset())
+            survivor = first_published(dgroup, richer)
             for o in dgroup:
                 if o is survivor:
                     continue
-                merge_fields(survivor, o)
+                merge_fields(survivor, o, richer)
                 drop(survivor, o, school)
         group = [o for o in group if id(o) not in dropped]
         if len(group) < 2:
@@ -5065,13 +5101,17 @@ def collapse_same_person_faculty(opps: list[dict],
         specific_recs = [o for o in group if o.get("department") not in umbrella]
         # Only the umbrella listing is redundant. Genuine joint appointments
         # across peer departments (Interactive Computing + City & Regional
-        # Planning) both stay — we merge the umbrella record's fields into the
-        # richer specific home record and delete only the umbrella record.
+        # Planning) both stay — the umbrella record and the richer specific
+        # home record are one listing, under the id published first.
         if not umbrella_recs or not specific_recs:
             continue
-        survivor = _pick_richer(specific_recs, umbrella)
-        for o in umbrella_recs:
-            merge_fields(survivor, o)
+        richer = _pick_richer(specific_recs, umbrella)
+        same = [*umbrella_recs, richer]
+        survivor = first_published(same, richer)
+        for o in same:
+            if o is survivor:
+                continue
+            merge_fields(survivor, o, richer)
             drop(survivor, o, school)
 
     # Drop inactive tombstones that duplicate a surviving ACTIVE record. The
@@ -5091,11 +5131,12 @@ def collapse_same_person_faculty(opps: list[dict],
         (o.get("school"), _norm_faculty_url(o), _norm_person_name(o.get("pi_name"))): o
         for o in kept_active if _norm_faculty_url(o) and _norm_person_name(o.get("pi_name"))
     }
-    # Rows this run minted that the passes above dropped: they are deleted, so
-    # a row archived under one earlier in the run (deactivate_stale_faculty's
-    # ``archived_moved``) follows it to the row that is kept.
-    deleted = {o.get("id"): o for o, _, _ in dropped.values()
-               if o.get("id") not in published_ids}
+    # Rows the passes above dropped: one this run minted is deleted and a
+    # published one is archived with a pointer of its own, so a row archived
+    # under either (in an earlier run, or in this one by
+    # deactivate_stale_faculty's ``archived_moved``) follows it to the row
+    # that is kept. A saved id is followed through one pointer only.
+    moved = {o.get("id"): o for o, _, _ in dropped.values()}
     for o in opps:
         if id(o) in dropped or _is_active_faculty(o) or o.get("source_type") != "faculty_research":
             continue
@@ -5109,8 +5150,8 @@ def collapse_same_person_faculty(opps: list[dict],
             # not; _carry_sighting refuses another person's row on a shared inbox.
             _carry_sighting(by_url_name or by_email, o, pages)
             drop(by_url_name or by_email, o, school)
-        elif (o.get("metadata") or {}).get("duplicate_of") in deleted:
-            drop(deleted[o["metadata"]["duplicate_of"]], o, school)
+        elif (o.get("metadata") or {}).get("duplicate_of") in moved:
+            drop(moved[o["metadata"]["duplicate_of"]], o, school)
 
     remove, removed_by_school, archived_by_school = settle_dropped_rows(
         dropped, published_ids, today, archived)

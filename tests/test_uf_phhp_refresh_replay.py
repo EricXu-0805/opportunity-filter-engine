@@ -185,10 +185,14 @@ def test_a_college_page_that_does_not_load_retires_nobody(monkeypatch, tmp_path)
         assert unit_retirement_authority(ledger[unit], 0) == (
             False, "blocked_partial_render_rows")
     # Retired: nobody. A stored row the run lists again under a new id with its
-    # address is kept inactive, naming that row.
-    inactive = [r for r in corpus if _short(r) in SHORTS and not _active(r)]
-    assert len(inactive) == 23
-    assert {r["metadata"]["deactivation_reason"] for r in inactive} == {faculty_graph.DUPLICATE_REASON}
+    # address stays the person's row; the row minted for it is not written.
+    phhp = [r for r in corpus if _short(r) in SHORTS]
+    assert [r["id"] for r in phhp if not _active(r)] == []
+    assert {r["id"] for r in FIXTURE["stored"]} <= {r["id"] for r in phhp}
+    emails = Counter(r["contact_email"] for r in phhp)
+    assert [e for e, n in emails.items() if n > 1] == []
+    hygiene = summary["sources"]["faculty_hygiene"]
+    assert (hygiene["removed_by_school"], hygiene["archived_by_school"]) == ({"uf": 23}, {})
     assert summary["sources"]["deactivate_stale_faculty"]["newly_deactivated"] == 0
 
 
