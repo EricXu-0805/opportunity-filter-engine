@@ -634,14 +634,55 @@ def test_stable_id_carry_moves_complete_bundle_without_refreshing_timestamp():
     assert incoming["metadata"]["incoming"] is True
 
 
-@pytest.mark.parametrize("reason", ["duplicate_of_live_record", "absent_from_directory_rescrape"])
-def test_a_row_archived_since_it_was_proven_keeps_its_proof_when_read_again(reason):
-    """Being archived is not a rejection. A row kept inactive as the duplicate
-    of a live one is read again whenever its department lists the person, and
-    ``verified_send_target`` refuses every deactivated row, so the stored claim
-    read as failed and the address came back beside a tombstone."""
+def _archived_duplicate_read_again(*, observed_at=NOW, **card):
+    """A stored row archived as the duplicate of a live one, and the card its
+    department lists the person on this week, after the carry."""
+    existing = _bound_record(observed_at=observed_at)
+    existing["metadata"].update({"is_active": False, "deactivation_reason": "duplicate_of_live_record",
+                                 "duplicate_of": "faculty-ada-kept"})
+    incoming = {"id": "faculty-ada", "source": "ucb_test_faculty",
+                "organization": "University of California, Berkeley", "pi_name": "Ada Lovelace",
+                "url": PROFILE_URL, "department": "Test Department", "keywords": [], "metadata": {}, **card}
+    stored = {**existing, "metadata": dict(existing["metadata"])}
+    _carry_forward_enrichment(existing, incoming)
+    assert existing == stored
+    return incoming
+
+
+@pytest.mark.parametrize("age_days", [0, 13, 61])
+def test_an_archived_duplicate_passes_on_its_address_and_neither_proof_nor_verdict(age_days):
+    """The row is read again whenever its department lists the person, and
+    its address is what the merge knows the person by: with it the card is
+    archived again under the same kept row. Its proof was judged as a send
+    target, which no archived row is, and the address came back beside a
+    tombstone no review had earned (2026-12-09). The person's proof is the
+    kept row's; in date or run out, this one's is not carried."""
+    incoming = _archived_duplicate_read_again(observed_at=NOW - timedelta(days=age_days))
+    assert incoming["contact_email"] == "ada@berkeley.edu"
+    assert not CONTACT_EVIDENCE_FIELDS & set(incoming["metadata"])
+
+
+def test_a_new_address_on_an_archived_duplicates_card_is_no_rejection_of_the_old_one():
+    incoming = _archived_duplicate_read_again(contact_email="ada.lovelace@berkeley.edu")
+    assert incoming["contact_email"] == "ada.lovelace@berkeley.edu"
+    assert not CONTACT_EVIDENCE_FIELDS & set(incoming["metadata"])
+
+
+def test_a_claim_read_on_an_archived_duplicates_card_this_run_is_its_own():
+    fresh = _bound_record(observed_at=NOW)
+    incoming = _archived_duplicate_read_again(
+        observed_at=NOW - timedelta(days=30), contact_email=fresh["contact_email"],
+        metadata=dict(fresh["metadata"]))
+    assert incoming["metadata"]["contact_verified_at"] == fresh["metadata"]["contact_verified_at"]
+    assert verified_send_target(incoming) == "ada@berkeley.edu"
+
+
+def test_a_row_its_roster_stopped_listing_keeps_its_proof_when_it_is_listed_again():
+    """Retired for being absent is not a rejection, and there is no other row
+    of the person to hold the proof. ``verified_send_target`` refuses every
+    deactivated row, so the stored claim would read as failed."""
     existing = _bound_record()
-    existing["metadata"].update({"is_active": False, "deactivation_reason": reason})
+    existing["metadata"].update({"is_active": False, "deactivation_reason": "absent_from_directory_rescrape"})
     incoming = {
         "id": "faculty-ada",
         "source": "ucb_test_faculty",
@@ -665,7 +706,7 @@ def test_an_archived_row_whose_proof_ran_out_is_judged_like_a_live_one():
     """Only the liveness bar is set aside. An archived row's proof still has
     to be complete and in date to be carried."""
     existing = _bound_record(observed_at=NOW - timedelta(days=61))
-    existing["metadata"].update({"is_active": False, "deactivation_reason": "duplicate_of_live_record"})
+    existing["metadata"].update({"is_active": False, "deactivation_reason": "absent_from_directory_rescrape"})
     incoming = {"id": "faculty-ada", "source": "ucb_test_faculty",
                 "organization": "University of California, Berkeley", "pi_name": "Ada Lovelace",
                 "url": PROFILE_URL, "department": "Test Department", "keywords": [], "metadata": {}}
@@ -697,7 +738,13 @@ def test_the_reason_a_roster_absence_writes_is_one_the_carry_treats_as_archived(
     row: dict = {}
     deactivate_stale_faculty._retire(row, NOW.date())
     assert row["metadata"]["deactivation_reason"] in uiuc_faculty._ARCHIVED_REASONS
-    assert deactivate_stale_faculty.DUPLICATE_REASON in uiuc_faculty._ARCHIVED_REASONS
+    # A duplicate is told by the stamp the collapse writes, and carries no proof on.
+    from src.collectors.faculty_graph import settle_dropped_rows
+
+    duplicate, kept = {"id": "dup", "metadata": {}}, {"id": "kept", "metadata": {}}
+    settle_dropped_rows({id(duplicate): (duplicate, kept, "testu")}, frozenset({"dup"}), NOW.date())
+    assert uiuc_faculty._archived_duplicate(duplicate)
+    assert duplicate["metadata"]["deactivation_reason"] not in uiuc_faculty._ARCHIVED_REASONS
 
 
 def test_new_same_email_observation_wins_over_older_carried_claim():
