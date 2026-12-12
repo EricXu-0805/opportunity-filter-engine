@@ -268,13 +268,29 @@ def _extract_contact_from_sro(soup: BeautifulSoup, domains: tuple[str, ...] = _D
                 contact_div = div
                 break
 
-    if contact_div:
-        item = contact_div.select_one(".field__item")
-        if item:
-            email_text = item.get_text(strip=True)
-            emails = re.findall(r"[a-zA-Z0-9_.+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}", email_text)
-            if emails:
-                result["contact_email"] = emails[0]
+    refused = False
+    # "Contact Email(s)": each address is its own item.
+    for item in contact_div.select(".field__item") if contact_div else ():
+        # An address the field links with mailto cannot have a neighbouring
+        # element glued onto it, so it is kept, in lower case: typed with a
+        # capital ("Avery.sampleton@") it has the shape _CAPS_MASHED_LOCAL
+        # and the data-quality gate reject, which stopped a national refresh.
+        # One the gate rejects in lower case too is not stored.
+        link = item.select_one("a[href^='mailto:']")
+        linked = (link["href"][len("mailto:"):].split("?")[0].strip() if link else "").lower()
+        if (re.fullmatch(r"[a-z0-9_.+-]+@[a-z0-9.-]+\.[a-z]{2,}", linked)
+                and _is_likely_real_email(linked)):
+            result["contact_email"] = linked
+            break
+        email_text = item.get_text(" ", strip=True)
+        named = re.findall(r"[a-zA-Z0-9_.+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}", email_text)
+        emails = [e for e in named if _is_likely_real_email(e)]
+        if emails:
+            result["contact_email"] = emails[0]
+            break
+        # The field named someone and the address was refused: the next
+        # address on the page is another person's.
+        refused = refused or bool(named or linked)
 
     mentor_div = None
     for div in soup.select("div.field"):
@@ -294,7 +310,7 @@ def _extract_contact_from_sro(soup: BeautifulSoup, domains: tuple[str, ...] = _D
             if name and len(name) < 60 and "@" not in name:
                 result["pi_name"] = name
 
-    if "contact_email" not in result:
+    if "contact_email" not in result and not refused:
         # R70-B: separator=" " prevents adjacent HTML elements from concatenating
         # into a single token. Without it, `<strong>265-4317</strong><a>nslack@..</a>`
         # collapses to "265-4317nslack@.." and the regex extracts a corrupted address.
@@ -375,7 +391,7 @@ def _extract_contact_from_generic_page(soup: BeautifulSoup, domains: tuple[str, 
             if sibling:
                 stext = sibling.get_text(strip=True)
                 se = re.findall(r"[a-zA-Z0-9_.+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}", stext)
-                if se:
+                if se and _is_likely_real_email(se[0]):
                     result.setdefault("contact_email", se[0])
                 name_part = re.sub(r"[^a-zA-Z\s.'-]", "", stext).strip()
                 if (name_part and 3 < len(name_part) < 50
