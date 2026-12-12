@@ -308,6 +308,10 @@ def test_a_title_naming_no_graduate_student_level_stores_no_class_years(title):
     "Research Intern - BS/MS/PhD/JD",
     "Analytics Intern - B.S., M.S. or Ph.D.",
     "Finance Intern (BA or MBA)",
+    # The same lists with the bachelor's degree last, after a slash.
+    "Research Intern - PhD/MS/BS/JD",
+    "Research Intern (PhD/MS/BA)",
+    "Finance Intern - MBA/BA",
 ])
 def test_a_degree_list_the_reader_cannot_take_whole_stores_no_class_years(title):
     row = _titled(title)

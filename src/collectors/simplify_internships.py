@@ -234,11 +234,11 @@ _TITLE_LEVEL_RES = tuple((level, re.compile(_NOT_A_STUDENT_LEVEL + pattern, flag
                  r"|\s+(?:research\s+|teaching\s+)?assistants?(?:hips?)?)\b" + _NOT_A_PROGRAM_OR_OFFICE, re.I),
     ("undergraduate", r"\b(?:undergrad(?:uate)?s?|bachelor['’]?s)\b", re.I),
 ))
-# A degree the reader passed over ("BS, MS or PhD", "BS/MS/PhD/JD", "BA or
+# A degree the reader passed over ("BS, MS or PhD", "PhD/MS/BS/JD", "BA or
 # MBA"): the title lists levels it cannot take whole, and the part it did
-# read would leave out the undergraduates. Joined on after another word it
-# is a method or a name ("LC/MS", "PhD/MS&T"), as in the list above.
-_DEGREE_RE = re.compile(r"(?<![\w/&-])(?:B\.?S|B\.?A|M\.?S)(?![A-Za-z0-9])")
+# read would leave out the undergraduates. Only MS joined on after another
+# word is let pass: there it is a method or a name ("LC/MS", "PhD/MS&T").
+_DEGREE_RE = re.compile(r"(?:(?<!\w)(?:B\.?S|B\.?A)|(?<![\w/&-])M\.?S)(?![A-Za-z0-9])")
 
 
 def title_class_years(title: str, company: str) -> tuple[list[str], list[str]]:
