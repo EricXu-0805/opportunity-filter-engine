@@ -2039,6 +2039,9 @@ class TestOpsScanUnreadRosters:
             assert incidents[0]["detail"]["last_change"] == {"share": 0.06, "schools_over_quarter": []}
             assert (found["counted_sources"], found["faculty_sources"], found["incident"]) == (1, 2, "held")
             assert found["uncounted_sources"] == ["beta_faculty"]
+            # The page says what the hold waits for, and what ends it without waiting.
+            assert incidents[0]["detail"]["uncounted_sources"] == ["beta_faculty"]
+            assert incidents[0]["detail"]["recount"] == "python3 scripts/source_freshness_report.py seed-unit-reads"
         # Nor is a suppression ended on such a count, or written to.
         incidents[0]["status"] = "suppressed"
         mine, recoveries, found = scan(0, incidents)
@@ -2103,6 +2106,34 @@ class TestOpsScanUnreadRosters:
         body, mine, recoveries, _ = self._scan(monkeypatch, tmp_path, twice, incidents)
         assert (len(mine), recoveries, body["detectors"]["unread_rosters"]["incident"]) == (2, [], "updated")
         assert incidents[0]["status"] == "open" and incidents[0]["summary"].startswith("1 units holding 600 ")
+
+    def test_a_share_of_some_sources_only_does_not_end_a_suppression(self, monkeypatch, tmp_path):
+        """Suppressed at 3.9% of 15,400 rows. Beta's counts begin again, and
+        the same 600 rows are 5.8% of the 10,400 still counted: 1.9 points
+        over what the operator suppressed, and no roster more is unread."""
+        from src.collectors import source_health
+
+        monkeypatch.setattr(source_health, "faculty_source_names",
+                            lambda: frozenset({"alpha_faculty", "beta_faculty", "gamma_faculty"}))
+
+        def scan(gamma=None, **runs):
+            ledger = _roster_ledger({"alpha": (10000, {"chem": 600}), "beta": (5000, {}),
+                                     "gamma": (400, {"phys": gamma} if gamma else {})})
+            for school, n in runs.items():
+                ledger["sources"][f"{school}_faculty"]["faculty_unit_reads"]["runs"] = n
+            body, mine, recoveries, _ = self._scan(monkeypatch, tmp_path, ledger, incidents)
+            return body["detectors"]["unread_rosters"]["incident"], len(mine), recoveries
+
+        incidents: list = []
+        assert scan()[0] == "opened"
+        incidents[0]["status"] = "suppressed"
+        assert scan(beta=1) == ("suppressed", 0, [])
+        # A school newly over a quarter is more than was suppressed, counted in part or not.
+        assert scan(gamma=120, beta=1) == ("updated", 2, [])
+        incidents[0]["status"] = "suppressed"
+        assert scan(gamma=120, beta=1) == ("suppressed", 0, [])
+        # Counted everywhere again, the share is measured from what the operator saw.
+        assert scan(gamma=120) == ("suppressed", 0, [])
 
     def test_counts_on_some_sources_only_still_open_and_update_and_say_how_far(self, monkeypatch, tmp_path):
         """The share is of what was counted, which is true as far as it goes."""
@@ -2203,6 +2234,12 @@ class TestOpsScanUnreadRosters:
         assert body["detectors"]["unread_rosters"]["incident"] == "lookup_failed"
         assert [p for p in _rpcs(calls, "record_ops_incident") if p["p_dedup_key"] == ROSTERS_KEY] == []
         assert any(e.get("dedup_key") == ROSTERS_KEY for e in body["errors"])
+        # With no source counted either, it is still the queue that was not read.
+        _write_artifacts(monkeypatch, tmp_path,
+                         source_health=_roster_ledger({"alpha": (10000, {"chem": 600})}, runs=1))
+        body = _run_scan().json()
+        assert body["detectors"]["unread_rosters"]["incident"] == "lookup_failed"
+        assert not [s for s in body["skipped"] if s.get("detector") == "unread_rosters"]
 
     def test_a_ledger_that_has_not_counted_units_yet_is_a_reported_skip(self, monkeypatch, tmp_path):
         _scan_env(monkeypatch)

@@ -457,8 +457,10 @@ def test_the_report_lists_unread_units_worst_first_with_totals_and_reasons(monke
 
 
 def test_a_ledger_without_counts_prints_no_list_of_unread_units(monkeypatch, tmp_path, capsys):
-    """Until a source has been counted there is no total to print: "0 units,
-    0 rows" would read as every roster having been read."""
+    """Until a source has been counted there is no list to print, and "0
+    units, 0 rows" alone would read as every roster having been read: the
+    line says how many sources are counted, which is where the incident
+    sends the operator while it is held."""
     from scripts import source_freshness_report as cli
 
     health = _health(monkeypatch)
@@ -469,7 +471,14 @@ def test_a_ledger_without_counts_prints_no_list_of_unread_units(monkeypatch, tmp
     assert cli.main(["report"]) == 0
     out = capsys.readouterr().out
     assert "corpus source freshness" in out and "school_count" in out
-    assert "read nobody" not in out and "total:" not in out
+    assert "read nobody" not in out
+    assert [line.strip() for line in out.splitlines() if "total:" in line] == [
+        "faculty units: total: 0 units, 0 rows, counted 0 of 1 faculty sources"]
+
+    # A ledger that holds no faculty source has nothing to count, and says nothing.
+    monkeypatch.setattr(sh, "faculty_source_names", lambda: frozenset())
+    assert cli.main(["report"]) == 0
+    assert "total:" not in capsys.readouterr().out
 
 
 def test_seeding_replays_saved_reports_oldest_first_over_the_rows_held_today(monkeypatch):

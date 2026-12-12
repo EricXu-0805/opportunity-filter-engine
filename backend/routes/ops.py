@@ -1729,7 +1729,9 @@ async def _scan_unread_rosters(rec: _Recorder, summary: dict) -> None:
     ``last_change`` in the detail carries those figures) or found it
     unchanged. A suppressed incident is written to only when the share has
     risen that far over what the operator suppressed or a school has newly
-    crossed, because 031's RPC reopens whatever it is asked to record. That
+    crossed, because 031's RPC reopens whatever it is asked to record; while
+    some source is not counted the share is of the rest, which is not the
+    figure that was suppressed, and only a school newly crossing counts. That
     RPC writes the sentence on an open row only, so a scan that reopens the
     incident files it twice.
 
@@ -1744,7 +1746,8 @@ async def _scan_unread_rosters(rec: _Recorder, summary: dict) -> None:
     no recovery, since the rosters not counted may be the ones not read. A
     live incident is sighted while held, or it would leave the admin page
     saying what it said the day it opened; ``uncounted_sources`` in the scan
-    summary names what the hold waits for.
+    summary names what the hold waits for, and the incident's detail the
+    first of them beside the command that counts them from the run reports.
     """
     try:
         from src.collectors import source_health
@@ -1763,7 +1766,7 @@ async def _scan_unread_rosters(rec: _Recorder, summary: dict) -> None:
     found, stored = await rec.lookup(UNREAD_ROSTERS_KEY)
     status = (stored or {}).get("status")
     live = stored is not None and status not in TERMINAL_STATUSES
-    if share is None and not live:
+    if share is None and found and not live:
         summary["skipped"].append({
             "detector": "unread_rosters",
             "reason": f"no faculty source has {source_health.UNREAD_UNIT_MIN_RUNS} counted runs yet",
@@ -1816,6 +1819,9 @@ async def _scan_unread_rosters(rec: _Recorder, summary: dict) -> None:
         # Some rosters are read and some are not.
         "failure_state": "partial",
     }
+    if share is None or counted < sources:
+        incident["detail"]["uncounted_sources"] = unread["uncounted_sources"][:_UNREAD_ROSTERS_WORST]
+        incident["detail"]["recount"] = "python3 scripts/source_freshness_report.py seed-unit-reads"
     before = (stored or {}).get("detail")
     before = before if isinstance(before, dict) else {}
     last = before.get("last_change")
@@ -1857,6 +1863,9 @@ async def _scan_unread_rosters(rec: _Recorder, summary: dict) -> None:
         said, named = seen.get("share"), seen.get("schools_over_quarter")
         if stored is None or status == "resolved":
             action = "opened"
+        elif status == "suppressed" and counted < sources:
+            # The share of the sources counted is not the figure suppressed.
+            action = "updated" if set(schools) - set(named if isinstance(named, list) else ()) else "unchanged"
         elif (isinstance(said, bool) or not isinstance(said, int | float)
               or not isinstance(named, list) or set(schools) - set(named)
               # A suppression stands while the list gets better.

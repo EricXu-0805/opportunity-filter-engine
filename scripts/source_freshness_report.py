@@ -220,6 +220,10 @@ def seed_unit_reads(ledger: dict, reports, shards: dict[str, list[dict]]) -> int
 
 def _print_unread_units(unread: dict) -> None:
     if unread["active_row_count"] is None:
+        if unread["faculty_source_count"]:
+            # No list yet, and where a held incident sends the operator.
+            print()
+            print("  faculty units: " + source_health.unread_total_line(unread))
         return
     print()
     print(f"  faculty units that read nobody in {source_health.UNREAD_UNIT_MIN_RUNS} or more "
