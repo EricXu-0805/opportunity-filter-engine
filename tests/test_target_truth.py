@@ -597,9 +597,20 @@ class TestServedCorpusRegression:
         assert not leaked, f"{len(leaked)} reference records still actionable, e.g. {leaked[:5]}"
 
     def test_the_shield_does_not_retire_the_rest_of_the_corpus(self, served_corpus):
-        """Guard against over-reach: the unstamped majority stays actionable."""
-        actionable = sum(1 for r in served_corpus.values() if target_truth(r).actionable)
-        assert actionable > len(served_corpus) * 0.9
+        """Guard against over-reach: the unstamped majority stays actionable.
+
+        Counted over the rows still published. A deactivated row stays in the
+        shard for good, so as a share of the whole corpus the actionable rows
+        only shrink with each refresh, and the guard would fail one day with
+        the shield unchanged.
+        """
+        published = [
+            r
+            for r in served_corpus.values()
+            if (r.get("metadata") or {}).get("is_active") is not False
+        ]
+        actionable = sum(1 for r in published if target_truth(r).actionable)
+        assert actionable > len(published) * 0.9
 
 
 class TestTheUnreviewedRowsAreNamed:
