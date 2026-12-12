@@ -32,8 +32,9 @@ shows that shard read since today 00:00 UTC; then it is a shard whose own
 weekday passed without a read that reached `main`. Never the one whose weekday
 is tomorrow. One that missed a single weekday goes before one that missed
 more, and one that missed more has only the spare runs of the third day after
-its own weekday: a shard that fails at every try is read on its weekday and
-once more in the week, not at every spare run. Shards alike take turns, a UTC
+its own weekday. So a shard that fails at every try can be retried at every
+spare run until its second weekday has passed without a read; from then on it
+is read on its weekday and once more in the week. Shards alike take turns, a UTC
 day each (the line is ordered oldest read first, and the date's ordinal modulo
 its length picks from it). With none of those the run ends in its first step
 and reads nothing
