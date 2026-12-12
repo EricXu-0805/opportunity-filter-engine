@@ -234,6 +234,11 @@ _TITLE_LEVEL_RES = tuple((level, re.compile(_NOT_A_STUDENT_LEVEL + pattern, flag
                  r"|\s+(?:research\s+|teaching\s+)?assistants?(?:hips?)?)\b" + _NOT_A_PROGRAM_OR_OFFICE, re.I),
     ("undergraduate", r"\b(?:undergrad(?:uate)?s?|bachelor['’]?s)\b", re.I),
 ))
+# A degree the reader passed over ("BS, MS or PhD", "BS/MS/PhD/JD", "BA or
+# MBA"): the title lists levels it cannot take whole, and the part it did
+# read would leave out the undergraduates. Joined on after another word it
+# is a method or a name ("LC/MS", "PhD/MS&T"), as in the list above.
+_DEGREE_RE = re.compile(r"(?<![\w/&-])(?:B\.?S|B\.?A|M\.?S)(?![A-Za-z0-9])")
 
 
 def title_class_years(title: str, company: str) -> tuple[list[str], list[str]]:
@@ -253,6 +258,8 @@ def title_class_years(title: str, company: str) -> tuple[list[str], list[str]]:
     for level, pattern in _TITLE_LEVEL_RES:
         for match in pattern.finditer(title):
             found.setdefault(match.start(), (level, match[0]))
+    if any(degree.start() not in found for degree in _DEGREE_RE.finditer(title)):
+        return [], []
     read = [found[start] for start in sorted(found) if found[start]]
     years = list(dict.fromkeys(level for level, _ in read))
     if not set(years) - {"undergraduate"}:

@@ -300,6 +300,21 @@ def test_a_title_naming_no_graduate_student_level_stores_no_class_years(title):
     assert "class_year_source" not in row["metadata"]
 
 
+@pytest.mark.parametrize("title", [
+    # The comma or the fourth degree keeps the reader from taking the list whole,
+    # and the part it could read leaves out the undergraduates the title names.
+    "Hardware Intern - BS, MS or PhD",
+    "Software Intern (BS, MS, PhD)",
+    "Research Intern - BS/MS/PhD/JD",
+    "Analytics Intern - B.S., M.S. or Ph.D.",
+    "Finance Intern (BA or MBA)",
+])
+def test_a_degree_list_the_reader_cannot_take_whole_stores_no_class_years(title):
+    row = _titled(title)
+    assert row["eligibility"]["preferred_year"] == []
+    assert "class_year_source" not in row["metadata"]
+
+
 @pytest.mark.parametrize("company,title,years", [
     ("Harbor Masters", "Harbor Masters Intern - Dock Operations", []),
     ("Masters Marine Group", "Masters Marine Group Summer Intern - Masters", ["masters"]),
