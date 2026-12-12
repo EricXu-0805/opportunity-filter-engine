@@ -673,6 +673,20 @@ def test_an_archived_row_whose_proof_ran_out_is_judged_like_a_live_one():
     assert _no_bound_evidence(incoming["metadata"])
 
 
+@pytest.mark.parametrize("reason", ["profile_identity_mismatch", "profile_page_gone", "listed_as_emeritus", None])
+def test_a_row_deactivated_by_a_finding_does_not_pass_its_proof_on(reason):
+    """A name that did not match, a profile taken down, a title: the row was
+    deactivated for what was found, and its proof is not carried as if live."""
+    existing = _bound_record()
+    existing["metadata"].update({"is_active": False, "deactivation_reason": reason})
+    incoming = {"id": "faculty-ada", "source": "ucb_test_faculty",
+                "organization": "University of California, Berkeley", "pi_name": "Ada Lovelace",
+                "url": PROFILE_URL, "department": "Test Department", "keywords": [], "metadata": {}}
+    _carry_forward_enrichment(existing, incoming)
+    assert _no_bound_evidence(incoming["metadata"])
+    assert verified_send_target(incoming) == ""
+
+
 def test_new_same_email_observation_wins_over_older_carried_claim():
     existing = _bound_record(observed_at=NOW - timedelta(days=5))
     incoming = _bound_record(observed_at=NOW)

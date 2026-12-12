@@ -1530,15 +1530,23 @@ def _stable_contact_identity_matches(
 
 
 
+# Archived, not rejected: the person is live in another row, or the roster
+# stopped listing them. Every other reason is a finding about the person or
+# the page (a name that does not match, a profile taken down, a title).
+_ARCHIVED_REASONS = frozenset({DUPLICATE_REASON, "absent_from_directory_rescrape"})
+
+
 def _stored_contact_claim(existing: dict) -> dict | None:
     """The stored row's claim, judged as proof and not as a send target.
 
     ``verified_send_target`` refuses a deactivated row: nobody is sent to one.
-    Its proof is no weaker for that. A row archived as the duplicate of a live
-    one is read again every week, and judged as a send target its claim failed,
-    so the address came back beside a tombstone no review had earned."""
+    An archived row's proof is no weaker for that. A row archived as the
+    duplicate of a live one is read again every week, and judged as a send
+    target its claim failed, so the address came back beside a tombstone no
+    review had earned."""
     metadata = existing.get("metadata")
-    if isinstance(metadata, dict) and metadata.get("is_active") is False:
+    if (isinstance(metadata, dict) and metadata.get("is_active") is False
+            and metadata.get("deactivation_reason") in _ARCHIVED_REASONS):
         existing = {**existing, "metadata": {**metadata, "is_active": True}}
     return record_contact_claim(existing)
 
