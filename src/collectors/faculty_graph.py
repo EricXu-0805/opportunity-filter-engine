@@ -4906,7 +4906,11 @@ def collapse_same_person_faculty(opps: list[dict],
     for (school, _em), group in by_email.items():
         if len(group) < 2:
             continue
-        common = set.intersection(*(_name_tokens(o.get("pi_name")) for o in group))
+        # Or a word in common once accents are folded: one directory writes
+        # "Renée Dubé" and another "Renee Dube", and no plain-letter token of
+        # the first is one of the second's.
+        common = (set.intersection(*(_name_tokens(o.get("pi_name")) for o in group))
+                  or frozenset.intersection(*(_person_words(o.get("pi_name")) for o in group)))
         if common:
             survivor = _pick_richer(group, frozenset())
             for o in group:

@@ -180,9 +180,45 @@ SCHOOL: dict = {
         _dept("CEE", "Department of Civil and Environmental Engineering",
               ["Civil and Environmental Engineering"],
               "https://cee.mit.edu/faculty/",
-              {"card": "a.people-item", "name": "h3", "link": ":self",
-               "title": "span.profile-title", "research": "span.profile-intro"},
-              enrich={"email_selector": "li a[href^='mailto:']",
+              # One WordPress post block per person: title and one-line
+              # research summary are the block's two meta fields.
+              {"card": "li.wp-block-post.type-people",
+               "name": "h2.wp-block-post-title > a", "link": "h2.wp-block-post-title > a",
+               "title": "div.is-text-field div.value",
+               "research": "div.is-textarea-field div.value",
+               # Six of the people other departments hold, each with the
+               # address that department's row stores on the CEE profile
+               # (read 2026-11-27, 2026-12-03 and 2026-12-07). With that
+               # row's page as its link the card is left to it whatever the
+               # profile pass reads, and in a run that cannot fetch the
+               # profile.
+               "reviewed_profile_links": {
+                   ("https://cee.mit.edu/people_individual/caitlin-mueller/",
+                    "Caitlin Mueller"):
+                       "https://architecture.mit.edu/people/caitlin-mueller",
+                   ("https://cee.mit.edu/people_individual/patrick-jaillet/",
+                    "Patrick Jaillet"):
+                       "https://www.eecs.mit.edu/people/patrick-jaillet/",
+                   ("https://cee.mit.edu/people_individual/oliver-jagoutz/",
+                    "Oliver Jagoutz"):
+                       "https://eaps.mit.edu/people/faculty/oliver-jagoutz/",
+                   ("https://cee.mit.edu/people_individual/haruko-murakami-wainwright/",
+                    "Haruko Murakami Wainwright"):
+                       "https://nse.mit.edu/people/haruko-wainwright/",
+                   ("https://cee.mit.edu/people_individual/cathy-wu/",
+                    "Cathy Wu"):
+                       "https://idss.mit.edu/staff/cathy-wu/",
+                   ("https://cee.mit.edu/people_individual/jesse-kroll/",
+                    "Jesse Kroll"):
+                       "https://cheme.mit.edu/profile/jesse-h-kroll/",
+               }},
+              # The listing has no address, and the page also lists people other
+              # departments hold: the address on each profile, read on every
+              # run, is what leaves a joint appointee to that row. The profile's
+              # EMAIL field holds it as a link or as plain text.
+              enrich={"always": True,
+                      "profile_url_re": r"^https://cee\.mit\.edu/",
+                      "email_selector": "div.cp-email-field div.value",
                       "email_drop": r"^[^@]*$"}),
         _dept("EECS", "Department of Electrical Engineering and Computer Science",
               ["Electrical Engineering and Computer Science", "Computer Science"],

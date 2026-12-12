@@ -128,6 +128,14 @@ def _chemistry_department() -> dict:
     return dept
 
 
+def _english_department() -> dict:
+    dept = _cas("ENGL", "Department of English", ["English"], "english", "faculty/")
+    # The page's second table, under its own heading, lists the emeritus and
+    # retired faculty.
+    dept["scrape"]["section_filter"] = {"heading": "h1", "exclude": r"emerit"}
+    return dept
+
+
 def _restore_directory_links(stored: dict, _incoming: list[dict]) -> None:
     """Keep both published directory IDs readable without treating them as people."""
     for record_id, (label, group) in _CHEMISTRY_DIRECTORIES.items():
@@ -187,7 +195,7 @@ SCHOOL: dict = {
              "biological-sciences", "people/"),
         _chemistry_department(),
         _cas("ECON", "Department of Economics", ["Economics"], "economics", "people/"),
-        _cas("ENGL", "Department of English", ["English"], "english", "people/"),
+        _english_department(),
         _cas("FRIT", "Department of French & Italian", ["French", "Italian"],
              "french-italian", "faculty/"),
         _cas("HIST", "Department of History", ["History"], "history", "people/"),
