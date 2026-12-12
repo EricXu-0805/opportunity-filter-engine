@@ -13,9 +13,9 @@ Purdue's directories are server-rendered, so they scrape with a plain request
 
 * **College of Science** — seven departments across four templates: Computer
   Science's ``.people-item`` grid (email on the profile via ``.bio-email``);
-  Chemistry/Mathematics/Statistics isotope grids (email + often research on the
-  listing); a shared ``data-position`` grid for Biological Sciences + EAPS
-  (research on the listing, email profile-only); and Physics & Astronomy's
+  Chemistry/Statistics isotope grids (email + often research on the
+  listing); a shared ``data-position`` grid for Biological Sciences + EAPS +
+  Mathematics (email profile-only); and Physics & Astronomy's
   server-rendered directory fragment (name + rank; its listing email is an
   un-parseable alias). A ladder gate keeps professorial faculty.
 
@@ -93,6 +93,15 @@ _BIO_SEL = {"card": "div.people-item[data-position='faculty']",
 def _sci_bio(short: str, name: str, majors: list[str], url: str) -> dict:
     return {"short": short, "name": name, "majors": majors, "directory_url": url,
             "scrape": {"url": url, "selectors": _BIO_SEL, "ladder_filter": _SCI_LADDER}}
+
+
+# Three joint appointees on the Mathematics roster whose rows Computer Science
+# and Statistics hold: profile file name -> the id of the row that holds the
+# person (same name and profile file name, a title naming both departments;
+# reviewed 2026-12-07).
+_MATH_HELD_ELSEWHERE = {"esampert": "faculty-purdue-cs-fa59df83",
+                        "haiboliu": "faculty-purdue-stat-fecf53c5",
+                        "huan2554": "faculty-purdue-stat-3e962d2c"}
 
 
 # College of Agriculture: all nine departments come from one JSON roster API
@@ -263,14 +272,16 @@ SCHOOL: dict = {
             "directory_url": "https://www.math.purdue.edu/people/faculty",
             "scrape": {
                 "url": "https://www.math.purdue.edu/people/faculty",
-                "selectors": {
-                    "card": "div.element.directory-row.faculty",
-                    "name": "h2.peopleDirectoryName a",
-                    "link": "h2.peopleDirectoryName a",
-                    "title": "h2.peopleDirectoryName + strong",
-                    "email": "a[href^='mailto:']",
-                },
+                # On the Biology/EAPS grid since the department's site was
+                # rebuilt; the card prints no address.
+                "selectors": _BIO_SEL,
                 "ladder_filter": _SCI_LADDER,
+                # With no address on the card the school-wide de-dup cannot
+                # join a joint appointee to the row another department
+                # holds, so those cards are left to the stored rows instead
+                # of minting second ids.
+                "held_elsewhere": _MATH_HELD_ELSEWHERE,
+                "link_filter": rf"^(?!.*/people/profile/(?:{'|'.join(_MATH_HELD_ELSEWHERE)})\.html$)",
                 # Each profile has a short comma line after a
                 # "<h6>Research Interest(s):</h6>" heading (bare text node, so a
                 # regex over the profile HTML, not a CSS selector); env-gated.
