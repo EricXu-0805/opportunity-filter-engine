@@ -599,10 +599,9 @@ class TestServedCorpusRegression:
     def test_the_shield_does_not_retire_the_rest_of_the_corpus(self, served_corpus):
         """Guard against over-reach: the unstamped majority stays actionable.
 
-        Counted over the rows still published. A deactivated row stays in the
-        shard for good, so as a share of the whole corpus the actionable rows
-        only shrink with each refresh, and the guard would fail one day with
-        the shield unchanged.
+        Counted over the rows still published. A deactivated row never leaves
+        the shard, so their count only grows, and a share of the whole corpus
+        drifts under the line with the shield unchanged.
         """
         published = [
             r
