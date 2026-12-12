@@ -150,6 +150,21 @@ def test_earth_system_science_is_read_where_its_site_serves_the_roster_now(monke
     ]
 
 
+def test_geophysics_is_read_where_its_site_serves_the_roster_now(monkeypatch):
+    dept = next(d for d in SCHOOL["departments"] if d["short"] == "GEOPHYSICS")
+    page = f"""<main><h2>People</h2><div class="grid">
+      {_sdss_card("avery-sample", "Avery Sample", "Professor of Geophysics")}
+      {_sdss_card("casey-retired", "Casey Retired", "Professor of Geophysics, Emeritus")}
+    </div></main>"""
+    # The address stored before repeated two path segments and no longer answers.
+    monkeypatch.setattr(ucb_common, "fetch_soup", lambda url, **_kwargs: BeautifulSoup(
+        page, "html.parser") if url == "https://geophysics.stanford.edu/people/faculty/" else None)
+    rows = [faculty_graph._normalize(SCHOOL, dept, s) for s in faculty_graph._scrape_directory(dept)]
+    assert [(r["pi_name"], r["metadata"]["faculty_title"], r["url"]) for r in rows if r] == [
+        ("Avery Sample", "Professor of Geophysics", "https://geophysics.stanford.edu/people/avery-sample"),
+    ]
+
+
 def test_an_environmental_social_sciences_card_keeps_the_id_its_person_was_first_stored_under():
     dept = next(d for d in SCHOOL["departments"] if d["short"] == "ESOS")
     ids = {faculty_graph._normalize(SCHOOL, dept, {"name": page_name, "url": "https://x.example.edu/p"})["id"]

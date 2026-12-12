@@ -1,5 +1,6 @@
 """Notre Dame's engineering sites changed their faculty cards and History moved its roster; both must still be read."""
 
+import hashlib
 import re
 
 import pytest
@@ -113,6 +114,8 @@ def test_history_leaves_a_person_american_studies_already_holds_to_that_row(monk
     held = re.search(r"/people/faculty/([a-z-]+)", dept["scrape"].get("link_filter") or "")
     assert held, "History holds back no profile: the card would mint a second id for a stored person"
     slug = held.group(1)
+    # Pinned by digest: a filter rewritten for another profile would let this person's card through.
+    assert hashlib.sha256(slug.encode()).hexdigest()[:16] == "8025d3e8a4ab1638"
     page = "<main><ul>" + _hist_card(
         '<a class="card-link" href="/people/faculty/avery-sample">Avery Sample</a>', "Associate Professor") + _hist_card(
         f'<a class="card-link" href="/people/faculty/{slug}">Blake Example</a>', "Professor") + _hist_card(
