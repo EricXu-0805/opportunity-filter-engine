@@ -335,6 +335,32 @@ def test_a_listing_contact_address_typed_with_a_capital_is_kept_in_lower_case():
     assert pi_enricher._is_likely_real_email(email)
 
 
+@pytest.mark.parametrize("typed", ["lab555-0142@example.edu", "Avery2024-2025@example.edu"])
+def test_a_linked_listing_address_the_gate_rejects_in_lower_case_too_is_not_stored(typed):
+    """Lower case answers only the capital-letter rule. A linked address whose
+    local part reads as a phone number fails the gate in lower case as well,
+    and stored it would stop the refresh the same way."""
+    soup = _listing_contact_field(f'<a href="mailto:{typed}">{typed}</a>')
+    assert not pi_enricher._is_likely_real_email(typed.lower())
+    assert "contact_email" not in pi_enricher._extract_contact_from_sro(soup)
+
+
+def test_a_refused_listing_contact_address_is_not_replaced_by_another_on_the_page():
+    """The page-wide scan is for a listing whose contact field names nobody.
+    When the field named an address and it was refused, the next address on
+    the page belongs to someone else."""
+    housing = BeautifulSoup('<p>Housing: <a href="mailto:housing@example.edu">housing@example.edu</a></p>',
+                            "html.parser")
+    for inner in ('<a href="mailto:lab555-0142@example.edu">lab555-0142@example.edu</a>',
+                  "Avery.sampleton@example.edu"):
+        soup = _listing_contact_field(inner)
+        soup.append(BeautifulSoup(str(housing), "html.parser"))
+        assert "contact_email" not in pi_enricher._extract_contact_from_sro(soup, ("example.edu",))
+    nobody = _listing_contact_field("See the program site")
+    nobody.append(housing)
+    assert pi_enricher._extract_contact_from_sro(nobody, ("example.edu",))["contact_email"] == "housing@example.edu"
+
+
 def test_a_listing_contact_address_without_a_link_is_stored_only_if_the_gate_accepts_it():
     """Text without a mailto link can be two elements glued together, so it is
     judged like every other address the enricher reads off a page."""
