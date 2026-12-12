@@ -1530,6 +1530,19 @@ def _stable_contact_identity_matches(
 
 
 
+def _stored_contact_claim(existing: dict) -> dict | None:
+    """The stored row's claim, judged as proof and not as a send target.
+
+    ``verified_send_target`` refuses a deactivated row: nobody is sent to one.
+    Its proof is no weaker for that. A row archived as the duplicate of a live
+    one is read again every week, and judged as a send target its claim failed,
+    so the address came back beside a tombstone no review had earned."""
+    metadata = existing.get("metadata")
+    if isinstance(metadata, dict) and metadata.get("is_active") is False:
+        existing = {**existing, "metadata": {**metadata, "is_active": True}}
+    return record_contact_claim(existing)
+
+
 def carry_forward_contact_instruction_sources(existing: dict, incoming: dict) -> None:
     """Preserve and update independently bound page observations."""
     from ..contact_instructions import merge_contact_instruction_sources
@@ -1802,7 +1815,7 @@ def _carry_forward_enrichment(existing: dict, incoming: dict) -> None:
         # When this scrape independently produced a complete fresh claim for
         # the same address, it is stronger and keeps its newer observation.
         if incoming_claim is None:
-            trusted_claim = record_contact_claim(existing)
+            trusted_claim = _stored_contact_claim(existing)
             if (
                 trusted_claim is not None
                 and _stable_contact_identity_matches(
