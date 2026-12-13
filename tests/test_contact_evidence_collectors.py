@@ -650,16 +650,32 @@ def _archived_duplicate_read_again(*, observed_at=NOW, **card):
 
 
 @pytest.mark.parametrize("age_days", [0, 13, 61])
-def test_an_archived_duplicate_passes_on_its_address_and_neither_proof_nor_verdict(age_days):
+@pytest.mark.parametrize("card", [{}, {"contact_email": "Ada@Berkeley.edu"}])
+def test_an_archived_duplicate_passes_on_its_address_and_neither_proof_nor_verdict(age_days, card):
     """The row is read again whenever its department lists the person, and
-    its address is what the merge knows the person by: with it the card is
-    archived again under the same kept row. Its proof was judged as a send
-    target, which no archived row is, and the address came back beside a
-    tombstone no review had earned (2026-12-09). The person's proof is the
-    kept row's; in date or run out, this one's is not carried."""
-    incoming = _archived_duplicate_read_again(observed_at=NOW - timedelta(days=age_days))
-    assert incoming["contact_email"] == "ada@berkeley.edu"
+    its address is what the merge knows the person by. Its proof was judged
+    as a send target, which no archived row is, and the address came back
+    beside a tombstone no review had earned (2026-12-09). The person's proof
+    is the kept row's; in date or run out, this one's is not carried, whether
+    the card gives no address or the same one."""
+    incoming = _archived_duplicate_read_again(observed_at=NOW - timedelta(days=age_days), **card)
+    assert incoming["contact_email"].casefold() == "ada@berkeley.edu"
     assert not CONTACT_EVIDENCE_FIELDS & set(incoming["metadata"])
+
+
+@pytest.mark.parametrize("age_days, bound", [(0, True), (61, False)])
+def test_a_live_row_that_still_names_a_duplicate_reason_is_judged_as_a_live_row(age_days, bound):
+    """Archived is inactive and that reason together. A row brought back
+    active holds its own proof again, whatever stamp was left on it, and
+    proof of its own that ran out is rejected as any live row's is."""
+    existing = _bound_record(observed_at=NOW - timedelta(days=age_days))
+    existing["metadata"].update({"is_active": True, "deactivation_reason": "duplicate_of_live_record"})
+    incoming = {"id": "faculty-ada", "source": "ucb_test_faculty",
+                "organization": "University of California, Berkeley", "pi_name": "Ada Lovelace",
+                "url": PROFILE_URL, "department": "Test Department", "keywords": [], "metadata": {}}
+    _carry_forward_enrichment(existing, incoming)
+    assert incoming["metadata"].get("identity_bound") is bound
+    assert verified_send_target(incoming) == ("ada@berkeley.edu" if bound else "")
 
 
 def test_a_new_address_on_an_archived_duplicates_card_is_no_rejection_of_the_old_one():

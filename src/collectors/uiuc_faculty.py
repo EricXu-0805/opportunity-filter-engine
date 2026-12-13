@@ -1813,13 +1813,13 @@ def _carry_forward_enrichment(existing: dict, incoming: dict) -> None:
         and incoming_email.strip().casefold() == email.strip().casefold()
     )
     # A row archived as the duplicate of a live one is read again whenever its
-    # unit lists the person. Its address is carried: the same-person passes
-    # know the person by it and archive the card again under the same row
-    # (of 1,004 such rows, 821 came back as a second live row without it,
-    # 2026-12-12). Its proof is not, and its being unproven here is no
-    # verdict to stamp on the card: the person's proof is the kept row's, and
-    # a tombstone beside the carried address stopped a refresh (2026-12-09).
-    verdict = carries_contact_evidence(existing) and not _archived_duplicate(existing)
+    # unit lists the person. Its address is carried: it is what the
+    # same-person passes know the person by (taken away, 821 of the 1,004
+    # such rows came back as a second live row, 2026-12-12). Its proof is
+    # not, and its being unproven here is no rejection to stamp on the card:
+    # the person's proof is the kept row's, and a tombstone beside the
+    # carried address stopped a refresh (2026-12-09).
+    rejectable = carries_contact_evidence(existing) and not _archived_duplicate(existing)
     if email and (not incoming_email or same_email):
         if not incoming_email:
             incoming["contact_email"] = email
@@ -1845,7 +1845,7 @@ def _carry_forward_enrichment(existing: dict, incoming: dict) -> None:
                 # committed row carried nothing either, this scrape reviewed
                 # nothing, and a tombstone here would retire a reachable
                 # address on the strength of a page we simply did not read.
-                clear_contact_evidence(incoming, tombstone=verdict)
+                clear_contact_evidence(incoming, tombstone=rejectable)
                 # Preserve legacy provenance with a legacy address, but never
                 # launder an incomplete bound_* tuple into a trusted source.
                 src = (existing.get("metadata") or {}).get("email_source")
@@ -1872,7 +1872,7 @@ def _carry_forward_enrichment(existing: dict, incoming: dict) -> None:
             # one weekly refresh at a time.
             clear_contact_evidence(
                 incoming,
-                tombstone=bool((existing.get("contact_email") or "").strip()) and verdict,
+                tombstone=bool((existing.get("contact_email") or "").strip()) and rejectable,
             )
 
 

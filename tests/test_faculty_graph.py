@@ -2531,6 +2531,51 @@ class TestCollapseKeepsPublishedIds:
         assert {k: drop["metadata"][k] for k in ("is_active", "deactivated_at", "duplicate_of")} == {
             "is_active": False, "deactivated_at": "2026-11-06", "duplicate_of": "keep"}
 
+    @pytest.mark.parametrize("collapse_pass", ["same_email", "syndicated_slug"])
+    def test_a_proven_duplicate_its_unit_lists_again_leaves_no_address_beside_a_tombstone(
+            self, tmp_path, monkeypatch, collapse_pass):
+        """The stored duplicate holds an address with proof, and the card its
+        unit gives this week has none. The merge carries the address and the
+        collapse archives the card again. The kept row has that address
+        already (same_email) or is given it (syndicated_slug); either way no
+        row is stamped: an address beside a tombstone stops the refresh."""
+        import json as _json
+        from datetime import UTC, datetime, timedelta
+
+        from backend.lib.contact_visibility import (
+            build_identity_bound_contact_evidence,
+            carries_contact_evidence,
+        )
+
+        keep, drop = _same_person_pair(collapse_pass)
+        address = "asample@testu.edu"
+        for o in (keep, drop):
+            o["metadata"]["first_seen_at"] = "2026-09-01"
+        stored = _json.loads(_json.dumps(drop))
+        stored["contact_email"] = address
+        stored["metadata"].update(
+            is_active=False, deactivation_reason="duplicate_of_live_record",
+            deactivated_at="2026-11-06", duplicate_of="keep",
+            **build_identity_bound_contact_evidence(
+                email=address, email_source="bound_directory_card", contact_source_url=drop["url"],
+                contact_verified_at=datetime.now(UTC) - timedelta(days=13)))
+        card = _json.loads(_json.dumps(drop))
+        card["contact_email"] = None
+        work = tmp_path / "opportunities.json"
+        work.write_text(_json.dumps([keep, stored]), encoding="utf-8")
+        monkeypatch.setattr("src.collectors.ucb_common.PROCESSED_FILE", work)
+        fg.merge_into_processed([card])
+        res = fg.collapse_same_person_faculty(
+            _json.loads(work.read_text(encoding="utf-8")), published_ids=frozenset({"keep", "drop"}),
+            today=date(2026, 11, 13), archived=fg.duplicate_archive_stamps([keep, stored]))
+        rows = {o["id"]: o for o in res["kept"]}
+        assert {k: rows["drop"]["metadata"][k] for k in ("is_active", "deactivated_at", "duplicate_of")} == {
+            "is_active": False, "deactivated_at": "2026-11-06", "duplicate_of": "keep"}
+        assert rows["drop"]["contact_email"] == address and not carries_contact_evidence(rows["drop"])
+        assert rows["keep"]["contact_email"] == address
+        assert not [i for i, o in rows.items()
+                    if o["metadata"].get("identity_bound") is False and o.get("contact_email")]
+
     def test_a_row_archived_under_another_kept_row_is_dated_and_counted_anew(self):
         keep, drop = _same_person_pair("same_email")
         res = fg.collapse_same_person_faculty(
