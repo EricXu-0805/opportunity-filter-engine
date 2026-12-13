@@ -2537,14 +2537,16 @@ class TestCollapseKeepsPublishedIds:
         """The stored duplicate holds an address with proof, and the card its
         unit gives this week has none. The merge carries the address and the
         collapse archives the card again. The kept row has that address
-        already (same_email) or is given it (syndicated_slug); either way no
-        row is stamped: an address beside a tombstone stops the refresh."""
+        already (same_email) or is given it (syndicated_slug), and shows it
+        as an address nobody stamped; either way no row is stamped: an
+        address beside a tombstone stops the refresh."""
         import json as _json
         from datetime import UTC, datetime, timedelta
 
         from backend.lib.contact_visibility import (
             build_identity_bound_contact_evidence,
             carries_contact_evidence,
+            verified_send_target,
         )
 
         keep, drop = _same_person_pair(collapse_pass)
@@ -2573,6 +2575,7 @@ class TestCollapseKeepsPublishedIds:
             "is_active": False, "deactivated_at": "2026-11-06", "duplicate_of": "keep"}
         assert rows["drop"]["contact_email"] == address and not carries_contact_evidence(rows["drop"])
         assert rows["keep"]["contact_email"] == address
+        assert verified_send_target(rows["keep"]) == address and not carries_contact_evidence(rows["keep"])
         assert not [i for i, o in rows.items()
                     if o["metadata"].get("identity_bound") is False and o.get("contact_email")]
 
