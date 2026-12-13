@@ -368,6 +368,11 @@ SCHOOL: dict = {
               "https://architecture.mit.edu/people?roles_target_id=faculty&sort_bef_combine=field_last_name_value_ASC",
               {"card": "article.profile", "name": "h4.faux-full-title",
                "link": "a.card-link",
+               # Some listing pages link /index%2ephp/people/<slug> and others
+               # /people/<slug>, and which do changes by the week (0 to 34 of
+               # the unit's rows in the eight refreshes to 2026-12-08). Both
+               # open the same profile.
+               "link_sub": (r"(?i)/index%2ephp/", "/"),
                "title": ".field--name-field-professional-titles"},
               paginate={"param": "page", "start": 1, "max": 5},
               enrich={"email_selector": ".field--name-field-user-contact-email a",

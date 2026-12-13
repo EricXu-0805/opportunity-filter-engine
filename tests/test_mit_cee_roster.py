@@ -135,6 +135,56 @@ def test_cards_reviewed_as_another_departments_professors_are_left_to_those_rows
         assert asked == [cee["directory_url"]]
 
 
+def _arch_card(name, link):
+    return ('<article class="profile"><a class="card-link" href="' + link + '"></a>'
+            f'<h4 class="faux-full-title">{name}</h4>'
+            '<div class="field--name-field-professional-titles">Professor</div></article>')
+
+
+_ARCH_SPELLINGS = ["/people/", "/index%2ephp/people/", "/index%2Ephp/people/"]
+
+
+@pytest.mark.parametrize("spelling", _ARCH_SPELLINGS)
+def test_architecture_stores_a_profile_link_in_one_spelling(monkeypatch, spelling):
+    # Its listing pages link one profile two ways, and which page does changes by the week.
+    monkeypatch.setattr(faculty_graph, "_PROFILE_ENRICH", False)
+    arch = next(d for d in SCHOOL["departments"] if d["short"] == "ARCH")
+    page = "<main>" + _arch_card("Avery Sample", spelling + "avery-sample") + "</main>"
+    monkeypatch.setattr(ucb_common, "fetch_soup", lambda url, **_kwargs: (
+        BeautifulSoup(page, "html.parser") if url == arch["directory_url"] else None))
+    specs = faculty_graph._scrape_directory(arch)
+    assert [(s["name"], s["url"]) for s in specs] == [
+        ("Avery Sample", "https://architecture.mit.edu/people/avery-sample")]
+
+
+@pytest.mark.parametrize("spelling", _ARCH_SPELLINGS)
+def test_the_card_reviewed_as_architectures_is_left_to_that_row_however_its_page_is_linked(monkeypatch, spelling):
+    # Stored with the other spelling in three of the eight refreshes to 2026-12-08, the row no
+    # longer met this unit's card, and the person was given a second id with no address.
+    monkeypatch.setattr(faculty_graph, "_PROFILE_ENRICH", False)
+    cee = next(d for d in SCHOOL["departments"] if d["short"] == "CEE")
+    arch = next(d for d in SCHOOL["departments"] if d["short"] == "ARCH")
+    site = "https://architecture.mit.edu/people/"
+    (card_link, name), home_page = next(
+        entry for entry in cee["scrape"]["selectors"]["reviewed_profile_links"].items()
+        if entry[1].startswith(site))
+    slug = card_link.removeprefix("https://cee.mit.edu/people_individual/").rstrip("/")
+    pages = {
+        cee["directory_url"]: ('<main><ul class="wp-block-post-template">'
+                               + _post(name, slug, "Professor", "Studies example systems.") + "</ul></main>"),
+        arch["directory_url"]: "<main>" + _arch_card(name, spelling + home_page.removeprefix(site)) + "</main>",
+    }
+    monkeypatch.setattr(ucb_common, "fetch_soup", lambda url, **_kwargs: (
+        BeautifulSoup(pages[url], "html.parser") if url in pages else None))
+    stored = f"faculty-mit-{faculty_graph._id_tail('ARCH', name)}"
+    # The school reads this unit before Architecture.
+    order = [d["short"] for d in SCHOOL["departments"]]
+    assert order.index("CEE") < order.index("ARCH")
+    with faculty_graph.run_start_ids(frozenset({stored})):
+        rows = faculty_graph.fetch_and_normalize({**SCHOOL, "departments": [cee, arch]}, deep=True)
+    assert [(r["id"], r["url"]) for r in rows] == [(stored, home_page)]
+
+
 # Four more of the people other departments hold, by the id each card would get: the department,
 # and a digest of its page for the person, so a reviewed link that changes fails here without
 # being spelled.

@@ -1536,6 +1536,11 @@ def _parse_cards(soup, sel: dict, base_url: str, ladder_filter: dict | None = No
         if re.match(r"(?i)\s*(tel|mailto|javascript|fax|sms):", href or ""):
             href = ""
         href = urljoin(base_url, href) if href else base_url
+        if sel.get("link_sub"):
+            # A listing that spells one profile's link two ways from week to
+            # week (MIT Architecture) stores it one way: the link is how
+            # another unit's card for the same person is left to this row.
+            href = re.sub(*sel["link_sub"], href)
         href = (sel.get("reviewed_profile_links") or {}).get((href, name), href)
         if sel.get("link_strip_query") and "?" in href:
             # Listing hrefs that append navigation state (Caltech's ?back_url=…)
