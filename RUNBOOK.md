@@ -22,11 +22,39 @@ deploys a `main` commit only after its CI checks pass
 
 ## 2. Data refresh
 
-`.github/workflows/refresh-data.yml` runs every day at 06:07 UTC (every schedule
-here starts a few minutes past the hour, because GitHub starts top-of-hour
-schedules late). It takes the
-shard for the UTC weekday (`date -u +%u`, 1 = Monday) from `WEEKLY_ROTATION`
+`.github/workflows/refresh-data.yml` runs every day at 06:07 and 18:27 UTC
+(every schedule here starts a few minutes past the hour, because GitHub starts
+top-of-hour schedules late). Each run takes a
+shard for a UTC weekday (1 = Monday) from `WEEKLY_ROTATION`
 in `scripts/refresh_rotation.py`, so each school is re-scraped once a week.
+The weekday is today's unless `data/processed/source_health.json` on `main`
+shows that shard read since today 00:00 UTC; then it is a shard whose own
+weekday passed without a read that reached `main`. Never the one whose weekday
+is tomorrow. One that missed a single weekday goes before one that missed
+more, and one that missed more has only the spare runs of the third day after
+its own weekday. So a shard that fails at every try can be retried at every
+spare run until its second weekday has passed without a read; from then on it
+is read on its weekday and once more in the week. Shards alike take turns, a UTC
+day each (the line is ordered oldest read first, and the date's ordinal modulo
+its length picks from it). With none of those the run ends in its first step
+and reads nothing
+(`due_weekday` in the same script; `--due --ledger data/processed/source_health.json`
+prints the answer). A school counts as read at the earlier of its shard's last
+publish and its roster's last attempt, and a school shard at the moment by
+which at least half its schools had been read, by one run or by several: a
+manual dispatch of the whole shard with `deep=true` is its read, and so is one
+of at least half its schools; one with `deep=false`, or of a single school, is
+not. A run cut at its time budget stamps an attempt on the schools it did not
+reach, so they count as read. `national` counts as read when a
+run that reached `main` attempted at least half of its source rows; a dispatch
+of `national` or of everything does that with `deep=false` too, so one made on
+a Sunday before the scheduled run takes that week's deep read. GitHub starts
+these runs hours late and drops some, which is how a weekday can pass without
+a read; the second run of a day is there to read what the first left.
+Replayed over the 93 scheduled starts of 2026-09-03 to 2026-12-06, the two
+fires make 5 reads more than one fire did in 95 days if every run publishes,
+and 47 more with the outcomes the real runs had, 27 of them the day's own
+shard again after its first run failed.
 Monday's shard carries `uiuc`, and Sunday (7) is `national`: the SRO catalog,
 NSF REU, SimplifyJobs internships and the campus programs open to students of
 every school (the 14 `<slug>_external_research` sources: 13 campus configs and
@@ -107,7 +135,9 @@ That check exists because 25 registered schools were once in no shard and
 went unrefreshed after onboarding. A school leaves the rotation only by
 leaving the product (`src/school_scope.py`).
 
-What one scheduled run does:
+What one scheduled run does, unless its first step found no shard owed a
+read (then it does none of this, stays green, sends no mail and does not
+check in):
 
 1. Scrapes its shard in deep mode, with a 240-minute source budget (210 on a
    day that also runs the Illinois Experts pass). The job itself times out at
@@ -117,8 +147,9 @@ What one scheduled run does:
    holds a capture of that page not marked failed and already holds each field
    the block reads there (email, research), unless the block reads a title.
    Blocks marked `always` run on every run and never skip a stored page. On
-   the first Monday it also runs the Illinois Experts pass for `uiuc`, capped
-   at 30 minutes.
+   a deep read of Monday's shard in days 1 to 7 of the month (the first
+   Monday, or a catch-up or a retry of that shard on another of those days)
+   it also runs the Illinois Experts pass for `uiuc`, capped at 30 minutes.
 3. Runs the corpus-wide offline passes (`python -m src.normalizers.enrich_processed --save`,
    `python -m src.normalizers.deactivate_past --save`) and the data-quality
    tests.
@@ -130,7 +161,9 @@ What one scheduled run does:
 GitHub can start a scheduled run late; the 2026-10-02 run started 5.5 hours
 late. Scheduled and manual runs sit in separate concurrency groups, and the
 first step keeps them apart: a manual run defers to a refresh in progress, and
-a scheduled run cancels a manual one.
+a scheduled run with a shard to read cancels a manual one. A scheduled run
+that finds nothing owed cancels none; `--due` (above) says in advance which
+it will be.
 
 **Manual run (operator).** Actions → Refresh Opportunity Data → Run workflow.
 `schools` takes comma-separated school slugs or `national`; empty means a
