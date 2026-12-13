@@ -313,12 +313,8 @@ SCHOOL: dict = {
         _dept("CBE", "Department of Chemical and Biomolecular Engineering",
               ["Chemical Engineering"],
               "https://cbe.utk.edu/faculty/",
-              {"card": "table.faculty tr:has(td.table-info)",
-               "name": "td.table-info h3 a",
-               "link": "td.table-info h3 a",
-               "title": "td.table-info span",
-               # The table's research column is a comma line on the listing.
-               "research": "td.table-info span.research"},
+              # Each card has an empty title span ahead of the real one.
+              {**_PERSON_SEL, "title": "span.gal_title:not(:empty)"},
               ladder=_CBE_LADDER,
               enrich={"email_selector": "a[href^='mailto:']",
                       "email_drop": r"^[^@]*$|^cbe@",
