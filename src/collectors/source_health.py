@@ -701,6 +701,295 @@ def _faculty_sightings(row: object) -> tuple[int, int] | None:
     return active, reobserved
 
 
+# --- faculty units a run read nobody for ------------------------------------
+# Why a unit read nobody, as its ledger entry for the run states it.
+UNIT_FETCH_FAILED = "fetch_failed"
+UNIT_NO_CARDS = "no_cards"
+UNIT_NONE_KEPT = "none_kept"
+UNIT_NOT_ATTEMPTED = "not_attempted"
+UNIT_NO_ROWS = "no_rows"
+
+#: A unit is reported once this many consecutive runs of its source read nobody.
+UNREAD_UNIT_MIN_RUNS = 2
+
+
+def _unit_reads(source: str, info: dict) -> tuple[dict, tuple | None] | None:
+    """What one source report says each of its units read.
+
+    ``(units, other)``: a unit maps to None when the run read people for it
+    and to ``(reason, detail)`` when it read nobody; ``other`` is the same
+    answer for a unit the report does not name. None when the report says
+    nothing of units: a source that failed, was deferred or was cut short by
+    the run clock carries no unit ledger, and such a run counts for no one.
+    """
+    if info.get("status") not in ("ok", SUSPICIOUS_ZERO):
+        return None
+    ledger = info.get("stale_unit_ledger")
+    if not isinstance(ledger, dict):
+        # One department per source (the ucb_* collectors): its own count.
+        fetched = _count(info.get("fetched"))
+        return None if fetched is None else ({}, None if fetched else (UNIT_NO_ROWS, None))
+    if source == "uiuc_faculty":
+        # Counts by department name; an empty department is only named.
+        units: dict = {unit: None for unit, n in ledger.items() if (_count(n) or 0) > 0}
+        empty = info.get("empty_departments")
+        units.update({unit: (UNIT_NO_ROWS, None)
+                      for unit in (empty if isinstance(empty, list) else ()) if isinstance(unit, str)})
+        return units, None
+    units = {}
+    for unit, entry in ledger.items():
+        if not isinstance(entry, dict):
+            continue
+        fetch, reason = entry.get("fetch_status"), entry.get("failure_reason")
+        coverage = entry.get("coverage")
+        coverage = coverage if isinstance(coverage, dict) else {}
+        if "live_roster_count" in entry:
+            read = (_count(entry["live_roster_count"]) or 0) > 0
+        else:
+            # A summary from before the live count: rows emitted may be config
+            # seeds or people read, so only a unit that parsed no card and
+            # emitted nothing is known to have read nobody.
+            read = ((_count(entry.get("observed_count")) or 0) > 0 or bool(entry.get("observed_entity_ids"))
+                    or (_count(coverage.get("parsed_faculty_rows")) or 0) > 0)
+        if read:
+            units[unit] = None
+        elif fetch == "deferred":
+            units[unit] = (UNIT_NOT_ATTEMPTED, reason)
+        elif fetch != "ok":
+            units[unit] = (UNIT_FETCH_FAILED, reason)
+        elif (_count(coverage.get("raw_roster_rows")) or 0) > 0:
+            units[unit] = (UNIT_NONE_KEPT, None)
+        elif "live_roster_count" in entry:
+            units[unit] = (UNIT_NO_CARDS, None)
+        else:
+            # That summary said "ok" of a refused fetch too.
+            units[unit] = (UNIT_NO_ROWS, None)
+    return units, (UNIT_NOT_ATTEMPTED, None)
+
+
+def record_faculty_unit_reads(ledger: dict, sources: dict, opps: list[dict], attempted_at: datetime) -> int:
+    """Carry, per faculty source, the units that hold active rows and read nobody.
+
+    ``faculty_unit_reads`` on a source row is ``active_rows`` (the source's
+    active rows in ``opps``), ``counted_at`` (the run that last counted),
+    ``runs`` (how many runs counted since the row last had no counts),
+    ``unread`` and ``file_rosters``. An ``unread`` unit has its active rows,
+    the ledger's reason for this run (:func:`_unit_reads`), ``runs``: how
+    many consecutive runs of the source, the first of them at ``since``, read
+    nobody for it, and the newest source sighting its rows carry from before
+    that count began. A unit the run read has no entry, nor has one without
+    active rows, nor one half or more of whose rows carry a sighting from the
+    day of the run. Half or more of them sighted on or after the day the count
+    began starts it again: someone read the unit between two runs. Fewer are
+    people another unit lists too, and they neither hide a roster that reads
+    nobody nor restart its count. A unit whose rows come from a committed file
+    has no page to read and is kept apart, with the day of the harvest.
+
+    Only a source whose report speaks of units changes. One outside the
+    day's shard, or whose run failed or was deferred, keeps what it had. A
+    second run of a source on one UTC day adds no run to a count.
+    """
+    from src.normalizers.deactivate_stale_faculty import _unit_id_of, _unit_of
+
+    from .faculty_graph import file_roster_units
+
+    reads = {}
+    for source in faculty_source_names().intersection(sources):
+        answer = _unit_reads(source, sources[source]) if isinstance(sources[source], dict) else None
+        if answer is not None and isinstance(ledger["sources"].get(source), dict):
+            reads[source] = answer
+    files = file_roster_units()
+    totals = dict.fromkeys(reads, 0)
+    stats: dict[str, dict[str, list]] = {source: {} for source in reads}
+    for opp in opps:
+        source = opp.get("source")
+        if source not in reads or (opp.get("metadata") or {}).get("is_active") is False:
+            continue
+        totals[source] += 1
+        unit = _unit_of(opp) if source == "uiuc_faculty" else _unit_id_of(opp)
+        if not unit:
+            continue
+        stat = stats[source].setdefault(unit, [0, [], None])
+        stat[0] += 1
+        seen = _parse(source_last_seen_at(opp))
+        if seen is not None:
+            stat[1].append(seen.astimezone(UTC))
+        stat[2] = stat[2] or files.get(source, {}).get(str(opp.get("id")).rpartition("-")[0])
+
+    day = attempted_at.astimezone(UTC).date()
+    for source, (units, other) in reads.items():
+        row = ledger["sources"][source]
+        previous = row.get("faculty_unit_reads")
+        counted = _parse(previous.get("counted_at")) if isinstance(previous, dict) else None
+        again = counted is not None and counted.astimezone(UTC).date() == day
+        runs = (_count(previous.get("runs")) or 0) if isinstance(previous, dict) else 0
+        previous = previous.get("unread") if isinstance(previous, dict) else None
+        previous = previous if isinstance(previous, dict) else {}
+        unread: dict[str, dict] = {}
+        file_rosters: dict[str, dict] = {}
+        for unit, (active, sightings, harvested) in sorted(stats[source].items()):
+            if harvested:
+                file_rosters[unit] = {"active_rows": active, "harvested_on": harvested}
+                continue
+            answer = units.get(unit, other)
+            if answer is None or 2 * sum(seen.date() >= day for seen in sightings) >= active:
+                continue
+            before = previous.get(unit)
+            since = _parse(before.get("since")) if isinstance(before, dict) else None
+            began = since.astimezone(UTC).date() if since is not None else day
+            carried = since is not None and 2 * sum(seen.date() >= began for seen in sightings) < active
+            earlier = [seen for seen in sightings if seen.date() < (began if carried else day)]
+            unread[unit] = {
+                "active_rows": active,
+                "last_seen_at": _iso(max(earlier)) if earlier else None,
+                "reason": answer[0],
+                "detail": answer[1],
+                "runs": (_count(before.get("runs")) or 0) + (0 if again else 1) if carried else 1,
+                "since": before["since"] if carried else _iso(attempted_at),
+            }
+        row["faculty_unit_reads"] = {
+            "active_rows": totals[source], "counted_at": _iso(attempted_at),
+            "runs": max(1, runs + (0 if again else 1)), "unread": unread}
+        if file_rosters:
+            row["faculty_unit_reads"]["file_rosters"] = file_rosters
+    return len(reads)
+
+
+def unread_faculty_units(ledger: dict, now: datetime | None = None) -> dict:
+    """The units :func:`record_faculty_unit_reads` carries that read nobody in
+    ``UNREAD_UNIT_MIN_RUNS`` or more consecutive runs, worst first.
+
+    Worst is active rows times ``days`` since the unit's newest sighting
+    from before its count began; a unit with no such sighting has no ``days``
+    and is ranked by the days since the count began. ``share`` is the listed
+    rows over ``active_row_count``, every counted source's active faculty
+    rows; both None until a source has been counted. ``by_reason`` keeps, per
+    reason, its units, its rows and its worst unit; ``by_school`` each counted
+    school's active faculty rows a refresh can re-read and how many of them
+    are in a listed unit. ``not_rereadable`` are the units read from a
+    committed file, which are not among the unread: their rows are in
+    ``active_row_count`` and in no school's.
+
+    A source is counted once ``UNREAD_UNIT_MIN_RUNS`` of its runs were: with
+    fewer no unit of it can be listed, whatever it read, so its rows are in
+    no share and no school's. ``counted_source_count`` of the ledger's
+    ``faculty_source_count`` faculty sources are counted and
+    ``uncounted_sources`` names the rest: a total without them is no all
+    clear.
+    """
+    now = now.astimezone(UTC) if now is not None else datetime.now(UTC)
+    units: list[dict] = []
+    not_rereadable: list[dict] = []
+    by_school: dict = {}
+    active = 0
+    counted = False
+    faculty = faculty_source_names()
+    sources = with_counts = 0
+    uncounted: list[str] = []
+    for source, row in sorted((ledger.get("sources") or {}).items()):
+        block = row.get("faculty_unit_reads") if isinstance(row, dict) else None
+        sources += source in faculty
+        if not isinstance(block, dict) or (_count(block.get("runs")) or 0) < UNREAD_UNIT_MIN_RUNS:
+            if source in faculty:
+                uncounted.append(source)
+            continue
+        with_counts += source in faculty
+        counted = True
+        active += _count(block.get("active_rows")) or 0
+        where = {"school": row.get("school"), "source": source}
+        school = by_school.setdefault(row.get("school"), {"active_row_count": 0, "row_count": 0})
+        school["active_row_count"] += _count(block.get("active_rows")) or 0
+        for unit, entry in (block.get("unread") or {}).items():
+            if not isinstance(entry, dict) or (_count(entry.get("runs")) or 0) < UNREAD_UNIT_MIN_RUNS:
+                continue
+            seen = _parse(entry.get("last_seen_at"))
+            units.append({
+                **where, "unit": unit, "active_rows": _count(entry.get("active_rows")) or 0,
+                "last_seen_at": entry.get("last_seen_at"),
+                "days": (now.date() - seen.astimezone(UTC).date()).days if seen is not None else None,
+                "runs": entry["runs"], "since": entry.get("since"),
+                "reason": entry.get("reason"), "detail": entry.get("detail"),
+            })
+        for unit, entry in (block.get("file_rosters") or {}).items():
+            if isinstance(entry, dict):
+                not_rereadable.append({**where, "unit": unit,
+                                       "active_rows": _count(entry.get("active_rows")) or 0,
+                                       "harvested_on": entry.get("harvested_on")})
+                school["active_row_count"] -= not_rereadable[-1]["active_rows"]
+
+    def weight(unit: dict) -> int:
+        days = unit["days"]
+        if days is None:
+            since = _parse(unit["since"])
+            days = (now.date() - since.astimezone(UTC).date()).days if since is not None else 0
+        return unit["active_rows"] * days
+
+    units.sort(key=lambda u: (-weight(u), str(u["school"]), u["unit"]))
+    not_rereadable.sort(key=lambda u: (-u["active_rows"], str(u["school"]), u["unit"]))
+    by_reason: dict[str, dict] = {}
+    for unit in units:
+        reason = by_reason.setdefault(unit["reason"], {"unit_count": 0, "row_count": 0, "worst": unit})
+        reason["unit_count"] += 1
+        reason["row_count"] += unit["active_rows"]
+        by_school[unit["school"]]["row_count"] += unit["active_rows"]
+    rows = sum(unit["active_rows"] for unit in units)
+    return {
+        "units": units,
+        "unit_count": len(units),
+        "row_count": rows,
+        "active_row_count": active if counted else None,
+        "share": (rows / active if active else 0.0) if counted else None,
+        "by_reason": by_reason,
+        "by_school": by_school,
+        "not_rereadable": not_rereadable,
+        "counted_source_count": with_counts,
+        "faculty_source_count": sources,
+        "uncounted_sources": uncounted,
+    }
+
+
+_UNIT_REASON_TEXT = {
+    UNIT_FETCH_FAILED: "fetch failed",
+    UNIT_NO_CARDS: "0 cards, no fetch failure recorded",
+    UNIT_NONE_KEPT: "cards read, none kept",
+    UNIT_NOT_ATTEMPTED: "not attempted",
+    UNIT_NO_ROWS: "0 rows, cause not recorded",
+}
+
+
+def unread_unit_reason(unit: dict) -> str:
+    """The reason of one :func:`unread_faculty_units` unit, in words."""
+    text = _UNIT_REASON_TEXT.get(unit["reason"], str(unit["reason"]))
+    return f"{text} ({unit['detail']})" if unit.get("detail") else text
+
+
+def unread_coverage(unread: dict) -> str:
+    """How far :func:`unread_faculty_units` was counted, said only when some
+    faculty source is not counted yet: a total of the rest is no all clear."""
+    counted, sources = unread["counted_source_count"], unread["faculty_source_count"]
+    return f", counted {counted} of {sources} faculty sources" if counted < sources else ""
+
+
+def unread_total_line(unread: dict) -> str:
+    """The totals of :func:`unread_faculty_units`, as the operator reads them."""
+    share = (f", {unread['share']:.1%} of {unread['active_row_count']} active faculty rows"
+             if unread["share"] is not None else "")
+    files = sum(unit["active_rows"] for unit in unread["not_rereadable"])
+    if share and files:
+        # Of the active rows, none of them among the listed ones.
+        share += f" ({files} of the {unread['active_row_count']} not re-readable)"
+    return (f"total: {unread['unit_count']} units, {unread['row_count']} rows{share}"
+            f"{unread_coverage(unread)}")
+
+
+def unread_unit_line(unit: dict) -> str:
+    """One :func:`unread_faculty_units` unit as the operator reads it."""
+    days = "-" if unit["days"] is None else unit["days"]
+    return (f"{unit['school'] + '/' + unit['unit']:<24} rows={unit['active_rows']:5} "
+            f"last_seen={(unit['last_seen_at'] or '-')[:10]:10} days={days:>4} "
+            f"runs={unit['runs']:3}: {unread_unit_reason(unit)}")
+
+
 def school_rows(
     ledger: dict,
     now: datetime | None = None,

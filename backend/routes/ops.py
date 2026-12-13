@@ -73,6 +73,13 @@ _NOT_TERMINAL = f"not.in.({','.join(TERMINAL_STATUSES)})"
 # ``open_incidents`` check reads.
 SNAPSHOT_REMINDER_PREFIX = "manual_review:snapshot_refresh:"
 
+# The one standing incident for faculty rosters that read nobody
+# (``_scan_unread_rosters``). The release gate judges how much of the corpus
+# was re-observed with its own ``corpus_freshness`` check, so the rollup counts
+# this incident in ``open_total`` and leaves it out of
+# ``release_blocking_total``, as it does the snapshot reminders.
+UNREAD_ROSTERS_KEY = "collector_failure:unread_rosters"
+
 # An operator who sets an incident to ``acknowledged`` has accepted it as
 # pending work. The rollup lists those rows by dedup_key and leaves them out of
 # ``release_blocking_total``, so the release gate reports them beside its
@@ -285,8 +292,9 @@ async def list_incidents(
     The ``rollup`` block always counts UNRESOLVED incidents regardless of the
     caller's filters, so narrowing the list to one kind (or to closed rows)
     never hides that another kind is on fire. ``release_blocking_total`` is
-    ``open_total`` less the open snapshot reminders (``SNAPSHOT_REMINDER_PREFIX``)
-    and less the acknowledged rows, whose dedup_keys ``acknowledged`` lists.
+    ``open_total`` less the open snapshot reminders (``SNAPSHOT_REMINDER_PREFIX``),
+    less the standing unread-rosters incident (``UNREAD_ROSTERS_KEY``) and less
+    the acknowledged rows, whose dedup_keys ``acknowledged`` lists.
     """
     _require_enum(kind, KINDS, "kind")
     _require_enum(status, STATUSES, "status")
@@ -344,6 +352,7 @@ async def list_incidents(
     open_by_kind = {k: 0 for k in KINDS}
     open_by_priority = {p: 0 for p in PRIORITIES}
     snapshot_reminders = 0
+    unread_rosters = 0
     acknowledged: list[str] = []
     for row in open_rows if isinstance(open_rows, list) else []:
         if not isinstance(row, dict):
@@ -353,6 +362,8 @@ async def list_incidents(
             dedup_key = str(row.get("dedup_key") or "")
             if dedup_key.startswith(SNAPSHOT_REMINDER_PREFIX):
                 snapshot_reminders += 1
+            elif dedup_key == UNREAD_ROSTERS_KEY:
+                unread_rosters += 1
             elif row.get("status") == ACCEPTED_PENDING_STATUS:
                 acknowledged.append(dedup_key)
         if row.get("priority") in open_by_priority:
@@ -368,8 +379,10 @@ async def list_incidents(
             "open_by_priority": open_by_priority,
             "open_total": open_total,
             "open_snapshot_reminders": snapshot_reminders,
+            "open_unread_rosters": unread_rosters,
             "acknowledged": acknowledged,
-            "release_blocking_total": open_total - snapshot_reminders - len(acknowledged),
+            "release_blocking_total": (
+                open_total - snapshot_reminders - unread_rosters - len(acknowledged)),
             # The rollup reads at most _ROLLUP_LIMIT rows; say so rather than
             # letting a capped count masquerade as the true total.
             "truncated": isinstance(open_rows, list) and len(open_rows) >= _ROLLUP_LIMIT,
@@ -1677,6 +1690,217 @@ async def _scan_source_health(rec: _Recorder, summary: dict) -> None:
     }
 
 
+# The incident opens once this share of all active faculty rows sits in units
+# that read nobody in two or more consecutive runs (it resolves lower). In
+# the ledgers of 2026-09-15 to 11-27 the most such rows that came back by
+# themselves on one day (a rendered site answering again) was 780 of 129,668,
+# 0.6%, and an average school is 0.9%; the release gate's corpus_freshness
+# floor leaves 5% of all records. 2% is clear of the first two and opens well
+# before this cause alone can fail the third. On 2026-11-27 it was 9.4%.
+_UNREAD_ROSTERS_OPEN_SHARE = 0.02
+# Once open it resolves only under this lower line. With one line a share
+# that wobbled about it would open and close the incident day after day, and
+# by replay the share stood only just over the opening line for the week
+# after it first crossed it (2026-09-30).
+_UNREAD_ROSTERS_RESOLVE_SHARE = 0.015
+# What makes a scan call the list changed: the share moving this far from
+# what the incident said when it opened or last changed, or a school newly
+# having more than this share of the rows a refresh can re-read unread.
+_UNREAD_ROSTERS_MOVE = 0.01
+_UNREAD_SCHOOL_SHARE = 0.25
+_UNREAD_ROSTERS_WORST = 20
+
+
+async def _scan_unread_rosters(rec: _Recorder, summary: dict) -> None:
+    """source_health.json -> ONE standing incident for rosters that read nobody.
+
+    A department that reads nobody while its school reads someone is no
+    failed source, no stale source and no degradation, so nothing above files
+    it; 412 of them stood unreported on 2026-11-27. One incident per unit
+    would bury the queue, so this is one for the corpus, carrying the top of
+    the list ``scripts/source_freshness_report.py report`` prints.
+
+    Like every other detector this one re-sights its incident on each scan,
+    and ``ops_scan`` calls it last: nothing mails an incident, and the admin
+    page lists the 100 sighted most recently out of more than that many
+    re-sighted every day. ``incident`` in the scan summary says whether the
+    scan opened it, found the list changed materially since the incident
+    opened or last changed (``_UNREAD_ROSTERS_MOVE``, ``_UNREAD_SCHOOL_SHARE``;
+    ``last_change`` in the detail carries those figures) or found it
+    unchanged. A suppressed incident is written to only when the share has
+    risen that far over what the operator suppressed or a school has newly
+    crossed, because 031's RPC reopens whatever it is asked to record; while
+    some source is not counted the share is of the rest, which is not the
+    figure that was suppressed, and only a school newly crossing counts. That
+    RPC writes the sentence on an open row only, so a scan that reopens the
+    incident files it twice.
+
+    Under ``_UNREAD_ROSTERS_RESOLVE_SHARE`` the recovery closes a live
+    incident, the share being the whole claim it made, and a suppressed one
+    is filed and then recovered, so that it too ends resolved and the next
+    failure opens an incident that is shown. That claim covers the faculty
+    sources that are counted: two of their runs were, the fewest that can
+    list a unit. While some are not (counts a refresh in flight overwrote,
+    which begin again at one run everywhere; a new school) the sentence says
+    how many are, and a share under the line, or none at all, is ``held``:
+    no recovery, since the rosters not counted may be the ones not read. A
+    live incident is sighted while held, or it would leave the admin page
+    saying what it said the day it opened; ``uncounted_sources`` in the scan
+    summary names what the hold waits for, and the incident's detail the
+    first of them beside the command that counts them from the run reports.
+    """
+    try:
+        from src.collectors import source_health
+    except Exception as e:  # noqa: BLE001
+        summary["skipped"].append({
+            "detector": "unread_rosters",
+            "reason": f"module unavailable ({type(e).__name__})",
+        })
+        return
+    if not _SOURCE_HEALTH_PATH.exists():
+        summary["skipped"].append({"detector": "unread_rosters", "reason": "ledger not present"})
+        return
+    unread = source_health.unread_faculty_units(
+        source_health.load_ledger(_SOURCE_HEALTH_PATH), datetime.now(UTC))
+    share = unread["share"]
+    found, stored = await rec.lookup(UNREAD_ROSTERS_KEY)
+    status = (stored or {}).get("status")
+    live = stored is not None and status not in TERMINAL_STATUSES
+    if share is None and found and not live:
+        summary["skipped"].append({
+            "detector": "unread_rosters",
+            "reason": f"no faculty source has {source_health.UNREAD_UNIT_MIN_RUNS} counted runs yet",
+        })
+        return
+
+    summary["scanned"] += 1
+    counted, sources = unread["counted_source_count"], unread["faculty_source_count"]
+    schools = sorted(
+        str(school) for school, rows in unread["by_school"].items()
+        if rows["row_count"] > _UNREAD_SCHOOL_SHARE * rows["active_row_count"])
+    counts = (f"{unread['unit_count']} units holding {unread['row_count']} active rows read nobody "
+              f"in {source_health.UNREAD_UNIT_MIN_RUNS} or more consecutive runs")
+    active = f"{unread['active_row_count']} active faculty rows{source_health.unread_coverage(unread)}"
+    figures = (f"{counts}: {share:.1%} of {active}" if share is not None else
+               f"No faculty source has {source_health.UNREAD_UNIT_MIN_RUNS} counted runs yet"
+               f"{source_health.unread_coverage(unread)}")
+    incident = {
+        "kind": "collector_failure",
+        "dedup_key": UNREAD_ROSTERS_KEY,
+        "title": "Faculty rosters are not being read",
+        "summary": (
+            f"{figures} (opens at {_UNREAD_ROSTERS_OPEN_SHARE:.1%}, "
+            f"resolves under {_UNREAD_ROSTERS_RESOLVE_SHARE:.1%}"
+            # Until then it is held open, whatever the share.
+            + (f" once all {sources} are counted" if counted < sources else "") + ")."
+            + (f" Over a quarter of the school's re-readable rows unread: {', '.join(schools)}."
+               if schools else "")
+        ),
+        "detail": {
+            "total": source_health.unread_total_line(unread),
+            "share": share,
+            "opens_at": _UNREAD_ROSTERS_OPEN_SHARE,
+            "resolves_under": _UNREAD_ROSTERS_RESOLVE_SHARE,
+            "schools_over_quarter": schools,
+            "last_change": {"share": share, "schools_over_quarter": schools},
+            "by_reason": {
+                source_health.unread_unit_reason({"reason": reason, "detail": None}):
+                    f"{group['unit_count']} units, {group['row_count']} rows"
+                for reason, group in unread["by_reason"].items()
+            },
+            "worst_units": [
+                " ".join(source_health.unread_unit_line(unit).split())
+                for unit in unread["units"][:_UNREAD_ROSTERS_WORST]
+            ],
+            "full_list": "python3 scripts/source_freshness_report.py report",
+        },
+        "scope": "faculty_rosters",
+        "priority": "high",
+        # Some rosters are read and some are not.
+        "failure_state": "partial",
+    }
+    if share is None or counted < sources:
+        incident["detail"]["uncounted_sources"] = unread["uncounted_sources"][:_UNREAD_ROSTERS_WORST]
+        incident["detail"]["recount"] = "python3 scripts/source_freshness_report.py seed-unit-reads"
+    before = (stored or {}).get("detail")
+    before = before if isinstance(before, dict) else {}
+    last = before.get("last_change")
+    last = last if isinstance(last, dict) else {}
+    if not found:
+        action = "lookup_failed"
+    elif share is None or share < (_UNREAD_ROSTERS_RESOLVE_SHARE if live else _UNREAD_ROSTERS_OPEN_SHARE):
+        action = "none"
+        if share is None or counted < sources:
+            # Nothing can be listed for the sources not counted, so a share
+            # under the line is no all clear. A live incident stays open and
+            # is sighted, with what its last change said kept to measure the
+            # next one from; a suppression is not written to.
+            action = "held"
+            if live:
+                incident["detail"]["last_change"] = last
+                if not await rec.record(**incident):
+                    action = "filing_failed"
+        elif live or (status == "suppressed" and share < _UNREAD_ROSTERS_RESOLVE_SHARE):
+            # A suppression ends with the episode it silenced, or what fails
+            # next would never be shown. 031's recovery passes over a
+            # suppressed row, so it is filed first, which reopens it with
+            # the sentence it had, and again for today's: a recovery the
+            # queue then rejects leaves an open row that says what was found.
+            if not live and not (await rec.record(**incident) and await rec.record(**incident)):
+                action = "filing_failed"
+            else:
+                ok = await rec.recover(
+                    UNREAD_ROSTERS_KEY, auto_resolve=True,
+                    note=(f"{counts}: {share:.2%} of {active}, "
+                          f"under the {_UNREAD_ROSTERS_RESOLVE_SHARE:.1%} it resolves at"),
+                )
+                action = "recovered" if ok else "recovery_failed"
+    else:
+        # A suppression is measured from what the operator suppressed: the
+        # figures of the last scan before it, which may have moved since the
+        # last change.
+        seen = before if status == "suppressed" else last
+        said, named = seen.get("share"), seen.get("schools_over_quarter")
+        if stored is None or status == "resolved":
+            action = "opened"
+        elif status == "suppressed" and counted < sources:
+            # The share of the sources counted is not the figure suppressed.
+            action = "updated" if set(schools) - set(named if isinstance(named, list) else ()) else "unchanged"
+        elif (isinstance(said, bool) or not isinstance(said, int | float)
+              or not isinstance(named, list) or set(schools) - set(named)
+              # A suppression stands while the list gets better.
+              or (share - said if status == "suppressed" else abs(share - said)) > _UNREAD_ROSTERS_MOVE):
+            action = "updated"
+        else:
+            action = "unchanged"
+        if action == "unchanged" and status == "suppressed":
+            action = "suppressed"
+        else:
+            if action == "unchanged":
+                incident["detail"]["last_change"] = last
+            ok = await rec.record(**incident)
+            if ok and status in TERMINAL_STATUSES:
+                # 031 reopens a closed incident with the sentence it had and
+                # writes the sentence of an open one: sighted a second time,
+                # the row says today's figures beside today's detail.
+                ok = await rec.record(**incident)
+            action = action if ok else "filing_failed"
+
+    summary["detectors"]["unread_rosters"] = {
+        "units": unread["unit_count"],
+        "rows": unread["row_count"],
+        "active_rows": unread["active_row_count"],
+        "counted_sources": counted,
+        "faculty_sources": sources,
+        "uncounted_sources": unread["uncounted_sources"],
+        "share": None if share is None else round(share, 4),
+        "opens_at": _UNREAD_ROSTERS_OPEN_SHARE,
+        "resolves_under": _UNREAD_ROSTERS_RESOLVE_SHARE,
+        "schools_over_quarter": schools,
+        "incident": action,
+    }
+
+
 async def _scan_professor_tracking(rec: _Recorder, summary: dict) -> None:
     """professor_tracking.json release gate -> data_drift incident.
 
@@ -2079,6 +2303,16 @@ async def ops_scan(authorization: str | None = Header(default=None)):
             logger.exception("ops-scan: dead_man detector crashed")
             summary["errors"].append({
                 "detector": "dead_man",
+                "error": _truncate(f"{type(e).__name__}: {e}", 120),
+            })
+
+        # Last, so that it is the day's newest sighting.
+        try:
+            await _scan_unread_rosters(rec, summary)
+        except Exception as e:
+            logger.exception("ops-scan: unread_rosters detector crashed")
+            summary["errors"].append({
+                "detector": "unread_rosters",
                 "error": _truncate(f"{type(e).__name__}: {e}", 120),
             })
 
