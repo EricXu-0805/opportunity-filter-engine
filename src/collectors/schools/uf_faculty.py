@@ -705,19 +705,28 @@ SCHOOL: dict = {
                 "ladder_filter": _CLAS_LADDER,
             },
         },
-        # Anthropology table: the subfield column is a usable research tag.
+        # Anthropology uses the team-grid cards (no subfield on them).
         {
             "short": "ANT", "name": "Department of Anthropology",
             "majors": ["Anthropology"],
             "directory_url": "https://anthro.ufl.edu/people/faculty/",
+            # The cards print fuller or shorter names than the table did.
+            "id_names": {
+                "Daniel Contreras": "Dan Contreras", "James M. Davidson": "James Davidson",
+                "Katherine Grillo": "Kate Grillo", "Jeffrey C. Johnson": "Jeff Johnson",
+                "Marit Tolo Østebø": "Marit Østebø", "Whit Schroder": "Whittaker Schroder",
+                "Rick Stepp": "John Richard Stepp", "Adrienne E. Strong": "Adrienne Strong",
+                "Catherine M. Tucker": "Catherine May Tucker",
+            },
             "scrape": {
                 "url": "https://anthro.ufl.edu/people/faculty/",
-                "selectors": {"card": "table tr", "name": "td:nth-of-type(1)",
-                              "link": "td a[href*='people']",
-                              "title": "td:nth-of-type(2)",
-                              "research": "td:nth-of-type(3)",
-                              "email": "td:nth-of-type(4)"},
-                "name_flip": True,
+                "selectors": {"card": "article.ufclas-team-grid__item",
+                              "name": "h3.ufclas-team-grid__name",
+                              "link": ".ufclas-team-grid__image a",
+                              "title": ".ufclas-team-grid__position",
+                              # One card's address ends ".efu". A card read
+                              # without an address keeps the stored one.
+                              "email": ".ufclas-team-grid__email a[href^='mailto:'][href$='.edu' i]"},
                 "ladder_filter": {"require": r"\bprofessor\b|\blecturer\b",
                                   "drop": r"emerit"},
             },

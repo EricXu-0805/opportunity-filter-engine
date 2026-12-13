@@ -42,8 +42,10 @@ regimes — see the VMBS note):
   scrape AND the profile-enrich pass both ride ``ua: curl``. Profile pages
   publish a mailto (@cvm.tamu.edu), wired as the gated email enrich.
 
-* **Bush School staff-list plugin** (INTA / POLS / PSAA): ``.abcfslItemCntrLst``
-  cards with name, full title and mailto all on the listing.
+* **Bush School directory** (INTA / POLS / PSAA; since 2026-11 the department
+  faculty pages redirect away): ``div.linked-card--directory`` cards with name,
+  profile link and full title, 12 a page behind a ``/page/N/`` path pager. No
+  address on the listing.
 
 * **Education & Human Development custom directory**
   (directory.education.tamu.edu): the ``et=f&number_per_page=all`` facet
@@ -265,28 +267,40 @@ def _vmbs(short: str, name: str, majors: list[str], host: str) -> dict:
                        }}}
 
 
-# ---- Bush School staff-list plugin -----------------------------------------
+# ---- Bush School directory ---------------------------------------------------
 
 _BUSH_SELECTORS = {
-    "card": ".abcfslItemCntrLst",
-    "name": ".MP-F1",
-    "link": "a[href^='/faculty/']",
-    "title": ".T-F2",
-    "email": "a[href^='mailto:']",
+    "card": "div.linked-card--directory",
+    "name": "a.linked-card__link",
+    "link": "a.linked-card__link",
+    "title": "span.linked-card__title",
+    # A professor of the practice Geography also holds: the directory profile
+    # prints the address the Geography row stores (read 2026-12-03). With the
+    # Geography page as the card's link the row is left to the stored one.
+    "reviewed_profile_links": {
+        ("https://bush.tamu.edu/directory/elizabeth-sherman/", "Elizabeth Sherman"):
+            "https://artsci.tamu.edu/geography/contact/profiles/elizabeth-sherman.html",
+    },
 }
 
 # Bush lists professors of the practice and senior fellows who teach; keep
-# fellow-titled faculty, drop staff/director-only cards.
-_BUSH_LADDER = {"require": r"professor|lecturer|\bfellow\b",
+# fellow-titled faculty. The faculty view titles a professor who holds an
+# office by the office alone ("Associate Dean for Research", "Director of
+# ..."), so a dean or director card there is a professor, not staff.
+_BUSH_LADDER = {"require": r"professor|lecturer|\bfellow\b|\bdean\b|\bdirector\b",
                 "drop": r"emerit|visiting"}
 
 
-def _bush(short: str, name: str, majors: list[str], path: str) -> dict:
-    url = f"https://bush.tamu.edu/{path}/faculty/"
+def _bush(short: str, name: str, majors: list[str], team: str) -> dict:
+    # The department's faculty view of the school directory, as the school's
+    # own menu links it; 12 cards a page.
+    url = ("https://bush.tamu.edu/directory/?filter%5Blocation%5D=&filter%5Bteam%5D="
+           f"{team}&filter%5Bresearch_affiliation%5D=&filter%5Brole%5D=faculty&s=")
     return {"short": short, "name": name, "majors": majors,
             "directory_url": url,
             "scrape": {"url": url, "selectors": _BUSH_SELECTORS,
-                       "ladder_filter": _BUSH_LADDER}}
+                       "ladder_filter": _BUSH_LADDER,
+                       "paginate": {"mode": "path", "param": "page", "start": 2, "max": 12}}}
 
 
 # ---- WordPress REST directories (rank + email live on the profile page) ----
@@ -393,8 +407,9 @@ SCHOOL: dict = {
              ["Ocean Engineering"], "ocean"),
         _eng("ETID", "Department of Engineering Technology and Industrial Distribution",
              ["Engineering Technology", "Industrial Distribution"], "etid"),
+        # The feed has tagged this department's people "itde" since 2026-08.
         _eng("MTDE", "Department of Multidisciplinary Engineering",
-             ["Multidisciplinary Engineering"], "mtde"),
+             ["Multidisciplinary Engineering"], "itde"),
         # ---- College of Arts and Sciences (Cascade JSON; est 1017 Faculty) --
         _artsci("MATH", "Department of Mathematics", ["Mathematics"], "mathematics"),
         _artsci("PHYS", "Department of Physics and Astronomy",
@@ -469,11 +484,44 @@ SCHOOL: dict = {
         _vmbs("VSCS", "Department of Small Animal Clinical Sciences",
               ["Biomedical Sciences"], "vscs.tamu.edu"),
         # ---- Bush School of Government and Public Service -------------------
-        _bush("INTA", "Department of International Affairs",
-              ["International Studies", "Political Science"], "inta"),
-        _bush("POLS", "Department of Political Science", ["Political Science"], "pols"),
-        _bush("PSAA", "Department of Public Service and Administration",
-              ["Political Science", "Public Administration"], "psaa"),
+        # The directory writes most names without the middle initial (or its
+        # full stop) the department pages had; id_names keeps the stored ids.
+        {
+            **_bush("INTA", "Department of International Affairs",
+                    ["International Studies", "Political Science"], "international-affairs"),
+            "id_names": {
+                "David Bearce": "David H. Bearce", "Andrew Natsios": "Andrew S. Natsios",
+                "Gary Brown": "Gary D. Brown", "Robert Carley": "Robert F. Carley",
+                "Maddalena Cerrato": "Maddalena A. Cerrato", "Richard Golsan": "Richard J. Golsan",
+                "Ben Helms": "Benjamin Helms", "Michael Howell": "Michael W. Howell",
+                "Steven M Oberhelman": "Steven M. Oberhelman",
+                "Gabriela Maria Thornton": "Gabriela Marin Thornton",
+                "Gregory Vogle": "Greg Vogle", "John Hennessey-Niland": "John T. Hennessey-Niland",
+                "Tatiana Zarate Barrera": "Tatiana Zarate-Barrera",
+            },
+        },
+        {
+            **_bush("POLS", "Department of Political Science", ["Political Science"],
+                    "political-science"),
+            "id_names": {
+                "Jon Bond": "Jon R. Bond", "Brian Crisp": "Brian F. Crisp",
+                "Thomas Flaherty": "Thomas M. Flaherty", "Matthew Haydon": "Matt Haydon",
+                "Phaik Lim": "P. See Lim", "Cary Nederman": "Cary J. Nederman",
+                "John Robertson": "John D. Robertson", "James Rogers": "James R. Rogers",
+                "Diego Von Vacano": "Diego von Vacano",
+                "Christine Lipsmeyer": "Christine S. Lipsmeyer",
+            },
+        },
+        {
+            **_bush("PSAA", "Department of Public Service and Administration",
+                    ["Political Science", "Public Administration"],
+                    "public-service-and-administration"),
+            "id_names": {
+                "Frank B Ashley III": "Frank B. Ashley III", "William A Brown": "William A. Brown",
+                "Danny W Davis": "Danny W. Davis", "Heng Qu": "Ellie Heng Qu",
+                "Robbie Robichau": "Robbie Waters Robichau",
+            },
+        },
         # ---- School of Education and Human Development ----------------------
         {
             # Listing names are ALL-CAPS; profile pages carry the proper-cased

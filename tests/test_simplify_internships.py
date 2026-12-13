@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 from src.collectors import simplify_internships as si
 from src.collectors.simplify_internships import (
     _epoch_to_iso,
@@ -174,6 +176,157 @@ def test_missing_required_fields_returns_none():
 
 def test_company_internship_without_a_degree_requirement_has_no_claimed_class_years():
     assert normalize_listing(FAKE_LISTINGS[0])["eligibility"]["preferred_year"] == []
+
+
+def _titled(title, company="Example Robotics"):
+    return normalize_listing(dict(FAKE_LISTINGS[0], id="0f1e2d3c-0000-4000-8000-000000000002",
+                                  company_name=company, title=title, url="https://jobs.example.com/apply/2"))
+
+
+@pytest.mark.parametrize("title,years,words", [
+    ("Quantitative Research Intern - PhD: Summer 2027", ["phd"], ["PhD"]),
+    ("Ph.D. Intern - Design Automation", ["phd"], ["Ph.D"]),
+    ("Doctoral Research Intern", ["phd"], ["Doctoral"]),
+    ("Controls Researcher Intern - Trading Team PhD/Postdoc", ["phd"], ["PhD"]),
+    ("Systematic Trading Intern - Master's: Summer 2027", ["masters"], ["Master's"]),
+    ("Analog Design Intern Co-op - Master’s", ["masters"], ["Master’s"]),
+    ("Machine Learning Engineer Intern - Masters", ["masters"], ["Masters"]),
+    ("Design Verification Masters Level Intern", ["masters"], ["Masters"]),
+    ("Product Management MBA Intern", ["masters"], ["MBA"]),
+    ("Firmware Engineer Intern - MS - Summer 2027", ["masters"], ["MS"]),
+    ("Design for Test Intern - MS", ["masters"], ["MS"]),
+    ("Design Verification Engineer Intern - MS/PhD", ["masters", "phd"], ["MS", "PhD"]),
+    ("PhD / Master's Resident - Nanodevice Measurement", ["phd", "masters"], ["PhD", "Master's"]),
+    # A postdoc beside the degrees is no student level, and takes none away.
+    ("Research Intern - MS/PhD/Postdoc", ["masters", "phd"], ["MS", "PhD"]),
+    # "MS" that belongs to a longer word, a method or a name beside a degree
+    # is not a second degree.
+    ("Database Kernel Intern - DBMS/PhD", ["phd"], ["PhD"]),
+    ("Propulsion Research Intern - PhD/MSFC", ["phd"], ["PhD"]),
+    ("Proteomics Intern - LC/MS/PhD", ["phd"], ["PhD"]),
+    ("Simulation Research Intern - PhD/MS&T", ["phd"], ["PhD"]),
+    ("Design Engineer Intern - Graduate-Level - Summer 2027", ["graduate"], ["Graduate-Level"]),
+    ("Graduate Research Assistant - Health Services", ["graduate"], ["Graduate Research Assistant"]),
+    ("Data Science Graduate Student Intern", ["graduate"], ["Graduate Student"]),
+    # A title that also names undergraduates keeps them in.
+    ("Validation Engineer Intern Co-op - BS/MS", ["undergraduate", "masters"], ["BS", "MS"]),
+    ("Research Intern - BS/MS/PhD", ["undergraduate", "masters", "phd"], ["BS", "MS", "PhD"]),
+    ("Investment Engineering Intern - Undergraduate & Master's", ["undergraduate", "masters"],
+     ["Undergraduate", "Master's"]),
+    ("Platform Intern - Bachelor's or Master's", ["undergraduate", "masters"], ["Bachelor's", "Master's"]),
+    ("Undergraduate / Graduate Security Research Intern", ["undergraduate", "graduate"],
+     ["Undergraduate", "Graduate"]),
+    ("PhD Intern - Undergraduate Curriculum Research", ["phd", "undergraduate"], ["PhD", "Undergraduate"]),
+])
+def test_a_title_naming_a_graduate_level_is_stored_as_the_class_years(title, years, words):
+    row = _titled(title)
+    assert row["eligibility"]["preferred_year"] == years
+    # Which words of the title the list was read from.
+    assert row["metadata"]["class_year_source"] == {"field": "title", "words": words}
+    assert row["title"] == title and row["id"] == "simplify-intern-0f1e2d3c-0000-4000-8000-000000000002"
+    assert all(word in title for word in words)
+
+
+@pytest.mark.parametrize("title", [
+    "Software Engineering Intern",
+    # A job for people who have graduated is not one for graduate students.
+    "New MBA Graduate Rotation Analyst",
+    "Recent PhD Graduate - Research Scientist",
+    "Research Scientist Intern (Non-PhD)",
+    "AI Developer Co-op - Graduate Program",
+    "Software Engineer Graduate Apprentice",
+    "Graduate Quantitative Trader Intern",
+    "Graduate Engineer Intern - Electronics",
+    "University Graduate Intern - Cloud",
+    "Post Graduate Research Assistant - Data",
+    "Postgraduate Research Assistant - Photonics",
+    "Postdoctoral Fellow in Machine Learning",
+    "Post-Doctoral Research Intern",
+    "Pre-Doctoral Research Intern",
+    # "Graduate Intern" is as often a graduate scheme for people who hold a
+    # degree as an internship for graduate students; the title cannot tell.
+    "Technical Graduate Intern",
+    "Clinical Analytics Graduate Intern",
+    "Graduate Intern - Power Systems",
+    "Graduate Internship Programme - Dublin",
+    "Summer Graduate Internship - London",
+    # A funded place, a programme or an office named after a level is not
+    # the level of the people the role is for.
+    "PhD Studentship: Robot Learning",
+    "PhD Scholarship - Battery Materials",
+    "PhD Position in Machine Learning",
+    "PhD Program Coordinator Intern",
+    "Ph.D. Program Coordinator Intern",
+    "Doctoral Programs Office Assistant",
+    "Master's Program Marketing Intern",
+    "Master's Programme Ambassador Intern",
+    "MBA Program Office Intern",
+    "MBA Career Services Intern",
+    "MBA Office Operations Intern",
+    "MBA Coordinator Intern",
+    "PhD Student Services Intern",
+    "Masters Student Affairs Intern",
+    "Graduate Student Affairs Intern",
+    "Graduate Student Services Assistant",
+    "Undergraduate & Graduate Admissions Intern",
+    "Master's & PhD Admissions Intern",
+    # An undergraduate level alone leaves the row as it was.
+    "Avionics Software Intern - Undergraduate",
+    "Undergrad Software Engineer Intern",
+    "Analog Design Engineer Intern - Bachelors",
+    "Undergraduate Research Assistant - Programming",
+    "Data Science Undergraduate Student Intern",
+    # "Masters" and "Master" that are not the degree.
+    "Master Data Intern - Service & Support",
+    "Toastmasters Intern - Communications",
+    "Digital Intern - Masters Tournament Operations",
+    # "MS" that is not the degree.
+    "Software Intern - Jackson, MS",
+    "MS Office Automation Intern",
+    "LC-MS Data Analysis Intern",
+    "LC/MS/MS Method Development Intern",
+    "MS/MS Proteomics Software Intern",
+    "MS&T Simulation Intern",
+    "Pre-MBA/MS Finance Intern",
+    # Other words that only look like a level.
+    "UR2PhD Mentor Intern",
+    "MBA Admissions Office Intern",
+    "PhD Recruiting Coordinator Intern",
+    "PhD Outreach Intern",
+])
+def test_a_title_naming_no_graduate_student_level_stores_no_class_years(title):
+    row = _titled(title)
+    assert row["eligibility"]["preferred_year"] == []
+    assert "class_year_source" not in row["metadata"]
+
+
+@pytest.mark.parametrize("title", [
+    # The comma or the fourth degree keeps the reader from taking the list whole,
+    # and the part it could read leaves out the undergraduates the title names.
+    "Hardware Intern - BS, MS or PhD",
+    "Software Intern (BS, MS, PhD)",
+    "Research Intern - BS/MS/PhD/JD",
+    "Analytics Intern - B.S., M.S. or Ph.D.",
+    "Finance Intern (BA or MBA)",
+    # The same lists with the bachelor's degree last, after a slash.
+    "Research Intern - PhD/MS/BS/JD",
+    "Research Intern (PhD/MS/BA)",
+    "Finance Intern - MBA/BA",
+])
+def test_a_degree_list_the_reader_cannot_take_whole_stores_no_class_years(title):
+    row = _titled(title)
+    assert row["eligibility"]["preferred_year"] == []
+    assert "class_year_source" not in row["metadata"]
+
+
+@pytest.mark.parametrize("company,title,years", [
+    ("Harbor Masters", "Harbor Masters Intern - Dock Operations", []),
+    ("Masters Marine Group", "Masters Marine Group Summer Intern - Masters", ["masters"]),
+    ("Example PhD Posters", "Print Operations Intern - Example PhD Posters", []),
+    ("Example MBA Ventures", "Example MBA Ventures Analyst Intern", []),
+])
+def test_a_level_word_inside_the_company_name_is_not_read(company, title, years):
+    assert _titled(title, company=company)["eligibility"]["preferred_year"] == years
 
 
 def test_waymo_matches_the_application_requisition_and_holds_unverified_rows(monkeypatch, tmp_path):

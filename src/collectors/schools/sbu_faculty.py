@@ -7,7 +7,10 @@ APPENDED, so URLs are kept exactly as verified). Nine markup families across
 
 * New OmniUpdate "dept-faculty-directory" theme (11 CAS/CEAS depts: AMS,
   Physics, Psychology, Geosciences, Biochem, Neurobiology, Sociology, English,
-  History, Philosophy, Anthropology). Cards carry name/profile-link/title AND
+  History, Philosophy, Anthropology; since 2026-11 also ECE, MatSci, MechEng,
+  WGSS and the College of Business, whose /commcms/ pages were retired — ECE
+  and MechEng by group heading, WGSS and Business by tab, see the units).
+  Cards carry name/profile-link/title AND
   a plain mailto on the listing, so no profile pass is needed. Grids are
   role-grouped: where ``h3.dept-faculty-directory__group-title`` headings
   exist (Physics ranks, Psychology areas, Sociology/History/Philosophy roles)
@@ -19,15 +22,13 @@ APPENDED, so URLs are kept exactly as verified). Nine markup families across
   cards carry NO title element (records default to "Professor"; its area
   grids are already faculty-only).
 
-* Legacy commcms "person-wrapper" listing (ECE, BME, MatSci, MechEng,
-  Linguistics). Name, title (td.item-title) and mailto all on the listing.
-  ECE research rides ``td.item-extra``; Linguistics nests rank/degree/
-  research inside ``.views-field-value-5`` divs. ECE groups its 6 role tabs
-  as ``li.tab`` whose first text node is the label — a ``section_filter`` on
-  ``li`` keeps Core + Research Faculty. ECE names are "Last, First"
-  (name_flip), ME too, and ME/LIN titles carry a degree tail
-  (title_strip_after). ECE "View More" profile links point at a broken
-  _old/2024 path (HTTP 500) — listing-only, records keep the directory URL.
+* Legacy commcms "person-wrapper" listing (Linguistics). Name, title
+  (td.item-title) and mailto all on the listing; rank/degree/research are
+  nested inside ``.views-field-value-5`` divs.
+
+* "dept-people-profile" cards (BME and Technology and Society since 2026-11,
+  Ecology and Evolution with its own tabbed variant): name, title and mailto
+  on the listing; the footer links are lab sites, not profiles.
 
 * Computer Science (since 2026-11): the same theme with one panel per
   faculty type, each named by its tab (``aria-labelledby``) rather than a
@@ -35,13 +36,10 @@ APPENDED, so URLs are kept exactly as verified). Nine markup families across
   (affiliated/emeritus/memoriam panels never parsed). Cards link personal
   sites and carry the mailto and an "Interests:" line on the listing.
 
-* commcms "bio-list" (EST, Political Science, WGSS):
+* commcms "bio-list" (Political Science):
   ``li.equal-height-col`` cards with ``a.name`` and rank in the first
-  ``.bio span.title``/``span.summary-1``. EST carries a clean
-  ``.summary-2`` research line; PolSci's summary-2 is office+mailto (wired
-  as the email selector instead); WGSS research is skipped — its first
-  letter is wrapped in a display span ("F eminist theory") which would ship
-  a corrupt keyword.
+  ``.bio span.title``/``span.summary-1``. PolSci's summary-2 is
+  office+mailto (wired as the email selector instead).
 
 * Chemistry section pages (faculty_sections/Core%20Faculty): simple col-3
   cards, name link → faculty_profiles/*.php, rank in a styled span. No
@@ -67,10 +65,10 @@ APPENDED, so URLs are kept exactly as verified). Nine markup families across
   of the "Ph.D. in YYYY"/"Arrived at"/"Office:" tail, mailto on the
   listing, research via a bounded "Research Interests:" text regex.
 
-* College of Business: one Digital-Measures-generated ``table.tablesaw``
-  (First | Last | Title | Department | profile link). NO individual emails
-  published anywhere (profiles show only the shared college inbox) and no
-  research — name/title records, Title-column ladder gate.
+* College of Business: the directory theme with an "All" tab and one tab
+  per area; the title ladder keeps the professorial ranks. The card's mailto
+  is not read (it leaves the number out of a numbered address); the address
+  comes from each person's page.
 
 Single source ("sbu_faculty"); department rides each record, ids namespaced
 by department short-code.
@@ -129,14 +127,17 @@ _MAILTO_ENRICH = {
 
 def _deptdir(short: str, name: str, majors: list[str], url: str, *,
              section: dict | None = None, research: bool = False,
-             ladder: dict = _LADDER, enrich: bool = False) -> dict:
+             ladder: dict = _LADDER, enrich: bool | dict = False,
+             selectors: dict | None = None) -> dict:
     """A department on the new dept-faculty-directory theme.
 
     ``enrich`` turns on the mailto profile pass for the three depts whose
     LISTING cards omit the contact link (English, Biochem, Neurobiology) —
-    their profile pages publish a clean personal mailto (verified live).
+    their profile pages publish a clean personal mailto (verified live). A
+    dict is the unit's own pass (WGSS reads it on every run). ``selectors``
+    are the unit's own, over the theme's.
     """
-    sel = dict(_DEPTDIR_SELECTORS)
+    sel = {**_DEPTDIR_SELECTORS, **(selectors or {})}
     if research:
         # Physics/EcoEvo/English/Anthropology fill the __department tag with a
         # research-group/areas line (elsewhere it's the unit name — skipped).
@@ -145,7 +146,7 @@ def _deptdir(short: str, name: str, majors: list[str], url: str, *,
     if section:
         scrape["section_filter"] = {"heading": "h3", **section}
     if enrich:
-        scrape["profile_enrich"] = _MAILTO_ENRICH
+        scrape["profile_enrich"] = enrich if isinstance(enrich, dict) else _MAILTO_ENRICH
     return {"short": short, "name": name, "majors": majors,
             "directory_url": url, "scrape": scrape}
 
@@ -163,8 +164,8 @@ def _commcms(short: str, name: str, majors: list[str], url: str,
              **scrape_extra) -> dict:
     """A core-faculty page on the legacy commcms person-wrapper markup.
 
-    No link selector: only ECE exposes profile links and they 500 — records
-    key on the listing mailto and point at the directory.
+    No link selector by default: records key on the listing mailto and point
+    at the directory.
     """
     sel = {**_COMMCMS_SELECTORS, **scrape_extra.pop("selectors", {})}
     scrape = {"url": url, "selectors": sel, "ladder_filter": _LADDER_LIGHT,
@@ -173,9 +174,31 @@ def _commcms(short: str, name: str, majors: list[str], url: str,
             "directory_url": url, "scrape": scrape}
 
 
-# ---- commcms "bio-list" family (est/polisci/wgss) --------------
-# Rank lives in span.title (geo) or the first span.summary-1 (est/pol/wgss);
-# the grouped selector returns whichever comes first in the card.
+# ---- "dept-people-profile" theme (BME, Technology and Society) --------------
+_PEOPLE_SELECTORS = {
+    "card": "div.dept-people-profile-card",
+    "name": "p.dept-people-profile-card-name",
+    "title": "p.dept-people-profile-card-title",
+    "email": "p.dept-people-profile-card-email a[href^='mailto:']",
+}
+
+
+def _people(short: str, name: str, majors: list[str], url: str, *,
+            selectors: dict | None = None) -> dict:
+    """A faculty page on the dept-people-profile cards.
+
+    No link selector: the cards link lab sites and LinkedIn, not a profile, so
+    records point at the directory.
+    """
+    return {"short": short, "name": name, "majors": majors,
+            "directory_url": url,
+            "scrape": {"url": url, "selectors": {**_PEOPLE_SELECTORS, **(selectors or {})},
+                       "ladder_filter": _LADDER_LIGHT}}
+
+
+# ---- commcms "bio-list" family (polisci) ------------------------------------
+# Rank lives in span.title or the first span.summary-1; the grouped selector
+# returns whichever comes first in the card.
 _BIO_SELECTORS = {
     "card": "li.equal-height-col",
     "name": "a.name",
@@ -228,13 +251,14 @@ def _somas(short: str, name: str, majors: list[str], slug: str) -> dict:
 
 
 _CS_URL = "https://www.cs.stonybrook.edu/people/faculty"
-_ECE_URL = "https://www.stonybrook.edu/commcms/electrical/people/faculty"
+_ECE_URL = "https://www.stonybrook.edu/electrical/faculty/faculty-directory.html"
 _CHEM_URL = ("https://www.stonybrook.edu/commcms/chemistry/people/"
              "faculty_sections/Core%20Faculty")
 _CIV_URL = "https://www.stonybrook.edu/civileng/faculty/core-faculty.html"
 _ECON_URL = "https://www.stonybrook.edu/commcms/economics/people/faculty.php"
 _MATH_URL = "https://www.math.stonybrook.edu/faculty"
-_BUS_URL = "https://www.stonybrook.edu/commcms/business/about/_faculty/"
+_BUS_URL = ("https://www.stonybrook.edu/business/faculty-research/"
+            "faculty-directory/index.html")
 
 SCHOOL: dict = {
     "school_slug": "sbu",
@@ -269,29 +293,61 @@ SCHOOL: dict = {
                 "ladder_filter": _LADDER_LIGHT,
             },
         },
-        _commcms("ECE", "Department of Electrical and Computer Engineering",
-                 ["Electrical Engineering", "Computer Engineering"], _ECE_URL,
-                 selectors={"research": "td.item-extra"},
-                 name_flip=True,
-                 # Role tabs are li.tab whose first text node is the label —
-                 # the nearest previous <li> of every card is its own tab.
-                 section_filter={"heading": "li",
-                                 "include": r"^(?:core|research)\s+faculty\b"}),
+        {
+            **_deptdir("ECE", "Department of Electrical and Computer Engineering",
+                       ["Electrical Engineering", "Computer Engineering"], _ECE_URL,
+                       section={"include": r"^(?:core|research)\s+faculty$"},
+                       ladder=_LADDER_LIGHT),
+            # Stored with the middle initials the 2026-11 directory omits.
+            "id_names": {"Petar Djuric": "Petar M. Djuric",
+                         "Thomas Robertazzi": "Thomas G. Robertazzi"},
+        },
         _deptdir("AMS", "Department of Applied Mathematics and Statistics",
                  ["Applied Mathematics and Statistics", "Mathematics"],
                  "https://www.stonybrook.edu/ams/faculty/index.html",
                  ladder=_LADDER_LIGHT),
-        _commcms("BME", "Department of Biomedical Engineering",
-                 ["Biomedical Engineering"],
-                 "https://www.stonybrook.edu/commcms/bme/people/core.php"),
-        _commcms("MSCE", "Department of Materials Science and Chemical Engineering",
-                 ["Materials Science", "Chemical and Molecular Engineering"],
-                 "https://www.stonybrook.edu/commcms/matscieng/people/core_faculty.php"),
-        _commcms("ME", "Department of Mechanical Engineering",
-                 ["Mechanical Engineering"],
-                 "https://me.stonybrook.edu/people/index.php",
-                 selectors={"title_strip_after": r",?\s*Ph\.?\s?\.?\s?D"},
-                 name_flip=True),
+        _people("BME", "Department of Biomedical Engineering",
+                ["Biomedical Engineering"],
+                "https://www.stonybrook.edu/bme/faculty/"),
+        {
+            **_deptdir("MSCE", "Department of Materials Science and Chemical Engineering",
+                       ["Materials Science", "Chemical and Molecular Engineering"],
+                       "https://www.stonybrook.edu/matsci-chemeng/faculty/",
+                       ladder=_LADDER_LIGHT,
+                       # A professor Chemistry holds, listed here too: the
+                       # card's mailto is the address the Chemistry row stores
+                       # (2026-11-27 page). With that row's page as its link
+                       # the card is left to it.
+                       selectors={"reviewed_profile_links": {
+                           ("https://www.stonybrook.edu/matsci-chemeng/faculty/esther_takeuchi.html",
+                            "Esther Takeuchi"):
+                               "https://www.stonybrook.edu/commcms/chemistry/people/"
+                               "faculty_profiles/Takeuchi_Esther.php",
+                       }}),
+            # The 2026-11 directory spells these six names another way.
+            "id_names": {"T. Venkatesh": "T.Venkatesh",
+                         "Jonathan Sokolov": "Jon Sokolov",
+                         "Yu-Chen Karen Chen-Wiegart": "Karen Chen-Wiegart",
+                         "Anatoly Frenkel": "Anatoly I. Frenkel",
+                         "Tadanori Koga": "Tad Koga",
+                         "Rina Tannenbaum": "Rina (Irena) Tannenbaum"},
+        },
+        {
+            **_deptdir("ME", "Department of Mechanical Engineering",
+                       ["Mechanical Engineering"],
+                       "https://www.stonybrook.edu/mechanical-engineering/people/faculty.html",
+                       # Staff share the teaching group, so a rank is required.
+                       section={"include": r"^(?:tenure-line|research) faculty$"
+                                           r"|^teaching faculty"},
+                       ladder={**_LADDER_LIGHT,
+                               "require": r"\bprofessor\b|\blecturer\b"},
+                       # Two cards give the address as @stonybrook.com. A card
+                       # read without an address keeps the stored one.
+                       selectors={"email": _DEPTDIR_SELECTORS["email"] + "[href$='.edu' i]"}),
+            "id_names": {"Jeff Ge": "Q. Jeffrey Ge",
+                         'P. Scott "Scott" Carney': "P. Scott Carney",
+                         "Karina Torres-Castro": "Karina Torres Castro"},
+        },
         {
             "short": "CIV", "name": "Department of Civil Engineering",
             "majors": ["Civil Engineering"],
@@ -306,16 +362,32 @@ SCHOOL: dict = {
                 "profile_enrich": _MAILTO_ENRICH,
             },
         },
-        _bio("EST", "Department of Technology and Society",
-             ["Technological Systems Management"],
-             "https://www.stonybrook.edu/commcms/est/faculty/core-faculty/index.php"),
+        {
+            **_people("EST", "Department of Technology and Society",
+                      ["Technological Systems Management"],
+                      "https://www.stonybrook.edu/dtas/faculty/",
+                      # The card's line gives the degree and where it is
+                      # from before the topics ("PhD, <university>; ...").
+                      selectors={"name_strip": r",\s*PhD$",
+                                 "research_re": (r'dept-people-profile-card-desc"[^>]*>\s*'
+                                                 r"(?:Ph\.?D\b[^;<]*;)?(.*?)</p>")}),
+            # Two lost a middle initial; the third surname is spelled the
+            # other way round on the 2026-11 page.
+            "id_names": {"Elizabeth Hewitt": "Elizabeth L. Hewitt",
+                         "Kevin Moriarty": "Kevin M. Moriarty",
+                         "Daniene Bryne": "Daniene Byrne"},
+        },
         # ---- College of Arts and Sciences -----------------------------------
-        _deptdir("PHY", "Department of Physics and Astronomy",
-                 ["Physics", "Astronomy"],
-                 "https://www.stonybrook.edu/physics/people/faculty-and-staff.html",
-                 section={"include": (r"^(?:assistant|associate|distinguished)\s+"
-                                      r"professors$|^professors$|^lecturers$")},
-                 research=True, ladder=_LADDER_LIGHT),
+        {
+            **_deptdir("PHY", "Department of Physics and Astronomy",
+                       ["Physics", "Astronomy"],
+                       "https://www.stonybrook.edu/physics/people/faculty.html",
+                       section={"include": (r"^(?:assistant|associate|distinguished)\s+"
+                                            r"professors$|^professors$|^lecturers$")},
+                       research=True, ladder=_LADDER_LIGHT),
+            "id_names": {"JoAnne Hewett": "JoAnne Hewitt",
+                         "Chang Kee Jung": "Chang Jung"},
+        },
         {
             "short": "CHEM", "name": "Department of Chemistry",
             "majors": ["Chemistry"],
@@ -445,12 +517,35 @@ SCHOOL: dict = {
         _bio("POL", "Department of Political Science", ["Political Science"],
              "https://www.stonybrook.edu/commcms/polisci/people/faculty.php",
              research=False, listing_email=True),
-        _bio("WGSS", "Department of Women's, Gender, and Sexuality Studies",
-             ["Women's, Gender, and Sexuality Studies"],
-             "https://www.stonybrook.edu/commcms/wgss/people/faculty",
-             # summary-2 wraps the first letter in a display span ("F eminist
-             # theory") — a corrupt keyword, so research is not extracted.
-             research=False),
+        _deptdir("WGSS", "Department of Women's, Gender, and Sexuality Studies",
+                 ["Women's, Gender, and Sexuality Studies"],
+                 "https://www.stonybrook.edu/wgss/people/",
+                 # The Faculty tab only; the cards carry no address. The tab
+                 # also lists people Sociology, History and English hold, so
+                 # the profile's address is read on every run, from the
+                 # department's own pages only: it leaves each of them to
+                 # that department's row.
+                 section={"tabs": True, "include": r"^faculty$"},
+                 ladder=_LADDER_LIGHT,
+                 enrich={**_MAILTO_ENRICH, "always": True,
+                         "profile_url_re": r"^https://www\.stonybrook\.edu/wgss/"},
+                 # Five of them, four Sociology's and one History's: each
+                 # one's profile here prints the address the other row stores
+                 # (read 2026-12-03 and 2026-12-07). With that row's page as
+                 # its link the card is left to it even in a run that cannot
+                 # fetch the profile.
+                 selectors={"reviewed_profile_links": {
+                     ("https://www.stonybrook.edu/wgss/people/Angela-Jones.html", "Angela Jones"):
+                         "https://www.stonybrook.edu/commcms/wgss/people/angelajones",
+                     ("https://www.stonybrook.edu/wgss/people/Victoria-Hesford.html", "Victoria Hesford"):
+                         "https://www.stonybrook.edu/commcms/wgss/people/victoriahesford.php",
+                     ("https://www.stonybrook.edu/wgss/people/Manisha-Desai.html", "Manisha Desai"):
+                         "https://www.stonybrook.edu/sociology/people/manisha-desai.html",
+                     ("https://www.stonybrook.edu/wgss/people/Nancy-Hiemstra.html", "Nancy Hiemstra"):
+                         "https://www.stonybrook.edu/commcms/wgss/people/nancyhiemstra",
+                     ("https://www.stonybrook.edu/wgss/people/Cristina-Khan.html", "Cristina Khan"):
+                         "https://www.stonybrook.edu/commcms/wgss/people/cristinakhan",
+                 }}),
         # ---- School of Marine and Atmospheric Sciences ----------------------
         _somas("MAR", "Marine Sciences Division (SoMAS)",
                ["Marine Sciences", "Marine Vertebrate Biology"],
@@ -496,21 +591,43 @@ SCHOOL: dict = {
             "short": "BUS", "name": "College of Business",
             "majors": ["Business Management", "Accounting", "Finance"],
             "directory_url": _BUS_URL,
+            # The second was stored under the given name the address now carries.
+            "id_names": {"Wencui (Wen) Han": "Wencui Han", "Qian Feng": "Cecilia Feng"},
             "scrape": {
                 "url": _BUS_URL,
-                # Digital-Measures table; header row has no <td> so it never
-                # yields a name. No individual emails exist anywhere.
+                # The "All" tab lists everyone once; the area tabs repeat them.
+                # The card's mailto is not read: for two people with a
+                # numbered address it leaves the number out, and their own
+                # page prints the numbered one. Each address is read from
+                # the person's page, on every run.
                 "selectors": {
-                    "card": "table.tablesaw tr",
-                    "name": "td:nth-of-type(1)",
-                    "name_last": "td:nth-of-type(2)",
-                    "title": "td:nth-of-type(3)",
-                    "link": "td a.view-link",
+                    **{k: v for k, v in _DEPTDIR_SELECTORS.items() if k != "email"},
+                    # Four professors Economics and Political Science hold,
+                    # listed here too: each card's mailto was the address the
+                    # other department's row stores (2026-11-27 page). With
+                    # that row's page as its link the card is left to it.
+                    "reviewed_profile_links": {
+                        ("https://www.stonybrook.edu/business/faculty-research/faculty-directory/sandro-brusco.html",
+                         "Sandro Brusco"):
+                            "https://www.stonybrook.edu/commcms/economics/people/_bios/BRUSCO.php",
+                        ("https://www.stonybrook.edu/business/faculty-research/faculty-directory/yair-tauman.html",
+                         "Yair Tauman"):
+                            "https://www.stonybrook.edu/commcms/economics/people/_bios/TAUMAN.php",
+                        ("https://www.stonybrook.edu/business/faculty-research/faculty-directory/andrew-delton.html",
+                         "Andrew Delton"):
+                            "https://www.stonybrook.edu/commcms/polisci/people/_faculty/Delton_Andrew.php",
+                        ("https://www.stonybrook.edu/business/faculty-research/faculty-directory/danling-jiang.html",
+                         "Danling Jiang"):
+                            "https://www.stonybrook.edu/commcms/business/about/_faculty/profile/DanJiang",
+                    },
                 },
+                "section_filter": {"tabs": True, "include": r"^all$"},
                 "ladder_filter": {
                     "require": r"\bprofessor\b",
                     "drop": r"adjunct|emerit|visiting|lecturer|student",
                 },
+                "profile_enrich": {**_MAILTO_ENRICH, "always": True,
+                                   "profile_url_re": r"^https://www\.stonybrook\.edu/business/"},
             },
         },
     ],

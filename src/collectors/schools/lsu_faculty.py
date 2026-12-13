@@ -117,6 +117,13 @@ _TITLE_RE = (
 _MAILTO = "a[href^='mailto:']"
 
 
+def _physics_rank(row) -> str:
+    """Physics lists its instructors in a table without a Rank column: the
+    table's heading is their rank. Other rows are left to the rank regex."""
+    heading = row.find_previous("h2")
+    return "Instructor" if heading and heading.get_text(strip=True) == "Instructors" else ""
+
+
 def _table_sel(*, name: int = 1, title: int = 2, research: int | None = None,
                email: int | None = None, link: str | None = None) -> dict:
     """Clean columnar table: Name / Rank / … / Email each in their own cell.
@@ -415,12 +422,19 @@ SCHOOL: dict = {
             "scrape": {
                 "url": "https://www.lsu.edu/physics/people/faculty/index.php",
                 "selectors": {
-                    # Scope to the active-faculty table (div.col-md-12 > table);
-                    # the second (div.table-responsive) table is mostly emeriti.
-                    "card": "div.col-md-12 > table tr",
-                    "name": "td a[href*='/people/faculty/']",
+                    # One table per rank group, each under its own <h2>; a few
+                    # names carry no profile link.
+                    "card": "tbody > tr",
+                    "name": "td:nth-of-type(1)",
+                    "link": "td:nth-of-type(1) a",
+                    "directory_rank": _physics_rank,
                     "title_re": _TITLE_RE,
                     "email": _MAILTO,
+                },
+                # Not the Emeritus Professors and Adjunct Faculty tables.
+                "section_filter": {
+                    "heading": "h2",
+                    "include": r"^(?:research )?professors$|^instructors$",
                 },
                 "ladder_filter": _LADDER,
             },
