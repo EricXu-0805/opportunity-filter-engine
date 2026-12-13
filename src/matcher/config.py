@@ -422,7 +422,11 @@ LLM_RERANK_CACHE_MAX = int(_env_float("OFE_LLM_RERANK_CACHE_MAX", 1000))
 # 45: a Simplify internship whose row stores no class years has its year layer
 # scored against sophomore to senior again, our assumption for an internship
 # posting, as it was while the collector wrote that list on every row.
-_MATCHER_VERSION_BASE = "45"
+# 46: a graduate student reads "Accepts masters students" (or phd) only where
+# the class-year list names their own level or graduate students generally,
+# not on every graduate-level list. The score is the same; a sentence no
+# hashed knob sees.
+_MATCHER_VERSION_BASE = "46"
 
 
 def _matcher_fingerprint() -> str:
