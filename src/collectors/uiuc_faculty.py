@@ -1530,20 +1530,19 @@ def _stable_contact_identity_matches(
 
 
 
-# Archived, not rejected: the person is live in another row, or the roster
-# stopped listing them. Every other reason is a finding about the person or
-# the page (a name that does not match, a profile taken down, a title).
-_ARCHIVED_REASONS = frozenset({DUPLICATE_REASON, "absent_from_directory_rescrape"})
+# Archived, not rejected: the roster stopped listing the person. Every other
+# reason is a finding about the person or the page (a name that does not
+# match, a profile taken down, a title), or a duplicate, whose proof is the
+# kept row's (``_carry_forward_enrichment``).
+_ARCHIVED_REASONS = frozenset({"absent_from_directory_rescrape"})
 
 
 def _stored_contact_claim(existing: dict) -> dict | None:
     """The stored row's claim, judged as proof and not as a send target.
 
     ``verified_send_target`` refuses a deactivated row: nobody is sent to one.
-    An archived row's proof is no weaker for that. A row archived as the
-    duplicate of a live one is read again every week, and judged as a send
-    target its claim failed, so the address came back beside a tombstone no
-    review had earned."""
+    The proof of a row retired because its roster stopped listing the person
+    is no weaker for that, and no other row holds it."""
     metadata = existing.get("metadata")
     if (isinstance(metadata, dict) and metadata.get("is_active") is False
             and metadata.get("deactivation_reason") in _ARCHIVED_REASONS):
@@ -1813,6 +1812,14 @@ def _carry_forward_enrichment(existing: dict, incoming: dict) -> None:
         and isinstance(incoming_email, str)
         and incoming_email.strip().casefold() == email.strip().casefold()
     )
+    # A row archived as the duplicate of a live one is read again whenever its
+    # unit lists the person. Its address is carried: it is what the
+    # same-person passes know the person by (taken away, 821 of the 1,004
+    # such rows came back as a second live row, 2026-12-12). Its proof is
+    # not, and its being unproven here is no rejection to stamp on the card:
+    # the person's proof is the kept row's, and a tombstone beside the
+    # carried address stopped a refresh (2026-12-09).
+    rejectable = carries_contact_evidence(existing) and not _archived_duplicate(existing)
     if email and (not incoming_email or same_email):
         if not incoming_email:
             incoming["contact_email"] = email
@@ -1838,9 +1845,7 @@ def _carry_forward_enrichment(existing: dict, incoming: dict) -> None:
                 # committed row carried nothing either, this scrape reviewed
                 # nothing, and a tombstone here would retire a reachable
                 # address on the strength of a page we simply did not read.
-                clear_contact_evidence(
-                    incoming, tombstone=carries_contact_evidence(existing),
-                )
+                clear_contact_evidence(incoming, tombstone=rejectable)
                 # Preserve legacy provenance with a legacy address, but never
                 # launder an incomplete bound_* tuple into a trusted source.
                 src = (existing.get("metadata") or {}).get("email_source")
@@ -1867,8 +1872,7 @@ def _carry_forward_enrichment(existing: dict, incoming: dict) -> None:
             # one weekly refresh at a time.
             clear_contact_evidence(
                 incoming,
-                tombstone=bool((existing.get("contact_email") or "").strip())
-                and carries_contact_evidence(existing),
+                tombstone=bool((existing.get("contact_email") or "").strip()) and rejectable,
             )
 
 

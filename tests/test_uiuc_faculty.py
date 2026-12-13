@@ -3030,6 +3030,40 @@ def test_a_published_duplicate_its_unit_lists_again_keeps_the_day_it_was_first_a
                                         "duplicate_of": kept["id"]}
 
 
+@pytest.mark.parametrize("age_days", [13, 61])
+def test_a_proven_duplicate_its_unit_lists_again_is_archived_again_with_no_tombstone(tmp_path, age_days):
+    # The card read this week gives no address. The stored row's address is what
+    # the merge knows the person by, so it is carried; its proof is not, and
+    # no row leaves the merge holding an address beside a tombstone.
+    from datetime import UTC, date, datetime, timedelta
+
+    from backend.lib.contact_visibility import (
+        build_identity_bound_contact_evidence,
+        carries_contact_evidence,
+    )
+    from src.collectors.faculty_graph import duplicate_archive_stamps
+
+    kept, dup = _one_person_twice("address_and_name")
+    evidence = build_identity_bound_contact_evidence(
+        email=dup["contact_email"], email_source="bound_directory_card", contact_source_url=dup["url"],
+        contact_verified_at=datetime.now(UTC) - timedelta(days=age_days))
+    stored = json.loads(json.dumps(dup))
+    stored["metadata"].update(_ARCHIVED_DUPLICATE, deactivated_at="2026-10-30", duplicate_of=kept["id"], **evidence)
+    fresh = json.loads(json.dumps(dup))
+    fresh["contact_email"] = None
+    saved = _merge_rows(tmp_path, [kept, stored], [fresh], published_ids=frozenset({kept["id"], dup["id"]}),
+                        today=date(2026, 11, 9), archived=duplicate_archive_stamps([kept, stored]))
+    again = next(row for row in saved if row["id"] == dup["id"])
+    assert _archive_state(again) == {"is_active": False, "deactivated_at": "2026-10-30",
+                                     "deactivation_reason": "duplicate_of_live_record",
+                                     "duplicate_of": kept["id"]}
+    assert again["contact_email"] == dup["contact_email"]
+    assert not carries_contact_evidence(again)
+    assert not [row["id"] for row in saved
+                if row["metadata"].get("identity_bound") is False and row.get("contact_email")]
+    assert next(row for row in saved if row["id"] == kept["id"])["contact_email"] == kept["contact_email"]
+
+
 def test_a_published_duplicate_is_cleaned_like_the_rows_kept(tmp_path):
     # It stays in the file, which the data gates read inactive rows and all.
     kept, dup = _one_person_twice("url_and_surname")
