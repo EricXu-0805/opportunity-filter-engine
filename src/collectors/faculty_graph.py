@@ -1459,8 +1459,10 @@ def _parse_cards(soup, sel: dict, base_url: str, ladder_filter: dict | None = No
     academic_rank = re.compile("|".join(rank_patterns), re.I) if leadership and rank_patterns else None
     if _ACTIVE_COVERAGE is not None:
         try:
+            link_sub = sel.get("link_sub")
             _ACTIVE_COVERAGE["_document_hrefs"].update(
-                urljoin(base_url, a["href"]) for a in soup.select("a[href]")
+                re.sub(*link_sub, href) if link_sub else href
+                for href in (urljoin(base_url, a["href"]) for a in soup.select("a[href]"))
             )
             _ACTIVE_COVERAGE.setdefault("_page_people", set()).update(
                 _page_people(soup))
@@ -1536,6 +1538,11 @@ def _parse_cards(soup, sel: dict, base_url: str, ladder_filter: dict | None = No
         if re.match(r"(?i)\s*(tel|mailto|javascript|fax|sms):", href or ""):
             href = ""
         href = urljoin(base_url, href) if href else base_url
+        if sel.get("link_sub"):
+            # A listing that spells one profile's link two ways from week to
+            # week (MIT Architecture) stores it one way: the link is how
+            # another unit's card for the same person is left to this row.
+            href = re.sub(*sel["link_sub"], href)
         href = (sel.get("reviewed_profile_links") or {}).get((href, name), href)
         if sel.get("link_strip_query") and "?" in href:
             # Listing hrefs that append navigation state (Caltech's ?back_url=…)
@@ -4955,7 +4962,11 @@ def collapse_same_person_faculty(opps: list[dict],
     for (school, _em), group in by_email.items():
         if len(group) < 2:
             continue
-        common = set.intersection(*(_name_tokens(o.get("pi_name")) for o in group))
+        # Or a word in common once accents are folded: one directory writes
+        # "Renée Dubé" and another "Renee Dube", and no plain-letter token of
+        # the first is one of the second's.
+        common = (set.intersection(*(_name_tokens(o.get("pi_name")) for o in group))
+                  or frozenset.intersection(*(_person_words(o.get("pi_name")) for o in group)))
         if common:
             richer = _pick_richer(group, frozenset())
             survivor = first_published(group, richer)
