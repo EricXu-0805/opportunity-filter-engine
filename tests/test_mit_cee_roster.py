@@ -157,6 +157,63 @@ def test_architecture_stores_a_profile_link_in_one_spelling(monkeypatch, spellin
         ("Avery Sample", "https://architecture.mit.edu/people/avery-sample")]
 
 
+def test_architecture_pages_that_spell_the_links_differently_give_one_row_a_person(monkeypatch):
+    # The spelling goes by listing page: a person the first page links one way is linked the
+    # other way on the next.
+    monkeypatch.setattr(faculty_graph, "_PROFILE_ENRICH", False)
+    arch = next(d for d in SCHOOL["departments"] if d["short"] == "ARCH")
+    pages = {
+        arch["directory_url"]: "<main>" + _arch_card("Avery Sample", "/people/avery-sample") + "</main>",
+        arch["directory_url"] + "&page=1": (
+            "<main>" + _arch_card("Avery Sample", "/index%2ephp/people/avery-sample")
+            + _arch_card("Blake Example", "/index%2Ephp/people/blake-example") + "</main>"),
+    }
+    asked = []
+
+    def fetch(url, **_kwargs):
+        asked.append(url)
+        return BeautifulSoup(pages[url], "html.parser") if url in pages else None
+
+    monkeypatch.setattr(ucb_common, "fetch_soup", fetch)
+    specs = faculty_graph._scrape_directory(arch)
+    assert arch["directory_url"] + "&page=1" in asked
+    assert [(s["name"], s["url"]) for s in specs] == [
+        ("Avery Sample", "https://architecture.mit.edu/people/avery-sample"),
+        ("Blake Example", "https://architecture.mit.edu/people/blake-example")]
+
+
+def test_a_reviewed_link_is_looked_up_by_the_link_in_its_stored_spelling(monkeypatch):
+    # No unit has both a link rule and a reviewed table today. One that does keys its table by
+    # the link as it is stored, so the rule is applied first.
+    monkeypatch.setattr(faculty_graph, "_PROFILE_ENRICH", False)
+    arch = next(d for d in SCHOOL["departments"] if d["short"] == "ARCH")
+    home = "https://home.example.edu/people/avery-sample"
+    unit = {**arch, "scrape": {**arch["scrape"], "selectors": {
+        **arch["scrape"]["selectors"],
+        "reviewed_profile_links": {
+            ("https://architecture.mit.edu/people/avery-sample", "Avery Sample"): home}}}}
+    page = "<main>" + _arch_card("Avery Sample", "/index%2ephp/people/avery-sample") + "</main>"
+    monkeypatch.setattr(ucb_common, "fetch_soup", lambda url, **_kwargs: (
+        BeautifulSoup(page, "html.parser") if url == arch["directory_url"] else None))
+    assert [(s["name"], s["url"]) for s in faculty_graph._scrape_directory(unit)] == [("Avery Sample", home)]
+
+
+def test_a_link_architectures_page_gives_outside_a_card_is_known_by_the_stored_spelling(monkeypatch):
+    # The links of a page are what tells a person the cards missed from one who left. Stored
+    # rows hold the first spelling, so a link in the second has to be read as the same page.
+    monkeypatch.setattr(faculty_graph, "_PROFILE_ENRICH", False)
+    arch = next(d for d in SCHOOL["departments"] if d["short"] == "ARCH")
+    page = ("<main>" + _arch_card("Avery Sample", "/people/avery-sample")
+            + '<p><a href="/index%2ephp/people/blake-example">Blake Example</a></p></main>')
+    monkeypatch.setattr(ucb_common, "fetch_soup", lambda url, **_kwargs: (
+        BeautifulSoup(page, "html.parser") if url == arch["directory_url"] else None))
+    ledger = {}
+    faculty_graph.fetch_and_normalize({**SCHOOL, "departments": [arch]}, deep=True, unit_ledger=ledger)
+    links = {value for kind, value in ledger["arch"]["document_identities"] if kind == "url"}
+    assert "architecture.mit.edu/people/blake-example" in links
+    assert not [link for link in links if "%2e" in link]
+
+
 @pytest.mark.parametrize("spelling", _ARCH_SPELLINGS)
 def test_the_card_reviewed_as_architectures_is_left_to_that_row_however_its_page_is_linked(monkeypatch, spelling):
     # Stored with the other spelling in three of the eight refreshes to 2026-12-08, the row no

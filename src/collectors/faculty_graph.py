@@ -1459,8 +1459,10 @@ def _parse_cards(soup, sel: dict, base_url: str, ladder_filter: dict | None = No
     academic_rank = re.compile("|".join(rank_patterns), re.I) if leadership and rank_patterns else None
     if _ACTIVE_COVERAGE is not None:
         try:
+            link_sub = sel.get("link_sub")
             _ACTIVE_COVERAGE["_document_hrefs"].update(
-                urljoin(base_url, a["href"]) for a in soup.select("a[href]")
+                re.sub(*link_sub, href) if link_sub else href
+                for href in (urljoin(base_url, a["href"]) for a in soup.select("a[href]"))
             )
             _ACTIVE_COVERAGE.setdefault("_page_people", set()).update(
                 _page_people(soup))
