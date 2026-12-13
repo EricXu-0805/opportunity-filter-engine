@@ -1304,7 +1304,9 @@ def check_open_incidents(evidence: dict | None) -> dict:
     a new export, which is work for whoever holds that source's login, not a
     fault in what is deployed, and except an incident an operator has
     acknowledged: an accepted pending state is listed beside the verdict
-    (``rollup.acknowledged``) and does not block. A rollup without that count
+    (``rollup.acknowledged``) and does not block. Nor does the standing
+    incident for faculty rosters that read nobody (``rollup.open_unread_rosters``):
+    ``corpus_freshness`` judges how much was re-observed. A rollup without that count
     (an older backend), or with one that cannot be true, is read as every open
     row blocking.
     """
@@ -1331,9 +1333,15 @@ def check_open_incidents(evidence: dict | None) -> dict:
         acknowledged = []
     if type(blocking) is not int or not 0 <= blocking <= total - len(acknowledged):
         blocking, acknowledged = total, []
-    reminders = total - blocking - len(acknowledged)
+    rosters = rollup.get("open_unread_rosters")
+    if type(rosters) is not int or not 0 <= rosters <= total - blocking - len(acknowledged):
+        rosters = 0
+    reminders = total - blocking - len(acknowledged) - rosters
     aside = (f"; {reminders} snapshot reminder(s) open, which do not block a release"
              if reminders else "")
+    if rosters:
+        aside += ("; the standing unread-rosters incident is open, which does not block "
+                  "a release")
     if acknowledged:
         aside += (f"; {len(acknowledged)} acknowledged incident(s) pending, which do "
                   f"not block a release: {', '.join(acknowledged)}")

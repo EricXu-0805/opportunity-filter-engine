@@ -2192,15 +2192,22 @@ def refresh_all(
         atomic_write_json(PROCESSED_FILE, all_opps)
 
         # How many of each attempted faculty source's active rows were
-        # re-observed, for the public school status. Counted in the rows just
-        # persisted: the retirement and same-person passes ran after the
-        # attempts were recorded and removed some.
+        # re-observed, for the public school status, and which of its units
+        # read nobody. Counted in the rows just persisted: the retirement and
+        # same-person passes ran after the attempts were recorded and removed
+        # some.
         if "source_health" in summary:
             try:
                 ledger_path = source_health.ledger_path_for(PROCESSED_FILE.parent)
                 health = source_health.load_ledger(ledger_path)
                 attempted_at = datetime.fromisoformat(summary["source_health"]["generated_at"])
                 source_health.record_faculty_sightings(health, all_opps, attempted_at)
+                try:
+                    source_health.record_faculty_unit_reads(
+                        health, summary["sources"], all_opps, attempted_at)
+                except Exception as e:  # noqa: BLE001
+                    # Operator's list only: it must not cost the count above.
+                    logger.warning("source_health unread faculty unit count failed: %s", e)
                 source_health.save_ledger(health, ledger_path)
                 # The counts decide which schools are fully fresh.
                 summary["source_health"] = source_health.corpus_report(health, attempted_at)
