@@ -284,6 +284,12 @@ SCHOOL: dict = {
                     "selectors": {"card": "article.node-teaser--faculty",
                                   "name": ".node-teaser__heading a",
                                   "link": ".node-teaser__heading a",
+                                  # In the read of 2026-12-02 the listing linked
+                                  # 73 profiles as /index%2Ephp/index%252Ephp/
+                                  # faculty-research/…, which answers 404. The
+                                  # same path without those segments opens the
+                                  # profile.
+                                  "link_sub": (r"(?i)(?:/index%(?:25)?2ephp)+/", "/"),
                                   "title": ".node-teaser__professional-title"},
                     "paginate": {"param": "page", "start": 1, "max": 8},
                     "ladder_filter": {"require": _KEEP, "drop": _DROP}}},

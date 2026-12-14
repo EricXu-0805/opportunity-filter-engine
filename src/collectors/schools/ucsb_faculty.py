@@ -85,6 +85,9 @@ def _famB(short: str, name: str, majors: list[str], url: str, *,
             "card": card,
             "name": ".views-field-nothing h3 a",
             "link": ".views-field-nothing h3 a",
+            # French & Italian links half its cards /index%2Ephp/people/<slug>
+            # and half /people/<slug>; the first redirects to the second.
+            "link_sub": (r"(?i)/index%2ephp/", "/"),
             "title": ".views-field-field-title",
         },
         "ladder_filter": _LADDER,
@@ -382,6 +385,11 @@ SCHOOL: dict = {
               "https://music.ucsb.edu/people/faculty",
               {"selectors": {"card": ".node--type-people.node--view-mode-teaser",
                              "name": ".group-right h2", "link": ".node-readmore a",
+                             # The listing links /index%2ephp/people/faculty/
+                             # <slug> or /index.php/people/faculty/<slug>, and
+                             # which cards get which changes; both show the
+                             # page at /people/faculty/<slug>.
+                             "link_sub": (r"(?i)/index(?:%2e|\.)php/", "/"),
                              "title": ".field--name-field-position"},
                "ladder_filter": _LADDER,
                "profile_enrich": {"email_selector": "a[href^='mailto:']", "throttle": 1.0}}),

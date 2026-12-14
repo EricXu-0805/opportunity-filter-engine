@@ -128,6 +128,9 @@ SCHOOL: dict = {
               "https://bcs.mit.edu/faculty",
               {"card": "article.node--type-people-faculty", "name": ".person-name a",
                "link": ".person-name a",
+               # As at Architecture below: /index%2ephp/directory/<slug> in
+               # some weeks, /directory/<slug> in others, one profile.
+               "link_sub": (r"(?i)/index%2ephp/", "/"),
                "title": ".field--name-field-primary-job-title"},
               enrich={"email_selector": ".field__item a[href^='mailto:']",
                       "email_drop": r"^[^@]*$",
