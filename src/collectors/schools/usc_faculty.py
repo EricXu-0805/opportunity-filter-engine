@@ -53,8 +53,11 @@ the units wired here), across eight markup families, verified live 2026-07-17:
 * Kaufman Dance (``article.item``) and Mann Pharmacy
   (``article.faculty-list__member``, mailto on the listing) one-pagers.
 
-* Drupal pagers: Rossier Education (``?page=N``, 0-indexed, 10/page) and
-  Dworak-Peck Social Work (30/page — but its multi-pager wants ``?page=,N``,
+* Rossier Education: a WordPress one-pager (``div.faculty-teaser``); the
+  Drupal pager it replaced served 10 a page.
+
+* Drupal pager: Dworak-Peck Social Work (30/page — but its multi-pager wants
+  ``?page=,N``,
   a query shape the engine's ``param=N`` paginator cannot emit and ``?page=1``
   re-serves page 0 (verified live), so only the first 30 of ~90 land; page-0
   yield documented, revisit if the engine grows a pager-prefix knob).
@@ -326,18 +329,24 @@ SCHOOL: dict = {
                 "ladder_filter": _LADDER,
             },
         },
-        # ---- Rossier School of Education (Drupal ?page=N, 0-indexed) ------
+        # ---- Rossier School of Education (WordPress, one page) -------------
         {
             "short": "EDUC",
             "name": "Rossier School of Education",
             "majors": ["Education"],
             "directory_url": "https://rossier.usc.edu/faculty-research/directory",
+            # Four stored people the new page writes another way: a full
+            # first name, curly quotes, and one id minted with a trailing
+            # comma.
+            "id_names": {"Frederick W. Freking": "Fred W. Freking",
+                         "Angela \u201cLaila\u201d Hasan": 'Angela "Laila" Hasan',
+                         "Briana M. Hinga": "Briana M. Hinga,",
+                         "Harry O\u2019Neil": "Harry O'Neil"},
             "scrape": {
                 "url": "https://rossier.usc.edu/faculty-research/directory",
-                "selectors": {"card": "article.listing-item.profile--faculty",
-                              "name": "h2", "link": "a",
-                              "title": "li.profile__title"},
-                "paginate": {"param": "page", "start": 1, "max": 8},
+                "selectors": {"card": "div.faculty-teaser",
+                              "name": "h2.name", "link": "a",
+                              "title": "div.title"},
                 "ladder_filter": _LADDER,
             },
         },
