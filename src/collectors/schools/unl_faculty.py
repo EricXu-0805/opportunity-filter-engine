@@ -19,7 +19,9 @@ THREE SOURCE FAMILIES
      ``… span``; the anchor itself is the ``/person/<slug>/`` profile link,
      RELATIVE to each host and resolved by the engine's ``urljoin`` against that
      department's own listing URL;
-   * ``span[itemprop="jobTitle"]`` with the rank (the reliable gate field);
+   * ``[itemprop="jobTitle"]`` with the rank (the reliable gate field; a
+     ``<span>`` on most hosts, a ``<p>`` on the Education and Human Sciences
+     pages);
    * ``span.organization-unit`` with the person's home academic unit — the field
      that lets the one 194-card College of Business page split into its seven
      real departments;
@@ -50,7 +52,7 @@ QUALITY GATE
 ------------
 Teaser departments use ``field_filter`` (NOT ``ladder_filter``) so a title-less
 staff card can't fall through the engine's default-to-"Professor":
-``require_present`` reads ``span[itemprop='jobTitle']`` directly and drops the
+``require_present`` reads ``[itemprop='jobTitle']`` directly and drops the
 card when the rank is absent/blank, then ``include`` keeps only Professor /
 Lecturer / Instructor ranks (endowed-chair and professor-of-practice titles
 still contain "Professor"). This matters — the directories interleave ladder
@@ -113,7 +115,9 @@ _SEL = {
     "card": "div.unlcms-teaser-person",
     "name": 'a.dcf-card-link[itemprop="name"] span',
     "link": 'a.dcf-card-link[itemprop="name"]',
-    "title": 'span[itemprop="jobTitle"]',
+    # The College of Education and Human Sciences pages write the rank in a
+    # <p itemprop="jobTitle">, the other hosts in a <span>.
+    "title": '[itemprop="jobTitle"]',
     "email": 'address a[href^="mailto:"]',
 }
 
@@ -122,7 +126,7 @@ _SEL = {
 # directories mix in. require_present makes a rank-less card fail outright
 # instead of inheriting the engine's default "Professor".
 _FIELD = {
-    "selector": 'span[itemprop="jobTitle"]',
+    "selector": '[itemprop="jobTitle"]',
     "require_present": True,
     "include": r"professor|lecturer|instructor",
 }
