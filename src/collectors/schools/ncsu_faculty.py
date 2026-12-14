@@ -235,9 +235,28 @@ SCHOOL: dict = {
                 "throttle": 0.2,
             },
         },
-        _hb("MAE", "Department of Mechanical and Aerospace Engineering",
-            ["Mechanical Engineering", "Aerospace Engineering"],
-            "https://mae.ncsu.edu/directory/"),
+        # Off the hillsborough theme: person cards for everyone in the
+        # department, 48 to a /people/page/N/, addresses behind Cloudflare's
+        # email protection (so no mailto: on the card's link).
+        {
+            "short": "MAE",
+            "name": "Department of Mechanical and Aerospace Engineering",
+            "majors": ["Mechanical Engineering", "Aerospace Engineering"],
+            "directory_url": "https://mae.ncsu.edu/people/",
+            # One stored person the page now writes with a middle initial;
+            # the card holds the stored row's address.
+            "id_names": {"Dariush M Heiranian": "Dariush Heiranian"},
+            "scrape": {
+                "url": "https://mae.ncsu.edu/people/",
+                "selectors": {**_GROUP_SELECTORS, "email": "a.email"},
+                "paginate": {"mode": "path", "param": "page", "start": 2, "max": 8},
+                # _HB_LADDER without "postdoc": the required rank already
+                # leaves the postdoctoral scholars out, and the word dropped
+                # a professor who is associate dean for postdoctoral affairs.
+                "ladder_filter": {"require": r"\b(?:professor|lecturer)\b",
+                                  "drop": r"emerit|adjunct|visiting"},
+            },
+        },
         _hb("MSE", "Department of Materials Science and Engineering",
             ["Materials Science and Engineering"],
             # /directory/ is 404 on this host — the roster lives here.
