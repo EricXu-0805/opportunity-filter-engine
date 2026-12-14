@@ -380,9 +380,30 @@ SCHOOL: dict = {
         # appointments) — listed last so the schools win the dedup.
         _eng("ENGR", "College of Engineering", ["Engineering"], ""),
         # ---- Warnell School of Forestry and Natural Resources ----------------
-        _fr("WARNELL", "Warnell School of Forestry and Natural Resources",
-            ["Forestry", "Wildlife", "Natural Resources", "Fisheries"],
-            "warnell.uga.edu"),
+        # A WordPress portal grid like Engineering's since the school left the
+        # statewide Drupal theme; courtesy and emeritus cards carry their own
+        # classes, some beside "faculty".
+        {
+            "short": "WARNELL",
+            "name": "Warnell School of Forestry and Natural Resources",
+            "majors": ["Forestry", "Wildlife", "Natural Resources", "Fisheries"],
+            "directory_url": "https://warnell.uga.edu/about/directory/",
+            # Three stored people the new page writes without a middle
+            # initial or with a curly apostrophe; each card holds the stored
+            # row's address.
+            "id_names": {"Sonia Hernandez": "Sonia M. Hernandez",
+                         "Gino D\u2019Angelo": "Gino D'Angelo",
+                         "Steven Castleberry": "Steven B. Castleberry"},
+            "scrape": {
+                "url": "https://warnell.uga.edu/about/directory/",
+                "selectors": {
+                    "card": ("div.element-item.portal_item.faculty"
+                             ":not(.adjunct-courtesy-faculty):not(.emeritus-faculty)"),
+                    "name": "h6.portal_title a", "link": "h6.portal_title a",
+                    "title": "p.job_title", "email": "p.email a"},
+                "ladder_filter": _UGA_LADDER,
+            },
+        },
         # ---- Odum School of Ecology ------------------------------------------
         {
             "short": "ECOL", "name": "Odum School of Ecology",
