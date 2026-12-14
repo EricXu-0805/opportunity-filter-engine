@@ -15,9 +15,9 @@
     },
     "asu": {
       "listing_count": 6,
-      "faculty_contact_count": 2446,
+      "faculty_contact_count": 2447,
       "unreviewed_count": 0,
-      "total_count": 2452
+      "total_count": 2453
     },
     "barnard": {
       "listing_count": 6,
@@ -177,15 +177,15 @@
     },
     "emory": {
       "listing_count": 5,
-      "faculty_contact_count": 1439,
+      "faculty_contact_count": 1438,
       "unreviewed_count": 0,
-      "total_count": 1444
+      "total_count": 1443
     },
     "fsu": {
       "listing_count": 3,
-      "faculty_contact_count": 667,
+      "faculty_contact_count": 669,
       "unreviewed_count": 0,
-      "total_count": 670
+      "total_count": 672
     },
     "gatech": {
       "listing_count": 18,
@@ -393,9 +393,9 @@
     },
     "rutgers": {
       "listing_count": 7,
-      "faculty_contact_count": 2042,
+      "faculty_contact_count": 2043,
       "unreviewed_count": 0,
-      "total_count": 2049
+      "total_count": 2050
     },
     "sbu": {
       "listing_count": 6,
@@ -441,9 +441,9 @@
     },
     "tufts": {
       "listing_count": 5,
-      "faculty_contact_count": 2121,
+      "faculty_contact_count": 2107,
       "unreviewed_count": 0,
-      "total_count": 2126
+      "total_count": 2112
     },
     "ucb": {
       "listing_count": 71,
@@ -483,9 +483,9 @@
     },
     "ucr": {
       "listing_count": 4,
-      "faculty_contact_count": 1175,
+      "faculty_contact_count": 1177,
       "unreviewed_count": 0,
-      "total_count": 1179
+      "total_count": 1181
     },
     "ucsb": {
       "listing_count": 101,
@@ -525,9 +525,9 @@
     },
     "uiowa": {
       "listing_count": 3,
-      "faculty_contact_count": 933,
+      "faculty_contact_count": 934,
       "unreviewed_count": 0,
-      "total_count": 936
+      "total_count": 937
     },
     "uiuc": {
       "listing_count": 1,
@@ -692,5 +692,5 @@
       "total_count": 1254
     }
   },
-  "national_count": 5582
+  "national_count": 5575
 }
