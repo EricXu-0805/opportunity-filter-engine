@@ -670,7 +670,9 @@ def _research_area_to_majors(area: str) -> list[str]:
         majors.extend(["English", "History", "Art"])
     if "education" in area_lower:
         majors.extend(["Education"])
-    return list(set(majors))
+    # In the order written above: a set gave each run its own order, and the
+    # refresh rewrote the field on every re-listed row.
+    return list(dict.fromkeys(majors))
 
 
 #: How pay and citizenship are produced when the page has no field stating
