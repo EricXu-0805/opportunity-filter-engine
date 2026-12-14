@@ -335,12 +335,13 @@ SCHOOL: dict = {
             "name": "Rossier School of Education",
             "majors": ["Education"],
             "directory_url": "https://rossier.usc.edu/faculty-research/directory",
-            # Four stored people the new page writes another way: a full
-            # first name, curly quotes, and one id minted with a trailing
-            # comma.
+            # Five stored people the new page writes another way: a full
+            # first name, curly quotes, one id minted with a trailing comma
+            # and one with a trailing ", Dr.".
             "id_names": {"Frederick W. Freking": "Fred W. Freking",
                          "Angela \u201cLaila\u201d Hasan": 'Angela "Laila" Hasan',
                          "Briana M. Hinga": "Briana M. Hinga,",
+                         "Kelly Greco": "Kelly Greco, Dr.",
                          "Harry O\u2019Neil": "Harry O'Neil"},
             "scrape": {
                 "url": "https://rossier.usc.edu/faculty-research/directory",

@@ -213,8 +213,9 @@ SCHOOL: dict = {
             "scrape": {
                 "url": "https://simon.rochester.edu/faculty-research/faculty-directory",
                 # Each card is one link around the photo, name and rank; the
-                # directory shows 18 to a ?page=N, counted from 0.
-                "selectors": {"card": "a.card-link[href^='/faculty/']",
+                # directory shows 18 to a ?page=N, counted from 0. One
+                # professor's link is under /programs/, so the path is no test.
+                "selectors": {"card": "a.card-link:has(h3.card-title)",
                               "name": "h3.card-title", "link": ":self",
                               "title": "div.faculty-title"},
                 "paginate": {"param": "page", "start": 1, "max": 12},

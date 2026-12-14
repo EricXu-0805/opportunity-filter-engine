@@ -27,14 +27,15 @@ scraping. All endpoints, group term ids, and selectors live-verified 2026-07-18:
   ``group=1439`` (primary-faculty, 80). Profile enrich: ``a#email`` mailto +
   the "Research Focus" ``ul.wpv-loop li a.research-areas`` tag list (clean).
 
-* **/people/ person cards** (MAE, MSE, ISE — they left the hillsborough
-  directory, whose URL now 404s): v4 ``div.person-card`` cards for everyone
-  in the department over ``/people/page/N/`` (MAE 3 pages, MSE 7, ISE 13 on
-  2026-12-14), staff mixed in, so the ladder gate is a title regex (keep
-  Professor|Lecturer, drop emeriti/adjunct/visiting). Addresses sit behind
-  Cloudflare's email protection; ISE's advisory board is on the same grid
-  and carries none. No profile pass: the hillsborough one matches nothing
-  on the new v4 profiles, and ``_V4_ENRICH`` has not been measured on them.
+* **MAE, MSE, ISE group-page scrape** (they left the hillsborough directory,
+  whose URL now 404s): the same v4 ``/group/faculty/`` archive as NE and CBE,
+  one page per department with each person's card repeated under every
+  research area (the engine's in-run dedup collapses them). Addresses sit
+  behind Cloudflare's email protection. The all-staff ``/people/`` pages
+  are not read: they mix in staff, students, other departments' affiliates
+  and (ISE) the advisory board over up to 13 pages. No profile pass: the
+  hillsborough one matches nothing on the new v4 profiles, and
+  ``_V4_ENRICH`` has not been measured on them.
 
 * **NE + CBE group-page scrape**: both are v4 sites on hosts that
   intermittently exceed the wp-json client's single 20s attempt (verified:
@@ -49,8 +50,7 @@ scraping. All endpoints, group term ids, and selectors live-verified 2026-07-18:
 
 Single source ("ncsu_faculty"); department rides each record, ids namespaced by
 department short-code. BME aside, emails/research land via the gated
-OFE_ENRICH_PROFILES pass (plain mailtos everywhere but the three /people/
-departments).
+OFE_ENRICH_PROFILES pass (plain mailtos everywhere but MAE, MSE and ISE).
 
 Deferred:
 * Lampe Joint BME (bme.unc.edu) — the recon's 200s did not reproduce at build
@@ -169,26 +169,23 @@ def _v4_group(short: str, name: str, majors: list[str], base: str) -> dict:
                        "ladder_filter": _GROUP_LADDER, "profile_enrich": _V4_ENRICH}}
 
 
-# ---- /people/ person cards (MAE, MSE, ISE) -----------------------------------
-def _people(short: str, name: str, majors: list[str], host: str, max_page: int,
-            id_names: dict | None = None) -> dict:
-    """A department listing everyone at /people/ over /people/page/N/, with
-    addresses behind Cloudflare's email protection (so no mailto: on the
-    card's link). ``max_page`` is about twice today's last page."""
-    url = f"https://{host}/people/"
+# ---- faculty group page behind Cloudflare's email protection (MAE, MSE, ISE) --
+def _cf_group(short: str, name: str, majors: list[str], host: str,
+              id_names: dict | None = None) -> dict:
+    """A department read from its one-page /group/faculty/ archive, whose
+    addresses sit behind Cloudflare's email protection (so no mailto: on the
+    card's link)."""
+    url = f"https://{host}/group/faculty/"
     return {"short": short, "name": name, "majors": majors, "directory_url": url,
             "id_names": id_names or {},
             "scrape": {"url": url,
-                       # ISE's advisory board shares the grid: people from
-                       # other employers, the only cards without an address.
-                       "selectors": {**_GROUP_SELECTORS, "card": "div.person-card:has(a.email)",
-                                     "email": "a.email"},
-                       "paginate": {"mode": "path", "param": "page", "start": 2,
-                                    "max": max_page},
-                       # Staff are on these pages too, so only a rank keeps a
-                       # card; no "postdoc" drop, which took a professor who is
-                       # associate dean for postdoctoral affairs.
-                       "ladder_filter": {"require": r"\b(?:professor|lecturer)\b",
+                       "selectors": {**_GROUP_SELECTORS, "email": "a.email"},
+                       # _GROUP_LADDER without "chair|dean" (a former dean and
+                       # a dean from another department are on these pages)
+                       # and without the "postdoc" drop, which took a
+                       # professor who is associate dean for postdoctoral
+                       # affairs.
+                       "ladder_filter": {"require": r"\b(?:professor|lecturer|head)\b",
                                          "drop": r"emerit|adjunct|visiting"}}}
 
 
@@ -229,11 +226,11 @@ SCHOOL: dict = {
         },
         # One stored person the page now writes with a middle initial; the
         # card holds the stored row's address.
-        _people("MAE", "Department of Mechanical and Aerospace Engineering",
-                ["Mechanical Engineering", "Aerospace Engineering"],
-                "mae.ncsu.edu", 8, {"Dariush M Heiranian": "Dariush Heiranian"}),
-        _people("MSE", "Department of Materials Science and Engineering",
-                ["Materials Science and Engineering"], "mse.ncsu.edu", 14),
+        _cf_group("MAE", "Department of Mechanical and Aerospace Engineering",
+                  ["Mechanical Engineering", "Aerospace Engineering"],
+                  "mae.ncsu.edu", {"Dariush M Heiranian": "Dariush Heiranian"}),
+        _cf_group("MSE", "Department of Materials Science and Engineering",
+                  ["Materials Science and Engineering"], "mse.ncsu.edu"),
         _v4_group("CBE", "Department of Chemical and Biomolecular Engineering",
                   ["Chemical Engineering"], "https://cbe.ncsu.edu"),
         _wp("CCEE", "Department of Civil, Construction and Environmental Engineering",
@@ -241,10 +238,10 @@ SCHOOL: dict = {
             "https://ccee.ncsu.edu", "95"),
         # Two stored people the page now spells differently; each card links
         # the stored row's profile and holds its address.
-        _people("ISE", "Edward P. Fitts Department of Industrial and Systems Engineering",
-                ["Industrial and Systems Engineering"], "ise.ncsu.edu", 26,
-                {"Christopher Irwin": "Chris Irwin",
-                 "Sebnem Ahiska King": "S. Sebnem Ahiska King"}),
+        _cf_group("ISE", "Edward P. Fitts Department of Industrial and Systems Engineering",
+                  ["Industrial and Systems Engineering"], "ise.ncsu.edu",
+                  {"Christopher Irwin": "Chris Irwin",
+                   "Sebnem Ahiska King": "S. Sebnem Ahiska King"}),
         _v4_group("NE", "Department of Nuclear Engineering",
                   ["Nuclear Engineering"], "https://ne.ncsu.edu"),
         _wp("BAE", "Department of Biological and Agricultural Engineering",

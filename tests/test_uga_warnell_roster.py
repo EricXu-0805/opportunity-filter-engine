@@ -44,3 +44,14 @@ def test_staff_courtesy_emeritus_and_teaching_cards_are_left_out(monkeypatch):
                 "faculty adjunct-courtesy-faculty")
         + _card("Emery Standin", "emery-standin", "Senior Lecturer")))
     assert [s["name"] for s in specs] == ["Avery Sample"]
+
+
+def test_an_address_behind_cloudflare_email_protection_is_decoded(monkeypatch):
+    key, address = 0x2B, "avery-sample@example.edu"
+    payload = f"{key:02x}" + "".join(f"{ord(ch) ^ key:02x}" for ch in address)
+    card = _card("Avery Sample", "avery-sample", "Professor of Sample Ecology").replace(
+        f'<a href="mailto:{address}">{address}</a>',
+        f'<a href="/cdn-cgi/l/email-protection#{payload}">'
+        f'<span class="__cf_email__" data-cfemail="{payload}">[email&#160;protected]</span></a>')
+    assert payload in card
+    assert [s["email"] for s in _read(monkeypatch, card)] == [address]

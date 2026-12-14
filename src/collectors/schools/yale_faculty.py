@@ -163,8 +163,10 @@ def _dlc(short: str, name: str, majors: list[str], host: str, path: str,
 def _ref(short: str, name: str, majors: list[str], host: str, path: str,
          id_names: dict) -> dict:
     """A department on the reference-card template. The faculty pages list
-    emeriti, so the rank gate is always on. ``id_names`` maps a name the page
-    now writes another way to the stored one, so the record keeps its id."""
+    emeriti, so every card that states a rank goes through the rank gate; a
+    card with an empty subheading is kept without a rank, as elsewhere.
+    ``id_names`` maps a name the page now writes another way to the stored
+    one, so the record keeps its id."""
     url = f"https://{host}.yale.edu/{path}"
     return {"short": short, "name": name, "majors": majors, "directory_url": url,
             "id_names": id_names,
