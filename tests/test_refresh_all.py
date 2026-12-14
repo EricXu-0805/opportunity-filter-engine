@@ -1498,6 +1498,46 @@ def test_three_empty_uiuc_departments_or_one_without_stored_rows_withhold_uiuc(
         assert after["metadata"] == before["metadata"]
 
 
+_SIX_DEPARTMENTS = {f"Department of {name}": 2 for name in ["Tides", "Kites", "Maps", "Reeds", "Dunes", "Fords"]}
+
+
+def test_uiuc_publishes_when_the_sites_of_its_empty_departments_turned_the_run_away(monkeypatch, tmp_path):
+    refused = sorted(_SIX_DEPARTMENTS)[2:]
+    monkeypatch.setattr(refresh_all, "faculty_refused_departments",
+                        lambda: [*refused, "Department of Elsewhere"])
+    summary, rows, tracking = _uiuc_run_with_empty_departments(
+        monkeypatch, tmp_path, _SIX_DEPARTMENTS, empty=sorted(_SIX_DEPARTMENTS))
+
+    faculty = summary["sources"]["uiuc_faculty"]
+    release = summary["release"]
+    assert faculty["status"] == "ok" and "error" not in faculty
+    assert faculty["empty_departments_refused"] == refused
+    assert release["publishable"] == ["uiuc"] and release["status"] == "degraded"
+    assert sorted(item["detail"] for item in release["degradations"]
+                  if item["kind"] == "empty_department") == sorted(
+        f"{department}: directory answered 403, previously 2" if department in refused
+        else f"{department}: 0 records, previously 2"
+        for department in _SIX_DEPARTMENTS)
+    assert summary["sources"]["deactivate_stale_faculty"]["newly_deactivated"] == 0
+    for before, after in rows:
+        assert after["metadata"] == before["metadata"]
+    assert tracking == [False]
+
+
+def test_uiuc_is_withheld_when_three_empty_departments_were_not_refused(monkeypatch, tmp_path):
+    monkeypatch.setattr(refresh_all, "faculty_refused_departments",
+                        lambda: sorted(_SIX_DEPARTMENTS)[3:])
+    summary, rows, _ = _uiuc_run_with_empty_departments(
+        monkeypatch, tmp_path, _SIX_DEPARTMENTS, empty=sorted(_SIX_DEPARTMENTS))
+
+    faculty = summary["sources"]["uiuc_faculty"]
+    assert faculty["status"] == "error"
+    assert faculty["error"] == f"empty departments: {sorted(_SIX_DEPARTMENTS)}"
+    assert summary["release"]["publishable"] == []
+    for before, after in rows:
+        assert after["metadata"] == before["metadata"]
+
+
 def test_an_inactive_stored_row_does_not_count_for_an_empty_uiuc_department(monkeypatch, tmp_path):
     retired = _seed_faculty("uiuc_faculty", "retired", days_ago=30)
     retired["department"] = "Department of Tides"

@@ -1773,6 +1773,46 @@ def test_missing_departments_honors_subset():
     ) == []
 
 
+def _answer(status):
+    import requests
+
+    def get(url, **_kwargs):
+        response = requests.Response()
+        response.status_code = status
+        response.url = url
+        response._content = b"<html><body><main></main></body></html>"
+        return response
+
+    return get
+
+
+def test_a_department_whose_directory_answers_403_is_named_as_refused(monkeypatch):
+    import src.collectors.uiuc_faculty as f
+
+    monkeypatch.setattr(f.requests, "get", _answer(403))
+    assert f.fetch_and_normalize(departments=["matse"], enrich=False) == []
+    assert f.refused_departments() == [DEPARTMENTS["matse"]["name"]]
+
+
+@pytest.mark.parametrize("status", [200, 404, 500])
+def test_an_empty_page_or_another_error_is_not_a_refusal(monkeypatch, status):
+    import src.collectors.uiuc_faculty as f
+
+    monkeypatch.setattr(f.requests, "get", _answer(status))
+    assert f.fetch_and_normalize(departments=["matse"], enrich=False) == []
+    assert f.refused_departments() == []
+
+
+def test_a_refusal_does_not_outlive_the_run_that_met_it(monkeypatch):
+    import src.collectors.uiuc_faculty as f
+
+    monkeypatch.setattr(f.requests, "get", _answer(403))
+    f.fetch_and_normalize(departments=["matse"], enrich=False)
+    monkeypatch.setattr(f.requests, "get", _answer(200))
+    f.fetch_and_normalize(departments=["matse"], enrich=False)
+    assert f.refused_departments() == []
+
+
 def test_neuroscience_is_a_program_department():
     # The interdisciplinary Neuroscience program must declare its dedup contract,
     # else _dedup_program_affiliations silently treats its faculty as new people.

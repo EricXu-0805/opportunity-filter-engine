@@ -278,13 +278,14 @@ def test_each_unread_unit_carries_the_ledgers_reason(monkeypatch):
     rows = [row for unit in (*units, "noreader") for row in _rows(unit, 4, old)]
     campus = [{"id": f"faculty-anth-{n:08x}", "source": "uiuc_faculty", "department": dept,
                "metadata": {"is_active": True, "last_seen_at": old.isoformat()}}
-              for dept in ("Anthropology", "Physics", "Unlisted") for n in range(3)]
+              for dept in ("Anthropology", "Communication", "Physics", "Unlisted") for n in range(3)]
     reports = {
         SOURCE: {"status": "ok", "fetched": 9, "stale_unit_ledger": units},
         # One department per source and no unit ledger: the source's own zero.
         "single_faculty": {"status": "suspicious_zero", "fetched": 0},
         "uiuc_faculty": {"status": "ok", "fetched": 3, "stale_unit_ledger": {"Physics": 3},
-                         "empty_departments": ["Anthropology"]},
+                         "empty_departments": ["Anthropology", "Communication"],
+                         "empty_departments_refused": ["Communication"]},
     }
     rows += _rows("only", 6, old, "single_faculty") + campus
     for n in range(2):
@@ -300,6 +301,7 @@ def test_each_unread_unit_carries_the_ledgers_reason(monkeypatch):
         "example/noreader": ("not_attempted", None),
         "single/only": ("no_rows", None),
         "uiuc/Anthropology": ("no_rows", None),
+        "uiuc/Communication": ("fetch_failed", "http_403"),
     }
 
 

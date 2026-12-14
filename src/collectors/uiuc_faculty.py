@@ -386,6 +386,11 @@ DEPARTMENTS = {
 }
 
 
+# URLs answered 403 since the last fetch_and_normalize began. The host turned
+# the request away; that says nothing about the page's layout.
+_REFUSED_URLS: set[str] = set()
+
+
 def _fetch_soup(url: str, ca_bundle: str | None = None) -> BeautifulSoup | None:
     """Fetch a URL and return parsed BeautifulSoup, or None on failure.
 
@@ -396,6 +401,8 @@ def _fetch_soup(url: str, ca_bundle: str | None = None) -> BeautifulSoup | None:
         resp.raise_for_status()
         return BeautifulSoup(resp.text, "html.parser")
     except Exception as e:
+        if getattr(getattr(e, "response", None), "status_code", None) == 403:
+            _REFUSED_URLS.add(url)
         logger.warning(f"Failed to fetch {url}: {e}")
         return None
 
@@ -1259,6 +1266,7 @@ def fetch_and_normalize(departments: list[str] = None,
     if departments is None:
         departments = list(DEPARTMENTS.keys())
 
+    _REFUSED_URLS.clear()
     all_opps = []
     for dept_key in departments:
         try:
@@ -1286,6 +1294,12 @@ def missing_departments(opps: list[dict], departments: list[str] = None) -> list
     keys = departments if departments is not None else list(DEPARTMENTS.keys())
     present = {o.get("department") for o in opps}
     return [DEPARTMENTS[k]["name"] for k in keys if DEPARTMENTS[k]["name"] not in present]
+
+
+def refused_departments() -> list[str]:
+    """Declared departments whose directory page was answered 403 in the last
+    ``fetch_and_normalize`` (``DEPARTMENTS[key]['name']`` of each)."""
+    return [cfg["name"] for cfg in DEPARTMENTS.values() if cfg["url"] in _REFUSED_URLS]
 
 
 # Faculty profiles are sometimes scraped under two spellings of one person at

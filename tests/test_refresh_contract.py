@@ -731,7 +731,7 @@ def test_uiuc_empty_departments_still_block_release():
     assert any("empty departments" in reason for reason in uiuc["reasons"])
 
 
-def _uiuc_with_empty_departments(baselines, empty=None) -> dict:
+def _uiuc_with_empty_departments(baselines, empty=None, refused=None) -> dict:
     sources = {
         key: _ok(1)
         for key in expected_sources({"uiuc"}, national=False, deep=True)
@@ -742,6 +742,8 @@ def _uiuc_with_empty_departments(baselines, empty=None) -> dict:
     )
     if baselines is not None:
         sources["uiuc_faculty"]["empty_department_baselines"] = baselines
+    if refused is not None:
+        sources["uiuc_faculty"]["empty_departments_refused"] = refused
     sources["deactivate_stale_faculty"] = {
         "status": "ok",
         "skipped_partial_scrape": [],
@@ -788,6 +790,55 @@ def test_three_empty_uiuc_departments_still_block_release():
         "['Department of Maps', 'Department of Tides', 'School of Kites']"
     ]
     assert not [item for item in uiuc["degradations"] if item["kind"] == "empty_department"]
+
+
+_EIGHT = {f"Department of {name}": 10 + index for index, name in enumerate(
+    ["Tides", "Kites", "Maps", "Wells", "Reeds", "Dunes", "Fords", "Moors"])}
+
+
+@pytest.mark.parametrize("unrefused", [0, 1, 2])
+def test_uiuc_departments_whose_directory_answered_403_do_not_count_toward_the_limit(unrefused):
+    """From 2026-11-30 the college's sites answered four, then eight,
+    department directories with a challenge page and UIUC was withheld three
+    Mondays running."""
+    refused = sorted(_EIGHT)[unrefused:]
+    uiuc = _uiuc_with_empty_departments(_EIGHT, refused=refused)
+
+    assert uiuc["status"] == "degraded"
+    assert uiuc["publishable"] == ["uiuc"]
+    assert [item["detail"] for item in uiuc["degradations"] if item["kind"] == "empty_department"] == [
+        f"{name}: directory answered 403, previously {count}" if name in refused
+        else f"{name}: 0 records, previously {count}"
+        for name, count in sorted(_EIGHT.items())
+    ]
+    for name in _EIGHT:
+        assert any(name in warning and "preserved untouched" in warning for warning in uiuc["warnings"])
+
+
+@pytest.mark.parametrize("refused", [
+    sorted(_EIGHT)[3:],                      # three the sites did not refuse
+    ["Department of Elsewhere"],             # a name that is not among the empty ones
+    [],
+    None,
+    "Department of Tides",
+    {"Department of Tides": True},
+    [["Department of Tides"], 7, None],
+])
+def test_empty_uiuc_departments_the_sites_did_not_refuse_still_block_past_the_limit(refused):
+    uiuc = _uiuc_with_empty_departments(_EIGHT, refused=refused)
+
+    assert uiuc["publishable"] == []
+    assert uiuc["by_unit"]["uiuc"]["reasons"] == [
+        f"uiuc_faculty reported empty departments: {sorted(_EIGHT)}"]
+    assert not [item for item in uiuc["degradations"] if item["kind"] == "empty_department"]
+
+
+def test_a_refused_uiuc_department_without_stored_rows_still_blocks_release():
+    uiuc = _uiuc_with_empty_departments(
+        {"Department of Tides": 38, "School of Kites": 0}, refused=["Department of Tides", "School of Kites"])
+
+    assert uiuc["publishable"] == []
+    assert any("empty departments" in reason for reason in uiuc["by_unit"]["uiuc"]["reasons"])
 
 
 @pytest.mark.parametrize("empty, baselines", [
