@@ -36,7 +36,7 @@ SCHOOL: dict = {
                 # The /undergraduate-students/ index is gone; its child program
                 # pages survive and this parent still links to every one.
                 "https://kellogg.nd.edu/opportunities/",
-                "https://energy.nd.edu/opportunities/student-research-fellowships/",
+                "https://energy.nd.edu/for-students/student-research-fellowships/",
             ],
             "programs": [
                 program(
@@ -170,14 +170,13 @@ SCHOOL: dict = {
                 program(
                     "energy_slatt_fellowship",
                     "ND Energy Student Research Fellowships — Vincent P. Slatt Fellowship (Notre Dame)",
-                    "https://energy.nd.edu/opportunities/student-research-fellowships/",
+                    "https://energy.nd.edu/for-students/student-research-fellowships/",
                     "ND Energy provides paid research fellowships for students "
                     "to conduct energy-related research with faculty "
                     "affiliates, including the Vincent P. Slatt Fellowship for "
                     "Undergraduate Research in Energy Systems and Processes. "
                     "Fellows gain new skills and join a community of energy "
-                    "researchers, with a Summer Undergraduate Research "
-                    "Symposium held on campus.",
+                    "researchers.",
                     lab_or_program="ND Energy",
                     opportunity_type="research",
                     paid="stipend",
