@@ -212,9 +212,12 @@ SCHOOL: dict = {
             "directory_url": "https://simon.rochester.edu/faculty-research/faculty-directory",
             "scrape": {
                 "url": "https://simon.rochester.edu/faculty-research/faculty-directory",
-                "selectors": {"card": "article.node-type-dm-faculty",
-                              "name": "h4 a", "link": "h4 a",
-                              "title": ".field--name-field-dm-faculty-title"},
+                # Each card is one link around the photo, name and rank; the
+                # directory shows 18 to a ?page=N, counted from 0.
+                "selectors": {"card": "a.card-link[href^='/faculty/']",
+                              "name": "h3.card-title", "link": ":self",
+                              "title": "div.faculty-title"},
+                "paginate": {"param": "page", "start": 1, "max": 12},
                 "ladder_filter": {
                     "drop": r"emerit|adjunct|visiting|postdoctoral"},
                 # Profile keeps the mailto and a clean comma-separated
