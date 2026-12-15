@@ -130,7 +130,7 @@
       "last_publish_record_count": 1503
     },
     "georgetown": {
-      "last_publish_at": "2026-12-08T21:09:16.500981+00:00",
+      "last_publish_at": "2026-12-15T04:51:49.538737+00:00",
       "last_publish_record_count": 893
     },
     "grinnell": {
@@ -190,16 +190,16 @@
       "last_publish_record_count": 335
     },
     "mit": {
-      "last_publish_at": "2026-12-08T21:09:16.500981+00:00",
+      "last_publish_at": "2026-12-15T04:51:49.538737+00:00",
       "last_publish_record_count": 1520
     },
     "msu": {
-      "last_publish_at": "2026-12-08T21:09:16.500981+00:00",
+      "last_publish_at": "2026-12-15T04:51:49.538737+00:00",
       "last_publish_record_count": 1063
     },
     "national": {
-      "last_publish_at": "2026-12-14T12:00:59.711824+00:00",
-      "last_publish_record_count": 15772
+      "last_publish_at": "2026-12-15T04:51:49.538737+00:00",
+      "last_publish_record_count": 15963
     },
     "ncsu": {
       "last_publish_at": "2026-12-14T12:00:59.711824+00:00",
@@ -214,7 +214,7 @@
       "last_publish_record_count": 2104
     },
     "njit": {
-      "last_publish_at": "2026-12-08T21:09:16.500981+00:00",
+      "last_publish_at": "2026-12-15T04:51:49.538737+00:00",
       "last_publish_record_count": 538
     },
     "northwestern": {
@@ -222,8 +222,8 @@
       "last_publish_record_count": 2857
     },
     "nyu": {
-      "last_publish_at": "2026-12-08T21:09:16.500981+00:00",
-      "last_publish_record_count": 2307
+      "last_publish_at": "2026-12-15T04:51:49.538737+00:00",
+      "last_publish_record_count": 2310
     },
     "oregonstate": {
       "last_publish_at": "2026-12-10T23:59:42.186535+00:00",
@@ -246,8 +246,8 @@
       "last_publish_record_count": 658
     },
     "psu": {
-      "last_publish_at": "2026-12-08T21:09:16.500981+00:00",
-      "last_publish_record_count": 2830
+      "last_publish_at": "2026-12-15T04:51:49.538737+00:00",
+      "last_publish_record_count": 2831
     },
     "purdue": {
       "last_publish_at": "2026-12-02T05:09:06.365560+00:00",
@@ -294,15 +294,15 @@
       "last_publish_record_count": 844
     },
     "tamu": {
-      "last_publish_at": "2026-12-08T21:09:16.500981+00:00",
-      "last_publish_record_count": 3314
+      "last_publish_at": "2026-12-15T04:51:49.538737+00:00",
+      "last_publish_record_count": 3334
     },
     "tufts": {
       "last_publish_at": "2026-12-14T12:00:59.711824+00:00",
       "last_publish_record_count": 2162
     },
     "ucb": {
-      "last_publish_at": "2026-12-08T21:09:16.500981+00:00",
+      "last_publish_at": "2026-12-15T04:51:49.538737+00:00",
       "last_publish_record_count": 3341
     },
     "ucd": {
@@ -326,8 +326,8 @@
       "last_publish_record_count": 2123
     },
     "uconn": {
-      "last_publish_at": "2026-12-08T21:09:16.500981+00:00",
-      "last_publish_record_count": 1200
+      "last_publish_at": "2026-12-15T04:51:49.538737+00:00",
+      "last_publish_record_count": 1202
     },
     "ucr": {
       "last_publish_at": "2026-12-14T12:00:59.711824+00:00",
@@ -382,8 +382,8 @@
       "last_publish_record_count": 1497
     },
     "umn": {
-      "last_publish_at": "2026-12-08T21:09:16.500981+00:00",
-      "last_publish_record_count": 1481
+      "last_publish_at": "2026-12-15T04:51:49.538737+00:00",
+      "last_publish_record_count": 1482
     },
     "unc": {
       "last_publish_at": "2026-12-02T05:09:06.365560+00:00",
@@ -398,15 +398,15 @@
       "last_publish_record_count": 1950
     },
     "usc": {
-      "last_publish_at": "2026-12-08T21:09:16.500981+00:00",
-      "last_publish_record_count": 1604
+      "last_publish_at": "2026-12-15T04:51:49.538737+00:00",
+      "last_publish_record_count": 1613
     },
     "usf": {
-      "last_publish_at": "2026-12-08T21:09:16.500981+00:00",
+      "last_publish_at": "2026-12-15T04:51:49.538737+00:00",
       "last_publish_record_count": 802
     },
     "utah": {
-      "last_publish_at": "2026-12-08T21:09:16.500981+00:00",
+      "last_publish_at": "2026-12-15T04:51:49.538737+00:00",
       "last_publish_record_count": 1160
     },
     "utdallas": {
@@ -422,8 +422,8 @@
       "last_publish_record_count": 1107
     },
     "uva": {
-      "last_publish_at": "2026-12-08T21:09:16.500981+00:00",
-      "last_publish_record_count": 1669
+      "last_publish_at": "2026-12-15T04:51:49.538737+00:00",
+      "last_publish_record_count": 1670
     },
     "uw": {
       "last_publish_at": "2026-12-02T05:09:06.365560+00:00",
@@ -462,7 +462,7 @@
       "last_publish_record_count": 245
     },
     "wpi": {
-      "last_publish_at": "2026-12-08T21:09:16.500981+00:00",
+      "last_publish_at": "2026-12-15T04:51:49.538737+00:00",
       "last_publish_record_count": 485
     },
     "yale": {
@@ -1608,10 +1608,10 @@
       "consecutive_failures": 0,
       "current_count": 8,
       "failure_reason": null,
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
       "last_good_count": 8,
-      "last_nonzero_at": "2026-12-08T21:05:37.000218+00:00",
-      "last_success_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_nonzero_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_success_at": "2026-12-15T04:46:36.646901+00:00",
       "school": "georgetown",
       "status": "success_nonzero"
     },
@@ -1800,10 +1800,10 @@
     "campus_graph:mit": {
       "baseline_count": 0,
       "bootstrapped_from": "corpus_last_seen_at",
-      "consecutive_failures": 9,
+      "consecutive_failures": 10,
       "current_count": 8,
       "failure_reason": "Source check incomplete: condition_capture_unsupported",
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
       "last_good_count": 8,
       "last_nonzero_at": null,
       "last_success_at": "2026-09-29T10:11:29.201881+00:00",
@@ -1813,10 +1813,10 @@
     "campus_graph:msu": {
       "baseline_count": 0,
       "bootstrapped_from": "corpus_last_seen_at",
-      "consecutive_failures": 9,
+      "consecutive_failures": 10,
       "current_count": 6,
       "failure_reason": "Source check incomplete: condition_capture_unsupported, live_pages_loaded_incomplete, seed_pages_failed, crawl_errors",
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
       "last_good_count": 6,
       "last_nonzero_at": null,
       "last_success_at": "2026-09-29T10:11:29.201881+00:00",
@@ -1868,10 +1868,10 @@
       "consecutive_failures": 0,
       "current_count": 4,
       "failure_reason": null,
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
       "last_good_count": 4,
-      "last_nonzero_at": "2026-12-08T21:05:37.000218+00:00",
-      "last_success_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_nonzero_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_success_at": "2026-12-15T04:46:36.646901+00:00",
       "school": "njit",
       "status": "success_nonzero"
     },
@@ -1891,10 +1891,10 @@
     "campus_graph:nyu": {
       "baseline_count": 0,
       "bootstrapped_from": "corpus_last_seen_at",
-      "consecutive_failures": 9,
+      "consecutive_failures": 10,
       "current_count": 11,
       "failure_reason": "Source check incomplete: condition_capture_failed, live_pages_loaded_incomplete, crawl_sources_loaded_incomplete, seed_pages_failed, crawl_errors",
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
       "last_good_count": 11,
       "last_nonzero_at": null,
       "last_success_at": "2026-09-29T10:11:29.201881+00:00",
@@ -1969,10 +1969,10 @@
     "campus_graph:psu": {
       "baseline_count": 0,
       "bootstrapped_from": "corpus_last_seen_at",
-      "consecutive_failures": 9,
+      "consecutive_failures": 10,
       "current_count": 10,
       "failure_reason": "Source check incomplete: condition_capture_unsupported, condition_capture_failed, live_pages_loaded_incomplete, seed_pages_failed, crawl_errors",
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
       "last_good_count": 10,
       "last_nonzero_at": null,
       "last_success_at": "2026-09-29T10:11:29.201881+00:00",
@@ -2124,10 +2124,10 @@
     "campus_graph:tamu": {
       "baseline_count": 0,
       "bootstrapped_from": "corpus_last_seen_at",
-      "consecutive_failures": 9,
+      "consecutive_failures": 10,
       "current_count": 7,
       "failure_reason": "Source check incomplete: condition_capture_unsupported",
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
       "last_good_count": 8,
       "last_nonzero_at": null,
       "last_success_at": "2026-09-29T10:11:29.201881+00:00",
@@ -2217,10 +2217,10 @@
       "consecutive_failures": 0,
       "current_count": 6,
       "failure_reason": null,
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
       "last_good_count": 6,
-      "last_nonzero_at": "2026-12-08T21:05:37.000218+00:00",
-      "last_success_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_nonzero_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_success_at": "2026-12-15T04:46:36.646901+00:00",
       "school": "uconn",
       "status": "success_nonzero"
     },
@@ -2383,10 +2383,10 @@
     "campus_graph:umn": {
       "baseline_count": 0,
       "bootstrapped_from": "corpus_last_seen_at",
-      "consecutive_failures": 9,
+      "consecutive_failures": 10,
       "current_count": 7,
       "failure_reason": "Source check incomplete: condition_capture_unsupported",
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
       "last_good_count": 7,
       "last_nonzero_at": null,
       "last_success_at": "2026-09-29T10:11:29.201881+00:00",
@@ -2422,10 +2422,10 @@
     "campus_graph:usc": {
       "baseline_count": 0,
       "bootstrapped_from": "corpus_last_seen_at",
-      "consecutive_failures": 9,
+      "consecutive_failures": 10,
       "current_count": 8,
       "failure_reason": "Source check incomplete: condition_capture_unsupported, condition_capture_failed, live_pages_loaded_incomplete, seed_pages_failed, crawl_errors",
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
       "last_good_count": 8,
       "last_nonzero_at": null,
       "last_success_at": "2026-09-29T10:11:29.201881+00:00",
@@ -2435,10 +2435,10 @@
     "campus_graph:usf": {
       "baseline_count": 0,
       "bootstrapped_from": "corpus_last_seen_at",
-      "consecutive_failures": 9,
+      "consecutive_failures": 10,
       "current_count": 5,
       "failure_reason": "Source check incomplete: condition_capture_unsupported",
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
       "last_good_count": 5,
       "last_nonzero_at": null,
       "last_success_at": "2026-09-29T10:11:29.201881+00:00",
@@ -2448,10 +2448,10 @@
     "campus_graph:utah": {
       "baseline_count": 0,
       "bootstrapped_from": "corpus_last_seen_at",
-      "consecutive_failures": 9,
+      "consecutive_failures": 10,
       "current_count": 5,
       "failure_reason": "Source check incomplete: condition_capture_unsupported",
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
       "last_good_count": 5,
       "last_nonzero_at": null,
       "last_success_at": "2026-09-29T10:11:29.201881+00:00",
@@ -2500,10 +2500,10 @@
     "campus_graph:uva": {
       "baseline_count": 0,
       "bootstrapped_from": "corpus_last_seen_at",
-      "consecutive_failures": 9,
+      "consecutive_failures": 10,
       "current_count": 9,
       "failure_reason": "Source check incomplete: condition_capture_failed, live_pages_loaded_incomplete, crawl_sources_loaded_incomplete, seed_pages_failed, crawl_errors",
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
       "last_good_count": 9,
       "last_nonzero_at": null,
       "last_success_at": "2026-09-29T10:11:29.201881+00:00",
@@ -2630,10 +2630,10 @@
     "campus_graph:wpi": {
       "baseline_count": 0,
       "bootstrapped_from": "corpus_last_seen_at",
-      "consecutive_failures": 9,
+      "consecutive_failures": 10,
       "current_count": 4,
       "failure_reason": "Source check incomplete: condition_capture_unsupported",
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
       "last_good_count": 4,
       "last_nonzero_at": null,
       "last_success_at": "2026-09-29T10:11:29.201881+00:00",
@@ -3943,15 +3943,15 @@
       },
       "faculty_unit_reads": {
         "active_rows": 861,
-        "counted_at": "2026-12-08T21:05:37.000218+00:00",
-        "runs": 13,
+        "counted_at": "2026-12-15T04:46:36.646901+00:00",
+        "runs": 14,
         "unread": {}
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
       "last_good_count": 856,
-      "last_nonzero_at": "2026-12-08T21:05:37.000218+00:00",
-      "last_success_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_nonzero_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_success_at": "2026-12-15T04:46:36.646901+00:00",
       "school": "georgetown",
       "status": "success_nonzero",
       "unchecked_faculty_units": [
@@ -4954,41 +4954,33 @@
       ]
     },
     "mit_faculty": {
-      "baseline_count": 1531,
+      "baseline_count": 1535,
       "bootstrapped_from": "corpus_last_seen_at",
       "consecutive_failures": 0,
-      "current_count": 1331,
+      "current_count": 1360,
       "faculty_sightings": {
-        "active": 1437,
-        "reobserved": 1239
+        "active": 1434,
+        "reobserved": 1264
       },
       "faculty_unit_reads": {
-        "active_rows": 1437,
-        "counted_at": "2026-12-08T21:05:37.000218+00:00",
-        "runs": 16,
+        "active_rows": 1434,
+        "counted_at": "2026-12-15T04:46:36.646901+00:00",
+        "runs": 17,
         "unread": {
           "be": {
             "active_rows": 29,
             "detail": "http_403",
             "last_seen_at": "2026-11-17T17:04:24.426379+00:00",
             "reason": "fetch_failed",
-            "runs": 2,
+            "runs": 3,
             "since": "2026-11-24T20:15:14.141888+00:00"
-          },
-          "cee": {
-            "active_rows": 27,
-            "detail": null,
-            "last_seen_at": "2026-08-25T07:01:43.914653+00:00",
-            "reason": "no_cards",
-            "runs": 11,
-            "since": "2026-09-15T09:05:23.360105+00:00"
           },
           "ling": {
             "active_rows": 16,
             "detail": "http_403",
             "last_seen_at": "2026-11-24T18:30:32.079710+00:00",
             "reason": "fetch_failed",
-            "runs": 1,
+            "runs": 2,
             "since": "2026-12-08T21:05:37.000218+00:00"
           },
           "lit": {
@@ -4996,7 +4988,7 @@
             "detail": "http_404",
             "last_seen_at": "2026-11-24T18:30:39.565908+00:00",
             "reason": "fetch_failed",
-            "runs": 1,
+            "runs": 2,
             "since": "2026-12-08T21:05:37.000218+00:00"
           },
           "mta": {
@@ -5004,7 +4996,7 @@
             "detail": null,
             "last_seen_at": "2026-09-08T07:05:36.399291+00:00",
             "reason": "no_cards",
-            "runs": 11,
+            "runs": 12,
             "since": "2026-09-15T09:05:23.360105+00:00"
           },
           "phys": {
@@ -5012,22 +5004,21 @@
             "detail": "http_403",
             "last_seen_at": "2026-08-18T07:04:09.574749+00:00",
             "reason": "fetch_failed",
-            "runs": 11,
+            "runs": 12,
             "since": "2026-09-15T09:05:23.360105+00:00"
           }
         }
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
-      "last_good_count": 1331,
-      "last_nonzero_at": "2026-12-08T21:05:37.000218+00:00",
-      "last_success_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_good_count": 1360,
+      "last_nonzero_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_success_at": "2026-12-15T04:46:36.646901+00:00",
       "school": "mit",
       "status": "success_nonzero",
       "unchecked_faculty_units": [
         "aa",
         "be",
-        "cee",
         "chem",
         "dmse",
         "eecs",
@@ -5040,41 +5031,33 @@
       ]
     },
     "msu_faculty": {
-      "baseline_count": 1056,
+      "baseline_count": 1052,
       "bootstrapped_from": "corpus_last_seen_at",
       "consecutive_failures": 0,
-      "current_count": 532,
+      "current_count": 575,
       "faculty_sightings": {
         "active": 1035,
-        "reobserved": 526
+        "reobserved": 558
       },
       "faculty_unit_reads": {
         "active_rows": 1035,
-        "counted_at": "2026-12-08T21:05:37.000218+00:00",
-        "runs": 16,
+        "counted_at": "2026-12-15T04:46:36.646901+00:00",
+        "runs": 17,
         "unread": {
           "bmb": {
             "active_rows": 66,
             "detail": "invalid_json",
             "last_seen_at": "2026-11-03T16:43:16.499250+00:00",
             "reason": "fetch_failed",
-            "runs": 4,
+            "runs": 5,
             "since": "2026-11-10T17:59:54.385324+00:00"
-          },
-          "chem": {
-            "active_rows": 42,
-            "detail": null,
-            "last_seen_at": "2026-11-17T17:26:25.453895+00:00",
-            "reason": "no_cards",
-            "runs": 2,
-            "since": "2026-11-24T20:15:14.141888+00:00"
           },
           "ees": {
             "active_rows": 22,
             "detail": "invalid_json",
             "last_seen_at": "2026-11-03T16:43:19.260634+00:00",
             "reason": "fetch_failed",
-            "runs": 4,
+            "runs": 5,
             "since": "2026-11-10T17:59:54.385324+00:00"
           },
           "ibio": {
@@ -5082,7 +5065,7 @@
             "detail": "invalid_json",
             "last_seen_at": "2026-11-03T16:43:18.363879+00:00",
             "reason": "fetch_failed",
-            "runs": 4,
+            "runs": 5,
             "since": "2026-11-10T17:59:54.385324+00:00"
           },
           "math": {
@@ -5090,7 +5073,7 @@
             "detail": "invalid_json",
             "last_seen_at": "2026-11-03T16:43:14.882330+00:00",
             "reason": "fetch_failed",
-            "runs": 4,
+            "runs": 5,
             "since": "2026-11-10T17:59:54.385324+00:00"
           },
           "mgi": {
@@ -5098,7 +5081,7 @@
             "detail": "invalid_json",
             "last_seen_at": "2026-11-03T16:43:17.870728+00:00",
             "reason": "fetch_failed",
-            "runs": 4,
+            "runs": 5,
             "since": "2026-11-10T17:59:54.385324+00:00"
           },
           "phys": {
@@ -5106,7 +5089,7 @@
             "detail": "invalid_json",
             "last_seen_at": "2026-11-03T16:43:14.124205+00:00",
             "reason": "fetch_failed",
-            "runs": 4,
+            "runs": 5,
             "since": "2026-11-10T17:59:54.385324+00:00"
           },
           "psl": {
@@ -5114,7 +5097,7 @@
             "detail": "invalid_json",
             "last_seen_at": "2026-11-03T16:43:18.846931+00:00",
             "reason": "fetch_failed",
-            "runs": 4,
+            "runs": 5,
             "since": "2026-11-10T17:59:54.385324+00:00"
           },
           "stat": {
@@ -5122,22 +5105,21 @@
             "detail": "invalid_json",
             "last_seen_at": "2026-11-03T16:43:15.553089+00:00",
             "reason": "fetch_failed",
-            "runs": 4,
+            "runs": 5,
             "since": "2026-11-10T17:59:54.385324+00:00"
           }
         }
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
-      "last_good_count": 532,
-      "last_nonzero_at": "2026-12-08T21:05:37.000218+00:00",
-      "last_success_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_good_count": 575,
+      "last_nonzero_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_success_at": "2026-12-15T04:46:36.646901+00:00",
       "school": "msu",
       "status": "success_nonzero",
       "unchecked_faculty_units": [
         "bmb",
         "cas",
-        "chem",
         "ece",
         "ees",
         "ibio",
@@ -5340,7 +5322,7 @@
       ]
     },
     "njit_faculty": {
-      "baseline_count": 519,
+      "baseline_count": 502,
       "bootstrapped_from": "corpus_last_seen_at",
       "consecutive_failures": 0,
       "current_count": 498,
@@ -5350,22 +5332,20 @@
       },
       "faculty_unit_reads": {
         "active_rows": 502,
-        "counted_at": "2026-12-08T21:05:37.000218+00:00",
-        "runs": 15,
+        "counted_at": "2026-12-15T04:46:36.646901+00:00",
+        "runs": 16,
         "unread": {}
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
       "last_good_count": 498,
-      "last_nonzero_at": "2026-12-08T21:05:37.000218+00:00",
-      "last_success_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_nonzero_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_success_at": "2026-12-15T04:46:36.646901+00:00",
       "school": "njit",
       "status": "success_nonzero",
       "unchecked_faculty_units": [
-        "bio",
         "cee",
-        "math",
-        "saet"
+        "math"
       ]
     },
     "northwestern_faculty": {
@@ -5441,202 +5421,202 @@
       "status": "success_nonzero"
     },
     "nyu_faculty": {
-      "baseline_count": 2278,
+      "baseline_count": 2281,
       "bootstrapped_from": "corpus_last_seen_at",
       "consecutive_failures": 0,
-      "current_count": 1181,
+      "current_count": 1390,
       "faculty_sightings": {
-        "active": 2276,
-        "reobserved": 1179
+        "active": 2271,
+        "reobserved": 1466
       },
       "faculty_unit_reads": {
-        "active_rows": 2276,
-        "counted_at": "2026-12-08T21:05:37.000218+00:00",
-        "runs": 13,
+        "active_rows": 2271,
+        "counted_at": "2026-12-15T04:46:36.646901+00:00",
+        "runs": 14,
         "unread": {
           "anth": {
             "active_rows": 24,
-            "detail": null,
+            "detail": "http_405",
             "last_seen_at": "2026-09-05T22:30:22.971648+00:00",
-            "reason": "no_cards",
-            "runs": 9,
+            "reason": "fetch_failed",
+            "runs": 10,
             "since": "2026-09-15T09:05:23.360105+00:00"
           },
           "bio": {
             "active_rows": 64,
-            "detail": null,
+            "detail": "http_405",
             "last_seen_at": "2026-09-05T22:30:21.209030+00:00",
-            "reason": "no_cards",
-            "runs": 9,
+            "reason": "fetch_failed",
+            "runs": 10,
             "since": "2026-09-15T09:05:23.360105+00:00"
           },
           "chem": {
             "active_rows": 45,
-            "detail": null,
+            "detail": "http_405",
             "last_seen_at": "2026-09-05T22:30:20.298016+00:00",
-            "reason": "no_cards",
-            "runs": 9,
+            "reason": "fetch_failed",
+            "runs": 10,
             "since": "2026-09-15T09:05:23.360105+00:00"
           },
           "cns": {
             "active_rows": 32,
-            "detail": null,
+            "detail": "http_405",
             "last_seen_at": "2026-09-05T22:30:17.289276+00:00",
-            "reason": "no_cards",
-            "runs": 9,
+            "reason": "fetch_failed",
+            "runs": 10,
             "since": "2026-09-15T09:05:23.360105+00:00"
           },
           "complit": {
             "active_rows": 33,
-            "detail": null,
+            "detail": "http_405",
             "last_seen_at": "2026-09-05T22:30:26.751644+00:00",
-            "reason": "no_cards",
-            "runs": 9,
+            "reason": "fetch_failed",
+            "runs": 10,
             "since": "2026-09-15T09:05:23.360105+00:00"
           },
           "econ": {
             "active_rows": 63,
-            "detail": null,
+            "detail": "http_405",
             "last_seen_at": "2026-09-05T22:30:25.588530+00:00",
-            "reason": "no_cards",
-            "runs": 9,
+            "reason": "fetch_failed",
+            "runs": 10,
             "since": "2026-09-15T09:05:23.360105+00:00"
           },
           "engl": {
             "active_rows": 48,
-            "detail": null,
+            "detail": "http_405",
             "last_seen_at": "2026-09-05T22:30:21.729234+00:00",
-            "reason": "no_cards",
-            "runs": 9,
+            "reason": "fetch_failed",
+            "runs": 10,
             "since": "2026-09-15T09:05:23.360105+00:00"
           },
           "fren": {
             "active_rows": 27,
-            "detail": null,
+            "detail": "http_405",
             "last_seen_at": "2026-07-21T01:53:15.633638+00:00",
-            "reason": "no_cards",
-            "runs": 9,
+            "reason": "fetch_failed",
+            "runs": 10,
             "since": "2026-09-15T09:05:23.360105+00:00"
           },
           "germ": {
             "active_rows": 17,
-            "detail": null,
+            "detail": "http_405",
             "last_seen_at": "2026-09-05T22:30:27.437953+00:00",
-            "reason": "no_cards",
-            "runs": 9,
+            "reason": "fetch_failed",
+            "runs": 10,
             "since": "2026-09-15T09:05:23.360105+00:00"
           },
           "hist": {
             "active_rows": 50,
-            "detail": null,
+            "detail": "http_405",
             "last_seen_at": "2026-09-05T22:30:22.185750+00:00",
-            "reason": "no_cards",
-            "runs": 9,
+            "reason": "fetch_failed",
+            "runs": 10,
             "since": "2026-09-15T09:05:23.360105+00:00"
           },
           "ir": {
             "active_rows": 39,
-            "detail": null,
+            "detail": "http_405",
             "last_seen_at": "2026-09-05T22:30:29.148314+00:00",
-            "reason": "no_cards",
-            "runs": 9,
+            "reason": "fetch_failed",
+            "runs": 10,
             "since": "2026-09-15T09:05:23.360105+00:00"
           },
           "ital": {
             "active_rows": 22,
-            "detail": null,
+            "detail": "http_405",
             "last_seen_at": "2026-09-05T22:30:27.874940+00:00",
-            "reason": "no_cards",
-            "runs": 9,
+            "reason": "fetch_failed",
+            "runs": 10,
             "since": "2026-09-15T09:05:23.360105+00:00"
           },
           "ling": {
             "active_rows": 18,
-            "detail": null,
+            "detail": "http_405",
             "last_seen_at": "2026-09-05T22:30:24.211809+00:00",
-            "reason": "no_cards",
-            "runs": 9,
+            "reason": "fetch_failed",
+            "runs": 10,
             "since": "2026-09-15T09:05:23.360105+00:00"
           },
           "mus": {
             "active_rows": 19,
-            "detail": null,
+            "detail": "http_405",
             "last_seen_at": "2026-09-05T22:30:29.591648+00:00",
-            "reason": "no_cards",
-            "runs": 9,
+            "reason": "fetch_failed",
+            "runs": 10,
             "since": "2026-09-15T09:05:23.360105+00:00"
           },
           "phil": {
             "active_rows": 58,
-            "detail": null,
+            "detail": "http_405",
             "last_seen_at": "2026-09-05T22:30:25.016764+00:00",
-            "reason": "no_cards",
-            "runs": 9,
+            "reason": "fetch_failed",
+            "runs": 10,
             "since": "2026-09-15T09:05:23.360105+00:00"
           },
           "phys": {
             "active_rows": 44,
-            "detail": null,
+            "detail": "http_405",
             "last_seen_at": "2026-09-05T22:30:17.972784+00:00",
-            "reason": "no_cards",
-            "runs": 9,
+            "reason": "fetch_failed",
+            "runs": 10,
             "since": "2026-09-15T09:05:23.360105+00:00"
           },
           "pol": {
             "active_rows": 38,
-            "detail": null,
+            "detail": "http_405",
             "last_seen_at": "2026-09-05T22:30:26.254215+00:00",
-            "reason": "no_cards",
-            "runs": 9,
+            "reason": "fetch_failed",
+            "runs": 10,
             "since": "2026-09-15T09:05:23.360105+00:00"
           },
           "psych": {
             "active_rows": 78,
-            "detail": null,
+            "detail": "http_405",
             "last_seen_at": "2026-09-05T22:30:16.217217+00:00",
-            "reason": "no_cards",
-            "runs": 9,
+            "reason": "fetch_failed",
+            "runs": 10,
             "since": "2026-09-15T09:05:23.360105+00:00"
           },
           "sca": {
             "active_rows": 18,
-            "detail": null,
+            "detail": "http_405",
             "last_seen_at": "2026-09-05T22:30:28.645606+00:00",
-            "reason": "no_cards",
-            "runs": 9,
+            "reason": "fetch_failed",
+            "runs": 10,
             "since": "2026-09-15T09:05:23.360105+00:00"
           },
           "silver": {
             "active_rows": 9,
-            "detail": null,
+            "detail": "http_405",
             "last_seen_at": "2026-09-05T22:31:06.049222+00:00",
-            "reason": "no_cards",
-            "runs": 9,
+            "reason": "fetch_failed",
+            "runs": 10,
             "since": "2026-09-15T09:05:23.360105+00:00"
           },
           "soc": {
             "active_rows": 31,
-            "detail": null,
+            "detail": "http_405",
             "last_seen_at": "2026-09-05T22:30:23.704757+00:00",
-            "reason": "no_cards",
-            "runs": 9,
+            "reason": "fetch_failed",
+            "runs": 10,
             "since": "2026-09-15T09:05:23.360105+00:00"
           },
-          "stein": {
-            "active_rows": 292,
+          "wag": {
+            "active_rows": 97,
             "detail": null,
-            "last_seen_at": "2026-09-15T08:05:32.636946+00:00",
+            "last_seen_at": "2026-12-08T20:02:48.282380+00:00",
             "reason": "no_cards",
-            "runs": 8,
-            "since": "2026-09-29T10:11:29.201881+00:00"
+            "runs": 1,
+            "since": "2026-12-15T04:46:36.646901+00:00"
           }
         }
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
-      "last_good_count": 1181,
-      "last_nonzero_at": "2026-12-08T21:05:37.000218+00:00",
-      "last_success_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_good_count": 1390,
+      "last_nonzero_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_success_at": "2026-12-15T04:46:36.646901+00:00",
       "school": "nyu",
       "status": "success_nonzero",
       "unchecked_faculty_units": [
@@ -5662,7 +5642,6 @@
         "sca",
         "silver",
         "soc",
-        "stein",
         "stern",
         "tcs",
         "wag"
@@ -6157,25 +6136,25 @@
       "status": "success_nonzero"
     },
     "psu_faculty": {
-      "baseline_count": 2799,
+      "baseline_count": 2796,
       "bootstrapped_from": "corpus_last_seen_at",
       "consecutive_failures": 0,
-      "current_count": 2348,
+      "current_count": 2346,
       "faculty_sightings": {
-        "active": 2790,
-        "reobserved": 2345
+        "active": 2712,
+        "reobserved": 2346
       },
       "faculty_unit_reads": {
-        "active_rows": 2790,
-        "counted_at": "2026-12-08T21:05:37.000218+00:00",
-        "runs": 15,
+        "active_rows": 2712,
+        "counted_at": "2026-12-15T04:46:36.646901+00:00",
+        "runs": 16,
         "unread": {
           "acctg": {
             "active_rows": 35,
             "detail": null,
             "last_seen_at": "2026-10-13T15:17:48.810549+00:00",
             "reason": "no_cards",
-            "runs": 7,
+            "runs": 8,
             "since": "2026-10-20T14:26:33.497159+00:00"
           },
           "fin": {
@@ -6183,7 +6162,7 @@
             "detail": null,
             "last_seen_at": "2026-10-13T15:18:40.076509+00:00",
             "reason": "no_cards",
-            "runs": 7,
+            "runs": 8,
             "since": "2026-10-20T14:26:33.497159+00:00"
           },
           "mgmt": {
@@ -6191,7 +6170,7 @@
             "detail": null,
             "last_seen_at": "2026-10-13T15:19:41.657329+00:00",
             "reason": "no_cards",
-            "runs": 7,
+            "runs": 8,
             "since": "2026-10-20T14:26:33.497159+00:00"
           },
           "mktg": {
@@ -6199,7 +6178,7 @@
             "detail": null,
             "last_seen_at": "2026-10-13T15:20:29.354596+00:00",
             "reason": "no_cards",
-            "runs": 7,
+            "runs": 8,
             "since": "2026-10-20T14:26:33.497159+00:00"
           },
           "nurs": {
@@ -6207,7 +6186,7 @@
             "detail": null,
             "last_seen_at": "2026-11-24T18:39:14.647388+00:00",
             "reason": "no_cards",
-            "runs": 1,
+            "runs": 2,
             "since": "2026-12-08T21:05:37.000218+00:00"
           },
           "rm": {
@@ -6215,7 +6194,7 @@
             "detail": null,
             "last_seen_at": "2026-10-13T15:22:25.203422+00:00",
             "reason": "no_cards",
-            "runs": 7,
+            "runs": 8,
             "since": "2026-10-20T14:26:33.497159+00:00"
           },
           "scis": {
@@ -6223,16 +6202,16 @@
             "detail": null,
             "last_seen_at": "2026-10-13T15:21:43.406581+00:00",
             "reason": "no_cards",
-            "runs": 7,
+            "runs": 8,
             "since": "2026-10-20T14:26:33.497159+00:00"
           }
         }
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
-      "last_good_count": 2348,
-      "last_nonzero_at": "2026-12-08T21:05:37.000218+00:00",
-      "last_success_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_good_count": 2346,
+      "last_nonzero_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_success_at": "2026-12-15T04:46:36.646901+00:00",
       "school": "psu",
       "status": "success_nonzero",
       "unchecked_faculty_units": [
@@ -6240,6 +6219,7 @@
         "acctg",
         "ag",
         "chem",
+        "comm",
         "fin",
         "math",
         "mgmt",
@@ -6584,15 +6564,15 @@
       ]
     },
     "simplify_internships": {
-      "baseline_count": 5030,
+      "baseline_count": 5127,
       "bootstrapped_from": "corpus_last_seen_at",
       "consecutive_failures": 0,
-      "current_count": 5030,
+      "current_count": 5127,
       "failure_reason": null,
-      "last_attempt_at": "2026-12-14T11:56:03.398015+00:00",
-      "last_good_count": 5030,
-      "last_nonzero_at": "2026-12-14T11:56:03.398015+00:00",
-      "last_success_at": "2026-12-14T11:56:03.398015+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_good_count": 5127,
+      "last_nonzero_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_success_at": "2026-12-15T04:46:36.646901+00:00",
       "school": "national",
       "status": "success_nonzero"
     },
@@ -6936,25 +6916,25 @@
       ]
     },
     "tamu_faculty": {
-      "baseline_count": 3284,
+      "baseline_count": 3301,
       "bootstrapped_from": "corpus_last_seen_at",
       "consecutive_failures": 0,
-      "current_count": 2664,
+      "current_count": 2789,
       "faculty_sightings": {
-        "active": 3271,
-        "reobserved": 2657
+        "active": 3287,
+        "reobserved": 2783
       },
       "faculty_unit_reads": {
-        "active_rows": 3271,
-        "counted_at": "2026-12-08T21:05:37.000218+00:00",
-        "runs": 16,
+        "active_rows": 3287,
+        "counted_at": "2026-12-15T04:46:36.646901+00:00",
+        "runs": 17,
         "unread": {
           "arch": {
             "active_rows": 43,
             "detail": null,
             "last_seen_at": "2026-08-25T07:10:22.541786+00:00",
             "reason": "no_cards",
-            "runs": 11,
+            "runs": 12,
             "since": "2026-09-15T09:05:23.360105+00:00"
           },
           "cosc": {
@@ -6962,15 +6942,7 @@
             "detail": null,
             "last_seen_at": "2026-07-28T04:37:54.524046+00:00",
             "reason": "no_cards",
-            "runs": 11,
-            "since": "2026-09-15T09:05:23.360105+00:00"
-          },
-          "inta": {
-            "active_rows": 38,
-            "detail": null,
-            "last_seen_at": "2026-07-21T07:43:08.120930+00:00",
-            "reason": "no_cards",
-            "runs": 11,
+            "runs": 12,
             "since": "2026-09-15T09:05:23.360105+00:00"
           },
           "laup": {
@@ -6978,7 +6950,7 @@
             "detail": null,
             "last_seen_at": "2026-07-28T04:42:00.322102+00:00",
             "reason": "no_cards",
-            "runs": 11,
+            "runs": 12,
             "since": "2026-09-15T09:05:23.360105+00:00"
           },
           "mays": {
@@ -6986,48 +6958,24 @@
             "detail": null,
             "last_seen_at": "2026-09-29T07:25:05.592962+00:00",
             "reason": "no_cards",
-            "runs": 9,
+            "runs": 10,
             "since": "2026-10-06T16:21:15.669339+00:00"
-          },
-          "mtde": {
-            "active_rows": 10,
-            "detail": null,
-            "last_seen_at": "2026-08-18T07:08:14.829080+00:00",
-            "reason": "no_cards",
-            "runs": 11,
-            "since": "2026-09-15T09:05:23.360105+00:00"
-          },
-          "pols": {
-            "active_rows": 40,
-            "detail": null,
-            "last_seen_at": "2026-07-21T07:43:08.430872+00:00",
-            "reason": "no_cards",
-            "runs": 11,
-            "since": "2026-09-15T09:05:23.360105+00:00"
-          },
-          "psaa": {
-            "active_rows": 30,
-            "detail": null,
-            "last_seen_at": "2026-07-21T07:43:09.163566+00:00",
-            "reason": "no_cards",
-            "runs": 11,
-            "since": "2026-09-15T09:05:23.360105+00:00"
           },
           "pvfa": {
             "active_rows": 94,
             "detail": null,
             "last_seen_at": "2026-10-20T12:39:00.680815+00:00",
             "reason": "no_cards",
-            "runs": 6,
+            "runs": 7,
             "since": "2026-10-27T15:22:07.765707+00:00"
           }
         }
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
-      "last_good_count": 2664,
-      "last_nonzero_at": "2026-12-08T21:05:37.000218+00:00",
-      "last_success_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_good_count": 2789,
+      "last_nonzero_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_success_at": "2026-12-15T04:46:36.646901+00:00",
       "school": "tamu",
       "status": "success_nonzero",
       "unchecked_faculty_units": [
@@ -7092,15 +7040,15 @@
       },
       "faculty_unit_reads": {
         "active_rows": 26,
-        "counted_at": "2026-12-08T21:05:37.000218+00:00",
-        "runs": 18,
+        "counted_at": "2026-12-15T04:46:36.646901+00:00",
+        "runs": 19,
         "unread": {}
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
       "last_good_count": 26,
-      "last_nonzero_at": "2026-12-08T21:05:37.000218+00:00",
-      "last_success_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_nonzero_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_success_at": "2026-12-15T04:46:36.646901+00:00",
       "school": "ucb",
       "status": "success_nonzero"
     },
@@ -7114,15 +7062,15 @@
       },
       "faculty_unit_reads": {
         "active_rows": 49,
-        "counted_at": "2026-12-08T21:05:37.000218+00:00",
-        "runs": 18,
+        "counted_at": "2026-12-15T04:46:36.646901+00:00",
+        "runs": 19,
         "unread": {}
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
       "last_good_count": 50,
-      "last_nonzero_at": "2026-12-08T21:05:37.000218+00:00",
-      "last_success_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_nonzero_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_success_at": "2026-12-15T04:46:36.646901+00:00",
       "school": "ucb",
       "status": "success_nonzero"
     },
@@ -7136,15 +7084,15 @@
       },
       "faculty_unit_reads": {
         "active_rows": 18,
-        "counted_at": "2026-12-08T21:05:37.000218+00:00",
-        "runs": 18,
+        "counted_at": "2026-12-15T04:46:36.646901+00:00",
+        "runs": 19,
         "unread": {}
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
       "last_good_count": 19,
-      "last_nonzero_at": "2026-12-08T21:05:37.000218+00:00",
-      "last_success_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_nonzero_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_success_at": "2026-12-15T04:46:36.646901+00:00",
       "school": "ucb",
       "status": "success_nonzero"
     },
@@ -7158,24 +7106,24 @@
       },
       "faculty_unit_reads": {
         "active_rows": 32,
-        "counted_at": "2026-12-08T21:05:37.000218+00:00",
-        "runs": 18,
+        "counted_at": "2026-12-15T04:46:36.646901+00:00",
+        "runs": 19,
         "unread": {}
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
       "last_good_count": 35,
-      "last_nonzero_at": "2026-12-08T21:05:37.000218+00:00",
-      "last_success_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_nonzero_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_success_at": "2026-12-15T04:46:36.646901+00:00",
       "school": "ucb",
       "status": "success_nonzero"
     },
     "ucb_campus": {
       "baseline_count": 0,
-      "consecutive_failures": 9,
+      "consecutive_failures": 10,
       "current_count": 67,
       "failure_reason": "Source check incomplete: live_pages_loaded_incomplete, crawl_sources_loaded_incomplete, seed_pages_failed, crawl_errors, degraded_page_errors",
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
       "last_good_count": 81,
       "last_nonzero_at": null,
       "last_success_at": "2026-09-29T10:11:29.201881+00:00",
@@ -7192,39 +7140,48 @@
       },
       "faculty_unit_reads": {
         "active_rows": 19,
-        "counted_at": "2026-12-08T21:05:37.000218+00:00",
-        "runs": 18,
+        "counted_at": "2026-12-15T04:46:36.646901+00:00",
+        "runs": 19,
         "unread": {}
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
       "last_good_count": 27,
-      "last_nonzero_at": "2026-12-08T21:05:37.000218+00:00",
-      "last_success_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_nonzero_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_success_at": "2026-12-15T04:46:36.646901+00:00",
       "school": "ucb",
       "status": "success_nonzero"
     },
     "ucb_cee_faculty": {
       "baseline_count": 65,
-      "consecutive_failures": 0,
-      "current_count": 57,
+      "consecutive_failures": 1,
+      "current_count": 0,
       "faculty_sightings": {
         "active": 65,
         "reobserved": 56
       },
       "faculty_unit_reads": {
         "active_rows": 65,
-        "counted_at": "2026-12-08T21:05:37.000218+00:00",
-        "runs": 20,
-        "unread": {}
+        "counted_at": "2026-12-15T04:46:36.646901+00:00",
+        "runs": 21,
+        "unread": {
+          "cee": {
+            "active_rows": 65,
+            "detail": null,
+            "last_seen_at": "2026-12-08T18:19:20.493780+00:00",
+            "reason": "no_rows",
+            "runs": 1,
+            "since": "2026-12-15T04:46:36.646901+00:00"
+          }
+        }
       },
-      "failure_reason": null,
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
+      "failure_reason": "emitted 0 records against a baseline of 65 active record(s)",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
       "last_good_count": 57,
       "last_nonzero_at": "2026-12-08T21:05:37.000218+00:00",
       "last_success_at": "2026-12-08T21:05:37.000218+00:00",
       "school": "ucb",
-      "status": "success_nonzero"
+      "status": "suspicious_zero"
     },
     "ucb_chem_faculty": {
       "baseline_count": 51,
@@ -7236,15 +7193,15 @@
       },
       "faculty_unit_reads": {
         "active_rows": 51,
-        "counted_at": "2026-12-08T21:05:37.000218+00:00",
-        "runs": 20,
+        "counted_at": "2026-12-15T04:46:36.646901+00:00",
+        "runs": 21,
         "unread": {}
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
       "last_good_count": 51,
-      "last_nonzero_at": "2026-12-08T21:05:37.000218+00:00",
-      "last_success_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_nonzero_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_success_at": "2026-12-15T04:46:36.646901+00:00",
       "school": "ucb",
       "status": "success_nonzero"
     },
@@ -7258,15 +7215,15 @@
       },
       "faculty_unit_reads": {
         "active_rows": 17,
-        "counted_at": "2026-12-08T21:05:37.000218+00:00",
-        "runs": 18,
+        "counted_at": "2026-12-15T04:46:36.646901+00:00",
+        "runs": 19,
         "unread": {}
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
       "last_good_count": 27,
-      "last_nonzero_at": "2026-12-08T21:05:37.000218+00:00",
-      "last_success_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_nonzero_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_success_at": "2026-12-15T04:46:36.646901+00:00",
       "school": "ucb",
       "status": "success_nonzero"
     },
@@ -7280,15 +7237,15 @@
       },
       "faculty_unit_reads": {
         "active_rows": 17,
-        "counted_at": "2026-12-08T21:05:37.000218+00:00",
-        "runs": 18,
+        "counted_at": "2026-12-15T04:46:36.646901+00:00",
+        "runs": 19,
         "unread": {}
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
       "last_good_count": 21,
-      "last_nonzero_at": "2026-12-08T21:05:37.000218+00:00",
-      "last_success_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_nonzero_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_success_at": "2026-12-15T04:46:36.646901+00:00",
       "school": "ucb",
       "status": "success_nonzero"
     },
@@ -7302,15 +7259,15 @@
       },
       "faculty_unit_reads": {
         "active_rows": 10,
-        "counted_at": "2026-12-08T21:05:37.000218+00:00",
-        "runs": 18,
+        "counted_at": "2026-12-15T04:46:36.646901+00:00",
+        "runs": 19,
         "unread": {}
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
       "last_good_count": 10,
-      "last_nonzero_at": "2026-12-08T21:05:37.000218+00:00",
-      "last_success_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_nonzero_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_success_at": "2026-12-15T04:46:36.646901+00:00",
       "school": "ucb",
       "status": "success_nonzero"
     },
@@ -7324,15 +7281,15 @@
       },
       "faculty_unit_reads": {
         "active_rows": 25,
-        "counted_at": "2026-12-08T21:05:37.000218+00:00",
-        "runs": 18,
+        "counted_at": "2026-12-15T04:46:36.646901+00:00",
+        "runs": 19,
         "unread": {}
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
       "last_good_count": 26,
-      "last_nonzero_at": "2026-12-08T21:05:37.000218+00:00",
-      "last_success_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_nonzero_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_success_at": "2026-12-15T04:46:36.646901+00:00",
       "school": "ucb",
       "status": "success_nonzero"
     },
@@ -7346,15 +7303,15 @@
       },
       "faculty_unit_reads": {
         "active_rows": 58,
-        "counted_at": "2026-12-08T21:05:37.000218+00:00",
-        "runs": 18,
+        "counted_at": "2026-12-15T04:46:36.646901+00:00",
+        "runs": 19,
         "unread": {}
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
       "last_good_count": 55,
-      "last_nonzero_at": "2026-12-08T21:05:37.000218+00:00",
-      "last_success_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_nonzero_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_success_at": "2026-12-15T04:46:36.646901+00:00",
       "school": "ucb",
       "status": "success_nonzero"
     },
@@ -7368,15 +7325,15 @@
       },
       "faculty_unit_reads": {
         "active_rows": 46,
-        "counted_at": "2026-12-08T21:05:37.000218+00:00",
-        "runs": 18,
+        "counted_at": "2026-12-15T04:46:36.646901+00:00",
+        "runs": 19,
         "unread": {}
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
       "last_good_count": 46,
-      "last_nonzero_at": "2026-12-08T21:05:37.000218+00:00",
-      "last_success_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_nonzero_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_success_at": "2026-12-15T04:46:36.646901+00:00",
       "school": "ucb",
       "status": "success_nonzero"
     },
@@ -7390,15 +7347,15 @@
       },
       "faculty_unit_reads": {
         "active_rows": 146,
-        "counted_at": "2026-12-08T21:05:37.000218+00:00",
-        "runs": 20,
+        "counted_at": "2026-12-15T04:46:36.646901+00:00",
+        "runs": 21,
         "unread": {}
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
       "last_good_count": 146,
-      "last_nonzero_at": "2026-12-08T21:05:37.000218+00:00",
-      "last_success_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_nonzero_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_success_at": "2026-12-15T04:46:36.646901+00:00",
       "school": "ucb",
       "status": "success_nonzero"
     },
@@ -7412,15 +7369,15 @@
       },
       "faculty_unit_reads": {
         "active_rows": 51,
-        "counted_at": "2026-12-08T21:05:37.000218+00:00",
-        "runs": 18,
+        "counted_at": "2026-12-15T04:46:36.646901+00:00",
+        "runs": 19,
         "unread": {}
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
       "last_good_count": 51,
-      "last_nonzero_at": "2026-12-08T21:05:37.000218+00:00",
-      "last_success_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_nonzero_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_success_at": "2026-12-15T04:46:36.646901+00:00",
       "school": "ucb",
       "status": "success_nonzero"
     },
@@ -7434,15 +7391,15 @@
       },
       "faculty_unit_reads": {
         "active_rows": 27,
-        "counted_at": "2026-12-08T21:05:37.000218+00:00",
-        "runs": 18,
+        "counted_at": "2026-12-15T04:46:36.646901+00:00",
+        "runs": 19,
         "unread": {}
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
       "last_good_count": 33,
-      "last_nonzero_at": "2026-12-08T21:05:37.000218+00:00",
-      "last_success_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_nonzero_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_success_at": "2026-12-15T04:46:36.646901+00:00",
       "school": "ucb",
       "status": "success_nonzero"
     },
@@ -7456,15 +7413,15 @@
       },
       "faculty_unit_reads": {
         "active_rows": 64,
-        "counted_at": "2026-12-08T21:05:37.000218+00:00",
-        "runs": 18,
+        "counted_at": "2026-12-15T04:46:36.646901+00:00",
+        "runs": 19,
         "unread": {}
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
       "last_good_count": 67,
-      "last_nonzero_at": "2026-12-08T21:05:37.000218+00:00",
-      "last_success_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_nonzero_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_success_at": "2026-12-15T04:46:36.646901+00:00",
       "school": "ucb",
       "status": "success_nonzero"
     },
@@ -7491,15 +7448,15 @@
       },
       "faculty_unit_reads": {
         "active_rows": 160,
-        "counted_at": "2026-12-08T21:05:37.000218+00:00",
-        "runs": 18,
+        "counted_at": "2026-12-15T04:46:36.646901+00:00",
+        "runs": 19,
         "unread": {}
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
       "last_good_count": 188,
-      "last_nonzero_at": "2026-12-08T21:05:37.000218+00:00",
-      "last_success_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_nonzero_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_success_at": "2026-12-15T04:46:36.646901+00:00",
       "school": "ucb",
       "status": "success_nonzero"
     },
@@ -7513,15 +7470,15 @@
       },
       "faculty_unit_reads": {
         "active_rows": 8,
-        "counted_at": "2026-12-08T21:05:37.000218+00:00",
-        "runs": 18,
+        "counted_at": "2026-12-15T04:46:36.646901+00:00",
+        "runs": 19,
         "unread": {}
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
       "last_good_count": 13,
-      "last_nonzero_at": "2026-12-08T21:05:37.000218+00:00",
-      "last_success_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_nonzero_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_success_at": "2026-12-15T04:46:36.646901+00:00",
       "school": "ucb",
       "status": "success_nonzero"
     },
@@ -7535,37 +7492,37 @@
       },
       "faculty_unit_reads": {
         "active_rows": 11,
-        "counted_at": "2026-12-08T21:05:37.000218+00:00",
-        "runs": 18,
+        "counted_at": "2026-12-15T04:46:36.646901+00:00",
+        "runs": 19,
         "unread": {}
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
       "last_good_count": 14,
-      "last_nonzero_at": "2026-12-08T21:05:37.000218+00:00",
-      "last_success_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_nonzero_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_success_at": "2026-12-15T04:46:36.646901+00:00",
       "school": "ucb",
       "status": "success_nonzero"
     },
     "ucb_geog_faculty": {
       "baseline_count": 19,
       "consecutive_failures": 0,
-      "current_count": 23,
+      "current_count": 22,
       "faculty_sightings": {
         "active": 19,
         "reobserved": 19
       },
       "faculty_unit_reads": {
         "active_rows": 19,
-        "counted_at": "2026-12-08T21:05:37.000218+00:00",
-        "runs": 18,
+        "counted_at": "2026-12-15T04:46:36.646901+00:00",
+        "runs": 19,
         "unread": {}
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
-      "last_good_count": 23,
-      "last_nonzero_at": "2026-12-08T21:05:37.000218+00:00",
-      "last_success_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_good_count": 22,
+      "last_nonzero_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_success_at": "2026-12-15T04:46:36.646901+00:00",
       "school": "ucb",
       "status": "success_nonzero"
     },
@@ -7579,15 +7536,15 @@
       },
       "faculty_unit_reads": {
         "active_rows": 8,
-        "counted_at": "2026-12-08T21:05:37.000218+00:00",
-        "runs": 18,
+        "counted_at": "2026-12-15T04:46:36.646901+00:00",
+        "runs": 19,
         "unread": {}
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
       "last_good_count": 9,
-      "last_nonzero_at": "2026-12-08T21:05:37.000218+00:00",
-      "last_success_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_nonzero_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_success_at": "2026-12-15T04:46:36.646901+00:00",
       "school": "ucb",
       "status": "success_nonzero"
     },
@@ -7601,15 +7558,15 @@
       },
       "faculty_unit_reads": {
         "active_rows": 104,
-        "counted_at": "2026-12-08T21:05:37.000218+00:00",
-        "runs": 18,
+        "counted_at": "2026-12-15T04:46:36.646901+00:00",
+        "runs": 19,
         "unread": {}
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
       "last_good_count": 120,
-      "last_nonzero_at": "2026-12-08T21:05:37.000218+00:00",
-      "last_success_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_nonzero_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_success_at": "2026-12-15T04:46:36.646901+00:00",
       "school": "ucb",
       "status": "success_nonzero"
     },
@@ -7623,15 +7580,15 @@
       },
       "faculty_unit_reads": {
         "active_rows": 59,
-        "counted_at": "2026-12-08T21:05:37.000218+00:00",
-        "runs": 18,
+        "counted_at": "2026-12-15T04:46:36.646901+00:00",
+        "runs": 19,
         "unread": {}
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
       "last_good_count": 61,
-      "last_nonzero_at": "2026-12-08T21:05:37.000218+00:00",
-      "last_success_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_nonzero_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_success_at": "2026-12-15T04:46:36.646901+00:00",
       "school": "ucb",
       "status": "success_nonzero"
     },
@@ -7640,20 +7597,20 @@
       "consecutive_failures": 0,
       "current_count": 47,
       "faculty_sightings": {
-        "active": 44,
+        "active": 43,
         "reobserved": 43
       },
       "faculty_unit_reads": {
-        "active_rows": 44,
-        "counted_at": "2026-12-08T21:05:37.000218+00:00",
-        "runs": 18,
+        "active_rows": 43,
+        "counted_at": "2026-12-15T04:46:36.646901+00:00",
+        "runs": 19,
         "unread": {}
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
       "last_good_count": 47,
-      "last_nonzero_at": "2026-12-08T21:05:37.000218+00:00",
-      "last_success_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_nonzero_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_success_at": "2026-12-15T04:46:36.646901+00:00",
       "school": "ucb",
       "status": "success_nonzero"
     },
@@ -7667,20 +7624,20 @@
       },
       "faculty_unit_reads": {
         "active_rows": 19,
-        "counted_at": "2026-12-08T21:05:37.000218+00:00",
-        "runs": 18,
+        "counted_at": "2026-12-15T04:46:36.646901+00:00",
+        "runs": 19,
         "unread": {}
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
       "last_good_count": 21,
-      "last_nonzero_at": "2026-12-08T21:05:37.000218+00:00",
-      "last_success_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_nonzero_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_success_at": "2026-12-15T04:46:36.646901+00:00",
       "school": "ucb",
       "status": "success_nonzero"
     },
     "ucb_journalism_faculty": {
-      "baseline_count": 36,
+      "baseline_count": 35,
       "consecutive_failures": 0,
       "current_count": 37,
       "faculty_sightings": {
@@ -7689,15 +7646,15 @@
       },
       "faculty_unit_reads": {
         "active_rows": 35,
-        "counted_at": "2026-12-08T21:05:37.000218+00:00",
-        "runs": 18,
+        "counted_at": "2026-12-15T04:46:36.646901+00:00",
+        "runs": 19,
         "unread": {}
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
       "last_good_count": 37,
-      "last_nonzero_at": "2026-12-08T21:05:37.000218+00:00",
-      "last_success_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_nonzero_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_success_at": "2026-12-15T04:46:36.646901+00:00",
       "school": "ucb",
       "status": "success_nonzero"
     },
@@ -7723,15 +7680,15 @@
       },
       "faculty_unit_reads": {
         "active_rows": 19,
-        "counted_at": "2026-12-08T21:05:37.000218+00:00",
-        "runs": 18,
+        "counted_at": "2026-12-15T04:46:36.646901+00:00",
+        "runs": 19,
         "unread": {}
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
       "last_good_count": 20,
-      "last_nonzero_at": "2026-12-08T21:05:37.000218+00:00",
-      "last_success_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_nonzero_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_success_at": "2026-12-15T04:46:36.646901+00:00",
       "school": "ucb",
       "status": "success_nonzero"
     },
@@ -7745,15 +7702,15 @@
       },
       "faculty_unit_reads": {
         "active_rows": 81,
-        "counted_at": "2026-12-08T21:05:37.000218+00:00",
-        "runs": 18,
+        "counted_at": "2026-12-15T04:46:36.646901+00:00",
+        "runs": 19,
         "unread": {}
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
       "last_good_count": 82,
-      "last_nonzero_at": "2026-12-08T21:05:37.000218+00:00",
-      "last_success_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_nonzero_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_success_at": "2026-12-15T04:46:36.646901+00:00",
       "school": "ucb",
       "status": "success_nonzero"
     },
@@ -7767,15 +7724,15 @@
       },
       "faculty_unit_reads": {
         "active_rows": 18,
-        "counted_at": "2026-12-08T21:05:37.000218+00:00",
-        "runs": 18,
+        "counted_at": "2026-12-15T04:46:36.646901+00:00",
+        "runs": 19,
         "unread": {}
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
       "last_good_count": 16,
-      "last_nonzero_at": "2026-12-08T21:05:37.000218+00:00",
-      "last_success_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_nonzero_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_success_at": "2026-12-15T04:46:36.646901+00:00",
       "school": "ucb",
       "status": "success_nonzero"
     },
@@ -7789,15 +7746,15 @@
       },
       "faculty_unit_reads": {
         "active_rows": 77,
-        "counted_at": "2026-12-08T21:05:37.000218+00:00",
-        "runs": 18,
+        "counted_at": "2026-12-15T04:46:36.646901+00:00",
+        "runs": 19,
         "unread": {}
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
       "last_good_count": 85,
-      "last_nonzero_at": "2026-12-08T21:05:37.000218+00:00",
-      "last_success_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_nonzero_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_success_at": "2026-12-15T04:46:36.646901+00:00",
       "school": "ucb",
       "status": "success_nonzero"
     },
@@ -7811,15 +7768,15 @@
       },
       "faculty_unit_reads": {
         "active_rows": 80,
-        "counted_at": "2026-12-08T21:05:37.000218+00:00",
-        "runs": 18,
+        "counted_at": "2026-12-15T04:46:36.646901+00:00",
+        "runs": 19,
         "unread": {}
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
       "last_good_count": 92,
-      "last_nonzero_at": "2026-12-08T21:05:37.000218+00:00",
-      "last_success_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_nonzero_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_success_at": "2026-12-15T04:46:36.646901+00:00",
       "school": "ucb",
       "status": "success_nonzero"
     },
@@ -7833,15 +7790,15 @@
       },
       "faculty_unit_reads": {
         "active_rows": 64,
-        "counted_at": "2026-12-08T21:05:37.000218+00:00",
-        "runs": 18,
+        "counted_at": "2026-12-15T04:46:36.646901+00:00",
+        "runs": 19,
         "unread": {}
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
       "last_good_count": 72,
-      "last_nonzero_at": "2026-12-08T21:05:37.000218+00:00",
-      "last_success_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_nonzero_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_success_at": "2026-12-15T04:46:36.646901+00:00",
       "school": "ucb",
       "status": "success_nonzero"
     },
@@ -7855,15 +7812,15 @@
       },
       "faculty_unit_reads": {
         "active_rows": 19,
-        "counted_at": "2026-12-08T21:05:37.000218+00:00",
-        "runs": 18,
+        "counted_at": "2026-12-15T04:46:36.646901+00:00",
+        "runs": 19,
         "unread": {}
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
       "last_good_count": 29,
-      "last_nonzero_at": "2026-12-08T21:05:37.000218+00:00",
-      "last_success_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_nonzero_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_success_at": "2026-12-15T04:46:36.646901+00:00",
       "school": "ucb",
       "status": "success_nonzero"
     },
@@ -7877,15 +7834,15 @@
       },
       "faculty_unit_reads": {
         "active_rows": 18,
-        "counted_at": "2026-12-08T21:05:37.000218+00:00",
-        "runs": 18,
+        "counted_at": "2026-12-15T04:46:36.646901+00:00",
+        "runs": 19,
         "unread": {}
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
       "last_good_count": 19,
-      "last_nonzero_at": "2026-12-08T21:05:37.000218+00:00",
-      "last_success_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_nonzero_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_success_at": "2026-12-15T04:46:36.646901+00:00",
       "school": "ucb",
       "status": "success_nonzero"
     },
@@ -7899,15 +7856,15 @@
       },
       "faculty_unit_reads": {
         "active_rows": 15,
-        "counted_at": "2026-12-08T21:05:37.000218+00:00",
-        "runs": 18,
+        "counted_at": "2026-12-15T04:46:36.646901+00:00",
+        "runs": 19,
         "unread": {}
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
       "last_good_count": 17,
-      "last_nonzero_at": "2026-12-08T21:05:37.000218+00:00",
-      "last_success_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_nonzero_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_success_at": "2026-12-15T04:46:36.646901+00:00",
       "school": "ucb",
       "status": "success_nonzero"
     },
@@ -7921,15 +7878,15 @@
       },
       "faculty_unit_reads": {
         "active_rows": 16,
-        "counted_at": "2026-12-08T21:05:37.000218+00:00",
-        "runs": 18,
+        "counted_at": "2026-12-15T04:46:36.646901+00:00",
+        "runs": 19,
         "unread": {}
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
       "last_good_count": 41,
-      "last_nonzero_at": "2026-12-08T21:05:37.000218+00:00",
-      "last_success_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_nonzero_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_success_at": "2026-12-15T04:46:36.646901+00:00",
       "school": "ucb",
       "status": "success_nonzero"
     },
@@ -7943,15 +7900,15 @@
       },
       "faculty_unit_reads": {
         "active_rows": 17,
-        "counted_at": "2026-12-08T21:05:37.000218+00:00",
-        "runs": 18,
+        "counted_at": "2026-12-15T04:46:36.646901+00:00",
+        "runs": 19,
         "unread": {}
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
       "last_good_count": 20,
-      "last_nonzero_at": "2026-12-08T21:05:37.000218+00:00",
-      "last_success_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_nonzero_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_success_at": "2026-12-15T04:46:36.646901+00:00",
       "school": "ucb",
       "status": "success_nonzero"
     },
@@ -7965,15 +7922,15 @@
       },
       "faculty_unit_reads": {
         "active_rows": 40,
-        "counted_at": "2026-12-08T21:05:37.000218+00:00",
-        "runs": 18,
+        "counted_at": "2026-12-15T04:46:36.646901+00:00",
+        "runs": 19,
         "unread": {}
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
       "last_good_count": 49,
-      "last_nonzero_at": "2026-12-08T21:05:37.000218+00:00",
-      "last_success_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_nonzero_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_success_at": "2026-12-15T04:46:36.646901+00:00",
       "school": "ucb",
       "status": "success_nonzero"
     },
@@ -7987,15 +7944,15 @@
       },
       "faculty_unit_reads": {
         "active_rows": 44,
-        "counted_at": "2026-12-08T21:05:37.000218+00:00",
-        "runs": 18,
+        "counted_at": "2026-12-15T04:46:36.646901+00:00",
+        "runs": 19,
         "unread": {}
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
       "last_good_count": 64,
-      "last_nonzero_at": "2026-12-08T21:05:37.000218+00:00",
-      "last_success_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_nonzero_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_success_at": "2026-12-15T04:46:36.646901+00:00",
       "school": "ucb",
       "status": "success_nonzero"
     },
@@ -8009,15 +7966,15 @@
       },
       "faculty_unit_reads": {
         "active_rows": 25,
-        "counted_at": "2026-12-08T21:05:37.000218+00:00",
-        "runs": 18,
+        "counted_at": "2026-12-15T04:46:36.646901+00:00",
+        "runs": 19,
         "unread": {}
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
       "last_good_count": 31,
-      "last_nonzero_at": "2026-12-08T21:05:37.000218+00:00",
-      "last_success_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_nonzero_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_success_at": "2026-12-15T04:46:36.646901+00:00",
       "school": "ucb",
       "status": "success_nonzero"
     },
@@ -8031,15 +7988,15 @@
       },
       "faculty_unit_reads": {
         "active_rows": 44,
-        "counted_at": "2026-12-08T21:05:37.000218+00:00",
-        "runs": 18,
+        "counted_at": "2026-12-15T04:46:36.646901+00:00",
+        "runs": 19,
         "unread": {}
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
       "last_good_count": 49,
-      "last_nonzero_at": "2026-12-08T21:05:37.000218+00:00",
-      "last_success_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_nonzero_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_success_at": "2026-12-15T04:46:36.646901+00:00",
       "school": "ucb",
       "status": "success_nonzero"
     },
@@ -8053,15 +8010,15 @@
       },
       "faculty_unit_reads": {
         "active_rows": 37,
-        "counted_at": "2026-12-08T21:05:37.000218+00:00",
-        "runs": 18,
+        "counted_at": "2026-12-15T04:46:36.646901+00:00",
+        "runs": 19,
         "unread": {}
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
       "last_good_count": 37,
-      "last_nonzero_at": "2026-12-08T21:05:37.000218+00:00",
-      "last_success_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_nonzero_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_success_at": "2026-12-15T04:46:36.646901+00:00",
       "school": "ucb",
       "status": "success_nonzero"
     },
@@ -8075,15 +8032,15 @@
       },
       "faculty_unit_reads": {
         "active_rows": 18,
-        "counted_at": "2026-12-08T21:05:37.000218+00:00",
-        "runs": 18,
+        "counted_at": "2026-12-15T04:46:36.646901+00:00",
+        "runs": 19,
         "unread": {}
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
       "last_good_count": 34,
-      "last_nonzero_at": "2026-12-08T21:05:37.000218+00:00",
-      "last_success_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_nonzero_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_success_at": "2026-12-15T04:46:36.646901+00:00",
       "school": "ucb",
       "status": "success_nonzero"
     },
@@ -8097,15 +8054,15 @@
       },
       "faculty_unit_reads": {
         "active_rows": 23,
-        "counted_at": "2026-12-08T21:05:37.000218+00:00",
-        "runs": 18,
+        "counted_at": "2026-12-15T04:46:36.646901+00:00",
+        "runs": 19,
         "unread": {}
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
       "last_good_count": 32,
-      "last_nonzero_at": "2026-12-08T21:05:37.000218+00:00",
-      "last_success_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_nonzero_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_success_at": "2026-12-15T04:46:36.646901+00:00",
       "school": "ucb",
       "status": "success_nonzero"
     },
@@ -8119,15 +8076,15 @@
       },
       "faculty_unit_reads": {
         "active_rows": 10,
-        "counted_at": "2026-12-08T21:05:37.000218+00:00",
-        "runs": 18,
+        "counted_at": "2026-12-15T04:46:36.646901+00:00",
+        "runs": 19,
         "unread": {}
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
       "last_good_count": 9,
-      "last_nonzero_at": "2026-12-08T21:05:37.000218+00:00",
-      "last_success_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_nonzero_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_success_at": "2026-12-15T04:46:36.646901+00:00",
       "school": "ucb",
       "status": "success_nonzero"
     },
@@ -8141,15 +8098,15 @@
       },
       "faculty_unit_reads": {
         "active_rows": 14,
-        "counted_at": "2026-12-08T21:05:37.000218+00:00",
-        "runs": 18,
+        "counted_at": "2026-12-15T04:46:36.646901+00:00",
+        "runs": 19,
         "unread": {}
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
       "last_good_count": 16,
-      "last_nonzero_at": "2026-12-08T21:05:37.000218+00:00",
-      "last_success_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_nonzero_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_success_at": "2026-12-15T04:46:36.646901+00:00",
       "school": "ucb",
       "status": "success_nonzero"
     },
@@ -8163,15 +8120,15 @@
       },
       "faculty_unit_reads": {
         "active_rows": 38,
-        "counted_at": "2026-12-08T21:05:37.000218+00:00",
-        "runs": 18,
+        "counted_at": "2026-12-15T04:46:36.646901+00:00",
+        "runs": 19,
         "unread": {}
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
       "last_good_count": 36,
-      "last_nonzero_at": "2026-12-08T21:05:37.000218+00:00",
-      "last_success_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_nonzero_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_success_at": "2026-12-15T04:46:36.646901+00:00",
       "school": "ucb",
       "status": "success_nonzero"
     },
@@ -8185,15 +8142,15 @@
       },
       "faculty_unit_reads": {
         "active_rows": 25,
-        "counted_at": "2026-12-08T21:05:37.000218+00:00",
-        "runs": 18,
+        "counted_at": "2026-12-15T04:46:36.646901+00:00",
+        "runs": 19,
         "unread": {}
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
       "last_good_count": 27,
-      "last_nonzero_at": "2026-12-08T21:05:37.000218+00:00",
-      "last_success_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_nonzero_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_success_at": "2026-12-15T04:46:36.646901+00:00",
       "school": "ucb",
       "status": "success_nonzero"
     },
@@ -8207,15 +8164,15 @@
       },
       "faculty_unit_reads": {
         "active_rows": 23,
-        "counted_at": "2026-12-08T21:05:37.000218+00:00",
-        "runs": 18,
+        "counted_at": "2026-12-15T04:46:36.646901+00:00",
+        "runs": 19,
         "unread": {}
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
       "last_good_count": 25,
-      "last_nonzero_at": "2026-12-08T21:05:37.000218+00:00",
-      "last_success_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_nonzero_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_success_at": "2026-12-15T04:46:36.646901+00:00",
       "school": "ucb",
       "status": "success_nonzero"
     },
@@ -8224,20 +8181,20 @@
       "consecutive_failures": 0,
       "current_count": 136,
       "faculty_sightings": {
-        "active": 126,
+        "active": 124,
         "reobserved": 124
       },
       "faculty_unit_reads": {
-        "active_rows": 126,
-        "counted_at": "2026-12-08T21:05:37.000218+00:00",
-        "runs": 18,
+        "active_rows": 124,
+        "counted_at": "2026-12-15T04:46:36.646901+00:00",
+        "runs": 19,
         "unread": {}
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
       "last_good_count": 136,
-      "last_nonzero_at": "2026-12-08T21:05:37.000218+00:00",
-      "last_success_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_nonzero_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_success_at": "2026-12-15T04:46:36.646901+00:00",
       "school": "ucb",
       "status": "success_nonzero"
     },
@@ -8251,15 +8208,15 @@
       },
       "faculty_unit_reads": {
         "active_rows": 48,
-        "counted_at": "2026-12-08T21:05:37.000218+00:00",
-        "runs": 20,
+        "counted_at": "2026-12-15T04:46:36.646901+00:00",
+        "runs": 21,
         "unread": {}
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
       "last_good_count": 58,
-      "last_nonzero_at": "2026-12-08T21:05:37.000218+00:00",
-      "last_success_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_nonzero_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_success_at": "2026-12-15T04:46:36.646901+00:00",
       "school": "ucb",
       "status": "success_nonzero"
     },
@@ -8273,15 +8230,15 @@
       },
       "faculty_unit_reads": {
         "active_rows": 34,
-        "counted_at": "2026-12-08T21:05:37.000218+00:00",
-        "runs": 18,
+        "counted_at": "2026-12-15T04:46:36.646901+00:00",
+        "runs": 19,
         "unread": {}
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
       "last_good_count": 34,
-      "last_nonzero_at": "2026-12-08T21:05:37.000218+00:00",
-      "last_success_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_nonzero_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_success_at": "2026-12-15T04:46:36.646901+00:00",
       "school": "ucb",
       "status": "success_nonzero"
     },
@@ -8290,24 +8247,24 @@
       "consecutive_failures": 0,
       "current_count": 1,
       "failure_reason": null,
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
       "last_good_count": 1,
-      "last_nonzero_at": "2026-12-08T21:05:37.000218+00:00",
-      "last_success_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_nonzero_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_success_at": "2026-12-15T04:46:36.646901+00:00",
       "school": "ucb",
       "status": "success_nonzero"
     },
     "ucb_urap_projects": {
       "baseline_count": 201,
-      "consecutive_failures": 0,
-      "current_count": 786,
-      "failure_reason": null,
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
+      "consecutive_failures": 1,
+      "current_count": 783,
+      "failure_reason": "Source check incomplete: list_errors",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
       "last_good_count": 786,
       "last_nonzero_at": "2026-12-08T21:05:37.000218+00:00",
       "last_success_at": "2026-12-08T21:05:37.000218+00:00",
       "school": "ucb",
-      "status": "success_nonzero"
+      "status": "failed"
     },
     "ucf_faculty": {
       "baseline_count": 803,
@@ -8646,25 +8603,25 @@
       "status": "success_nonzero"
     },
     "uconn_faculty": {
-      "baseline_count": 1178,
+      "baseline_count": 1177,
       "bootstrapped_from": "corpus_last_seen_at",
       "consecutive_failures": 0,
-      "current_count": 1131,
+      "current_count": 1132,
       "faculty_sightings": {
-        "active": 1173,
-        "reobserved": 1131
+        "active": 1165,
+        "reobserved": 1133
       },
       "faculty_unit_reads": {
-        "active_rows": 1173,
-        "counted_at": "2026-12-08T21:05:37.000218+00:00",
-        "runs": 15,
+        "active_rows": 1165,
+        "counted_at": "2026-12-15T04:46:36.646901+00:00",
+        "runs": 16,
         "unread": {}
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
-      "last_good_count": 1131,
-      "last_nonzero_at": "2026-12-08T21:05:37.000218+00:00",
-      "last_success_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_good_count": 1132,
+      "last_nonzero_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_success_at": "2026-12-15T04:46:36.646901+00:00",
       "school": "uconn",
       "status": "success_nonzero",
       "unchecked_faculty_units": [
@@ -8674,7 +8631,6 @@
         "engl",
         "math",
         "mcb",
-        "neag",
         "plsc",
         "pnb"
       ]
@@ -9730,20 +9686,20 @@
       "consecutive_failures": 0,
       "current_count": 1373,
       "faculty_sightings": {
-        "active": 1450,
-        "reobserved": 1372
+        "active": 1451,
+        "reobserved": 1373
       },
       "faculty_unit_reads": {
-        "active_rows": 1450,
-        "counted_at": "2026-12-08T21:05:37.000218+00:00",
-        "runs": 17,
+        "active_rows": 1451,
+        "counted_at": "2026-12-15T04:46:36.646901+00:00",
+        "runs": 18,
         "unread": {
           "amstud": {
             "active_rows": 7,
             "detail": null,
             "last_seen_at": "2026-10-27T13:09:42.385455+00:00",
             "reason": "no_cards",
-            "runs": 5,
+            "runs": 6,
             "since": "2026-11-03T18:02:20.921215+00:00"
           },
           "anth": {
@@ -9751,7 +9707,7 @@
             "detail": null,
             "last_seen_at": "2026-10-06T13:57:53.020967+00:00",
             "reason": "no_cards",
-            "runs": 8,
+            "runs": 9,
             "since": "2026-10-13T17:29:57.573299+00:00"
           },
           "hsjmc": {
@@ -9759,16 +9715,16 @@
             "detail": null,
             "last_seen_at": "2026-07-21T07:42:01.536479+00:00",
             "reason": "no_cards",
-            "runs": 11,
+            "runs": 12,
             "since": "2026-09-15T09:05:23.360105+00:00"
           }
         }
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
       "last_good_count": 1373,
-      "last_nonzero_at": "2026-12-08T21:05:37.000218+00:00",
-      "last_success_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_nonzero_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_success_at": "2026-12-15T04:46:36.646901+00:00",
       "school": "umn",
       "status": "success_nonzero",
       "unchecked_faculty_units": [
@@ -10095,34 +10051,34 @@
       "status": "success_nonzero"
     },
     "usc_faculty": {
-      "baseline_count": 1653,
+      "baseline_count": 1667,
       "bootstrapped_from": "corpus_last_seen_at",
       "consecutive_failures": 0,
-      "current_count": 1578,
+      "current_count": 1590,
       "faculty_sightings": {
-        "active": 1561,
-        "reobserved": 1486
+        "active": 1569,
+        "reobserved": 1495
       },
       "faculty_unit_reads": {
-        "active_rows": 1561,
-        "counted_at": "2026-12-08T21:05:37.000218+00:00",
-        "runs": 16,
+        "active_rows": 1569,
+        "counted_at": "2026-12-15T04:46:36.646901+00:00",
+        "runs": 17,
         "unread": {
           "educ": {
             "active_rows": 59,
             "detail": null,
             "last_seen_at": "2026-07-21T07:40:50.699490+00:00",
             "reason": "no_cards",
-            "runs": 11,
+            "runs": 12,
             "since": "2026-09-15T09:05:23.360105+00:00"
           }
         }
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
-      "last_good_count": 1578,
-      "last_nonzero_at": "2026-12-08T21:05:37.000218+00:00",
-      "last_success_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_good_count": 1590,
+      "last_nonzero_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_success_at": "2026-12-15T04:46:36.646901+00:00",
       "school": "usc",
       "status": "success_nonzero",
       "unchecked_faculty_units": [
@@ -10147,15 +10103,15 @@
       },
       "faculty_unit_reads": {
         "active_rows": 783,
-        "counted_at": "2026-12-08T21:05:37.000218+00:00",
-        "runs": 15,
+        "counted_at": "2026-12-15T04:46:36.646901+00:00",
+        "runs": 16,
         "unread": {}
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
       "last_good_count": 752,
-      "last_nonzero_at": "2026-12-08T21:05:37.000218+00:00",
-      "last_success_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_nonzero_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_success_at": "2026-12-15T04:46:36.646901+00:00",
       "school": "usf",
       "status": "success_nonzero",
       "unchecked_faculty_units": [
@@ -10170,34 +10126,34 @@
       ]
     },
     "utah_faculty": {
-      "baseline_count": 1133,
+      "baseline_count": 1132,
       "bootstrapped_from": "corpus_last_seen_at",
       "consecutive_failures": 0,
       "current_count": 1087,
       "faculty_sightings": {
-        "active": 1131,
+        "active": 1130,
         "reobserved": 1086
       },
       "faculty_unit_reads": {
-        "active_rows": 1131,
-        "counted_at": "2026-12-08T21:05:37.000218+00:00",
-        "runs": 14,
+        "active_rows": 1130,
+        "counted_at": "2026-12-15T04:46:36.646901+00:00",
+        "runs": 15,
         "unread": {
           "soc": {
             "active_rows": 26,
             "detail": "http_404",
             "last_seen_at": "2026-11-24T18:59:20.254893+00:00",
             "reason": "fetch_failed",
-            "runs": 1,
+            "runs": 2,
             "since": "2026-12-08T21:05:37.000218+00:00"
           }
         }
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
       "last_good_count": 1087,
-      "last_nonzero_at": "2026-12-08T21:05:37.000218+00:00",
-      "last_success_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_nonzero_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_success_at": "2026-12-15T04:46:36.646901+00:00",
       "school": "utah",
       "status": "success_nonzero",
       "unchecked_faculty_units": [
@@ -10387,22 +10343,22 @@
       "baseline_count": 1662,
       "bootstrapped_from": "corpus_last_seen_at",
       "consecutive_failures": 0,
-      "current_count": 1169,
+      "current_count": 1170,
       "faculty_sightings": {
         "active": 1632,
-        "reobserved": 1140
+        "reobserved": 1142
       },
       "faculty_unit_reads": {
         "active_rows": 1632,
-        "counted_at": "2026-12-08T21:05:37.000218+00:00",
-        "runs": 13,
+        "counted_at": "2026-12-15T04:46:36.646901+00:00",
+        "runs": 14,
         "unread": {
           "arch": {
             "active_rows": 85,
             "detail": null,
             "last_seen_at": "2026-10-27T14:33:39.868020+00:00",
             "reason": "no_cards",
-            "runs": 4,
+            "runs": 5,
             "since": "2026-11-10T17:59:54.385324+00:00"
           },
           "bme": {
@@ -10410,7 +10366,7 @@
             "detail": "rendered_directory_unavailable",
             "last_seen_at": "2026-09-08T08:49:20.955005+00:00",
             "reason": "fetch_failed",
-            "runs": 9,
+            "runs": 10,
             "since": "2026-09-15T09:05:23.360105+00:00"
           },
           "cee": {
@@ -10418,7 +10374,7 @@
             "detail": "rendered_directory_unavailable",
             "last_seen_at": "2026-09-08T08:48:52.182797+00:00",
             "reason": "fetch_failed",
-            "runs": 9,
+            "runs": 10,
             "since": "2026-09-15T09:05:23.360105+00:00"
           },
           "che": {
@@ -10426,7 +10382,7 @@
             "detail": "rendered_directory_unavailable",
             "last_seen_at": "2026-09-08T08:48:45.139567+00:00",
             "reason": "fetch_failed",
-            "runs": 9,
+            "runs": 10,
             "since": "2026-09-15T09:05:23.360105+00:00"
           },
           "cs": {
@@ -10434,7 +10390,7 @@
             "detail": "rendered_directory_unavailable",
             "last_seen_at": "2026-09-08T08:48:30.720971+00:00",
             "reason": "fetch_failed",
-            "runs": 9,
+            "runs": 10,
             "since": "2026-09-15T09:05:23.360105+00:00"
           },
           "ece": {
@@ -10442,7 +10398,7 @@
             "detail": "rendered_directory_unavailable",
             "last_seen_at": "2026-09-08T08:49:13.550419+00:00",
             "reason": "fetch_failed",
-            "runs": 9,
+            "runs": 10,
             "since": "2026-09-15T09:05:23.360105+00:00"
           },
           "edhd": {
@@ -10450,7 +10406,7 @@
             "detail": "rendered_directory_unavailable",
             "last_seen_at": "2026-09-08T08:54:34.030926+00:00",
             "reason": "fetch_failed",
-            "runs": 9,
+            "runs": 10,
             "since": "2026-09-15T09:05:23.360105+00:00"
           },
           "engs": {
@@ -10458,7 +10414,7 @@
             "detail": "rendered_directory_unavailable",
             "last_seen_at": "2026-09-08T08:49:06.408599+00:00",
             "reason": "fetch_failed",
-            "runs": 9,
+            "runs": 10,
             "since": "2026-09-15T09:05:23.360105+00:00"
           },
           "mae": {
@@ -10466,7 +10422,7 @@
             "detail": "rendered_directory_unavailable",
             "last_seen_at": "2026-09-08T08:48:38.044221+00:00",
             "reason": "fetch_failed",
-            "runs": 9,
+            "runs": 10,
             "since": "2026-09-15T09:05:23.360105+00:00"
           },
           "mse": {
@@ -10474,16 +10430,16 @@
             "detail": "rendered_directory_unavailable",
             "last_seen_at": "2026-09-08T08:48:59.378773+00:00",
             "reason": "fetch_failed",
-            "runs": 9,
+            "runs": 10,
             "since": "2026-09-15T09:05:23.360105+00:00"
           }
         }
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
-      "last_good_count": 1169,
-      "last_nonzero_at": "2026-12-08T21:05:37.000218+00:00",
-      "last_success_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_good_count": 1170,
+      "last_nonzero_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_success_at": "2026-12-15T04:46:36.646901+00:00",
       "school": "uva",
       "status": "success_nonzero",
       "unchecked_faculty_units": [
@@ -11317,15 +11273,15 @@
       },
       "faculty_unit_reads": {
         "active_rows": 474,
-        "counted_at": "2026-12-08T21:05:37.000218+00:00",
-        "runs": 15,
+        "counted_at": "2026-12-15T04:46:36.646901+00:00",
+        "runs": 16,
         "unread": {}
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_attempt_at": "2026-12-15T04:46:36.646901+00:00",
       "last_good_count": 474,
-      "last_nonzero_at": "2026-12-08T21:05:37.000218+00:00",
-      "last_success_at": "2026-12-08T21:05:37.000218+00:00",
+      "last_nonzero_at": "2026-12-15T04:46:36.646901+00:00",
+      "last_success_at": "2026-12-15T04:46:36.646901+00:00",
       "school": "wpi",
       "status": "success_nonzero"
     },
