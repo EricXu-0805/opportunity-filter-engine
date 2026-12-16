@@ -1,7 +1,8 @@
 """Yale University faculty config (via the faculty_graph engine).
 
-Yale department sites span three server-rendered YaleSites generations, all
-scrapeable with one selector set each (verified live 2026-07-17):
+Yale department sites span four server-rendered YaleSites templates, all
+scrapeable with one selector set each (verified live 2026-07-17; the reference
+cards 2026-12-14):
 
   * **OLD** (Drupal 7 ``view-people`` striped table): rows are
     ``table.views-table tr`` with the name link (``a.username`` →
@@ -15,6 +16,10 @@ scrapeable with one selector set each (verified live 2026-07-17):
     ``li.directory-listing-card`` with heading-link (``/profile/<slug>``),
     subheading rank and an inline ``mailto:`` link. Math, Chemistry, MCDB,
     Statistics & Data Science, Philosophy and the other migrated sites.
+  * **REF** (YaleSites "reference card" collection): ``li.reference-card``
+    with heading-link, subheading rank and a ``mailto:`` contact link; a card
+    that leads with an office ("Chair of …") writes the rank in the snippet
+    under it. Physics and Classics moved here from the OLD table.
 
 Mixed listings (``/people`` pages that interleave staff and students with
 faculty) are gated by ``field_filter`` on the cell/subheading text — a card
@@ -83,6 +88,19 @@ _DLC_SELECTORS = {
     "name_strip": r",\s*(?:Ph\.?\s?D\.?|D\.?Phil\.?|M\.?D\.?|J\.?D\.?|Dr\.?\s?rer).*$",
 }
 
+# YaleSites "reference card" collections: the DLC fields under another prefix.
+# The snippet is the second title node: it holds the rank of a card whose
+# subheading is an office ("Chair of Applied Physics").
+_REF_SELECTORS = {
+    "card": "li.reference-card",
+    "name": ".reference-card__heading-link",
+    "link": ".reference-card__heading-link",
+    "title": ".reference-card__subheading, .reference-card__snippet",
+    "leadership_title_re": r"\b(?:chair|director)\b",
+    "email": "a[href^='mailto:']",
+    "name_strip": _DLC_SELECTORS["name_strip"],
+}
+
 _FIELD_OLD = {"selector": "td.views-field-name", "include": _KEEP, "exclude": _DROP}
 _FIELD_DLC = {"selector": ".directory-listing-card__subheading",
               "include": _KEEP, "exclude": _DROP}
@@ -142,6 +160,21 @@ def _dlc(short: str, name: str, majors: list[str], host: str, path: str,
             "directory_url": url, "scrape": scrape}
 
 
+def _ref(short: str, name: str, majors: list[str], host: str, path: str,
+         id_names: dict) -> dict:
+    """A department on the reference-card template. The faculty pages list
+    emeriti, so every card that states a rank goes through the rank gate; a
+    card with an empty subheading is kept without a rank, as elsewhere.
+    ``id_names`` maps a name the page now writes another way to the stored
+    one, so the record keeps its id."""
+    url = f"https://{host}.yale.edu/{path}"
+    return {"short": short, "name": name, "majors": majors, "directory_url": url,
+            "id_names": id_names,
+            "scrape": {"url": url, "selectors": _REF_SELECTORS,
+                       "ladder_filter": {"require": _KEEP, "drop": _DROP},
+                       "profile_enrich": _DLC_ENRICH}}
+
+
 _WORX_ENDPOINT = ("https://engineering.yale.edu/research-and-faculty/"
                   "faculty-directory/load_faculty/172")
 
@@ -173,8 +206,10 @@ SCHOOL: dict = {
     ),
     "departments": [
         # ---- FAS sciences -------------------------------------------------
-        _old("PHYS", "Department of Physics", ["Physics", "Applied Physics"],
-             "physics", "people/faculty"),
+        _ref("PHYS", "Department of Physics", ["Physics", "Applied Physics"],
+             "physics", "people/faculty",
+             id_names={"Paul Tipton": "Paul L. Tipton",
+                       "A. Douglas Stone": "A Douglas Stone"}),
         _old("ASTR", "Department of Astronomy", ["Astronomy", "Astrophysics"],
              "astronomy", "people/faculty"),
         _old("EEB", "Department of Ecology & Evolutionary Biology",
@@ -228,7 +263,9 @@ SCHOOL: dict = {
         _old("ENGL", "Department of English", ["English"],
              "english", "people/faculty", filtered=True),
         _dlc("PHIL", "Department of Philosophy", ["Philosophy"], "philosophy", "faculty"),
-        _old("CLSS", "Department of Classics", ["Classics"], "classics", "faculty"),
+        _ref("CLSS", "Department of Classics", ["Classics"],
+             "classics", "people/faculty",
+             id_names={"Christina S. Kraus": "Christina Kraus"}),
         _dlc("CPLT", "Department of Comparative Literature",
              ["Comparative Literature"], "complit", "people"),
         _dlc("FREN", "Department of French", ["French"], "french", "people"),
@@ -260,6 +297,11 @@ SCHOOL: dict = {
         _dlc("HUMS", "Program in Humanities", ["Humanities"], "humanities", "faculty"),
         _dlc("EMST", "Program in Early Modern Studies", ["Early Modern Studies"],
              "earlymodern", "people"),
+        # The site moved to reference cards too (a core and an affiliated
+        # page), but two cards on the core page carry another professor's
+        # address. Read as written, the same-address rule would blank it on
+        # both people's rows, so the unit stays on the old table: it reads
+        # nobody and retires nobody.
         _old("MDVL", "Program in Medieval Studies", ["Medieval Studies"],
              "medieval", "people", filtered=True),
         # ---- SEAS (Worx JSON endpoint, one department term id each) -------
