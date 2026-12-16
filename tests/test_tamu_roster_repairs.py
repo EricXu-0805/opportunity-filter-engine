@@ -107,6 +107,36 @@ def test_bush_school_units_read_every_page_of_their_directory_view(monkeypatch, 
     assert asked[:3] == list(pages)
 
 
+@pytest.mark.parametrize("short", sorted(_BUSH_TEAMS))
+def test_the_page_after_a_bush_units_last_one_is_the_whole_schools_directory_and_is_not_read(monkeypatch, short):
+    team = _BUSH_TEAMS[short]
+    query = f"?filter%5Blocation%5D=&filter%5Bteam%5D={team}&filter%5Bresearch_affiliation%5D=&filter%5Brole%5D=faculty&s="
+    pages = {
+        f"https://bush.tamu.edu/directory/{query}": _bush_page(team, 1, 2, [
+            ("Avery Sample", "Professor & Department Head, Example Studies")]),
+        f"https://bush.tamu.edu/directory/page/2/{query}": _bush_page(team, 2, 2, [
+            ("Blake Example", "Senior Lecturer, Example Studies")]),
+    }
+    # Where the site sends page 3 and page 4 of a two-page view: every unit's
+    # people and the offices' staff, thirty pages of them.
+    whole_school = _bush_page(team, 1, 1, [
+        ("Gray Office", "Director of Advising, Example Office"),
+        ("Harper Bureau", "Faculty Affairs Administrator, Office of the Dean")]) + "".join(
+        f'<a class="pagination__page" href="https://bush.tamu.edu/directory/page/{n}/">{n}</a>' for n in (2, 3, 30))
+
+    def fetch(url, **_kwargs):
+        page = BeautifulSoup(pages.get(url, whole_school), "html.parser")
+        page._ofe_final_url = url if url in pages else "https://bush.tamu.edu/directory/"
+        return page
+
+    monkeypatch.setattr(ucb_common, "fetch_soup", fetch)
+    dept = next(d for d in SCHOOL["departments"] if d["short"] == short)
+    ledger: dict = {}
+    rows = faculty_graph.fetch_and_normalize({**SCHOOL, "departments": [dept]}, deep=True, unit_ledger=ledger)
+    assert [r["pi_name"] for r in rows] == ["Avery Sample", "Blake Example"]
+    assert ledger[short.lower()]["coverage"]["partial_render_rows"] == 0
+
+
 @pytest.mark.parametrize(("short", "stored"), [
     ("INTA", "040077cd 119c5234 21a93424 3c56f0b7 4daa26a1 51094aaa 5c889a68 8614e7a2 98f9af8d b0170bbe b1deb415 "
              "c9b47932 da52223e"),

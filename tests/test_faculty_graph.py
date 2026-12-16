@@ -869,6 +869,115 @@ class TestScrapeLayer:
                              paginate={"mode": "path", "param": "page", "start": 2, "max": 5})
         assert cov["partial_render_rows"] == 1
 
+    @staticmethod
+    def _answered_from(final_url, page):
+        from bs4 import BeautifulSoup
+        soup = BeautifulSoup(page, "html.parser")
+        soup._ofe_final_url = final_url
+        return soup
+
+    def test_a_page_past_the_end_answered_from_the_directory_s_first_url_is_not_read(self, monkeypatch):
+        # The request past the roster's last page is redirected to a listing of
+        # other people, whose pager runs far past this roster.
+        elsewhere = self._card("s1", "Sam Staff") + self._card("s2", "Sue Staff") + self._NAV.format(30)
+        pages = {
+            "https://x.edu/f": self._card("a", "Ann Alpha") + self._NAV.format(1),
+            "https://x.edu/f?page=1": self._card("b", "Ben Beta"),
+            "https://x.edu/f?page=2": self._answered_from("https://x.edu/f", elsewhere),
+            "https://x.edu/f?page=3": self._answered_from("https://x.edu/f", elsewhere),
+        }
+        cov = self._coverage(monkeypatch, pages, paginate={"param": "page", "start": 1, "max": 40})
+        assert cov["raw_roster_rows"] == cov["parsed_faculty_rows"] == 2
+        assert cov["partial_render_rows"] == 0
+
+    def test_a_path_paged_request_answered_without_its_page_segment_is_not_read(self, monkeypatch):
+        elsewhere = self._card("s1", "Sam Staff") + '<a href="/f/page/30/">30</a>'
+        pages = {
+            "https://x.edu/f": self._card("a", "Ann Alpha") + '<a href="/f/page/2/">2</a>',
+            "https://x.edu/f/page/2/": self._answered_from("https://x.edu/f/page/2", self._card("b", "Ben Beta")),
+            "https://x.edu/f/page/3/": self._answered_from("https://x.edu/f/", elsewhere),
+            "https://x.edu/f/page/4/": self._answered_from("https://x.edu/f/", elsewhere),
+        }
+        cov = self._coverage(monkeypatch, pages,
+                             paginate={"mode": "path", "param": "page", "start": 2, "max": 40})
+        assert cov["raw_roster_rows"] == cov["parsed_faculty_rows"] == 2
+        assert cov["partial_render_rows"] == 0
+
+    def test_a_paged_request_answered_from_a_respelled_url_that_names_the_page_is_read(self, monkeypatch):
+        pages = {
+            "https://x.edu/f": self._card("a", "Ann Alpha") + self._NAV.format(1),
+            "https://x.edu/f?page=1": self._answered_from(
+                "https://www.x.edu/f/?sort=name&page=1", self._card("b", "Ben Beta")),
+        }
+        cov = self._coverage(monkeypatch, pages, paginate={"param": "page", "start": 1, "max": 5})
+        assert cov["raw_roster_rows"] == cov["parsed_faculty_rows"] == 2
+        assert cov["partial_render_rows"] == 0
+
+    def test_a_prefixed_page_value_names_its_page_only_with_the_prefix(self, monkeypatch):
+        # "?page=%2C1" is page 1 of the second view; "?page=1" is the first view's.
+        paginate = {"param": "page", "value_prefix": "%2C", "start": 1, "max": 5}
+        kept = {
+            "https://x.edu/f": self._card("a", "Ann Alpha"),
+            "https://x.edu/f?page=%2C1": self._answered_from("https://x.edu/f?page=%2C1", self._card("b", "Ben Beta")),
+        }
+        assert self._coverage(monkeypatch, kept, paginate=paginate)["raw_roster_rows"] == 2
+        lost = {**kept, "https://x.edu/f?page=%2C1": self._answered_from(
+            "https://x.edu/f?page=1", self._card("s1", "Sam Staff"))}
+        assert self._coverage(monkeypatch, lost, paginate=paginate)["raw_roster_rows"] == 1
+
+    def test_a_page_the_pager_links_that_is_answered_from_another_url_withholds_the_unit(self, monkeypatch):
+        pages = {
+            "https://x.edu/f": self._card("a", "Ann Alpha") + self._NAV.format(1),
+            "https://x.edu/f?page=1": self._answered_from("https://x.edu/login", self._card("s1", "Sam Staff")),
+        }
+        cov = self._coverage(monkeypatch, pages, paginate={"param": "page", "start": 1, "max": 5})
+        assert cov["raw_roster_rows"] == 1
+        assert cov["partial_render_rows"] == 1
+
+    def test_a_challenge_shell_answered_from_another_url_still_withholds_the_unit(self, monkeypatch):
+        shell = "<html><head><title>Just a moment...</title></head><body><p>x</p></body></html>"
+        pages = {
+            "https://x.edu/f": self._card("a", "Ann Alpha"),
+            "https://x.edu/f?page=1": self._answered_from("https://x.edu/cdn-cgi/x", shell),
+        }
+        cov = self._coverage(monkeypatch, pages, paginate={"param": "page", "start": 1, "max": 5})
+        assert cov["raw_roster_rows"] == 1
+        assert cov["partial_render_rows"] == 1
+
+    def test_a_page_answered_from_another_url_between_two_real_pages_withholds_the_unit(self, monkeypatch):
+        pages = {
+            "https://x.edu/f": self._card("a", "Ann Alpha"),
+            "https://x.edu/f?page=1": self._answered_from("https://x.edu/f", self._card("s1", "Sam Staff")),
+            "https://x.edu/f?page=2": self._card("b", "Ben Beta"),
+        }
+        cov = self._coverage(monkeypatch, pages, paginate={"param": "page", "start": 1, "max": 5})
+        assert cov["raw_roster_rows"] == cov["parsed_faculty_rows"] == 2
+        assert cov["partial_render_rows"] == 1
+
+    @pytest.mark.parametrize(("url", "named"), [
+        ("https://x.edu/f/page/3/", True),
+        ("https://x.edu/f/page/3", True),
+        ("https://x.edu/f/page/30/", False),
+        ("https://x.edu/f/page/13/", False),
+        ("https://x.edu/f/3/", False),
+        ("https://x.edu/f?sort=a&page=3", True),
+        ("https://x.edu/f?page=30", False),
+        ("https://x.edu/f?page=13", False),
+        ("https://x.edu/f?pages=3", False),
+        ("https://x.edu/f", False),
+    ])
+    def test_a_url_names_a_page_only_by_its_whole_number(self, url, named):
+        assert fg._names_page(url, 3, "page") is named
+
+    def test_a_rendered_page_is_read_whatever_url_the_browser_ended_on(self, monkeypatch):
+        pages = {
+            "https://x.edu/f": self._card("a", "Ann Alpha") + self._NAV.format(1),
+            "https://x.edu/f?page=1": self._answered_from("https://x.edu/f#/people", self._card("b", "Ben Beta")),
+        }
+        cov = self._coverage(monkeypatch, pages, render=True,
+                             paginate={"param": "page", "start": 1, "max": 5})
+        assert cov["raw_roster_rows"] == cov["parsed_faculty_rows"] == 2
+
     def test_an_extra_roster_page_that_does_not_load_withholds_the_unit(self, monkeypatch):
         pages = {"https://x.edu/f": self._card("a", "Ann Alpha")}
         cov = self._coverage(monkeypatch, pages, extra_urls=["https://x.edu/assoc"])
