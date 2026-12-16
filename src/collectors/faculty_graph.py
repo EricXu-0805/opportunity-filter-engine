@@ -1737,6 +1737,14 @@ def _pager_pages(soup, page_url: str, roots: set[tuple[str, str]], param: str,
     return pages
 
 
+def _names_page(url: str, page: int, param: str, value_prefix: str = "") -> bool:
+    """Whether ``url`` asks for roster page ``page``, as a path segment or a query value."""
+    link = urlsplit(url)
+    if re.search(rf"/{re.escape(param)}/{page}(?:/|$)", link.path):
+        return True
+    return f"{unquote(value_prefix)}{page}" in parse_qs(link.query).get(param, [])
+
+
 def _card_print(card) -> str:
     """A roster card's text and links: equal on a page the site served twice."""
     hrefs = [card.get("href") or "", *(a.get("href") or "" for a in card.select("a[href]"))]
@@ -2120,6 +2128,13 @@ def _scrape_directory(dept: dict, walks: dict | None = None,
             # that repeats cards already read is the site ignoring the page
             # parameter, or a cache answering with another page. Past the last
             # page some sites serve their last page again; nothing links it.
+            # Others redirect: Texas A&M's Bush School sends the page after a
+            # department's last one to the whole school's directory, whose
+            # cards are other units' people and whose pager runs to page 30.
+            # A plain fetch answered from a URL that no longer names the page
+            # is not that page, so its cards and its pager are not read. (A
+            # rendered page's URL is whatever the site's script left in the
+            # address bar, and says nothing.)
             start, last = pag.get("start", 1), pag.get("max", 12)
             card_sel = sel.get("card", "")
             landed = getattr(soup, "_ofe_final_url", None) or base
@@ -2137,6 +2152,12 @@ def _scrape_directory(dept: dict, walks: dict | None = None,
                     f"{base}{'&' if '?' in base else '?'}{param}={vpre}{pg}")
                 s2 = fetch(next_url) or fetch(next_url)
                 walked.append(pg)
+                answered_from = None if s2 is None or cfg.get("render") else getattr(s2, "_ofe_final_url", None)
+                if answered_from and not _names_page(answered_from, pg, param, vpre):
+                    barren += 1
+                    if barren >= 2:
+                        break
+                    continue
                 cards = [] if s2 is None else [_card_print(c) for c in s2.select(card_sel)]
                 if not shown.issuperset(cards):
                     read.add(pg)
