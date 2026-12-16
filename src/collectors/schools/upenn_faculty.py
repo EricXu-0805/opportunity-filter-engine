@@ -341,6 +341,9 @@ SCHOOL: dict = {
                 "selectors": {"card": ".people_list_item",
                               "name": ".people_list_item_name_link_label",
                               "link": "h2 a",
+                              # Seven stored links read /index%2ephp/faculty/
+                              # <slug>; each redirects to /faculty/<slug>.
+                              "link_sub": (r"(?i)/index%2ephp/", "/"),
                               "title": ".people_list_item_job_title",
                               "email": "a[href^='mailto:']"},
                 "paginate": {"param": "page", "start": 1, "max": 4},

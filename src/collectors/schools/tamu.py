@@ -78,7 +78,7 @@ SCHOOL: dict = {
                 program(
                     "explorations_journal",
                     "Explorations: The Texas A&M Undergraduate Journal",
-                    "https://ugr.tamu.edu/programs/explorations/index.html",
+                    "https://explorations.tamu.edu/",
                     "A student-led, interdisciplinary publication that "
                     "celebrates original research and creative work of Aggie "
                     "undergraduates from every discipline — from engineering "

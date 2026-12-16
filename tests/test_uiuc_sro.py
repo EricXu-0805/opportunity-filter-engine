@@ -307,3 +307,10 @@ def test_a_page_that_answered_is_not_asked_for_again(monkeypatch, answer, reason
     assert requested == [url] and waits == []
     assert records == [] and collector.evidence["list_pages_failed"] == 1
     assert collector.evidence["list_errors"][0] == {"reason": reason, "source_url": url}
+
+
+def test_majors_inferred_from_a_research_area_come_in_one_order():
+    # Built through a set, the list came in a different order in each run and
+    # every refresh rewrote it on the rows the listing still showed.
+    assert uiuc_sro._research_area_to_majors("Science & Technology; Data Science; Medicine & Health") == [
+        "CS", "ECE", "Physics", "Chemistry", "Engineering", "STAT", "Data Science", "IS", "Biology", "Bioengineering"]
