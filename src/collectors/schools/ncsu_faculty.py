@@ -180,12 +180,11 @@ def _cf_group(short: str, name: str, majors: list[str], host: str,
             "id_names": id_names or {},
             "scrape": {"url": url,
                        "selectors": {**_GROUP_SELECTORS, "email": "a.email"},
-                       # _GROUP_LADDER without "chair|dean" (a former dean and
-                       # a dean from another department are on these pages)
-                       # and without the "postdoc" drop, which took a
-                       # professor who is associate dean for postdoctoral
-                       # affairs.
-                       "ladder_filter": {"require": r"\b(?:professor|lecturer|head)\b",
+                       # _GROUP_LADDER without "dean" (a former dean and the
+                       # college's interim dean are on these pages) and
+                       # without the "postdoc" drop, which took a professor
+                       # who is associate dean for postdoctoral affairs.
+                       "ladder_filter": {"require": r"\b(?:professor|lecturer|head|chair)\b",
                                          "drop": r"emerit|adjunct|visiting"}}}
 
 

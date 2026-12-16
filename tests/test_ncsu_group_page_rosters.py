@@ -58,6 +58,15 @@ def test_a_department_head_and_a_professor_who_is_dean_for_postdoctoral_affairs_
     assert [s["name"] for s in specs] == ["Avery Sample", "Blake Example"]
 
 
+def test_an_endowed_chair_whose_card_states_no_professor_rank_is_kept(monkeypatch):
+    host = _HOSTS["ISE"]
+    specs, _ = _read(monkeypatch, "ISE", (
+        _card(host, "Avery Sample", "asample",
+              "Sample Distinguished Chair in Example Research and Director of Example Research")
+        + _card(host, "Blake Example", "bexample", "Director of Undergraduate Programs")))
+    assert [s["name"] for s in specs] == ["Avery Sample"]
+
+
 def test_emeritus_adjunct_unpaid_and_non_faculty_cards_are_left_out(monkeypatch):
     host = _HOSTS["MSE"]
     specs, _ = _read(monkeypatch, "MSE", (
@@ -69,5 +78,7 @@ def test_emeritus_adjunct_unpaid_and_non_faculty_cards_are_left_out(monkeypatch)
         + _card(host, "Finley Dummy", "fdummy", "Dean Emeritus")
         + _card(host, "Gray Mockup", "gmockup", "Dean, College of Samples")
         + _card(host, "Harper Filler", "hfiller", "Postdoctoral Research Scholar")
-        + _card(host, "Indigo Proxy", "iproxy", "Academic Advisor/Coordinator")))
+        + _card(host, "Indigo Proxy", "iproxy", "Academic Advisor/Coordinator")
+        + _card(host, "Jules Token", "jtoken", "Graduate Student")
+        + _card(host, "Kit Sampler", "ksampler", "Associate Faculty")))
     assert [s["name"] for s in specs] == ["Avery Sample"]
