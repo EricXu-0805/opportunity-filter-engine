@@ -934,6 +934,41 @@ class TestScrapeLayer:
         assert cov["raw_roster_rows"] == 1
         assert cov["partial_render_rows"] == 1
 
+    def test_a_challenge_shell_answered_from_another_url_still_withholds_the_unit(self, monkeypatch):
+        shell = "<html><head><title>Just a moment...</title></head><body><p>x</p></body></html>"
+        pages = {
+            "https://x.edu/f": self._card("a", "Ann Alpha"),
+            "https://x.edu/f?page=1": self._answered_from("https://x.edu/cdn-cgi/x", shell),
+        }
+        cov = self._coverage(monkeypatch, pages, paginate={"param": "page", "start": 1, "max": 5})
+        assert cov["raw_roster_rows"] == 1
+        assert cov["partial_render_rows"] == 1
+
+    def test_a_page_answered_from_another_url_between_two_real_pages_withholds_the_unit(self, monkeypatch):
+        pages = {
+            "https://x.edu/f": self._card("a", "Ann Alpha"),
+            "https://x.edu/f?page=1": self._answered_from("https://x.edu/f", self._card("s1", "Sam Staff")),
+            "https://x.edu/f?page=2": self._card("b", "Ben Beta"),
+        }
+        cov = self._coverage(monkeypatch, pages, paginate={"param": "page", "start": 1, "max": 5})
+        assert cov["raw_roster_rows"] == cov["parsed_faculty_rows"] == 2
+        assert cov["partial_render_rows"] == 1
+
+    @pytest.mark.parametrize(("url", "named"), [
+        ("https://x.edu/f/page/3/", True),
+        ("https://x.edu/f/page/3", True),
+        ("https://x.edu/f/page/30/", False),
+        ("https://x.edu/f/page/13/", False),
+        ("https://x.edu/f/3/", False),
+        ("https://x.edu/f?sort=a&page=3", True),
+        ("https://x.edu/f?page=30", False),
+        ("https://x.edu/f?page=13", False),
+        ("https://x.edu/f?pages=3", False),
+        ("https://x.edu/f", False),
+    ])
+    def test_a_url_names_a_page_only_by_its_whole_number(self, url, named):
+        assert fg._names_page(url, 3, "page") is named
+
     def test_a_rendered_page_is_read_whatever_url_the_browser_ended_on(self, monkeypatch):
         pages = {
             "https://x.edu/f": self._card("a", "Ann Alpha") + self._NAV.format(1),

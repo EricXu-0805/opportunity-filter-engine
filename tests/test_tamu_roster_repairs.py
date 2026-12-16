@@ -125,11 +125,9 @@ def test_the_page_after_a_bush_units_last_one_is_the_whole_schools_directory_and
         f'<a class="pagination__page" href="https://bush.tamu.edu/directory/page/{n}/">{n}</a>' for n in (2, 3, 30))
 
     def fetch(url, **_kwargs):
-        if url in pages:
-            return BeautifulSoup(pages[url], "html.parser")
-        redirected = BeautifulSoup(whole_school, "html.parser")
-        redirected._ofe_final_url = "https://bush.tamu.edu/directory/"
-        return redirected
+        page = BeautifulSoup(pages.get(url, whole_school), "html.parser")
+        page._ofe_final_url = url if url in pages else "https://bush.tamu.edu/directory/"
+        return page
 
     monkeypatch.setattr(ucb_common, "fetch_soup", fetch)
     dept = next(d for d in SCHOOL["departments"] if d["short"] == short)

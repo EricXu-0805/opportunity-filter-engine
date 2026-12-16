@@ -2132,9 +2132,10 @@ def _scrape_directory(dept: dict, walks: dict | None = None,
             # department's last one to the whole school's directory, whose
             # cards are other units' people and whose pager runs to page 30.
             # A plain fetch answered from a URL that no longer names the page
-            # is not that page, so its cards and its pager are not read. (A
-            # rendered page's URL is whatever the site's script left in the
-            # address bar, and says nothing.)
+            # is not that page, so its cards and its pager are not read; a
+            # challenge shell or an empty document there still counts as a
+            # page that was not read. (A rendered page's URL is whatever the
+            # site's script left in the address bar, and says nothing.)
             start, last = pag.get("start", 1), pag.get("max", 12)
             card_sel = sel.get("card", "")
             landed = getattr(soup, "_ofe_final_url", None) or base
@@ -2153,12 +2154,8 @@ def _scrape_directory(dept: dict, walks: dict | None = None,
                 s2 = fetch(next_url) or fetch(next_url)
                 walked.append(pg)
                 answered_from = None if s2 is None or cfg.get("render") else getattr(s2, "_ofe_final_url", None)
-                if answered_from and not _names_page(answered_from, pg, param, vpre):
-                    barren += 1
-                    if barren >= 2:
-                        break
-                    continue
-                cards = [] if s2 is None else [_card_print(c) for c in s2.select(card_sel)]
+                elsewhere = bool(answered_from) and not _names_page(answered_from, pg, param, vpre)
+                cards = [] if s2 is None or elsewhere else [_card_print(c) for c in s2.select(card_sel)]
                 if not shown.issuperset(cards):
                     read.add(pg)
                     shown.update(cards)
@@ -2168,7 +2165,7 @@ def _scrape_directory(dept: dict, walks: dict | None = None,
                 elif (s2 is None and cfg.get("render")) or (s2 is not None and (
                         _is_cf_interstitial(s2) or not s2.get_text(strip=True))):
                     not_read.add(pg)
-                fresh = [] if s2 is None else [
+                fresh = [] if s2 is None or elsewhere else [
                     p for p in _parse_cards(s2, sel, base, lf, flip, link_f, sf, ff, contact_page_url=next_url)
                     if (p["name"], p["url"]) not in seen]
                 if not fresh:
