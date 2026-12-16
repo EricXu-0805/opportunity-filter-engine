@@ -1297,8 +1297,8 @@ def missing_departments(opps: list[dict], departments: list[str] = None) -> list
 
 
 def refused_departments() -> list[str]:
-    """Declared departments whose directory page was answered 403 in the last
-    ``fetch_and_normalize`` (``DEPARTMENTS[key]['name']`` of each)."""
+    """Declared departments whose directory URL was answered 403 since the
+    last ``fetch_and_normalize`` began (``DEPARTMENTS[key]['name']`` of each)."""
     return [cfg["name"] for cfg in DEPARTMENTS.values() if cfg["url"] in _REFUSED_URLS]
 
 

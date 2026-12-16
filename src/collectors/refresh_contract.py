@@ -758,7 +758,13 @@ def evaluate_refresh_summary(
         empty = uiuc["empty_departments"]
         baselines = uiuc.get("empty_department_baselines")
         refused = uiuc.get("empty_departments_refused")
-        if uiuc_empty_departments_degrade(empty, baselines, refused):
+        if uiuc.get("status") == "error" and uiuc_empty_departments_degrade(
+                empty, baselines, refused):
+            # Blocked above by the error it reported (every directory refused
+            # leaves the static component with no rows): no department is
+            # described as publishing.
+            pass
+        elif uiuc_empty_departments_degrade(empty, baselines, refused):
             # An unreadable department costs coverage, never accuracy: the
             # merge is upsert-only and UIUC stale retirement is held (below),
             # so its stored rows keep the dates they had. More than a few the
@@ -773,9 +779,9 @@ def evaluate_refresh_summary(
                         f"{name}: directory answered 403, previously {baselines[name]}",
                         f"{name}'s directory answered uiuc_faculty with HTTP "
                         f"403 while the corpus holds {baselines[name]} "
-                        "record(s) for it; those records are preserved "
-                        "untouched and UIUC still publishes, but this run "
-                        "cannot claim to have seen the department",
+                        "record(s) for it; none of them is retired and UIUC "
+                        "still publishes, but this run cannot claim to have "
+                        "seen the department",
                     )
                     continue
                 degrade(

@@ -1803,6 +1803,16 @@ def test_an_empty_page_or_another_error_is_not_a_refusal(monkeypatch, status):
     assert f.refused_departments() == []
 
 
+def test_a_403_on_a_page_that_is_no_directory_names_no_department(monkeypatch):
+    import src.collectors.uiuc_faculty as f
+
+    monkeypatch.setattr(f.requests, "get", _answer(200))
+    f.fetch_and_normalize(departments=["matse"], enrich=False)
+    monkeypatch.setattr(f.requests, "get", _answer(403))
+    assert f._fetch_soup(DEPARTMENTS["matse"]["url"].rstrip("/") + "/profile/asample") is None
+    assert f.refused_departments() == []
+
+
 def test_a_refusal_does_not_outlive_the_run_that_met_it(monkeypatch):
     import src.collectors.uiuc_faculty as f
 

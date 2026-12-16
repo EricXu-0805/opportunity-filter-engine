@@ -922,6 +922,12 @@ def refresh_all(
             # summary and ERROR-log each so the refresh's audit file flags it.
             # (Checked against the static DEPARTMENTS only; the JS depts aren't in it.)
             for dept in empty_depts:
+                if dept in empty_refused:
+                    logger.error(
+                        "UIUC faculty department's directory answered 403 "
+                        f"(the site turned the run away): {dept}"
+                    )
+                    continue
                 logger.error(
                     "UIUC faculty department scraped ZERO records — likely URL rot / "
                     f"directory layout change (silent failure): {dept}"
@@ -933,7 +939,7 @@ def refresh_all(
             ]
             # A few empty departments the corpus already holds rows for, and
             # any number whose site turned the run away, leave the source
-            # "ok": their rows stay as they were and the release verdict
+            # "ok": none of their rows is retired and the release verdict
             # reports each as degraded (uiuc_empty_departments_degrade).
             if empty_depts and not uiuc_empty_departments_degrade(
                 empty_depts, empty_baselines, empty_refused

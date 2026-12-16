@@ -812,12 +812,15 @@ def test_uiuc_departments_whose_directory_answered_403_do_not_count_toward_the_l
         for name, count in sorted(_EIGHT.items())
     ]
     for name in _EIGHT:
-        assert any(name in warning and "preserved untouched" in warning for warning in uiuc["warnings"])
+        said = "none of them is retired" if name in refused else "preserved untouched"
+        assert any(name in warning and said in warning for warning in uiuc["warnings"])
 
 
 @pytest.mark.parametrize("refused", [
     sorted(_EIGHT)[3:],                      # three the sites did not refuse
     ["Department of Elsewhere"],             # a name that is not among the empty ones
+    [f"Department of Elsewhere {n}" for n in range(6)],
+    ["Department of Tides"] * 6,             # one refused department named six times
     [],
     None,
     "Department of Tides",
@@ -831,6 +834,22 @@ def test_empty_uiuc_departments_the_sites_did_not_refuse_still_block_past_the_li
     assert uiuc["by_unit"]["uiuc"]["reasons"] == [
         f"uiuc_faculty reported empty departments: {sorted(_EIGHT)}"]
     assert not [item for item in uiuc["degradations"] if item["kind"] == "empty_department"]
+
+
+def test_a_uiuc_run_blocked_by_its_own_error_describes_no_department_as_publishing():
+    sources = {key: _ok(1) for key in expected_sources({"uiuc"}, national=False, deep=True)}
+    sources["uiuc_faculty"] = {
+        "status": "error", "error": "static: no rows", "fetched": 0,
+        "stale_deactivation_authorized": False,
+        "empty_departments": sorted(_EIGHT), "empty_department_baselines": _EIGHT,
+        "empty_departments_refused": sorted(_EIGHT)}
+    sources["deactivate_stale_faculty"] = {
+        "status": "ok", "skipped_partial_scrape": [], "deactivation_not_authorized": ["uiuc_faculty"]}
+    uiuc = evaluate_refresh_summary(_summary({"uiuc"}, sources), schools={"uiuc"}, national=False, deep=True)
+
+    assert uiuc["publishable"] == []
+    assert not [item for item in uiuc["degradations"] if item["kind"] == "empty_department"]
+    assert not [warning for warning in uiuc["warnings"] if "still publishes" in warning]
 
 
 def test_a_refused_uiuc_department_without_stored_rows_still_blocks_release():
