@@ -129,10 +129,10 @@ def test_educational_psychology_reads_each_rank_group_the_site_defines(monkeypat
 
 
 @pytest.mark.parametrize("short,stored", [
-    ("EDPSYCH", {"edpsych-0541a559"}),
-    ("CI", {"ci-dcd9a3e3", "ci-11dd4589", "ci-504e47b4"}),
-    ("RPSE", {"rpse-063c0b1d"}),
-    ("CPSYCH", {"cpsych-21920199"}),
+    ("EDPSYCH", ["edpsych-0541a559"]),
+    ("CI", ["ci-dcd9a3e3", "ci-11dd4589", "ci-504e47b4"]),
+    ("RPSE", ["rpse-063c0b1d"]),
+    ("CPSYCH", ["cpsych-21920199"]),
 ])
 def test_a_person_the_feed_spells_another_way_keeps_the_stored_id(monkeypatch, short, stored):
     dept = _dept(short)
@@ -147,5 +147,5 @@ def test_a_person_the_feed_spells_another_way_keeps_the_stored_id(monkeypatch, s
     assert [name for name, _, _, _ in read] == list(listed)
     rows = [faculty_graph._normalize(SCHOOL, dept, {"name": name, "title": rank, "email": address, "url": url})
             for name, rank, address, url in read]
-    assert {row["id"] for row in rows} == {f"faculty-wisc-{tail}" for tail in stored}
+    assert [row["id"] for row in rows] == [f"faculty-wisc-{tail}" for tail in stored]
     assert [row["pi_name"] for row in rows] == list(listed)
