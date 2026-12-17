@@ -48,6 +48,9 @@ def _grid_item(position, name, title, login=None):
 
 
 def test_purdue_chemistry_is_read_from_the_people_grid(monkeypatch):
+    # People another department's row already holds, by profile file name.
+    held = list(_dept(purdue_faculty, "CHEM")["scrape"]["held_elsewhere"])
+    assert len(held) == 4
     page = '<main><div class="people-faculty-row">' + "".join([
         _grid_item("faculty", "Avery Sample", "Associate Professor", "asample"),
         _grid_item("joint", "Blake Example", "Professor of Sample Biology", "bexample"),
@@ -55,9 +58,12 @@ def test_purdue_chemistry_is_read_from_the_people_grid(monkeypatch):
         _grid_item("faculty", "Devon Specimen", "Professor"),
         _grid_item("practice", "Ellis Lecturer", "Senior Lecturer"),
         _grid_item("unassigned", "Finley Visitor", "Distinguished Visiting Professor"),
-        _grid_item("affiliate", "Gray Affiliate", "Affiliated Professor", "gaffiliate"),
+        # The page marks affiliates by position alone; their rank reads like anyone's.
+        _grid_item("affiliate", "Gray Affiliate", "Distinguished Professor", "gaffiliate"),
         _grid_item("faculty", "Harper Unranked", "None"),
-    ]) + "</div></main>"
+    ] + [_grid_item(position, f"Held Elsewhere {n}", "Professor", login)
+         for n, (position, login) in enumerate(zip(("joint", "faculty", "affiliate", "affiliate"), held, strict=True))
+         ]) + "</div></main>"
     coverage = {}
     specs = _read(monkeypatch, purdue_faculty, "CHEM", page, coverage)
     base = "https://www.chem.purdue.edu/people/profile/"
@@ -67,20 +73,25 @@ def test_purdue_chemistry_is_read_from_the_people_grid(monkeypatch):
         ("Casey Placeholder", "Professor of Practice", base + "cplaceholder.html"),
         # No profile link on the card: the engine falls back to the directory's address.
         ("Devon Specimen", "Professor", "https://www.chem.purdue.edu/people/faculty/"),
+        ("Gray Affiliate", "Distinguished Professor", base + "gaffiliate.html"),
     ]
+    # The card's research line names the person's division, which is not what they study.
+    assert not any(s.get("research_areas") or s.get("keywords") for s in specs)
     # A card that names someone without a profile link is still a card the reader understood.
-    assert (coverage["raw_roster_rows"], coverage["unparsed_rows"]) == (8, 0)
+    assert (coverage["raw_roster_rows"], coverage["unparsed_rows"]) == (12, 0)
 
 
 def test_rpi_civil_engineering_is_read_from_the_engineering_cards(monkeypatch):
     def card(name, slug, rank):
         return ('<div class="profile-card card"><div class="card-body"><div>'
                 f'<div class="profile-card-name"><a href="https://faculty.rpi.edu/{slug}">{name}</a></div>'
-                f'<div class="profile-card-title">{rank}</div></div></div></div>')
+                + (f'<div class="profile-card-title">{rank}</div>' if rank is not None else "")
+                + '</div></div></div>')
 
     page = ("<h2>Faculty</h2>" + card("Avery Sample", "avery-sample", "Associate Professor")
             + card("Blake Example", "blake-example", "Professor of Practice")
             + card("Casey Placeholder", "casey-placeholder", "")
+            + card("Gray Unranked", "gray-unranked", None)
             + "<h2>Affiliated Faculty</h2>" + card("Devon Specimen", "devon-specimen", "Professor")
             + "<h2>Emeritus Faculty</h2>" + card("Ellis Retired", "ellis-retired", "Professor Emeritus")
             + "<h2>Staff</h2>" + card("Finley Staff", "finley-staff", "Senior Business Administrator"))
@@ -98,22 +109,49 @@ def _teaser(name, login, rank):
             f'<div class="field field--name-field-role-title">{rank}</div></div></article></div>')
 
 
-@pytest.mark.parametrize(("short", "own", "other"), [
-    ("Anth", "Faculty", "Affiliate Faculty"),
-    ("AmStud", "Core Faculty", "Affiliate Faculty"),
-])
-def test_two_umn_grids_keep_the_cards_under_the_departments_own_heading(monkeypatch, short, own, other):
-    page = ("<main><h1>Faculty</h1>"
-            f"<h2>{own}</h2>" + _teaser("Avery Sample", "asample", "Associate Professor")
+def test_umn_anthropology_keeps_the_cards_under_its_own_heading(monkeypatch):
+    page = ("<main><h2>In This Section</h2><h1>Faculty</h1>"
+            "<h2>Faculty</h2>" + _teaser("Avery Sample", "asample", "Associate Professor")
             + _teaser("Blake Example", "bexample", "Department Chair & Professor")
-            + f"<h2>{other}</h2>" + _teaser("Casey Placeholder", "cplaceholder", "Professor")
-            + "<h2>Emeriti</h2>" + _teaser("Devon Specimen", "dspecimen", "Professor")
-            + "<h2>Fellows</h2>" + _teaser("Ellis Fellow", "efellow", "Assistant Professor") + "</main>")
-    specs = _read(monkeypatch, umn_faculty, short, page)
+            + "<h2>Affiliated Graduate Faculty</h2>" + _teaser("Casey Placeholder", "cplaceholder", "Professor")
+            + "<h2>Faculty Emeriti</h2>" + _teaser("Devon Specimen", "dspecimen", "Professor")
+            + "<h2>Instructional Staff</h2>" + _teaser("Ellis Teaching", "eteaching", "Lecturer") + "</main>")
+    specs = _read(monkeypatch, umn_faculty, "Anth", page)
     base = "https://cla.umn.edu/about/directory/profile/"
     assert [(s["name"], s["title"], s["url"]) for s in specs] == [
         ("Avery Sample", "Associate Professor", base + "asample"),
         ("Blake Example", "Department Chair & Professor", base + "bexample"),
+    ]
+
+
+def _featured(office, name, login, *lines):
+    address = _shielded(f"{login}@example.edu")
+    return ('<div class="paragraph paragraph--type--featured-list-item"><div class="featured-list-item--body">'
+            f'<div class="field field--name-field-title">{office}</div>'
+            '<div class="clearfix text-formatted field field--name-field-body">'
+            f'<p><a href="/about/directory/profile/{login}">{name}</a></p>'
+            + "".join(f"<p>{line}</p>" for line in lines)
+            + f'<p><a href="/cdn-cgi/l/email-protection#{address}"><span class="__cf_email__" '
+            f'data-cfemail="{address}">[email&#160;protected]</span></a></p></div></div></div>')
+
+
+def test_umn_american_studies_reads_its_core_faculty_and_the_chair_in_the_block_above_them(monkeypatch):
+    # The chair has no card among the core faculty: only the block above them, under
+    # the sidebar's heading, and a card among the affiliates that states the office alone.
+    page = ("<main><h2>In This Section</h2><h1>Faculty</h1>"
+            + _featured("Department Chair", "Blake Example", "bexample", "Professor", "107 Sample Hall")
+            + _featured("Department Administrator", "Gray Office", "goffice", "107 Sample Hall")
+            + "<h2>Core Faculty</h2>" + _teaser("Avery Sample", "asample", "Associate Professor")
+            + "<h2>Visiting Faculty</h2>" + _teaser("Finley Visitor", "fvisitor", "Professor")
+            + "<h2>Fellows</h2>" + _teaser("Ellis Fellow", "efellow", "Assistant Professor")
+            + "<h2>Affiliate Faculty</h2>" + _teaser("Blake Example", "bexample", "Department Chair")
+            + _teaser("Casey Placeholder", "cplaceholder", "Professor")
+            + "<h2>Emeriti Faculty</h2>" + _teaser("Devon Specimen", "dspecimen", "Professor") + "</main>")
+    specs = _read(monkeypatch, umn_faculty, "AmStud", page)
+    base = "https://cla.umn.edu/about/directory/profile/"
+    assert [(s["name"], s["title"], s["email"], s["url"]) for s in specs] == [
+        ("Avery Sample", "Associate Professor", None, base + "asample"),
+        ("Blake Example", "Professor", "bexample@example.edu", base + "bexample"),
     ]
 
 
@@ -141,6 +179,7 @@ def test_umn_hubbard_school_is_read_from_its_own_site_by_the_faculty_tag(monkeyp
         _hubbard("Devon Specimen", "devon-specimen", "Senior Fellow"),
         _hubbard("Ellis Adjunct", "ellis-adjunct", "Adjunct Instructor"),
         _hubbard("Finley Retired", "finley-retired", "Professor Emeritus"),
+        _hubbard("Gray Teaching", "gray-teaching", "Senior Teaching Fellow, Sample Advisor, Faculty Director of Sample"),
     ]) + "</main>"
     dept = _dept(umn_faculty, "HSJMC")
     assert dept["scrape"]["url"].endswith("?field_field_directory_tag_target_id=126")
@@ -149,6 +188,8 @@ def test_umn_hubbard_school_is_read_from_its_own_site_by_the_faculty_tag(monkeyp
     assert [(s["name"], s["title"], s["email"], s["url"]) for s in specs] == [
         ("Avery Sample", "Associate Professor", "avery-sample@example.edu", base + "avery-sample"),
         ("Blake Example", "Senior Lecturer", "blake-example@example.edu", base + "blake-example"),
+        ("Gray Teaching", "Senior Teaching Fellow, Sample Advisor, Faculty Director of Sample",
+         "gray-teaching@example.edu", base + "gray-teaching"),
     ]
 
 
@@ -193,11 +234,15 @@ def test_lsu_civil_engineering_is_read_by_grid_cell_whatever_the_cell_is_made_of
             '<div style="padding: 20px;"><img src="/c.jpg"/><h2>Department Chair</h2>'
             '<p><a href="/eng/cee/people/sample.php">Avery Sample, Ph.D., P.E. (TX), F. ASCE</a></p>'
             '<p>Professor<br/>3200 Sample Hall<br/><a href="mailto:sample@example.edu">sample@example.edu</a></p></div>'
-            # The advisors: one half-width cell each, inside one tinted wrapper.
+            # The advisors: one half-width cell each, inside one tinted wrapper, with no
+            # rank. Each of them has a cell in the grid below, which states it.
             '<div style="padding: 20px;"><div class="row"><div class="col-lg-6"><div style="padding: 20px;">'
-            '<h2>Undergraduate Advisor</h2><p>' + _lsu_lines("Blake Example", "bexample", "Associate Professor")
-            + '</p></div></div></div></div>'
+            '<h2>Undergraduate Advisor</h2><p><a href="/eng/cee/people/bexample.php">Blake Example, Ph.D.</a><br/>'
+            '3200 Sample Hall<br/><a href="mailto:bexample@example.edu">bexample@example.edu</a>'
+            '</p></div></div></div></div>'
             '<h2>Faculty</h2><div class="row">'
+            '<div class="col-lg-3"><p><img src="/e.jpg"/></p><p>'
+            + _lsu_lines("Blake Example, Ph.D.", "bexample", "Associate Professor") + '</p></div>'
             # The usual cell: a photograph paragraph, then one paragraph of lines.
             '<div class="col-lg-3"><p><img src="/a.jpg"/></p><p>'
             + _lsu_lines("Casey Placeholder, Ph.D.", "placeholder", "Assistant Professor") + '</p></div>'
@@ -212,6 +257,8 @@ def test_lsu_civil_engineering_is_read_by_grid_cell_whatever_the_cell_is_made_of
             '<div class="col-lg-3"><p>&nbsp;</p></div><div class="col-lg-3"><p>&nbsp;</p></div>'
             '</div></div></div></main>')
     coverage = {}
+    # Two dots: the one-dot address the unit used to ask answers 404.
+    assert _dept(lsu_faculty, "CEE")["scrape"]["url"] == "https://www.lsu.edu/eng/cee/people/faculty-and-instructors..php"
     specs = _read(monkeypatch, lsu_faculty, "CEE", page, coverage)
     base = "https://www.lsu.edu/eng/cee/people/"
     assert [(s["name"], s["title"], s["email"], s["url"]) for s in specs] == [

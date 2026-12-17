@@ -19,7 +19,8 @@ serves four distinct Drupal markup families plus one hand-built WordPress page:
     and Lally, which runs the same component).
   - ``_SEL_ENG`` — rank in ``.profile-card-title``; ``.profile-card-text`` here
     holds link furniture ("Google Scholar"), so it is deliberately NOT read as
-    research (BME, CBE, CEE, ISE). CBE and CEE also require the rank to be
+    research (BME, CBE, ISE; CEE's page leaves it empty on most cards and is
+    read the same way). CBE and CEE also require the rank to be
     there: CEE lists five cards without one, and the engine's "Professor"
     default would ship them as professors.
   - ``_SEL_MANE`` — rank in ``.profile-card-title`` AND research areas in

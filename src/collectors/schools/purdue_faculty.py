@@ -13,9 +13,9 @@ Purdue's directories are server-rendered, so they scrape with a plain request
 
 * **College of Science** — seven departments across four templates: Computer
   Science's ``.people-item`` grid (email on the profile via ``.bio-email``);
-  Chemistry/Statistics isotope grids (email + often research on the
-  listing); a shared ``data-position`` grid for Biological Sciences + EAPS +
-  Mathematics (email profile-only); and Physics & Astronomy's
+  Statistics' isotope grid (email + often research on the listing); a shared
+  ``data-position`` grid for Biological Sciences + EAPS + Mathematics +
+  Chemistry (no address on the card); and Physics & Astronomy's
   server-rendered directory fragment (name + rank; its listing email is an
   un-parseable alias). A ladder gate keeps professorial faculty.
 
@@ -76,9 +76,9 @@ def _engr(short: str, name: str, majors: list[str], path: str,
             "scrape": {"url": url, "selectors": sel, "ladder_filter": _ENGR_LADDER}}
 
 
-# College of Science: six departments on distinct directory templates (isotope
-# grids for Chemistry/Math/Statistics, a shared ``data-position`` grid for
-# Biology + EAPS, and a server-rendered XHR fragment for Physics). Ranks are
+# College of Science: six departments on distinct directory templates (an
+# isotope grid for Statistics, a shared ``data-position`` grid for Biology +
+# EAPS + Mathematics + Chemistry, and a server-rendered XHR fragment for Physics). Ranks are
 # mixed, so a ladder gate keeps professorial faculty.
 _SCI_LADDER = {"require": r"\bprofessor\b",
                "drop": r"\bemerit|\badjunct|\baffiliat|\binstructional|\blecturer|\bvisiting"}
@@ -102,6 +102,15 @@ def _sci_bio(short: str, name: str, majors: list[str], url: str) -> dict:
 _MATH_HELD_ELSEWHERE = {"esampert": "faculty-purdue-cs-fa59df83",
                         "haiboliu": "faculty-purdue-stat-fecf53c5",
                         "huan2554": "faculty-purdue-stat-3e962d2c"}
+
+# Four people on the Chemistry roster whose rows Medicinal Chemistry,
+# Biological Sciences and EAPS hold (one joint, one split appointment, two
+# the page marks affiliates): profile file name -> the id of the row that
+# holds the person (same name and profile file name; read 2026-12-17).
+_CHEM_HELD_ELSEWHERE = {"cai503": "faculty-purdue-mcmp-fbd8c430",
+                        "lyon5": "faculty-purdue-bio-5c023cfb",
+                        "amesecar": "faculty-purdue-bio-903b4fef",
+                        "gmichals": "faculty-purdue-eaps-c7a4f155"}
 
 
 # College of Agriculture: all nine departments come from one JSON roster API
@@ -257,8 +266,13 @@ SCHOOL: dict = {
                 # cards' links are relative to it.
                 "url": "https://www.chem.purdue.edu/people/faculty/",
                 # On the Mathematics grid since December 2026. Every position
-                # is read (the department's own joint and practice
-                # professors are stored); the ladder gate does the sorting.
+                # is read: the department's own joint and practice
+                # professors are stored, and so is one the page marks an
+                # affiliate, so the position cannot be the gate. The rank
+                # sorts the cards, and the cards of people another
+                # department holds are left to those rows, as on the
+                # Mathematics roster. The card's research line is the
+                # person's division, not their interests, and is not read.
                 # Four cards name a person without linking a profile, so the
                 # name is the paragraph and not the link inside it.
                 "selectors": {
@@ -266,9 +280,10 @@ SCHOOL: dict = {
                     "name": "p.people-name",
                     "link": "p.people-name a",
                     "title": "p.people-title",
-                    "research": "p.people-research",
                 },
                 "ladder_filter": _SCI_LADDER,
+                "held_elsewhere": _CHEM_HELD_ELSEWHERE,
+                "link_filter": rf"^(?!.*/profile/(?:{'|'.join(_CHEM_HELD_ELSEWHERE)})\.html$)",
             },
         },
         {

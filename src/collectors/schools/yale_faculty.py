@@ -164,17 +164,19 @@ def _dlc(short: str, name: str, majors: list[str], host: str, path: str,
 
 
 def _ref(short: str, name: str, majors: list[str], host: str, path: str,
-         id_names: dict) -> dict:
+         id_names: dict, rank_required: bool = False) -> dict:
     """A department on the reference-card template. The faculty pages list
     emeriti, so every card that states a rank goes through the rank gate; a
-    card with an empty subheading is kept without a rank, as elsewhere.
+    card with an empty subheading is kept without a rank, as elsewhere, unless
+    ``rank_required`` (a page that lists students and staff too).
     ``id_names`` maps a name the page now writes another way to the stored
     one, so the record keeps its id."""
     url = f"https://{host}.yale.edu/{path}"
     return {"short": short, "name": name, "majors": majors, "directory_url": url,
             "id_names": id_names,
             "scrape": {"url": url, "selectors": _REF_SELECTORS,
-                       "ladder_filter": {"require": _KEEP, "drop": _DROP},
+                       "ladder_filter": {"require": _KEEP, "drop": _DROP,
+                                         **({"require_present": True} if rank_required else {})},
                        "profile_enrich": _DLC_ENRICH}}
 
 
@@ -274,7 +276,7 @@ SCHOOL: dict = {
         _dlc("FREN", "Department of French", ["French"], "french", "people"),
         _dlc("ITAL", "Department of Italian Studies", ["Italian"], "italian", "people"),
         _ref("SPAN", "Department of Spanish & Portuguese", ["Spanish", "Portuguese"],
-             "span-port", "all-of-us",
+             "span-port", "all-of-us", rank_required=True,
              id_names={"Alex Gil": "Alexander Gil Fuentes",
                        "Aníbal González-Pérez": "Anibal González-Pérez",
                        "Noelia Sánchez Walker": "Noelia Sánchez-Walker"}),

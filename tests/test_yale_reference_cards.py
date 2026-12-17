@@ -54,3 +54,12 @@ def test_emeriti_and_cards_without_a_rank_are_left_out(monkeypatch, short):
             + _card("Ellis Student", "ellis-student", "Graduate Student")
             + _card("Finley Staff", "finley-staff", "Registrar"))
     assert [s["name"] for s in _read(monkeypatch, short, page)] == ["Avery Sample"]
+
+
+def test_spanish_reads_one_page_for_everyone_and_keeps_only_cards_that_state_a_rank(monkeypatch):
+    dept = next(d for d in SCHOOL["departments"] if d["short"] == "SPAN")
+    assert dept["directory_url"] == dept["scrape"]["url"] == "https://span-port.yale.edu/all-of-us"
+    # A student or staff card left blank states no rank to judge by.
+    page = _card("Avery Sample", "avery-sample", "Senior Lector I") + _card("Blake Blank", "blake-blank", "")
+    assert [s["name"] for s in _read(monkeypatch, "SPAN", page)] == ["Avery Sample"]
+    assert [s["name"] for s in _read(monkeypatch, "CLSS", page)] == ["Avery Sample", "Blake Blank"]
