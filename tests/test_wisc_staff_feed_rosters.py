@@ -30,7 +30,7 @@ def _read(monkeypatch, short, records):
     return [(s["name"], s["title"], s["email"], s["url"]) for s in specs]
 
 
-@pytest.mark.parametrize("short", ["PSYCH", "POLISCI", "BIOCHEM", "GEN", "CPSYCH"])
+@pytest.mark.parametrize("short", ["PSYCH", "GEN", "CPSYCH"])
 def test_the_faculty_group_is_read_with_the_rank_and_address_the_record_carries(monkeypatch, short):
     group = _dept(short)["api"]["category_include"]["uw_staff_type"][0]
     assert "ladder_filter" not in _dept(short)["api"]
@@ -46,6 +46,35 @@ def test_the_faculty_group_is_read_with_the_rank_and_address_the_record_carries(
     ]
 
 
+def test_biochemistry_does_not_read_its_office_and_years_field_as_a_rank(monkeypatch):
+    group = _dept("BIOCHEM")["api"]["category_include"]["uw_staff_type"][0]
+    assert _read(monkeypatch, "BIOCHEM", [
+        _record("asample", "Sample, Avery", "Department Chair 2015-2025", group),
+        _record("bexample", "Example, Blake", "", group),
+        _record("cretired", "Retired, Casey", "Professor 1967-2001", 99901),
+    ]) == [
+        ("Avery Sample", "", "asample@example.edu", "https://dept.example.edu/staff/asample/"),
+        ("Blake Example", "", "bexample@example.edu", "https://dept.example.edu/staff/bexample/"),
+    ]
+
+
+def test_political_science_keeps_the_rank_out_of_a_title_that_also_lists_offices_and_subfields(monkeypatch):
+    group = _dept("POLISCI")["api"]["category_include"]["uw_staff_type"][0]
+    listed = [
+        ("Department Chair | Professor: Comparative Politics | International Relations", "Professor"),
+        ("Associate Professor: Political Theory | Director of Graduate Studies", "Associate Professor"),
+        ("Sample Family Professor: American Politics", "Sample Family Professor"),
+        ("Assistant Professor", "Assistant Professor"),
+        ("Director of Undergraduate Studies", ""),
+        ("", ""),
+    ]
+    assert [(name, rank) for name, rank, _, _ in _read(monkeypatch, "POLISCI", [
+        _record(f"p{n}", f"Person{n}, Avery", title, group) for n, (title, _) in enumerate(listed)
+    ] + [_record("cstudent", "Student, Casey", "Professor: Methods", 99901)])] == [
+        (f"Avery Person{n}", rank) for n, (_, rank) in enumerate(listed)
+    ]
+
+
 @pytest.mark.parametrize("short", ["EDPSYCH", "CI"])
 def test_area_groups_are_read_and_only_professors_on_the_ladder_are_kept(monkeypatch, short):
     areas = _dept(short)["api"]["category_include"]["uw_staff_type"]
@@ -57,6 +86,7 @@ def test_area_groups_are_read_and_only_professors_on_the_ladder_are_kept(monkeyp
         _record("eretired", "Retired, Emery", "Professor Emerita", areas[0]),
         _record("fstaff", "Staff, Finley", "Graduate Coordinator", areas[0]),
         _record("gother", "Other, Gray", "Professor", 99901),
+        _record("hblank", "Blank, Harper", "", areas[0]),
     ]) == [
         ("Avery Sample", "Professor", "asample@example.edu", "https://dept.example.edu/staff/asample/"),
         ("Blake Example", "Assistant Professor", "bexample@example.edu", "https://dept.example.edu/staff/bexample/"),
@@ -91,11 +121,31 @@ def test_rehabilitation_psychology_reads_professors_whether_or_not_the_record_na
     ]
 
 
-@pytest.mark.parametrize("short,count", [("EDPSYCH", 1), ("CI", 3), ("RPSE", 1), ("CPSYCH", 1)])
-def test_a_person_the_feed_spells_another_way_keeps_the_stored_id(short, count):
+def test_educational_psychology_reads_each_rank_group_the_site_defines(monkeypatch):
+    ranks = {12: "Assistant Professor", 13: "Associate Professor", 18: "Professor"}
+    assert [rank for _, rank, _, _ in _read(monkeypatch, "EDPSYCH", [
+        _record(f"p{group}", f"Person{group}, Avery", rank, group) for group, rank in ranks.items()
+    ])] == list(ranks.values())
+
+
+@pytest.mark.parametrize("short,stored", [
+    ("EDPSYCH", {"edpsych-0541a559"}),
+    ("CI", {"ci-dcd9a3e3", "ci-11dd4589", "ci-504e47b4"}),
+    ("RPSE", {"rpse-063c0b1d"}),
+    ("CPSYCH", {"cpsych-21920199"}),
+])
+def test_a_person_the_feed_spells_another_way_keeps_the_stored_id(monkeypatch, short, stored):
     dept = _dept(short)
-    assert len(dept["id_names"]) == count
-    for listed_as, stored_as in dept["id_names"].items():
-        row = faculty_graph._normalize(SCHOOL, dept, {"name": listed_as, "url": "https://dept.example.edu/staff/p/"})
-        assert row["id"] == f"faculty-wisc-{faculty_graph._id_tail(short, stored_as)}"
-        assert row["pi_name"] == listed_as
+    groups = dept["api"]["category_include"].get("uw_staff_type", [])[:1]
+    # The feed lists "Last, First", with a generational suffix kept beside the surname.
+    listed = {}
+    for n, name in enumerate(dept["id_names"]):
+        words = name.split(" ")
+        cut = -2 if words[-1].rstrip(".") in ("Jr", "Sr", "II", "III") else -1
+        listed[name] = _record(f"p{n}", f"{' '.join(words[cut:])}, {' '.join(words[:cut])}", "Professor", *groups)
+    read = _read(monkeypatch, short, list(listed.values()))
+    assert [name for name, _, _, _ in read] == list(listed)
+    rows = [faculty_graph._normalize(SCHOOL, dept, {"name": name, "title": rank, "email": address, "url": url})
+            for name, rank, address, url in read]
+    assert {row["id"] for row in rows} == {f"faculty-wisc-{tail}" for tail in stored}
+    assert [row["pi_name"] for row in rows] == list(listed)

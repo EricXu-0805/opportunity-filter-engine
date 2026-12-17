@@ -85,10 +85,24 @@ def _uw_meta(records: list) -> list:
             for r in records]
 
 
+def _uw_rank_part(records: list) -> list:
+    """Political Science writes "office | rank: subfield | subfield" in the title; the rank is the title."""
+    out = []
+    for r in _uw_meta(records):
+        box = r.get("meta_box") if isinstance(r, dict) else None
+        if isinstance(box, dict):
+            parts = [p.partition(":")[0].strip() for p in str(box.get("_uw_title") or "").split("|")]
+            r = {**r, "meta_box": {**box, "_uw_title": next((p for p in parts if "professor" in p.lower()), "")}}
+        out.append(r)
+    return out
+
+
 _UW_META = {"filter_records": _uw_meta, "meta_title_field": "_uw_title",
             "meta_email_field": "_uw_email"}
 
-_EDU_LADDER = {"require": "professor",
+# The School of Education's area types are also carried by teaching and
+# clinical staff, so a record without a professor's rank is not read.
+_EDU_LADDER = {"require": "professor", "require_present": True,
                "drop": "emerit|adjunct|affiliate|honorary|clinical|visiting|teaching|lecturer|of practice"}
 
 
@@ -222,7 +236,9 @@ SCHOOL: dict = {
             'BIOCHEM', 'Department of Biochemistry',
             ['Biochemistry'],
             'https://biochem.wisc.edu', [17],
-            'https://biochem.wisc.edu/faculty', **_UW_META,
+            # The title field here holds offices and their years, not rank.
+            'https://biochem.wisc.edu/faculty',
+            filter_records=_uw_meta, meta_email_field='_uw_email',
         ),
         {'short': 'BOTANY',
          'name': 'Department of Botany',
@@ -339,7 +355,7 @@ SCHOOL: dict = {
         {**_uw_people(
             'EDPSYCH', 'Department of Educational Psychology',
             ['Educational Psychology'],
-            'https://edpsych.education.wisc.edu', [50, 14, 16, 18, 19, 20],
+            'https://edpsych.education.wisc.edu', [50, 12, 13, 14, 16, 18, 19, 20],
             'https://edpsych.education.wisc.edu/people/',
             ladder_filter=_EDU_LADDER, **_UW_META,
         ),
@@ -638,7 +654,8 @@ SCHOOL: dict = {
             'POLISCI', 'Department of Political Science',
             ['Political Science', 'International Studies'],
             'https://polisci.wisc.edu', [420],
-            'https://polisci.wisc.edu/faculty/', **_UW_META,
+            'https://polisci.wisc.edu/faculty/',
+            **{**_UW_META, 'filter_records': _uw_rank_part},
         ),
         _uw_people(
             'PSYCH', 'Department of Psychology',
@@ -690,7 +707,7 @@ SCHOOL: dict = {
             'https://rpse.education.wisc.edu', [],
             'https://rpse.education.wisc.edu/people/',
             category_include={}, category_exclude={'uw_staff_type': [12, 13]},
-            ladder_filter={**_EDU_LADDER, 'require_present': True}, **_UW_META,
+            ladder_filter=_EDU_LADDER, **_UW_META,
         ),
          'id_names': {
              'Dian Mawene': 'Dian Dian',
