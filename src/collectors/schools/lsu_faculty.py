@@ -329,16 +329,24 @@ SCHOOL: dict = {
             "short": "CEE",
             "name": "Department of Civil and Environmental Engineering",
             "majors": ["Civil Engineering", "Environmental Engineering"],
-            "directory_url": "https://www.lsu.edu/eng/cee/people/faculty-and-instructors.php",
+            "directory_url": "https://www.lsu.edu/eng/cee/people/faculty-and-instructors..php",
             "scrape": {
-                "url": "https://www.lsu.edu/eng/cee/people/faculty-and-instructors.php",
+                # Two dots: the address the department's own people index
+                # links since autumn 2026. The one-dot address answers 404.
+                "url": "https://www.lsu.edu/eng/cee/people/faculty-and-instructors..php",
                 # CEE anchor text carries heavy post-nominals ("Louay N.
                 # Mohammad, Ph.D., P.E. (WY), F. ASCE"); the engine's credential
                 # stripper misses the state-license parentheticals. Names here
                 # are "First Last" (never flipped), so any comma begins the
                 # credential tail — cut from the first comma.
+                # One grid cell a person (the last row is padded with empty
+                # cells). Above the grid the two advisors have a half-width
+                # cell each and the chair a box under its own heading. A cell
+                # may link its photograph to the profile too, so the name is
+                # the link that holds no image.
                 "selectors": _block_sel(
-                    "p", "a[href*='/eng/cee/people/'][href$='.php']",
+                    "div.col-lg-3:has(a), div.col-lg-6, div.col-12 > div:has(> h2)",
+                    "a[href*='/eng/cee/people/'][href$='.php']:not(:has(img))",
                     name_strip=r",.*$"),
                 "ladder_filter": _LADDER,
             },

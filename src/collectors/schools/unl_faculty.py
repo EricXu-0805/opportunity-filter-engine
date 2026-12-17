@@ -211,10 +211,13 @@ SCHOOL: dict = {
         _teaser("CHME", "Department of Chemical and Biomolecular Engineering",
                 ["Chemical Engineering", "Biomolecular Engineering"],
                 "https://engineering.unl.edu/chme/about/faculty-staff/"),
-        _teaser("BSE", "Department of Biological Systems Engineering",
-                ["Biological Systems Engineering", "Agricultural Engineering",
-                 "Biomedical Engineering"],
-                "https://bse.unl.edu/our-people/faculty-directory/"),
+        # The page the department moved to hyphenates one name the old one
+        # did not; ``id_names`` keeps that record on its id.
+        {**_teaser("BSE", "Department of Biological Systems Engineering",
+                   ["Biological Systems Engineering", "Agricultural Engineering",
+                    "Biomedical Engineering"],
+                   "https://bse.unl.edu/about/faculty-staff/"),
+         "id_names": {"Tami Brown-Brandl": "Tami Brown Brandl"}},
         _teaser("DURH", "Durham School of Architectural Engineering and Construction",
                 ["Architectural Engineering", "Construction Management",
                  "Construction Engineering"],

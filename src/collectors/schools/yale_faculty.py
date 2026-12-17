@@ -19,7 +19,10 @@ cards 2026-12-14):
   * **REF** (YaleSites "reference card" collection): ``li.reference-card``
     with heading-link, subheading rank and a ``mailto:`` contact link; a card
     that leads with an office ("Chair of …") writes the rank in the snippet
-    under it. Physics and Classics moved here from the OLD table.
+    under it. Physics, Classics and Spanish & Portuguese moved here from the
+    OLD table. Spanish & Portuguese has one page for everyone
+    (``/all-of-us``, students and staff included); the rank gate keeps those
+    who teach.
 
 Mixed listings (``/people`` pages that interleave staff and students with
 faculty) are gated by ``field_filter`` on the cell/subheading text — a card
@@ -270,8 +273,11 @@ SCHOOL: dict = {
              ["Comparative Literature"], "complit", "people"),
         _dlc("FREN", "Department of French", ["French"], "french", "people"),
         _dlc("ITAL", "Department of Italian Studies", ["Italian"], "italian", "people"),
-        _old("SPAN", "Department of Spanish & Portuguese", ["Spanish", "Portuguese"],
-             "span-port", "people/faculty"),
+        _ref("SPAN", "Department of Spanish & Portuguese", ["Spanish", "Portuguese"],
+             "span-port", "all-of-us",
+             id_names={"Alex Gil": "Alexander Gil Fuentes",
+                       "Aníbal González-Pérez": "Anibal González-Pérez",
+                       "Noelia Sánchez Walker": "Noelia Sánchez-Walker"}),
         _old("GMAN", "Department of Germanic Languages & Literatures",
              ["German Studies"], "german", "people/faculty"),
         _dlc("SLAV", "Department of Slavic Languages & Literatures",

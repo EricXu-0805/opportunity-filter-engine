@@ -251,16 +251,22 @@ SCHOOL: dict = {
             "short": "CHEM",
             "name": "Department of Chemistry",
             "majors": ["Chemistry", "Chemical Biology"],
-            "directory_url": "https://www.chem.purdue.edu/people/faculty",
+            "directory_url": "https://www.chem.purdue.edu/people/faculty/",
             "scrape": {
-                "url": "https://www.chem.purdue.edu/people/faculty",
+                # The closing slash is the address the site answers from; the
+                # cards' links are relative to it.
+                "url": "https://www.chem.purdue.edu/people/faculty/",
+                # On the Mathematics grid since December 2026. Every position
+                # is read (the department's own joint and practice
+                # professors are stored); the ladder gate does the sorting.
+                # Four cards name a person without linking a profile, so the
+                # name is the paragraph and not the link inside it.
                 "selectors": {
-                    "card": "div.grid-item.person",
-                    "name": ".content h3 a",
-                    "link": ".content h3 a",
-                    "title": "p.title strong",
-                    "email": "a[href^='mailto:']",
-                    "research": "p.interests",
+                    "card": "div.people-item",
+                    "name": "p.people-name",
+                    "link": "p.people-name a",
+                    "title": "p.people-title",
+                    "research": "p.people-research",
                 },
                 "ladder_filter": _SCI_LADDER,
             },
