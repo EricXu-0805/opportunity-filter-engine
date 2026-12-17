@@ -1,4 +1,4 @@
-"""Texas A&M: the engineering feed retagged one department, and the Bush School moved its rosters."""
+"""Texas A&M: the engineering feed retagged one department, and four schools moved their rosters."""
 
 import pytest
 from bs4 import BeautifulSoup
@@ -172,3 +172,217 @@ def test_a_bush_card_reviewed_as_another_colleges_professor_is_left_to_that_row(
         with faculty_graph.run_start_ids(frozenset({stored})):
             rows = faculty_graph.fetch_and_normalize({**SCHOOL, "departments": [home, inta]}, deep=True)
         assert [r["id"] for r in rows] == [stored]
+
+
+# ---- Mays, Architecture and PVFA: the same cards, with the rank on the profile ----
+
+_ARCH_VIEW = "https://www.arch.tamu.edu/directory/?filter%5Bteam%5D={}&filter%5Brole%5D=faculty&s="
+_CARD_VIEWS = {
+    "MAYS": "https://mays.tamu.edu/directory/",
+    "ARCH": _ARCH_VIEW.format("architecture"),
+    "COSC": _ARCH_VIEW.format("construction-science"),
+    "LAUP": _ARCH_VIEW.format("landscape-architecture-and-urban-planning"),
+    "PVFA": "https://pvfa.tamu.edu/directory/?filter%5Brole%5D=faculty&s=",
+}
+
+
+def _profile_link(view, name):
+    return f"{view.split('/directory/')[0]}/directory/{name.lower().replace(' ', '-')}/"
+
+
+def _card_page(view, page, last, people):
+    site, query = view.split("/directory/")
+    cards = "".join(
+        '<div class="linked-card linked-card--directory"><div class="linked-card__info">'
+        f'<a aria-label="Profile" class="linked-card__link" href="{_profile_link(view, name)}">{name}</a>'
+        f'<span class="linked-card__title">{title}</span></div><img alt="Headshot"/></div>'
+        for name, title in people)
+    pager = "".join(
+        f'<li class="pagination__item"><span class="pagination__page pagination__page--current">{n}</span></li>'
+        if n == page else
+        f'<li class="pagination__item"><a class="pagination__page" '
+        f'href="{site}/directory/page/{n}/{query.removesuffix("=")}">{n}</a></li>'
+        for n in range(1, last + 1))
+    return (f'<main><section class="section-wrap"><div class="directory">{cards}</div></section>'
+            f'<nav class="pagination"><ul class="pagination__list">{pager}</ul></nav></main>')
+
+
+def _profile_page(name, titles, contact="", tags=(), heading="", items=""):
+    expertise = "".join(f'<li><a class="tag tag--category" href="/directory/?filter=x" tabindex="0">{t}</a></li>'
+                        for t in tags)
+    section = (
+        '<section class="section-wrap"><div class="card-group"><div class="section-intro section-intro--center">'
+        '<div class="section-intro__container"><div class="section-intro__content"><div class="heading-group">'
+        f"<h2>{heading}</h2></div></div></div></div>{items}</div></section>" if heading else "")
+    return (
+        '<main><div class="profile-preview profile-preview--inline"><div class="profile-preview__info">'
+        f'<div class="info__container"><h1 class="info__name">{name}</h1>'
+        f'<span class="info__title">{"<br/>".join(titles)}</span></div>'
+        f'<span class="profile-preview__label">Contact</span><ul class="info__contact">{contact}'
+        '<li class="location"><svg><use href="#pin"></use></svg>Example Hall 101</li></ul>'
+        + ('<span class="profile-preview__label">Areas of Expertise</span>'
+           f'<ul class="tag-collection">{expertise}</ul>' if tags else "")
+        + f"</div></div>{section}</main>")
+
+
+def _mailto(address):
+    return f'<li class="email"><svg><use href="#mail"></use></svg><a href="mailto:{address}">{address}</a></li>'
+
+
+# The School of Architecture's profiles print the address through Cloudflare's
+# email protection: no mailto link, and the text is a placeholder.
+_MASKED = ('<li class="email"><svg><use href="#mail"></use></svg><a href="/cdn-cgi/l/email-protection#0a0b0c">'
+           '<span class="__cf_email__" data-cfemail="0a0b0c">[email&#160;protected]</span></a></li>')
+
+
+def _carded_site(short):
+    view = _CARD_VIEWS[short]
+    site, query = view.split("/directory/")
+    pages = {
+        view: _card_page(view, 1, 2, [
+            ("Avery Sample", "Professor, Example Studies"),
+            # An office holder's card prints the office alone; the profile prints the rank under it.
+            ("Gray Office", "Associate Dean for Research"),
+            ("Casey Retired", "Professor Emeritus, Example Studies"),
+            ("Devon Visitor", "Visiting Lecturer, Example Studies")]),
+        f"{site}/directory/page/2/{query}": _card_page(view, 2, 2, [
+            ("Blake Example", "Senior Lecturer, Example Studies"),
+            ("Jules Bench", "Program Coordinator II"),
+            ("Kit Student", ""),
+            ("Harper Bureau", "Director of the Example Institute"),
+            ("Indigo Bench", "Assistant Professor, Example Studies")]),
+        _profile_link(view, "Avery Sample"): _profile_page(
+            "Avery Sample", ["Professor, Example Studies", "Example Chair in Example Studies"],
+            _mailto("asample@example.edu"), tags=["Example Systems", "Sample Markets"],
+            heading="Research Interests",
+            items='<div class="inline-flow"><div class="card card--inline"><div class="card__content">'
+                  '<div class="heading-group"><h3>Closed-Loop Examples</h3></div></div></div>'
+                  '<div class="card card--inline"><div class="card__content"><div class="heading-group">'
+                  "<h3>Sample Markets</h3></div></div></div></div>"),
+        _profile_link(view, "Gray Office"): _profile_page(
+            "Gray Office", ["Associate Dean for Research", "Professor, Example Studies"],
+            _mailto("goffice@example.edu")),
+        _profile_link(view, "Casey Retired"): _profile_page("Casey Retired", ["Professor Emeritus, Example Studies"]),
+        _profile_link(view, "Devon Visitor"): _profile_page("Devon Visitor", ["Visiting Lecturer, Example Studies"]),
+        _profile_link(view, "Blake Example"): _profile_page(
+            "Blake Example", ["Senior Lecturer, Example Studies"], _MASKED, heading="Scholarly Interests",
+            items='<div class="custom-content__container"><ul><li>Example performance</li>'
+                  "<li>Sample festivals</li></ul></div>"),
+        _profile_link(view, "Jules Bench"): _profile_page(
+            "Jules Bench", ["Program Coordinator II, Example Office"], _mailto("jbench@example.edu")),
+        _profile_link(view, "Harper Bureau"): _profile_page(
+            "Harper Bureau", ["Director of the Example Institute; Head of Research for the Example Lab"],
+            _mailto("hbureau@example.edu")),
+        # Kit Student's profile does not answer, and Indigo Bench's is answered by the directory.
+    }
+    asked = []
+
+    def fetch(url, **_kwargs):
+        asked.append(url)
+        if url == _profile_link(view, "Indigo Bench"):
+            page = BeautifulSoup(pages[view], "html.parser")
+            page._ofe_final_url = f"{site}/directory/"
+            return page
+        return BeautifulSoup(pages[url], "html.parser") if url in pages else None
+
+    return view, fetch, asked
+
+
+@pytest.mark.parametrize("short", sorted(_CARD_VIEWS))
+def test_a_carded_unit_takes_rank_address_and_interests_from_each_profile(monkeypatch, short):
+    view, fetch, asked = _carded_site(short)
+    monkeypatch.setattr(ucb_common, "fetch_soup", fetch)
+    monkeypatch.setattr("requests.get", lambda *_args, **_kwargs: pytest.fail("the old feed was asked"))
+    dept = next(d for d in SCHOOL["departments"] if d["short"] == short)
+    rows = faculty_graph.fetch_and_normalize({**SCHOOL, "departments": [dept]}, deep=True)
+    read = {r["pi_name"]: (r["metadata"]["faculty_title"], r["contact_email"], r["keywords"], r["url"]) for r in rows}
+    director = {"Harper Bureau": (
+        "Director of the Example Institute; Head of Research for the Example Lab", "hbureau@example.edu", [],
+        _profile_link(view, "Harper Bureau"))}
+    assert read == {
+        "Avery Sample": ("Professor, Example Studies Example Chair in Example Studies", "asample@example.edu",
+                         ["Example Systems", "Sample Markets", "Closed-Loop Examples"],
+                         _profile_link(view, "Avery Sample")),
+        "Gray Office": ("Associate Dean for Research Professor, Example Studies", "goffice@example.edu", [],
+                        _profile_link(view, "Gray Office")),
+        "Blake Example": ("Senior Lecturer, Example Studies", None, ["Example performance", "Sample festivals"],
+                          _profile_link(view, "Blake Example")),
+        "Indigo Bench": ("Assistant Professor, Example Studies", None, [], _profile_link(view, "Indigo Bench")),
+        # Only PVFA's faculty view is trusted to title a professor by an office alone.
+        **(director if short == "PVFA" else {}),
+    }
+    # Both pages of the view were read before any profile.
+    assert asked[:2] == [view, view.replace("/directory/", "/directory/page/2/")]
+
+
+@pytest.mark.parametrize("short", ["ARCH", "COSC", "LAUP", "PVFA"])
+def test_the_page_after_a_carded_views_last_one_is_the_whole_directory_and_is_not_read(monkeypatch, short):
+    view, fetch, _asked = _carded_site(short)
+    site = view.split("/directory/")[0]
+    whole = _card_page(view, 1, 1, [("Morgan Desk", "Professor, Another Department")]) + "".join(
+        f'<a class="pagination__page" href="{site}/directory/page/{n}/">{n}</a>' for n in (2, 3, 30))
+
+    def fetch_past_the_end(url, **kwargs):
+        if "/directory/page/" in url and "/page/2/" not in url:
+            page = BeautifulSoup(whole, "html.parser")
+            page._ofe_final_url = f"{site}/directory/"
+            return page
+        return fetch(url, **kwargs)
+
+    monkeypatch.setattr(ucb_common, "fetch_soup", fetch_past_the_end)
+    dept = next(d for d in SCHOOL["departments"] if d["short"] == short)
+    ledger: dict = {}
+    rows = faculty_graph.fetch_and_normalize({**SCHOOL, "departments": [dept]}, deep=True, unit_ledger=ledger)
+    assert "Morgan Desk" not in [r["pi_name"] for r in rows]
+    assert {"Avery Sample", "Blake Example"} <= {r["pi_name"] for r in rows}
+    assert ledger[short.lower()]["coverage"]["partial_render_rows"] == 0
+
+
+@pytest.mark.parametrize(("short", "stored"), [
+    ("MAYS", "2d048f03 36ca78db 46ec983e 5427bf14 6f9881bc 782b752f bc872e0a cb51f5ea fbbfe466"),
+    ("ARCH", "df68356a"),
+    ("COSC", "05ddcc7b d4829b6c"),
+    ("PVFA", "1b2f9e34 4520b9d0"),
+])
+def test_carded_people_keep_the_ids_stored_under_their_older_spelling(short, stored):
+    dept = next(d for d in SCHOOL["departments"] if d["short"] == short)
+    rows = [faculty_graph._normalize(SCHOOL, dept, {"name": page_name, "url": "https://x.example.edu/p"})
+            for page_name in dept["id_names"]]
+    assert sorted(r["id"] for r in rows) == [f"faculty-tamu-{short.lower()}-{tail}" for tail in stored.split()]
+    assert [r["pi_name"] for r in rows] == list(dept["id_names"])
+
+
+@pytest.mark.parametrize("short", ["LAUP", "MAYS", "PVFA"])
+def test_a_held_row_is_kept_while_its_profile_does_not_load(monkeypatch, short):
+    from datetime import date, timedelta
+
+    from src.normalizers import deactivate_stale_faculty as stale
+
+    view, fetch, _asked = _carded_site(short)
+    office = _profile_link(view, "Gray Office")
+    monkeypatch.setattr(ucb_common, "fetch_soup", lambda url, **kw: None if url == office else fetch(url, **kw))
+    dept = next(d for d in SCHOOL["departments"] if d["short"] == short)
+    held, left = next(iter(dept["absence_holds"])), f"faculty-tamu-{short.lower()}-00000000"
+
+    def stored(rid, name):
+        # A row last read on the directory as it was: nothing on the page ties it to a card.
+        return {"id": rid, "source": SCHOOL["source"], "source_type": "faculty_research", "school": "tamu",
+                "department": dept["name"], "pi_name": name,
+                "url": f"https://old.example.edu/people/{name.lower().replace(' ', '-')}/",
+                "metadata": {"is_active": True, "last_seen_at": "2026-07-21"}}
+
+    ledger: dict = {}
+    rows = faculty_graph.fetch_and_normalize({**SCHOOL, "departments": [dept]}, deep=True, unit_ledger=ledger)
+    assert {"Avery Sample", "Blake Example"} <= {r["pi_name"] for r in rows}
+    assert "Gray Office" not in {r["pi_name"] for r in rows}
+    corpus = [stored(held, "Gray Office"), stored(left, "Lane Departed"), *rows]
+    stale.finalize_unit_ledger(ledger, corpus, SCHOOL["source"])
+
+    def retired(today):
+        result = stale.deactivate_stale_faculty(corpus, {SCHOOL["source"]: ledger}, today=today, dry_run=True)
+        return {proposal["entity_id"] for proposal in result["proposals"]}
+
+    lapses = date.fromisoformat(dept["absence_holds"][held]["lapses_on"])
+    assert retired(lapses - timedelta(days=1)) == {left}
+    # Without the hold the unit retires the person whose profile it could not read.
+    assert retired(lapses) == {left, held}
