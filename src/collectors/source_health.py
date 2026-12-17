@@ -730,10 +730,13 @@ def _unit_reads(source: str, info: dict) -> tuple[dict, tuple | None] | None:
         fetched = _count(info.get("fetched"))
         return None if fetched is None else ({}, None if fetched else (UNIT_NO_ROWS, None))
     if source == "uiuc_faculty":
-        # Counts by department name; an empty department is only named.
+        # Counts by department name; an empty department is only named, and
+        # one whose directory answered 403 is named as that.
         units: dict = {unit: None for unit, n in ledger.items() if (_count(n) or 0) > 0}
         empty = info.get("empty_departments")
-        units.update({unit: (UNIT_NO_ROWS, None)
+        refused = info.get("empty_departments_refused")
+        refused = refused if isinstance(refused, list) else ()
+        units.update({unit: (UNIT_FETCH_FAILED, "http_403") if unit in refused else (UNIT_NO_ROWS, None)
                       for unit in (empty if isinstance(empty, list) else ()) if isinstance(unit, str)})
         return units, None
     units = {}

@@ -1418,10 +1418,11 @@ def test_nonzero_uiuc_component_collapse_cannot_retire_old_faculty(
     assert all(o["metadata"]["is_active"] is True for o in saved)
 
 
-def _uiuc_run_with_empty_departments(monkeypatch, tmp_path, stored_rows, empty):
+def _uiuc_run_with_empty_departments(monkeypatch, tmp_path, stored_rows, empty, refused=()):
     """A deep UIUC run whose static walk reads "Department of Wells" and none
     of ``empty``; ``stored_rows`` says how many rows, last seen 30 days ago,
-    the corpus holds for each other department."""
+    the corpus holds for each other department. The collector names
+    ``refused`` as answered 403 once its walk has run, and nothing before."""
     read = [_seed_faculty("uiuc_faculty", f"read-{index}", days_ago=0) for index in range(5)]
     for row in read:
         row["department"] = "Department of Wells"
@@ -1433,7 +1434,10 @@ def _uiuc_run_with_empty_departments(monkeypatch, tmp_path, stored_rows, empty):
             stored.append(row)
     processed = _stub_with_processed_file(monkeypatch, tmp_path, read + stored)
     _stub_successful_uiuc_deep_components(monkeypatch)
-    monkeypatch.setattr(refresh_all, "fetch_faculty", lambda enrich: read)
+    walked = []
+    monkeypatch.setattr(refresh_all, "fetch_faculty", lambda enrich: walked.append(True) or read)
+    monkeypatch.setattr(refresh_all, "faculty_refused_departments",
+                        lambda: list(refused) if walked else [])
     monkeypatch.setattr(refresh_all, "faculty_missing_departments", lambda _records: list(empty))
     # UIUC's other sources each read a row, so the departments are the run's only gap.
     for name in ("fetch_rss", "fetch_urap", "fetch_ursa", "fetch_drp", "fetch_siebel", "fetch_other"):
@@ -1494,6 +1498,50 @@ def test_three_empty_uiuc_departments_or_one_without_stored_rows_withhold_uiuc(
         f"source uiuc_faculty reported error: empty departments: {sorted(empty)}",
         f"uiuc_faculty reported empty departments: {sorted(empty)}",
     ]
+    for before, after in rows:
+        assert after["metadata"] == before["metadata"]
+
+
+_SIX_DEPARTMENTS = {f"Department of {name}": 2 for name in ["Tides", "Kites", "Maps", "Reeds", "Dunes", "Fords"]}
+
+
+def test_uiuc_publishes_when_the_sites_of_its_empty_departments_turned_the_run_away(
+        monkeypatch, tmp_path, caplog):
+    refused = sorted(_SIX_DEPARTMENTS)[2:]
+    with caplog.at_level("ERROR"):
+        summary, rows, tracking = _uiuc_run_with_empty_departments(
+            monkeypatch, tmp_path, _SIX_DEPARTMENTS, empty=sorted(_SIX_DEPARTMENTS),
+            refused=[*refused, "Department of Elsewhere"])
+    messages = [record.getMessage() for record in caplog.records]
+    for department in _SIX_DEPARTMENTS:
+        about = [m for m in messages if "UIUC faculty department" in m and m.endswith(f": {department}")]
+        assert len(about) == 1 and ("answered 403" in about[0]) == (department in refused)
+
+    faculty = summary["sources"]["uiuc_faculty"]
+    release = summary["release"]
+    assert faculty["status"] == "ok" and "error" not in faculty
+    assert faculty["empty_departments_refused"] == refused
+    assert release["publishable"] == ["uiuc"] and release["status"] == "degraded"
+    assert sorted(item["detail"] for item in release["degradations"]
+                  if item["kind"] == "empty_department") == sorted(
+        f"{department}: directory answered 403, previously 2" if department in refused
+        else f"{department}: 0 records, previously 2"
+        for department in _SIX_DEPARTMENTS)
+    assert summary["sources"]["deactivate_stale_faculty"]["newly_deactivated"] == 0
+    for before, after in rows:
+        assert after["metadata"] == before["metadata"]
+    assert tracking == [False]
+
+
+def test_uiuc_is_withheld_when_three_empty_departments_were_not_refused(monkeypatch, tmp_path):
+    summary, rows, _ = _uiuc_run_with_empty_departments(
+        monkeypatch, tmp_path, _SIX_DEPARTMENTS, empty=sorted(_SIX_DEPARTMENTS),
+        refused=sorted(_SIX_DEPARTMENTS)[3:])
+
+    faculty = summary["sources"]["uiuc_faculty"]
+    assert faculty["status"] == "error"
+    assert faculty["error"] == f"empty departments: {sorted(_SIX_DEPARTMENTS)}"
+    assert summary["release"]["publishable"] == []
     for before, after in rows:
         assert after["metadata"] == before["metadata"]
 

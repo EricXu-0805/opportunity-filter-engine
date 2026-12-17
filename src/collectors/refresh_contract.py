@@ -77,6 +77,9 @@ SUSPICIOUS_ZERO_STATUS = "suspicious_zero"
 # publishes. 2 is the reviewer's choice (2026-11-16) for "an isolated failure,
 # not a site-wide break"; the owner may change it here. On 2026-11-09 one
 # department of 31 answered 403 and 3,498 freshly read rows were discarded.
+# A department whose directory answered 403 is not counted: from 2026-11-30
+# the college's sites put a challenge page in front of four, then eight,
+# departments, and UIUC was withheld three Mondays running.
 UIUC_MAX_EMPTY_DEPARTMENTS = 2
 UIUC_EMPTY_DEPARTMENT_KIND = "empty_department"
 
@@ -274,24 +277,36 @@ def _expected_shard(
     }
 
 
-def uiuc_empty_departments_degrade(empty: object, baselines: object) -> bool:
+def uiuc_refused_departments(empty: object, refused: object) -> set[str]:
+    """The empty departments whose directory answered 403 (``refused``, by name)."""
+    if not isinstance(empty, list) or not isinstance(refused, list):
+        return set()
+    names = {name for name in refused if isinstance(name, str)}
+    return {name for name in empty if isinstance(name, str) and name in names}
+
+
+def uiuc_empty_departments_degrade(empty: object, baselines: object,
+                                   refused: object = None) -> bool:
     """Whether uiuc_faculty's empty departments degrade UIUC instead of blocking it.
 
-    True for at most UIUC_MAX_EMPTY_DEPARTMENTS of them, each with active rows
-    in the corpus the run started from (``baselines``, by department name). One
-    definition: refresh_all labels the source with it and the verdict below
-    decides with it, so the two cannot disagree.
+    True when each has active rows in the corpus the run started from
+    (``baselines``, by department name) and at most UIUC_MAX_EMPTY_DEPARTMENTS
+    of them are not in ``refused``. A refused department's site turned the run
+    away, which is no sign that its page or any other department's changed.
+    One definition: refresh_all labels the source with it and the verdict
+    below decides with it, so the two cannot disagree.
     """
     return (
         isinstance(empty, list)
         and isinstance(baselines, dict)
-        and 0 < len(empty) <= UIUC_MAX_EMPTY_DEPARTMENTS
+        and len(empty) > 0
         and all(
             isinstance(name, str)
             and type(baselines.get(name)) is int
             and baselines[name] > 0
             for name in empty
         )
+        and len(empty) - len(uiuc_refused_departments(empty, refused)) <= UIUC_MAX_EMPTY_DEPARTMENTS
     )
 
 
@@ -742,12 +757,33 @@ def evaluate_refresh_summary(
     if isinstance(uiuc, dict) and uiuc.get("empty_departments"):
         empty = uiuc["empty_departments"]
         baselines = uiuc.get("empty_department_baselines")
-        if uiuc_empty_departments_degrade(empty, baselines):
-            # An isolated unreadable department costs coverage, never
-            # accuracy: the merge is upsert-only and UIUC stale retirement is
-            # held (below), so its stored rows keep the dates they had. More
-            # of them, or one the corpus never held rows for, still blocks.
+        refused = uiuc.get("empty_departments_refused")
+        if uiuc.get("status") == "error" and uiuc_empty_departments_degrade(
+                empty, baselines, refused):
+            # Blocked above by the error it reported (every directory refused
+            # leaves the static component with no rows): no department is
+            # described as publishing.
+            pass
+        elif uiuc_empty_departments_degrade(empty, baselines, refused):
+            # An unreadable department costs coverage, never accuracy: the
+            # merge is upsert-only and UIUC stale retirement is held (below),
+            # so its stored rows keep the dates they had. More than a few the
+            # site did not refuse, or one the corpus never held rows for,
+            # still blocks.
+            turned_away = uiuc_refused_departments(empty, refused)
             for name in sorted(empty):
+                if name in turned_away:
+                    degrade(
+                        UIUC_EMPTY_DEPARTMENT_KIND,
+                        "uiuc_faculty",
+                        f"{name}: directory answered 403, previously {baselines[name]}",
+                        f"{name}'s directory answered uiuc_faculty with HTTP "
+                        f"403 while the corpus holds {baselines[name]} "
+                        "record(s) for it; none of them is retired and UIUC "
+                        "still publishes, but this run cannot claim to have "
+                        "seen the department",
+                    )
+                    continue
                 degrade(
                     UIUC_EMPTY_DEPARTMENT_KIND,
                     "uiuc_faculty",

@@ -415,6 +415,7 @@ from .uiuc_faculty import (
 from .uiuc_faculty import fetch_and_normalize as fetch_faculty
 from .uiuc_faculty import merge_into_processed as merge_faculty
 from .uiuc_faculty import missing_departments as faculty_missing_departments
+from .uiuc_faculty import refused_departments as faculty_refused_departments
 from .uiuc_html_faculty import fetch_and_normalize as fetch_html_faculty
 from .uiuc_js_faculty import fetch_and_normalize as fetch_js_faculty
 from .uiuc_json_faculty import fetch_and_normalize as fetch_json_faculty
@@ -906,10 +907,13 @@ def refresh_all(
             # another department's duplicate.
             empty_depts = faculty_missing_departments(faculty_opps)
             empty_baselines: dict[str, int] = {}
+            empty_refused: list[str] = []
             if empty_depts:
                 stored_depts = [row.get("department") for row
                                 in _stored_active_rows(PROCESSED_FILE, "uiuc_faculty")]
                 empty_baselines = {dept: stored_depts.count(dept) for dept in empty_depts}
+                refused = set(faculty_refused_departments())
+                empty_refused = [dept for dept in empty_depts if dept in refused]
             added, updated = merge_faculty(all_faculty, published_ids=published_ids,
                                            archived=archive_stamps)
             # Surface the silent-scrape-failure class (a declared department whose
@@ -918,6 +922,12 @@ def refresh_all(
             # summary and ERROR-log each so the refresh's audit file flags it.
             # (Checked against the static DEPARTMENTS only; the JS depts aren't in it.)
             for dept in empty_depts:
+                if dept in empty_refused:
+                    logger.error(
+                        "UIUC faculty department's directory answered 403 "
+                        f"(the site turned the run away): {dept}"
+                    )
+                    continue
                 logger.error(
                     "UIUC faculty department scraped ZERO records — likely URL rot / "
                     f"directory layout change (silent failure): {dept}"
@@ -927,11 +937,12 @@ def refresh_all(
                 for name, info in components.items()
                 if info.get("status") != "ok"
             ]
-            # A few empty departments the corpus already holds rows for leave
-            # the source "ok": their rows stay as they were and the release
-            # verdict reports each as degraded (uiuc_empty_departments_degrade).
+            # A few empty departments the corpus already holds rows for, and
+            # any number whose site turned the run away, leave the source
+            # "ok": none of their rows is retired and the release verdict
+            # reports each as degraded (uiuc_empty_departments_degrade).
             if empty_depts and not uiuc_empty_departments_degrade(
-                empty_depts, empty_baselines
+                empty_depts, empty_baselines, empty_refused
             ):
                 component_errors.append(
                     f"empty departments: {sorted(empty_depts)}"
@@ -946,6 +957,7 @@ def refresh_all(
                 "enriched": deep,
                 "empty_departments": empty_depts,
                 "empty_department_baselines": empty_baselines,
+                "empty_departments_refused": empty_refused,
                 "components": components,
                 # The four producer families share one source value, so the
                 # corpus cannot prove which component owned an old row, and a
