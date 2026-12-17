@@ -19,18 +19,17 @@ serves four distinct Drupal markup families plus one hand-built WordPress page:
     and Lally, which runs the same component).
   - ``_SEL_ENG`` — rank in ``.profile-card-title``; ``.profile-card-text`` here
     holds link furniture ("Google Scholar"), so it is deliberately NOT read as
-    research (BME, CBE, ISE).
+    research (BME, CBE, ISE; CEE's page leaves it empty on most cards and is
+    read the same way). CBE and CEE also require the rank to be
+    there: CEE lists five cards without one, and the engine's "Professor"
+    default would ship them as professors.
   - ``_SEL_MANE`` — rank in ``.profile-card-title`` AND research areas in
     ``.profile-card-text``, so MANE lands keyworded in one pass.
 
-* **``personbox`` component (older engineering Drupal).** ECSE/MSE/CEE serve
+* **``personbox`` component (older engineering Drupal).** ECSE/MSE serve
   ``div.personbox.views-row``: name in ``.field-title``, rank in ``.position``,
   research in ``.focus-area``. ``_RANKED`` (``field_filter require_present`` on
-  ``.position``) drops the rank-less rows — CEE lists five such cards, and
-  without the gate the engine's "Professor" default would ship them as
-  professors. CEE additionally splits ``CEE Faculty`` / ``CEE Staff`` under h2,
-  and is the one department whose LISTING already carries the address
-  (``.contact-info`` mailto); MSE carries none.
+  ``.position``) drops the rank-less rows. Neither listing carries an address.
 
 * **HASS ``card-title``/``card-subtitle`` variant.** The six HASS departments
   publish at ``hass.rpi.edu/departments-<dept>/<dept>-faculty`` with the name in
@@ -49,7 +48,7 @@ serves four distinct Drupal markup families plus one hand-built WordPress page:
   writes the plaintext address into its ``<span>``, and ``.mailto-link span``
   reads it straight off the rendered DOM. 46/46 addresses recovered this way.
 
-**Emails.** Apart from CEE and Architecture, no RPI listing exposes an address —
+**Emails.** Apart from Architecture, no RPI listing exposes an address —
 the cards link out to central ``faculty.rpi.edu`` profiles. Those profiles do
 carry a personal ``mailto`` (spot-checked 6/6 on eleven separate departments),
 so every faculty.rpi.edu-backed department runs the dept-level ``_ENRICH``
@@ -104,7 +103,7 @@ _SEL_ENG = {
 }
 # ---- profile-card, MANE variant (rank in .title, research in .text) ---------
 _SEL_MANE = {**_SEL_ENG, "research": ".profile-card-text"}
-# ---- older personbox component (ECSE / CBE / MSE / CEE) ---------------------
+# ---- older personbox component (ECSE / MSE) ---------------------------------
 _SEL_BOX = {
     "card": "div.personbox.views-row",
     "name": ".field-title",
@@ -113,8 +112,6 @@ _SEL_BOX = {
     "research": ".focus-area",
     "title_strip_after": r",\s*$",
 }
-# ---- CEE alone publishes the address on the listing card --------------------
-_SEL_CEE = {**_SEL_BOX, "email": ".contact-info a[href^='mailto']"}
 # ---- HASS variant (name in .card-title, rank in .card-subtitle) -------------
 _SEL_HASS = {
     "card": "div.profile-card.card",
@@ -145,8 +142,6 @@ _FACULTY_SECTION = {"heading": "h2", "include": r"^faculty$"}
 # HASS pages leave the primary block unheaded — gate by excluding the side blocks.
 _HASS_SECTION = {"heading": "h2",
                  "exclude": r"emeritus|affiliat|music fellow|staff|student"}
-# CEE's own split ("CEE Faculty" vs "CEE Staff").
-_CEE_SECTION = {"heading": "h2", "include": r"faculty"}
 # A personbox row with an empty .position would inherit the engine's "Professor"
 # default — require the rank to actually be there before trusting it.
 _RANKED = {"selector": ".position", "require_present": True}
@@ -243,8 +238,8 @@ SCHOOL: dict = {
               section=None, field=_RANKED),
         _dept("CEE", "Department of Civil and Environmental Engineering",
               ["Civil Engineering", "Environmental Engineering"],
-              "https://cee.rpi.edu/people", _SEL_CEE,
-              section=_CEE_SECTION, field=_RANKED),
+              "https://cee.rpi.edu/people", _SEL_ENG,
+              field={"selector": ".profile-card-title", "require_present": True}),
         # ---- School of Humanities, Arts, and Social Sciences -----------------
         _dept("ARTS", "Department of Arts",
               ["Electronic Arts", "Music", "Games and Simulation Arts and Sciences"],

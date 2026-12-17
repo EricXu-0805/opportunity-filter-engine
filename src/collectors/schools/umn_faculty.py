@@ -5,7 +5,7 @@ challenge for a desktop UA); the only Cloudflare artifact is email obfuscation
 (``span.__cf_email__`` / ``data-cfemail`` hex), which the engine's
 ``_decode_cfemail`` handles. Rate limiting is real (bursts of ~8-10 requests
 draw HTTP 429 on cse/cla.umn.edu and connection resets on CFANS subdomains),
-so every department carries a ``pre_delay``. Five markup families, verified
+so every department carries a ``pre_delay``. Six markup families, verified
 live 2026-07-17:
 
 * College of Science & Engineering (cse.umn.edu) Drupal "Folwell" people-list:
@@ -18,14 +18,18 @@ live 2026-07-17:
   Profile bios are prose (POISON as tags) — no research enrich here; topics
   come from the OpenAlex pass.
 
-* College of Liberal Arts modern "teaser-grid" (9 depts): faculty-only
-  ``/people/faculty`` pages of ``article.user--view-mode-teaser-grid`` cards
-  (name on ``h3.user--display-name a``, rank on ``.field--name-field-role-
-  title``); no email or research at listing tier. Profiles (shared
+* College of Liberal Arts modern "teaser-grid" (11 depts): ``/people/faculty``
+  pages of ``article.user--view-mode-teaser-grid`` cards (name on
+  ``h3.user--display-name a``, rank on ``.field--name-field-role-title``); no
+  email or research is read at listing tier. Nine are faculty-only pages;
+  Anthropology and American Studies also list affiliates, emeriti and fellows
+  under their own ``h2``, so those two read one named section. American
+  Studies shows its chair in a featured block above that section, read as a
+  second pass over the same page. Profiles (shared
   ``/about/directory/profile/<uid>``) carry a CLEAN specialties tag list and a
   shielded email — recovered by the gated per-profile pass.
 
-* College of Liberal Arts legacy directory-table (6 depts): ``main table tr``
+* College of Liberal Arts legacy directory-table (4 depts): ``main table tr``
   rows (Name+rank cell | contact | specialty). The core-faculty table's nearest
   preceding ``h2`` is sidebar nav ("In This Section"), while Affiliate /
   Adjunct & Visiting / Emeritus tables sit under their own ``h2`` headings —
@@ -33,10 +37,9 @@ live 2026-07-17:
   (no element of its own) → ``title_re`` over the row text. The Specialty
   column is clean comma-split tags, kept at listing tier.
 
-* Hubbard School (HSJMC) variant of the same profiles: ``div.views-row
-  .table-cell`` blocks, "Last, First" names (``name_flip``), rank inside the
-  first ``<p>`` ahead of endowed-fellow lines → ``title_re``; a require-gate
-  drops the one "Senior Fellow".
+* Hubbard School (HSJMC), on its own site: ``div.staff-member`` cards with
+  the rank in ``.job-title`` and a shielded address, read through the
+  directory's own "Faculty" tag; a require-gate drops a "Senior Fellow".
 
 * College of Biological Sciences: ONE college-wide paginated directory
   (``/directory/faculty?page=N``, 0-indexed, 50/page) covering all five CBS
@@ -86,7 +89,7 @@ from __future__ import annotations
 
 from .. import faculty_graph
 
-# Rank extracted from flowed text (table cells / HSJMC <p> blocks) where the
+# Rank extracted from flowed text (table cells) where the
 # title has no element of its own. "Senior Fellow" and the postdoc ranks are
 # deliberately in the alternation so non-ladder people are EXTRACTED and then
 # dropped by the gates (an unmatched title defaults to "Professor" and would
@@ -144,6 +147,15 @@ _CLA_GRID_SELECTORS = {
     "link": "h3.user--display-name a",
     "title": ".field--name-field-role-title",
 }
+# A department's featured block for its chair: office, linked name, then the
+# rank and a shielded address as loose paragraphs.
+_CLA_FEATURED_SELECTORS = {
+    "card": ".paragraph--type--featured-list-item",
+    "name": ".field--name-field-body a[href*='/directory/profile/']",
+    "link": ".field--name-field-body a[href*='/directory/profile/']",
+    "title_re": _RANK_RE,
+    "email": "[data-cfemail]",
+}
 
 # ---- CLA legacy directory-table --------------------------------------------
 _CLA_TABLE_SELECTORS = {
@@ -184,13 +196,28 @@ def _cse(short: str, name: str, majors: list[str], path: str) -> dict:
                        "pre_delay": 1.5}}
 
 
-def _grid(short: str, name: str, majors: list[str], slug: str) -> dict:
-    """A CLA department on the modern teaser-grid theme (faculty-only page)."""
+def _grid(short: str, name: str, majors: list[str], slug: str,
+          section: str | None = None, chair_block: bool = False) -> dict:
+    """A CLA department on the modern teaser-grid theme. ``section`` names the
+    ``h2`` whose cards are the department's own faculty, on a page that also
+    lists affiliates from other departments under their own headings.
+    ``chair_block`` reads the featured block a page puts above that section
+    for a chair it otherwise lists only among the affiliates."""
     url = f"https://cla.umn.edu/{slug}/people/faculty"
+    scrape = {"url": url, "selectors": _CLA_GRID_SELECTORS,
+              "ladder_filter": _LADDER, "profile_enrich": _CLA_ENRICH,
+              "pre_delay": 1.5}
+    if section:
+        scrape["section_filter"] = {"heading": "h2", "include": section}
+    if chair_block:
+        # The block sits under the sidebar's heading, outside any section,
+        # so it is a pass of its own over the same page. A block that
+        # states no professor's rank is not a person to keep.
+        scrape["extra_urls"] = [{
+            "url": url, "selectors": _CLA_FEATURED_SELECTORS, "section_filter": None,
+            "ladder_filter": {**_LADDER, "require": r"professor", "require_present": True}}]
     return {"short": short, "name": name, "majors": majors, "directory_url": url,
-            "scrape": {"url": url, "selectors": _CLA_GRID_SELECTORS,
-                       "ladder_filter": _LADDER, "profile_enrich": _CLA_ENRICH,
-                       "pre_delay": 1.5}}
+            "scrape": scrape}
 
 
 def _table(short: str, name: str, majors: list[str], slug: str) -> dict:
@@ -266,31 +293,53 @@ SCHOOL: dict = {
         _grid("FrIt", "French & Italian", ["French", "Italian"], "french-italian"),
         _grid("SpanPort", "Spanish & Portuguese Studies",
               ["Spanish", "Portuguese"], "spanish-portuguese"),
+        # Moved off the directory table in 2026. Both pages go on to list
+        # affiliates from other departments, emeriti and fellows. The grid
+        # writes three Anthropology names another way than the table did;
+        # ``id_names`` keeps their records on the ids they have.
+        {**_grid("Anth", "Anthropology", ["Anthropology"], "anthropology",
+                 section=r"^faculty$"),
+         "id_names": {"Serra M Hakyemez": "Serra Hakyemez",
+                      "Kat Hayes": "Katherine Hayes",
+                      "Erin L. Durban": "Erin Durban"}},
+        _grid("AmStud", "American Studies", ["American Studies"], "american-studies",
+              section=r"^core faculty$", chair_block=True),
         # ---- College of Liberal Arts (directory-table) ---------------------
         _table("Econ", "Economics", ["Economics"], "economics"),
         _table("PolSci", "Political Science", ["Political Science"], "polisci"),
         _table("Phil", "Philosophy", ["Philosophy"], "philosophy"),
         _table("Stat", "School of Statistics", ["Statistics", "Data Science"],
                "statistics"),
-        _table("Anth", "Anthropology", ["Anthropology"], "anthropology"),
-        _table("AmStud", "American Studies", ["American Studies"], "american-studies"),
-        # ---- Hubbard School (views-row variant of the table family) --------
+        # ---- Hubbard School (its own site) ---------------------------------
         {
             "short": "HSJMC",
             "name": "Hubbard School of Journalism & Mass Communication",
             "majors": ["Journalism & Mass Communication"],
-            "directory_url": "https://cla.umn.edu/hsjmc/people/faculty",
+            "directory_url": "https://hubbardschool.umn.edu/faculty-staff-directory",
+            # The school's site writes these three more fully than the CLA
+            # table did; the records keep the ids they have.
+            "id_names": {"Matthew Cikovic": "Matt Cikovic",
+                         "Allison J. Steinke": "Allison Steinke",
+                         "María Elizabeth Len-Ríos": "María Len-Ríos"},
             "scrape": {
-                "url": "https://cla.umn.edu/hsjmc/people/faculty",
-                "selectors": {"card": "div.views-row.table-cell", "name": "h4 a",
-                              "link": "h4 a", "title_re": _RANK_RE,
-                              "email": "[data-cfemail]"},
-                "name_flip": True,
-                # Require a real rank: the roster's one "Senior Fellow" must not
-                # default-pass as "Professor".
-                "ladder_filter": {"require": r"\bprofessor\b|\blecturer\b|\binstructor\b",
+                # The school's own site since 2026, asked for the cards it
+                # tags "Faculty" (the page without the tag also lists staff,
+                # adjunct instructors, fellows and graduate students).
+                "url": "https://hubbardschool.umn.edu/faculty-staff-directory"
+                       "?field_field_directory_tag_target_id=126",
+                # Names are "First Last"; a comma starts a credential tail.
+                "selectors": {"card": "div.staff-member", "name": "h2.title",
+                              "link": ".text-area > a", "title": ".job-title",
+                              "email": "[data-cfemail]", "name_strip": r",.*$"},
+                # Require a real rank: a card without a job title, or a
+                # "Senior Fellow", must not default-pass as "Professor". A
+                # "Senior Teaching Fellow" under the Faculty tag teaches and
+                # is stored as a lecturer.
+                "field_filter": {"selector": ".job-title", "require_present": True},
+                "ladder_filter": {"require": r"\bprofessor\b|\blecturer\b|\binstructor\b|\bteaching fellow\b",
                                   "drop": r"emerit|adjunct|visiting"},
-                "profile_enrich": _CLA_ENRICH,
+                # No profile pass: the school's profile pages carry neither
+                # the CLA address field nor a specialties list.
                 "pre_delay": 1.5,
             },
         },

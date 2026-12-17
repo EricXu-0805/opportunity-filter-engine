@@ -3,7 +3,7 @@
 Dartmouth's directories are all server-rendered (no WAF, no JS grids) across
 five markup families, verified live 2026-07-12:
 
-* Arts & Sciences shared Drupal "profile-card" theme (37 depts/programs on
+* Arts & Sciences shared Drupal "profile-card" theme (39 depts/programs on
   ``<dept>.dartmouth.edu``). Cards are ``.views-row .profile-card`` with the
   name/profile link on ``a.profile-card__name``, the rank on
   ``.profile-card__appointments p``, and a role tag (``a.profile-card__tag``:
@@ -14,11 +14,9 @@ five markup families, verified live 2026-07-12:
   first ``.field--field-hb-number`` (email, then phone/office/Hinman Box), so
   the enrich pass reads that field and ``email_drop``s anything that isn't
   address-shaped. Verified live: Anthropology 15, Economics 40, English 35.
-
-* Legacy Drupal "node-person" theme (Physics & Astronomy, Earth Sciences).
-  One page grouped by lowercase ``h2`` role headings — ``section_filter`` on
-  ``^faculty$`` keeps the 30/15 ladder rosters. Profiles expose a real mailto
-  (``.pane-node-field-ldap-email``) and clean expertise spans.
+  Physics & Astronomy and Earth and Planetary Sciences were the last two on
+  the older "node-person" theme and are on this one since December 2026
+  (Earth Sciences at ``eaps.dartmouth.edu``, Physics at ``/people/people``).
 
 * Math's hand-rolled PHP directory (``people-select.php?list=permanent``) —
   the only listing WITH emails. The name has no wrapper element, so the name
@@ -75,23 +73,6 @@ _AS_ENRICH = {
     "throttle": 0.15,
 }
 
-# ---- Legacy Drupal "node-person" theme (physics, earthsciences) ------------
-_NP_SELECTORS = {
-    "card": "article.node-person",
-    "name": ".content h3 a",
-    "link": ".content h3 a",
-    "title": ".content ul.field-items li.field-item",
-}
-
-_NP_SECTION = {"heading": "h2", "include": r"^faculty$"}
-
-_NP_ENRICH = {
-    "email_selector": ".pane-node-field-ldap-email a[href^='mailto:']",
-    "email_drop": r"^[^@]*$|department@",
-    "research_items_selector": ".people-expertise span:not(.spacer)",
-    "throttle": 0.15,
-}
-
 # Keep ladder faculty; drop emeriti stragglers (in-memoriam etc.).
 _LADDER = {"drop": r"emerit"}
 
@@ -108,15 +89,6 @@ def _as(short: str, name: str, majors: list[str], subdomain: str,
             "scrape": {"url": url, "selectors": _AS_SELECTORS,
                        "ladder_filter": _LADDER, "field_filter": _AS_TAG_FILTER,
                        "profile_enrich": _AS_ENRICH}}
-
-
-def _np(short: str, name: str, majors: list[str], subdomain: str) -> dict:
-    """A legacy node-person department (physics, earthsciences)."""
-    url = f"https://{subdomain}.dartmouth.edu/people"
-    return {"short": short, "name": name, "majors": majors, "directory_url": url,
-            "scrape": {"url": url, "selectors": _NP_SELECTORS,
-                       "section_filter": _NP_SECTION, "ladder_filter": _LADDER,
-                       "profile_enrich": _NP_ENRICH}}
 
 
 def _geisel(short: str, dept: str, majors: list[str]) -> dict:
@@ -173,11 +145,11 @@ SCHOOL: dict = {
         _as("CHEM", "Department of Chemistry", ["Chemistry"], "chemistry",
             path="/people/people"),
         _as("CS", "Department of Computer Science", ["Computer Science"], "web.cs"),
-        _np("EARS", "Department of Earth and Planetary Sciences",
-            ["Earth Sciences", "Geology"], "earthsciences"),
+        _as("EARS", "Department of Earth and Planetary Sciences",
+            ["Earth Sciences", "Geology"], "eaps"),
         _as("ENVS", "Environmental Studies Program", ["Environmental Studies"], "envs"),
-        _np("PHYS", "Department of Physics and Astronomy", ["Physics", "Astronomy"],
-            "physics"),
+        _as("PHYS", "Department of Physics and Astronomy", ["Physics", "Astronomy"],
+            "physics", path="/people/people"),
         _as("PBS", "Department of Psychological and Brain Sciences",
             ["Psychological and Brain Sciences", "Neuroscience", "Psychology"], "pbs"),
         # ---- Arts & Sciences: Social Sciences ------------------------------

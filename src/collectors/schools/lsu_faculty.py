@@ -20,8 +20,8 @@ Markup families (each has a helper below):
 
 * **Card grid / loose block with the rank in free text** — ``_block_sel``. A
   Bootstrap column (``col-lg-3`` BAE, ``col-md-4`` HIST, ``col-md-6`` SOCI/CM,
-  ``col-md-3`` ENGL/GA, ``col-lg-7`` PETE/Manship), a bare ``<p>`` sequence
-  (CEE, POLI, PSYC), a table cell (COMD, PRS) or a Drupal ``div.personalinfo``
+  ``col-md-3`` ENGL/GA, ``col-lg-7`` PETE/Manship; CEE's ``col-lg-3`` cells
+  since autumn 2026), a bare ``<p>`` sequence (POLI, PSYC), a table cell (COMD, PRS) or a Drupal ``div.personalinfo``
   (MATH). The rank has no element of its own, so ``title_re`` lifts the first
   rank phrase out of the card's text.
 
@@ -329,16 +329,25 @@ SCHOOL: dict = {
             "short": "CEE",
             "name": "Department of Civil and Environmental Engineering",
             "majors": ["Civil Engineering", "Environmental Engineering"],
-            "directory_url": "https://www.lsu.edu/eng/cee/people/faculty-and-instructors.php",
+            "directory_url": "https://www.lsu.edu/eng/cee/people/faculty-and-instructors..php",
             "scrape": {
-                "url": "https://www.lsu.edu/eng/cee/people/faculty-and-instructors.php",
+                # Two dots: the address the department's own people index
+                # links since autumn 2026. The one-dot address answers 404.
+                "url": "https://www.lsu.edu/eng/cee/people/faculty-and-instructors..php",
                 # CEE anchor text carries heavy post-nominals ("Louay N.
                 # Mohammad, Ph.D., P.E. (WY), F. ASCE"); the engine's credential
                 # stripper misses the state-license parentheticals. Names here
                 # are "First Last" (never flipped), so any comma begins the
                 # credential tail — cut from the first comma.
+                # One grid cell a person (the last row is padded with empty
+                # cells), and the chair a box under its own heading. The two
+                # advisors' half-width cells above the grid are not read:
+                # both people have a grid cell, and only that one states the
+                # rank. A cell may link its photograph to the profile too,
+                # so the name is the link that holds no image.
                 "selectors": _block_sel(
-                    "p", "a[href*='/eng/cee/people/'][href$='.php']",
+                    "div.col-lg-3:has(a), div.col-12 > div:has(> h2)",
+                    "a[href*='/eng/cee/people/'][href$='.php']:not(:has(img))",
                     name_strip=r",.*$"),
                 "ladder_filter": _LADDER,
             },
