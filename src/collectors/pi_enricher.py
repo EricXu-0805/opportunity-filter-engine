@@ -479,6 +479,12 @@ def enrich_opportunities(opps: list[dict], save: bool = False,
         if (opp.get("metadata") or {}).get("is_active") is False:
             stats["skipped_inactive"] += 1
             continue
+        # A row kept as reference material (a guide or a directory page) names
+        # no one to write to: the address on its page is the office that
+        # publishes it, and its title is not a lab's.
+        if (opp.get("metadata") or {}).get("reference_only") is True:
+            stats["skipped_program"] += 1
+            continue
 
         enriched = False
         url = opp.get("url") or ""

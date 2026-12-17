@@ -316,6 +316,29 @@ def test_enrich_names_no_pi_on_an_internship_listing(monkeypatch):
     assert program["metadata"]["inferred_fields"] == {"pi_name": "rule:lab_title_surname"}
 
 
+def test_enrich_reads_no_address_or_pi_off_a_reference_page(monkeypatch):
+    """A row kept as reference material (a guide or a directory page) names
+    no one to write to, and the address on its page is the office that
+    publishes it. A UIUC-only run, whose scrape budget reached such a row,
+    scanned the page and stored that address, and the data-quality gate
+    refused the run after two hours of scraping (2026-12-17)."""
+    fetched = _stub_page(monkeypatch, "<p>Questions: asample@illinois.edu</p>")
+    guide = {"source": "manual", "source_type": "uiuc_research", "school": "uiuc", "pi_name": None,
+             "contact_email": None, "lab_or_program": "Example Analytics Group",
+             "url": "https://dept.illinois.edu/research/undergraduate-research",
+             "metadata": {"reference_only": True, "is_active": True}}
+    before = {**guide, "metadata": dict(guide["metadata"])}
+    # A posting's page on the same site still gives its row an address.
+    posting = {**guide, "url": "https://dept.illinois.edu/research/openings", "lab_or_program": "",
+               "metadata": {"is_active": True}}
+    stats = enrich_opportunities([guide, posting])
+    assert guide == before
+    assert fetched == ["https://dept.illinois.edu/research/openings"]
+    assert (stats["skipped_program"], stats["scraped"], stats["enriched"]) == (1, 1, 1)
+    assert posting["contact_email"] == "asample@illinois.edu"
+    assert posting["metadata"]["email_source"] == "page_scan"
+
+
 def _listing_contact_field(inner):
     return BeautifulSoup(
         '<div class="field field--name-field-contact-email field--type-email field--label-inline">'
