@@ -79,6 +79,19 @@ def _uw_people(short: str, name: str, majors: list[str], base: str,
             "directory_url": directory_url, "api": api}
 
 
+def _uw_meta(records: list) -> list:
+    """`uw_staff` posts carry rank and address under `meta`; the reader looks under `meta_box`."""
+    return [{**r, "meta_box": r["meta"]} if isinstance(r, dict) and isinstance(r.get("meta"), dict) else r
+            for r in records]
+
+
+_UW_META = {"filter_records": _uw_meta, "meta_title_field": "_uw_title",
+            "meta_email_field": "_uw_email"}
+
+_EDU_LADDER = {"require": "professor",
+               "drop": "emerit|adjunct|affiliate|honorary|clinical|visiting|teaching|lecturer|of practice"}
+
+
 SCHOOL: dict = {
     "school_slug": "wisc",
     "source": "wisc_faculty",
@@ -205,15 +218,12 @@ SCHOOL: dict = {
                                   'link': 'a.biocardLink',
                                   'title': 'em.jobtitle',
                                   'email': "a[href^='mailto:']"}}},
-        {'short': 'BIOCHEM',
-         'name': 'Department of Biochemistry',
-         'majors': ['Biochemistry'],
-         'directory_url': 'https://biochem.wisc.edu/faculty',
-         'scrape': {'url': 'https://biochem.wisc.edu/faculty',
-                    'selectors': {'card': '.faculty-member-content',
-                                  'name': 'h3.faculty-name a',
-                                  'link': 'h3.faculty-name a',
-                                  'research': 'p.bio'}}},
+        _uw_people(
+            'BIOCHEM', 'Department of Biochemistry',
+            ['Biochemistry'],
+            'https://biochem.wisc.edu', [17],
+            'https://biochem.wisc.edu/faculty', **_UW_META,
+        ),
         {'short': 'BOTANY',
          'name': 'Department of Botany',
          'majors': ['Botany', 'Plant Biology'],
@@ -259,18 +269,19 @@ SCHOOL: dict = {
                                   'link': '.name a',
                                   'title': '.title',
                                   'email': ".email a[href^='mailto:']"}}},
-        {'short': 'CI',
-         'name': 'Department of Curriculum & Instruction',
-         'majors': ['Curriculum & Instruction'],
-         'directory_url': 'https://ci.education.wisc.edu/people/',
-         'scrape': {'url': 'https://ci.education.wisc.edu/people/',
-                    'selectors': {'card': 'div.uw-person-wrapper',
-                                  'name': 'a.dm-faculty-name',
-                                  'link': 'a.dm-faculty-name',
-                                  'title': 'div.uw-person-txt-wrapper p'},
-                    'ladder_filter': {'require': 'professor',
-                                      'drop': 'emerit|adjunct|affiliate|honorary|clinical|visiting|teaching|lecturer|of '
-                                              'practice'}}},
+        {**_uw_people(
+            'CI', 'Department of Curriculum & Instruction',
+            ['Curriculum & Instruction'],
+            'https://ci.education.wisc.edu', [86, 87, 89, 90, 91, 92, 93, 94, 96],
+            'https://ci.education.wisc.edu/people/',
+            category_exclude={'uw_staff_type': [39, 40, 85, 88, 95]},
+            ladder_filter=_EDU_LADDER, **_UW_META,
+        ),
+         'id_names': {
+             'Chris Kirchgasler': 'Christopher Kirchgasler',
+             'Diego Roman': 'Diego Román',
+             'L. J. Randolph Jr.': 'Linwood Randolph Jr.',
+         }},
         _uw_people(
             'COMMARTS', 'Department of Communication Arts',
             ['Communication Arts', 'Communication Sciences & Disorders'],
@@ -288,18 +299,15 @@ SCHOOL: dict = {
                                   'name': 'a.sohe-fs-search-content',
                                   'link': 'a.sohe-fs-search-content',
                                   'title': 'h3 span'}}},
-        {'short': 'CPSYCH',
-         'name': 'Department of Counseling Psychology',
-         'majors': ['Counseling Psychology'],
-         'directory_url': 'https://counselingpsych.education.wisc.edu/people/',
-         'scrape': {'url': 'https://counselingpsych.education.wisc.edu/people/',
-                    'selectors': {'card': 'div.uw-person-wrapper',
-                                  'name': 'a.dm-faculty-name',
-                                  'link': 'a.dm-faculty-name',
-                                  'title': 'div.uw-person-txt-wrapper p'},
-                    'ladder_filter': {'require': 'professor',
-                                      'drop': 'emerit|adjunct|affiliate|honorary|clinical|visiting|teaching|lecturer|of '
-                                              'practice'}}},
+        {**_uw_people(
+            'CPSYCH', 'Department of Counseling Psychology',
+            ['Counseling Psychology'],
+            'https://counselingpsych.education.wisc.edu', [11],
+            'https://counselingpsych.education.wisc.edu/people/', **_UW_META,
+        ),
+         'id_names': {
+             'Alberta M. Gloria': 'Alberta M.  Gloria',
+         }},
         {'short': 'CSCS',
          'name': 'Department of Civil Society & Community Studies',
          'majors': ['Community and Organizational Development'],
@@ -328,18 +336,16 @@ SCHOOL: dict = {
             'https://econ.wisc.edu', [3],
             'https://econ.wisc.edu/faculty/',
         ),
-        {'short': 'EDPSYCH',
-         'name': 'Department of Educational Psychology',
-         'majors': ['Educational Psychology'],
-         'directory_url': 'https://edpsych.education.wisc.edu/people/',
-         'scrape': {'url': 'https://edpsych.education.wisc.edu/people/',
-                    'selectors': {'card': 'div.uw-person-wrapper',
-                                  'name': 'a.dm-faculty-name',
-                                  'link': 'a.dm-faculty-name',
-                                  'title': 'div.uw-person-txt-wrapper p'},
-                    'ladder_filter': {'require': 'professor',
-                                      'drop': 'emerit|adjunct|affiliate|honorary|clinical|visiting|teaching|lecturer|of '
-                                              'practice'}}},
+        {**_uw_people(
+            'EDPSYCH', 'Department of Educational Psychology',
+            ['Educational Psychology'],
+            'https://edpsych.education.wisc.edu', [50, 14, 16, 18, 19, 20],
+            'https://edpsych.education.wisc.edu/people/',
+            ladder_filter=_EDU_LADDER, **_UW_META,
+        ),
+         'id_names': {
+             'Sarah J. Short': 'Sarah Short',
+         }},
         _uw_people(
             'ELPA', 'Department of Educational Leadership & Policy Analysis',
             ['Educational Leadership & Policy Analysis'],
@@ -423,15 +429,12 @@ SCHOOL: dict = {
                                   'title': 'p',
                                   'title_strip_after': 'Phone|Email|Expertise',
                                   'email': "a[href^='mailto:']"}}},
-        {'short': 'GEN',
-         'name': 'Department of Genetics',
-         'majors': ['Genetics', 'Biology'],
-         'directory_url': 'https://genetics.wisc.edu/genetics-faculty/',
-         'scrape': {'url': 'https://genetics.wisc.edu/genetics-faculty/',
-                    'section_filter': {'exclude': 'affiliate|emerit', 'heading': 'h2'},
-                    'selectors': {'card': '.faculty-member-content',
-                                  'name': 'h3.faculty-name a',
-                                  'link': 'h3.faculty-name a'}}},
+        _uw_people(
+            'GEN', 'Department of Genetics',
+            ['Genetics', 'Biology'],
+            'https://genetics.wisc.edu', [10],
+            'https://genetics.wisc.edu/genetics-faculty/', **_UW_META,
+        ),
         {'short': 'GEO',
          'name': 'Department of Geoscience',
          'majors': ['Geology and Geophysics', 'Geoscience'],
@@ -631,27 +634,18 @@ SCHOOL: dict = {
                     'selectors': {'card': 'ul.flexbox-container li.page_item',
                                   'name': 'div.heading',
                                   'link': 'a'}}},
-        {'short': 'POLISCI',
-         'name': 'Department of Political Science',
-         'majors': ['Political Science', 'International Studies'],
-         'directory_url': 'https://polisci.wisc.edu/faculty/',
-         'scrape': {'url': 'https://polisci.wisc.edu/faculty/',
-                    'ladder_filter': {'require': 'profess', 'drop': 'emerit'},
-                    'selectors': {'card': 'div.faculty-member-content',
-                                  'name': 'h3.faculty-name a',
-                                  'link': 'h3.faculty-name a',
-                                  'email': "a[href^='mailto:']"}}},
-        {'short': 'PSYCH',
-         'name': 'Department of Psychology',
-         'majors': ['Psychology'],
-         'directory_url': 'https://psych.wisc.edu/people/',
-         'scrape': {'url': 'https://psych.wisc.edu/people/',
-                    'ladder_filter': {'require': 'profess', 'drop': 'emerit'},
-                    'selectors': {'card': 'div.faculty-member-content',
-                                  'name': 'h3.faculty-name a',
-                                  'link': 'h3.faculty-name a',
-                                  'title': 'p.position-title',
-                                  'email': "a[href^='mailto:']"}}},
+        _uw_people(
+            'POLISCI', 'Department of Political Science',
+            ['Political Science', 'International Studies'],
+            'https://polisci.wisc.edu', [420],
+            'https://polisci.wisc.edu/faculty/', **_UW_META,
+        ),
+        _uw_people(
+            'PSYCH', 'Department of Psychology',
+            ['Psychology'],
+            'https://psych.wisc.edu', [5],
+            'https://psych.wisc.edu/people/', **_UW_META,
+        ),
         _uw_people(
             'PUBAFF', 'La Follette School of Public Affairs',
             ['Public Affairs', 'Public Policy'],
@@ -688,18 +682,19 @@ SCHOOL: dict = {
                                       'drop': 'teaching|lecturer|adjunct|emerit|clinical|of '
                                               'practice|director|assistant dean|associate dean for '
                                               'learning|associate dean for diversity'}}},
-        {'short': 'RPSE',
-         'name': 'Department of Rehabilitation Psychology & Special Education',
-         'majors': ['Special Education', 'Rehabilitation Psychology'],
-         'directory_url': 'https://rpse.education.wisc.edu/people/',
-         'scrape': {'url': 'https://rpse.education.wisc.edu/people/',
-                    'selectors': {'card': 'div.uw-person-wrapper',
-                                  'name': 'a.dm-faculty-name',
-                                  'link': 'a.dm-faculty-name',
-                                  'title': 'div.uw-person-txt-wrapper p'},
-                    'ladder_filter': {'require': 'professor',
-                                      'drop': 'emerit|adjunct|affiliate|honorary|clinical|visiting|teaching|lecturer|of '
-                                              'practice'}}},
+        # Half this department's professors carry no staff type, so the rank
+        # on the record decides instead of a type.
+        {**_uw_people(
+            'RPSE', 'Department of Rehabilitation Psychology & Special Education',
+            ['Special Education', 'Rehabilitation Psychology'],
+            'https://rpse.education.wisc.edu', [],
+            'https://rpse.education.wisc.edu/people/',
+            category_include={}, category_exclude={'uw_staff_type': [12, 13]},
+            ladder_filter={**_EDU_LADDER, 'require_present': True}, **_UW_META,
+        ),
+         'id_names': {
+             'Dian Mawene': 'Dian Dian',
+         }},
         _uw_people(
             'SOC', 'Department of Sociology',
             ['Sociology'],
