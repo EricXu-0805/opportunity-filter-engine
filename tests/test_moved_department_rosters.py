@@ -7,10 +7,12 @@ from src.collectors import faculty_graph, ucb_common
 from src.collectors.schools import (
     dartmouth_faculty,
     lsu_faculty,
+    neu_faculty,
     purdue_faculty,
     rpi_faculty,
     umn_faculty,
     unl_faculty,
+    utexas_faculty,
     yale_faculty,
 )
 
@@ -290,8 +292,138 @@ def test_nebraska_biological_systems_engineering_is_read_from_the_page_it_moved_
     ]
 
 
+def _cockrell_person(slug, listed_as, rank, kind, job, *areas, address=True):
+    return {"title": {"rendered": listed_as}, "link": f"https://dept.example.edu/people/{slug}/",
+            "cockrell_person_type": [kind], "cockrell_person_job_type": [job],
+            "cockrell_person_research_area": list(areas),
+            "meta": {"cockrell_directory_position_title": rank,
+                     "cockrell_directory_contact_email": f"{slug}@example.edu" if address else ""}}
+
+
+def _read_cockrell(monkeypatch, short, records):
+    dept = _dept(utexas_faculty, short)
+    base = dept["api"]["base"]
+    asked = []
+
+    def feed(url):
+        asked.append(url)
+        return [{"id": 7, "name": "Sample Systems"}] if "/cockrell_person_research_area?" in url else records
+
+    monkeypatch.setattr(faculty_graph, "_wp_get_json", feed)
+    specs = faculty_graph._fetch_wp_api(dept)
+    assert asked == [f"{base}/wp-json/wp/v2/cockrell_person_research_area?per_page=100&page=1",
+                     f"{base}/wp-json/wp/v2/person?per_page=100&page=1"]
+    assert dept["directory_url"].startswith(base + "/")
+    rows = [faculty_graph._normalize(utexas_faculty.SCHOOL, dept, spec) for spec in specs]
+    return [(r["pi_name"], r["metadata"].get("faculty_title"), r["contact_email"], r["url"], r["keywords"])
+            for r in rows if r is not None]
+
+
+@pytest.mark.parametrize("short", ["CHEME", "AERO", "CAEE", "BME", "ME"])
+def test_a_cockrell_department_lands_the_rank_its_feed_record_carries_and_mechanical_the_address(monkeypatch, short):
+    include = _dept(utexas_faculty, short)["api"]["category_include"]
+    faculty, track = include["cockrell_person_type"][0], include["cockrell_person_job_type"][0]
+    base = "https://dept.example.edu/people/"
+    # The four units whose stored rows were read without an address still read none.
+    address = (lambda slug: f"{slug}@example.edu") if short == "ME" else (lambda slug: None)
+    assert _read_cockrell(monkeypatch, short, [
+        _cockrell_person("asample", "Avery Sample", "Associate Professor ", faculty, track, 7),
+        _cockrell_person("bexample", "Blake Example", "Professor &amp; Director of the Sample Center", faculty, track),
+        _cockrell_person("cplaceholder", "Casey Placeholder", "Assistant Professor", faculty, track, address=False),
+        # Some sites leave a retired professor under the tenure-track term.
+        _cockrell_person("fretired", "Finley Retired", "Professor Emeritus", faculty, track),
+        # The department files its other emeriti and its staff under other terms.
+        _cockrell_person("dretired", "Drew Retired", "Professor Emeritus", faculty, 99901),
+        _cockrell_person("estaff", "Emery Staff", "Program Coordinator", 99902, track),
+    ]) == [
+        ("Avery Sample", "Associate Professor", address("asample"), base + "asample/", ["Sample Systems"]),
+        ("Blake Example", "Professor & Director of the Sample Center", address("bexample"), base + "bexample/", []),
+        ("Casey Placeholder", "Assistant Professor", None, base + "cplaceholder/", []),
+    ]
+
+
+def test_utexas_mechanical_engineering_is_read_from_the_cockrell_feed_under_the_title_gate_it_had(monkeypatch):
+    dept = _dept(utexas_faculty, "ME")
+    assert (dept["api"]["base"], dept["directory_url"]) == ("https://me.utexas.edu",
+                                                            "https://me.utexas.edu/people/faculty/")
+    include = dept["api"]["category_include"]
+    faculty, track = include["cockrell_person_type"][0], include["cockrell_person_job_type"][0]
+    # The department's tenure-track term holds every one of these ranks.
+    ranks = ["Professor", "Research Assistant Professor", "Research Professor", "Professor of Practice",
+             "Associate Professor of Practice", "Professor of Instruction", "Professor Emeritus",
+             "Senior Lecturer", "Adjunct Professor", "Visiting Associate Professor"]
+    read = _read_cockrell(monkeypatch, "ME", [
+        _cockrell_person(f"p{n}", f"Avery Person{'abcdefghij'[n]}", rank, faculty, track)
+        for n, rank in enumerate(ranks)])
+    assert [rank for _, rank, *_ in read] == ["Professor", "Research Assistant Professor"]
+
+
+def test_northeastern_business_is_read_from_the_story_cards_one_numbered_page_after_another(monkeypatch):
+    def card(name, slug, label, *kinds, address=True):
+        contact = (f'<li class="person-line-contact-item"><span class="dmsb-icon" aria-hidden="true"></span>'
+                   f'<a class="person-line-contact-item__email" href="mailto:{slug}@example.edu"> {slug}@example.edu </a></li>'
+                   if address else "")
+        link = f"https://damore-mckim.northeastern.edu/people/{slug}/"
+        return (f'<li class="wp-block-post dmsb_person type-dmsb_person status-publish hentry '
+                f'{" ".join("dmsb_person_type-" + k for k in kinds)}"><div class="wp-block-dmsb-query-loop-item">'
+                f'<div class="person-line person-line--story " itemscope><a class="story-card-image" href="{link}"></a>'
+                f'<div class="person-line-content"><h3 itemprop="name" class="person-line-name">'
+                f'<a class="person-line-name-link" href="{link}">{name}</a></h3>'
+                + (f'<div class="story-card-label">{label}</div>' if label else "")
+                + f'<ul class="person-line-contact-info">{contact}</ul></div></div></div></li>')
+
+    def page(*cards):
+        return ('<main><ul class="wp-block-post-template">' + "".join(cards) + '</ul>'
+                '<nav class="wp-block-query-pagination"><div class="wp-block-query-pagination-numbers">'
+                '<span aria-current="page" class="page-numbers current">1</span>'
+                '<a class="page-numbers" href="https://damore-mckim.northeastern.edu/people/?pg=2">2</a>'
+                '</div></nav></main>')
+
+    dept = _dept(neu_faculty, "DMSB")
+    first = dept["scrape"]["url"]
+    pages = {
+        first: page(
+            card("Avery Sample", "avery-sample", "Associate Professor, Finance",
+                 "faculty", "standing-faculty", "associate-professors"),
+            # The card names the office alone; the rank is on the profile, which the unit does not read.
+            card("Blake Example", "blake-example", "Group Chair, Finance", "faculty", "group-chairs", "professors"),
+            card("Casey Placeholder", "casey-placeholder", "Part-time Lecturer, Marketing",
+                 "faculty", "part-time-faculty"),
+            card("Devon Specimen", "devon-specimen", "Academic Advisor, Undergraduate Programs", "staff"),
+            card("Ellis Retired", "ellis-retired", "Professor Emeritus, Accounting", "emeritus", "faculty"),
+            card("Finley Student", "finley-student", "", "student-leaders")),
+        first + "?pg=2": page(
+            card("Gray Teaching", "gray-teaching", "Assistant Teaching Professor, Supply Chain &amp; Information Management",
+                 "faculty", "teaching", address=False)),
+    }
+    asked = []
+
+    def saved(url, **_kwargs):
+        asked.append(url)
+        return BeautifulSoup(pages[url], "html.parser") if url in pages else None
+
+    monkeypatch.setattr(faculty_graph, "_PROFILE_ENRICH", False)
+    monkeypatch.setattr("time.sleep", lambda *_args: None)
+    monkeypatch.setattr(ucb_common, "fetch_soup", saved)
+    monkeypatch.setattr(faculty_graph, "_ACTIVE_COVERAGE", faculty_graph._new_coverage())
+    specs = faculty_graph._scrape_directory(dept)
+    assert asked[:3] == [first, first + "?pg=2", first + "?pg=3"]
+    base = "https://damore-mckim.northeastern.edu/people/"
+    assert [(s["name"], s["title"], s["email"], s["url"]) for s in specs] == [
+        ("Avery Sample", "Associate Professor, Finance", "avery-sample@example.edu", base + "avery-sample/"),
+        ("Gray Teaching", "Assistant Teaching Professor, Supply Chain & Information Management", None,
+         base + "gray-teaching/"),
+    ]
+    # A card with no label line (a student group's entry) is not one of the roster's rows.
+    assert faculty_graph._ACTIVE_COVERAGE["raw_roster_rows"] == 6
+    # The two pages past the last one end the walk; they are not pages it failed to read.
+    assert asked[3:] == [first + "?pg=3", first + "?pg=4", first + "?pg=4"]
+    assert faculty_graph._ACTIVE_COVERAGE["partial_render_rows"] == 0
+
+
 @pytest.mark.parametrize(("module", "short", "count"), [
     (yale_faculty, "SPAN", 3), (umn_faculty, "Anth", 3), (umn_faculty, "HSJMC", 3), (unl_faculty, "BSE", 1),
+    (utexas_faculty, "ME", 1), (utexas_faculty, "AERO", 1),
 ])
 def test_a_name_the_new_page_writes_another_way_keeps_the_id_it_was_stored_under(module, short, count):
     dept = _dept(module, short)

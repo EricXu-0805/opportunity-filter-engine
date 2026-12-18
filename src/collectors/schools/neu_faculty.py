@@ -49,8 +49,10 @@ anywhere. Live-verified 2026-07-18:
   prose paragraphs — poison, not scraped.
 
 * **D'Amore-McKim person-lines** (damore-mckim.northeastern.edu/people/,
-  ``?query-1-page=N``, 28 pages): rank + business-group line ("Professor,
+  ``?pg=N``, 44 pages): rank + business-group line ("Professor,
   Supply Chain & Information Management") and plain mailto on every card.
+  An office holder's card states the office alone ("Group Chair, Finance");
+  the rank is on the profile, which this unit does not read.
   The unfiltered roster mixes advisors/staff — require-professor gate. The
   profile "Research & Teaching Interests" block is prose sentences (verified)
   — not comma-splittable, so no research enrich; the group-qualified title
@@ -322,14 +324,14 @@ SCHOOL: dict = {
                 # :has() gate: cards WITHOUT a role line are program/student
                 # entries ("Online MS in Taxation") that would otherwise
                 # default to "Professor" and slip the ladder gate.
-                "selectors": {"card": "div.person-line:has(div.person-line-role-category)",
+                "selectors": {"card": "div.person-line:has(div.story-card-label)",
                               "name": "h3.person-line-name a",
                               "link": "h3.person-line-name a",
-                              "title": "div.person-line-role-category",
+                              "title": "div.story-card-label",
                               "title_strip_after": r",\s*$",
                               "email": "a.person-line-contact-item__email"},
                 "ladder_filter": _LADDER,
-                "paginate": {"param": "query-1-page", "start": 2, "max": 30},
+                "paginate": {"param": "pg", "start": 2, "max": 60},
             },
         },
         # ---- College of Arts, Media and Design -----------------------------
