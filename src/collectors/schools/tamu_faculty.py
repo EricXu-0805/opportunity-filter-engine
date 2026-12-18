@@ -1,8 +1,8 @@
 """Texas A&M University faculty config (via the faculty_graph engine).
 
-TAMU's directories fall into seven markup families, all live-verified
-2026-07-18 (no Cloudflare challenges anywhere at a polite throttle; two UA
-regimes — see the VMBS note):
+TAMU's directories fall into seven markup families, live-verified
+2026-07-18 unless a family gives a later date (no Cloudflare challenges
+anywhere at a polite throttle; two UA regimes — see the VMBS note):
 
 * **Cascade profile JSON** (College of Engineering + College of Arts &
   Sciences): ONE college-wide feed at ``/profile-data.json`` — an array of
@@ -68,6 +68,8 @@ regimes — see the VMBS note):
   departments' faculty views; PVFA as its faculty view. One throttled fetch
   per card on every read, about 840 in all. Architecture's profiles print
   the address through Cloudflare's email protection, which is not decoded.
+  The school lists its dean and two center directors outside those views;
+  absence holds keep their rows.
 
 Single source ("tamu_faculty"); department rides each record, ids namespaced
 by department short-code.
@@ -308,17 +310,27 @@ def _bush(short: str, name: str, majors: list[str], team: str) -> dict:
 
 _CARD_SELECTORS = {k: _BUSH_SELECTORS[k] for k in ("card", "name", "link", "title")}
 
-# The person's own lists on the profile: the "Areas of Expertise" tags, and the
-# items under a "Research Interests" or "Scholarly Interests" heading.
-_CARD_INTERESTS = (
-    'span.profile-preview__label:-soup-contains("Areas of Expertise") + ul.tag-collection a.tag, '
-    'div.section-intro:has(h2:-soup-contains("Research Interests", "Scholarly Interests"))'
-    " + div :is(h3, li)"
-)
+# The person's own lists on the profile: the "Areas of Expertise" tags (one tag
+# is printed bare, several as a list), and the items under a "Research
+# Interests" or "Scholarly Interests" heading.
+_EXPERTISE = 'span.profile-preview__label:-soup-contains("Areas of Expertise")'
+_INTERESTS_HEADING = 'h2:-soup-contains("Research Interests", "Scholarly Interests")'
+_OWN_INTERESTS = f"div.section-intro:has({_INTERESTS_HEADING}) + div :is(h3, li)"
+_CARD_INTERESTS = f"{_EXPERTISE} + a.tag, {_EXPERTISE} + ul.tag-collection a.tag, {_OWN_INTERESTS}"
+
+# Mays tags its people from one school-wide list of thirty specialties and
+# course prefixes (ACCT, BUAD, ...). A specialty stands in where the profile
+# has no interests section of the person's own; a prefix never does.
+_MAYS_SPECIALTY = "a.tag:not({})".format(", ".join(
+    f'[href$="/academic-specialty/{prefix}/"]'
+    for prefix in ("acct", "bsb", "buad", "finc", "mgmt", "misy", "mktg", "mre", "scmt")))
+_NO_OWN_INTERESTS = f"main:not(:has({_INTERESTS_HEADING}))"
+_MAYS_INTERESTS = (f"{_NO_OWN_INTERESTS} {_EXPERTISE} + {_MAYS_SPECIALTY}, "
+                   f"{_NO_OWN_INTERESTS} {_EXPERTISE} + ul.tag-collection {_MAYS_SPECIALTY}, {_OWN_INTERESTS}")
 
 
 def _carded(short: str, name: str, majors: list[str], url: str, pages: int,
-            ladder: dict = _LADDER_STRICT) -> dict:
+            ladder: dict = _LADDER_STRICT, interests: str = _CARD_INTERESTS) -> dict:
     """A directory of linked cards completed by an always-on per-profile pass.
 
     A card prints one line of the person's title, for an office holder the
@@ -334,7 +346,7 @@ def _carded(short: str, name: str, majors: list[str], url: str, pages: int,
                            "always": True,
                            "title_selector": "span.info__title",
                            "email_selector": "ul.info__contact li.email a[href^='mailto:']",
-                           "research_items_selector": _CARD_INTERESTS,
+                           "research_items_selector": interests,
                            "throttle": 0.2,
                            "ladder_recheck": {**ladder, "require_present": True},
                        }}}
@@ -347,18 +359,14 @@ def _arch(short: str, name: str, majors: list[str], team: str) -> dict:
                    "&filter%5Brole%5D=faculty&s=", 12)
 
 
-def _unread_profile_holds(short: str, directory: str, people: dict[str, str]) -> dict:
-    """Holds for stored rows that nothing on the directory ties to their cards.
-
-    These rows hold the profile link of the directory as it was, and their
-    cards print no rank. Until a read stores the link the directory now uses,
-    a profile that fails to load leaves the row unread and its unit free to
-    retire it. Each profile, read 2026-12-17, states a faculty rank; the
-    holds cover four weekly reads.
-    """
+# A professor the school lists outside the department's faculty view: its
+# dean, and the directors of two of its centers. The absence hold's evidence
+# is the person's own profile, which names the appointment, read 2026-12-17.
+# To be read again before it lapses.
+def _off_the_view(short: str, people: dict[str, str]) -> dict:
     return {f"faculty-tamu-{short.lower()}-{tail}": {
-                "evidence_url": f"{directory}{slug}/",
-                "reviewed_on": "2026-12-17", "lapses_on": "2027-01-14"}
+                "evidence_url": f"https://www.arch.tamu.edu/directory/{slug}/",
+                "reviewed_on": "2026-12-17", "lapses_on": "2027-06-15"}
             for tail, slug in people.items()}
 
 
@@ -551,7 +559,7 @@ SCHOOL: dict = {
             **_carded("MAYS", "Mays Business School",
                       ["Accounting", "Finance", "Marketing", "Management",
                        "Management Information Systems", "Supply Chain Management"],
-                      "https://mays.tamu.edu/directory/", 30),
+                      "https://mays.tamu.edu/directory/", 30, interests=_MAYS_INTERESTS),
             "id_names": {
                 "Alina Andrei": "Alina Georgiana Andrei",
                 "Brad Hepfer": "Bradford Hepfer",
@@ -563,9 +571,6 @@ SCHOOL: dict = {
                 "Stephen J. Anderson": "Stephen Anderson",
                 "Yan (Lucy) Liu": "Yan “Lucy” Liu",
             },
-            "absence_holds": _unread_profile_holds("MAYS", "https://mays.tamu.edu/directory/", {
-                "49dd7c81": "jill-cetina-cfa",
-            }),
         },
         # ---- School of Architecture (one faculty view per department) -------
         {
@@ -574,6 +579,10 @@ SCHOOL: dict = {
             "id_names": {
                 "Juan-Carlos Baltazar": "Juan Carlos Baltazar",
             },
+            "absence_holds": _off_the_view("ARCH", {
+                "3f605e92": "gregory-anthony-luhan",
+                "c6427802": "a-ray-pentecost",
+            }),
         },
         {
             **_arch("COSC", "Department of Construction Science",
@@ -587,8 +596,8 @@ SCHOOL: dict = {
             **_arch("LAUP", "Department of Landscape Architecture and Urban Planning",
                     ["Landscape Architecture", "Urban and Regional Planning"],
                     "landscape-architecture-and-urban-planning"),
-            "absence_holds": _unread_profile_holds("LAUP", "https://www.arch.tamu.edu/directory/", {
-                "99b9ee85": "boqian-xu",
+            "absence_holds": _off_the_view("LAUP", {
+                "a0126611": "lingqian-ivy-hu",
             }),
         },
         # ---- School of Performance, Visualization and Fine Arts -------------
@@ -596,22 +605,15 @@ SCHOOL: dict = {
             **_carded("PVFA", "School of Performance, Visualization and Fine Arts",
                       ["Visualization", "Performance Studies", "Music", "Dance Science"],
                       "https://pvfa.tamu.edu/directory/?filter%5Brole%5D=faculty&s=", 16,
-                      # This faculty view titles two program directors by their
-                      # offices alone, on the card and on the profile.
+                      # This faculty view titles one professor by offices alone,
+                      # on the card and on the profile: the academic director
+                      # of a doctoral program.
                       ladder={**_LADDER_STRICT,
-                              "require": _LADDER_STRICT["require"] + r"|\bdirector\b"}),
+                              "require": _LADDER_STRICT["require"] + r"|\bacademic program director\b"}),
             "id_names": {
                 "Mario L. S. Barbosa": "Mario Barbosa",
                 "William Klugh Connor III": "William Klugh Connor",
             },
-            "absence_holds": _unread_profile_holds("PVFA", "https://pvfa.tamu.edu/directory/", {
-                "167d4483": "leonardo-cardoso",
-                "bdd6429f": "barbara-klein",
-                "ae6eec2d": "francesca-marini",
-                "06170bae": "jinsil-hwaryoung-seo",
-                "56f0f76e": "lynn-vartan",
-                "75b6e1d9": "tim-weaver",
-            }),
         },
     ],
 }
