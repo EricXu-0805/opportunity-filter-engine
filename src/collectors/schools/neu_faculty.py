@@ -322,14 +322,14 @@ SCHOOL: dict = {
                 # :has() gate: cards WITHOUT a role line are program/student
                 # entries ("Online MS in Taxation") that would otherwise
                 # default to "Professor" and slip the ladder gate.
-                "selectors": {"card": "div.person-line:has(div.person-line-role-category)",
+                "selectors": {"card": "div.person-line:has(div.story-card-label)",
                               "name": "h3.person-line-name a",
                               "link": "h3.person-line-name a",
-                              "title": "div.person-line-role-category",
+                              "title": "div.story-card-label",
                               "title_strip_after": r",\s*$",
                               "email": "a.person-line-contact-item__email"},
                 "ladder_filter": _LADDER,
-                "paginate": {"param": "query-1-page", "start": 2, "max": 30},
+                "paginate": {"param": "pg", "start": 2, "max": 60},
             },
         },
         # ---- College of Arts, Media and Design -----------------------------

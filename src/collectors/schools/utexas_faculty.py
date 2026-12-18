@@ -5,17 +5,17 @@ cleanest source it exposes:
 
   * **Computer Science** + **ECE** — server-rendered Drupal "Views" grids (CS
     carries research groups inline → fully keyworded; ECE name + position).
-  * **Cockrell School engineering** (ChemE, Aerospace, Civil/Arch/Env, BME) —
-    one WordPress ``person`` post type per department, filtered to the
-    ``cockrell_person_type`` "Faculty" term AND the ``cockrell_person_job_type``
-    "Tenure-Track" term (drops emeritus/research/teaching/adjunct), keyworded
-    from the ``cockrell_person_research_area`` taxonomy.
+  * **Cockrell School engineering** (ChemE, Aerospace, Civil/Arch/Env, BME,
+    Mechanical) — one WordPress ``person`` post type per department, filtered
+    to the ``cockrell_person_type`` "Faculty" term AND the
+    ``cockrell_person_job_type`` "Tenure-Track" term (drops
+    emeritus/research/teaching/adjunct), keyworded from the
+    ``cockrell_person_research_area`` taxonomy; rank and public address come
+    from the post's directory ``meta``.
   * **College of Natural Sciences** (Physics, Chemistry, Math) — the CNS
     directory is a JS client over a public Algolia index; queried directly,
     filtered to tenure-track and de-emeritus'd, keyworded from
     ``areas_of_research``.
-  * **Mechanical Engineering** — a server-rendered Joomla directory
-    (``div.facdata``), title-filtered to ladder ranks, with public emails.
 
 Deferred: Physics is JS only via Algolia (covered); no department remains on the
 headless path.
@@ -29,17 +29,30 @@ from __future__ import annotations
 from .. import faculty_graph
 
 
+def _cockrell_meta(records: list) -> list:
+    """`person` posts carry rank and address under `meta`; the reader looks under `meta_box`."""
+    return [{**r, "meta_box": r["meta"]} if isinstance(r, dict) and isinstance(r.get("meta"), dict) else r
+            for r in records]
+
+
 # Cockrell School WordPress: faculty = a `person` post type filtered to the
 # Faculty type AND the Tenure-Track job-type term (ids verified live per dept),
 # keyworded from the research-area taxonomy.
 def _cockrell(short: str, name: str, majors: list[str], base: str,
-              type_id: int, tt_id: int) -> dict:
+              type_id: int, tt_id: int, directory: str = "/faculty",
+              ladder: dict | None = None, id_names: dict | None = None) -> dict:
+    api = {"type": "wp", "base": base, "post_type": "person",
+           "category_include": {"cockrell_person_type": [type_id],
+                                "cockrell_person_job_type": [tt_id]},
+           "keyword_tax": ["cockrell_person_research_area"],
+           "filter_records": _cockrell_meta,
+           "meta_title_field": "cockrell_directory_position_title",
+           "meta_email_field": "cockrell_directory_contact_email"}
+    if ladder:
+        api["ladder_filter"] = ladder
     return {"short": short, "name": name, "majors": majors,
-            "directory_url": f"{base}/faculty",
-            "api": {"type": "wp", "base": base, "post_type": "person",
-                    "category_include": {"cockrell_person_type": [type_id],
-                                         "cockrell_person_job_type": [tt_id]},
-                    "keyword_tax": ["cockrell_person_research_area"]}}
+            "directory_url": base + directory, "api": api,
+            **({"id_names": id_names} if id_names else {})}
 
 
 # UT Austin College of Natural Sciences shared Algolia directory index.
@@ -152,20 +165,16 @@ SCHOOL: dict = {
         _cns("ISCHOOL", "School of Information",
              ["Information Studies", "Informatics", "Information Science",
               "Data Science"], "Information"),
-        {
-            "short": "ME",
-            "name": "Walker Department of Mechanical Engineering",
-            "majors": ["Mechanical Engineering"],
-            "directory_url": "https://www.me.utexas.edu/people/faculty-directory",
-            "scrape": {
-                "url": "https://www.me.utexas.edu/people/faculty-directory",
-                "selectors": {"card": "div.facdata", "name": "h2",
-                              "link": "p.h6-style a", "title": "p.facpos",
-                              "email": "a.email"},
-                "ladder_filter": {"drop": r"emerit|adjunct|research (professor|scientist)"
-                                          r"|practice|instruction|lecturer|visiting"},
-            },
-        },
+        # The department's "Tenure Track" term also holds research, practice
+        # and instruction ranks; the title gate is the one its old directory had.
+        _cockrell("ME", "Walker Department of Mechanical Engineering",
+                  ["Mechanical Engineering"], "https://me.utexas.edu", 34, 36,
+                  directory="/people/faculty/",
+                  ladder={"drop": r"emerit|adjunct|research (professor|scientist)"
+                                  r"|practice|instruction|lecturer|visiting"},
+                  # The feed writes the nickname in curly quotes; the stored row
+                  # (same address) was read with straight ones.
+                  id_names={"Dongmei “Maggie” Chen": "Dongmei \"Maggie\" Chen"}),
         # --- College of Liberal Arts (shared JSON:API; one division each) ---
         _cola("GOV", "Department of Government", ['Government', 'Political Science', 'International Relations and Global Studies'], "government"),
         _cola("ECO", "Department of Economics", ['Economics'], "economics"),
@@ -683,7 +692,7 @@ SCHOOL: dict = {
 # card (card-level ``research_items``); everyone else keeps it only on the profile
 # page, reached by a gated (OFE_ENRICH_PROFILES=1), throttled per-profile pass —
 # taxonomy-link fields use ``research_items_selector``, labelled blocks use
-# ``research_html_re`` (the engine splits <br>-separated areas, e.g. ME).
+# ``research_html_re`` (the engine splits <br>-separated areas).
 # Deferred (stay broad): mccombs business (research is JS/JSON-loaded), education
 # / advertising / comm-studies / pharmacy / art (prose-only or no field).
 _THROTTLE = 1.5
@@ -692,7 +701,6 @@ _CARD_RESEARCH_ITEMS = {
 }
 _PROFILE_ENRICH = {
     "ECE": {"research_items_selector": ".field--name-field-research-areas .field__item a"},
-    "ME": {"research_html_re": r'<p class="dept-resarea-p">(.*?)</p>'},
     "SOA": {"research_items_selector": "div.utsoa-gray li"},
     "LBJ": {"research_items_selector": "div.field--name-field-research-areas div.field__item"},
     "TD": {"research_html_re": r'<summary[^>]*>\s*Areas of Expertise\s*</summary>\s*<p[^>]*>(.*?)</p>'},
