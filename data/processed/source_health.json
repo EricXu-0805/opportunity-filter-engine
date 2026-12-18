@@ -362,8 +362,8 @@
       "last_publish_record_count": 966
     },
     "uiuc": {
-      "last_publish_at": "2026-11-23T21:29:11.032908+00:00",
-      "last_publish_record_count": 3463
+      "last_publish_at": "2026-12-18T01:57:44.659604+00:00",
+      "last_publish_record_count": 3475
     },
     "uky": {
       "last_publish_at": "2026-12-16T05:40:16.923345+00:00",
@@ -9284,55 +9284,109 @@
       "consecutive_failures": 0,
       "current_count": 2,
       "failure_reason": null,
-      "last_attempt_at": "2026-12-14T11:56:03.398015+00:00",
+      "last_attempt_at": "2026-12-18T01:52:12.978045+00:00",
       "last_good_count": 2,
-      "last_nonzero_at": "2026-12-14T11:56:03.398015+00:00",
-      "last_success_at": "2026-12-14T11:56:03.398015+00:00",
+      "last_nonzero_at": "2026-12-18T01:52:12.978045+00:00",
+      "last_success_at": "2026-12-18T01:52:12.978045+00:00",
       "school": "uiuc",
       "status": "success_nonzero"
     },
     "uiuc_faculty": {
-      "baseline_count": 2979,
+      "baseline_count": 2984,
       "bootstrapped_from": "corpus_last_seen_at",
-      "consecutive_failures": 3,
-      "current_count": 3457,
+      "consecutive_failures": 0,
+      "current_count": 3460,
       "faculty_sightings": {
-        "active": 2955,
-        "reobserved": 2632
+        "active": 2960,
+        "reobserved": 2636
       },
       "faculty_unit_reads": {
-        "active_rows": 2945,
-        "counted_at": "2026-11-23T21:22:13.400204+00:00",
-        "runs": 27,
+        "active_rows": 2960,
+        "counted_at": "2026-12-18T01:52:12.978045+00:00",
+        "runs": 28,
         "unread": {
           "Department of Anthropology": {
             "active_rows": 37,
-            "detail": null,
+            "detail": "http_403",
             "last_seen_at": "2026-11-02T17:06:05.566481+00:00",
-            "reason": "no_rows",
-            "runs": 2,
+            "reason": "fetch_failed",
+            "runs": 3,
             "since": "2026-11-20T11:47:58.334847+00:00"
           },
           "Department of Communication": {
             "active_rows": 34,
-            "detail": null,
+            "detail": "http_403",
             "last_seen_at": "2026-11-02T17:04:39.050947+00:00",
-            "reason": "no_rows",
-            "runs": 2,
+            "reason": "fetch_failed",
+            "runs": 3,
             "since": "2026-11-20T11:47:58.334847+00:00"
+          },
+          "Department of Earth Science & Environmental Change": {
+            "active_rows": 20,
+            "detail": "http_403",
+            "last_seen_at": "2026-11-23T19:16:06.291394+00:00",
+            "reason": "fetch_failed",
+            "runs": 1,
+            "since": "2026-12-18T01:52:12.978045+00:00"
+          },
+          "Department of English": {
+            "active_rows": 47,
+            "detail": "http_403",
+            "last_seen_at": "2026-11-23T19:16:06.291766+00:00",
+            "reason": "fetch_failed",
+            "runs": 1,
+            "since": "2026-12-18T01:52:12.978045+00:00"
+          },
+          "Department of History": {
+            "active_rows": 37,
+            "detail": "http_403",
+            "last_seen_at": "2026-11-23T19:18:07.674382+00:00",
+            "reason": "fetch_failed",
+            "runs": 1,
+            "since": "2026-12-18T01:52:12.978045+00:00"
+          },
+          "Department of Philosophy": {
+            "active_rows": 23,
+            "detail": "http_403",
+            "last_seen_at": "2026-11-23T19:17:09.653393+00:00",
+            "reason": "fetch_failed",
+            "runs": 1,
+            "since": "2026-12-18T01:52:12.978045+00:00"
+          },
+          "Department of Political Science": {
+            "active_rows": 35,
+            "detail": "http_403",
+            "last_seen_at": "2026-11-23T19:14:29.769477+00:00",
+            "reason": "fetch_failed",
+            "runs": 1,
+            "since": "2026-12-18T01:52:12.978045+00:00"
+          },
+          "Department of Sociology": {
+            "active_rows": 18,
+            "detail": "http_403",
+            "last_seen_at": "2026-11-23T19:12:11.380445+00:00",
+            "reason": "fetch_failed",
+            "runs": 1,
+            "since": "2026-12-18T01:52:12.978045+00:00"
           }
         }
       },
-      "failure_reason": "empty departments: ['Department of Anthropology', 'Department of Communication', 'Department of Earth Science & Environmental Change', 'Department of English', 'Department of History', 'Department of Philosophy', 'Department of Political Science', 'Department of Sociology']",
-      "last_attempt_at": "2026-12-14T11:56:03.398015+00:00",
-      "last_good_count": 3676,
-      "last_nonzero_at": "2026-11-23T21:22:13.400204+00:00",
-      "last_success_at": "2026-11-23T21:22:13.400204+00:00",
+      "failure_reason": null,
+      "last_attempt_at": "2026-12-18T01:52:12.978045+00:00",
+      "last_good_count": 3460,
+      "last_nonzero_at": "2026-12-18T01:52:12.978045+00:00",
+      "last_success_at": "2026-12-18T01:52:12.978045+00:00",
       "school": "uiuc",
-      "status": "failed",
+      "status": "success_nonzero",
       "unchecked_faculty_units": [
         "Department of Anthropology",
-        "Department of Communication"
+        "Department of Communication",
+        "Department of Earth Science & Environmental Change",
+        "Department of English",
+        "Department of History",
+        "Department of Philosophy",
+        "Department of Political Science",
+        "Department of Sociology"
       ]
     },
     "uiuc_other": {
@@ -9340,10 +9394,10 @@
       "consecutive_failures": 0,
       "current_count": 7,
       "failure_reason": null,
-      "last_attempt_at": "2026-12-14T11:56:03.398015+00:00",
+      "last_attempt_at": "2026-12-18T01:52:12.978045+00:00",
       "last_good_count": 7,
-      "last_nonzero_at": "2026-12-14T11:56:03.398015+00:00",
-      "last_success_at": "2026-12-14T11:56:03.398015+00:00",
+      "last_nonzero_at": "2026-12-18T01:52:12.978045+00:00",
+      "last_success_at": "2026-12-18T01:52:12.978045+00:00",
       "school": "uiuc",
       "status": "success_nonzero"
     },
@@ -9353,10 +9407,10 @@
       "consecutive_failures": 0,
       "current_count": 25,
       "failure_reason": null,
-      "last_attempt_at": "2026-12-14T11:56:03.398015+00:00",
+      "last_attempt_at": "2026-12-18T01:52:12.978045+00:00",
       "last_good_count": 25,
-      "last_nonzero_at": "2026-12-14T11:56:03.398015+00:00",
-      "last_success_at": "2026-12-14T11:56:03.398015+00:00",
+      "last_nonzero_at": "2026-12-18T01:52:12.978045+00:00",
+      "last_success_at": "2026-12-18T01:52:12.978045+00:00",
       "school": "uiuc",
       "status": "success_nonzero"
     },
@@ -9365,10 +9419,10 @@
       "consecutive_failures": 0,
       "current_count": 14,
       "failure_reason": null,
-      "last_attempt_at": "2026-12-14T11:56:03.398015+00:00",
+      "last_attempt_at": "2026-12-18T01:52:12.978045+00:00",
       "last_good_count": 14,
-      "last_nonzero_at": "2026-12-14T11:56:03.398015+00:00",
-      "last_success_at": "2026-12-14T11:56:03.398015+00:00",
+      "last_nonzero_at": "2026-12-18T01:52:12.978045+00:00",
+      "last_success_at": "2026-12-18T01:52:12.978045+00:00",
       "school": "uiuc",
       "status": "success_nonzero"
     },
@@ -9390,10 +9444,10 @@
       "consecutive_failures": 0,
       "current_count": 1,
       "failure_reason": null,
-      "last_attempt_at": "2026-12-14T11:56:03.398015+00:00",
+      "last_attempt_at": "2026-12-18T01:52:12.978045+00:00",
       "last_good_count": 1,
-      "last_nonzero_at": "2026-12-14T11:56:03.398015+00:00",
-      "last_success_at": "2026-12-14T11:56:03.398015+00:00",
+      "last_nonzero_at": "2026-12-18T01:52:12.978045+00:00",
+      "last_success_at": "2026-12-18T01:52:12.978045+00:00",
       "school": "uiuc",
       "status": "success_nonzero"
     },
@@ -9402,10 +9456,10 @@
       "consecutive_failures": 0,
       "current_count": 1,
       "failure_reason": null,
-      "last_attempt_at": "2026-12-14T11:56:03.398015+00:00",
+      "last_attempt_at": "2026-12-18T01:52:12.978045+00:00",
       "last_good_count": 1,
-      "last_nonzero_at": "2026-12-14T11:56:03.398015+00:00",
-      "last_success_at": "2026-12-14T11:56:03.398015+00:00",
+      "last_nonzero_at": "2026-12-18T01:52:12.978045+00:00",
+      "last_success_at": "2026-12-18T01:52:12.978045+00:00",
       "school": "uiuc",
       "status": "success_nonzero"
     },
