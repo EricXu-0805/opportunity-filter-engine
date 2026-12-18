@@ -2881,13 +2881,17 @@ def _apply_profile_enrich(people: list[dict], enr: dict | None) -> list[dict]:
             time.sleep(throttle)
     lr = enr.get("ladder_recheck")
     if lr:
-        kept = [p for p in people if _passes_ladder(p.get("title") or "", lr)]
-        if _ACTIVE_COVERAGE is not None:
-            # A card the gate turns away on its listing title alone, because
-            # the profile that states the rank did not load, was not judged
-            # (see ``_unit_observation``).
-            _ACTIVE_COVERAGE.setdefault("_unread_profile_names", []).extend(
-                p.get("name") for p in people if id(p) in unread and not _passes_ladder(p.get("title") or "", lr))
+        kept = []
+        for p in people:
+            title = p.get("title") or ""
+            if _passes_ladder(title, lr):
+                kept.append(p)
+            elif (_ACTIVE_COVERAGE is not None and id(p) in unread
+                  and not (lr.get("drop") and re.search(lr["drop"], title, re.I))):
+                # Turned away for want of a rank while the profile that states
+                # it did not load: not judged (see ``_unit_observation``). A
+                # card whose own title names a rank the gate drops was.
+                _ACTIVE_COVERAGE.setdefault("_unread_profile_names", []).append(p.get("name"))
         people = kept
     return people
 
@@ -5932,11 +5936,18 @@ def _unit_observation(school: dict, dept: dict, produced: list[dict],
         # A stored person whose card the roster shows and whose rank this run
         # could not read is neither observed nor gone. Counted as identity
         # loss, so the unit retires nobody on this read: the profile link the
-        # page prints protects such a row only once a read has stored it.
+        # page prints protects such a row only once a read has stored it. The
+        # run-start ids do not say which rows are active, so a retired row's
+        # card counts as well.
         prefix = f"faculty-{school.get('id_prefix')}-"
         unjudged = {prefix + _id_tail(str(dept.get("short") or ""), (dept.get("id_names") or {}).get(name, name))
                     for name in map(_clean_name, cov.pop("_unread_profile_names", ()))}
-        unresolved += len((unjudged & _RUN_START_IDS) - set(observed_ids))
+        unjudged = (unjudged & _RUN_START_IDS) - set(observed_ids)
+        if unjudged:
+            logger.warning("faculty_graph: %s lists %d stored person(s) whose profile did not load and "
+                           "whose card states no rank (%s); the unit retires nobody this run",
+                           dept.get("short"), len(unjudged), ", ".join(sorted(unjudged)))
+        unresolved += len(unjudged)
         shared_roster = cov.pop("_shared_roster", None)
         shown = cov.pop("_page_people", None)
         if shown is not None:

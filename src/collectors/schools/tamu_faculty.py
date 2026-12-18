@@ -609,7 +609,7 @@ SCHOOL: dict = {
                       # on the card and on the profile: the academic director
                       # of a doctoral program.
                       ladder={**_LADDER_STRICT,
-                              "require": _LADDER_STRICT["require"] + r"|\bacademic program director\b"}),
+                              "require": _LADDER_STRICT["require"] + r"|\bacademic\s+program\s+director\b"}),
             "id_names": {
                 "Mario L. S. Barbosa": "Mario Barbosa",
                 "William Klugh Connor III": "William Klugh Connor",

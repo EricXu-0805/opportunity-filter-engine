@@ -3832,26 +3832,32 @@ class TestProfileCoreFieldEnrich:
         from bs4 import BeautifulSoup
 
         import src.collectors.ucb_common as ucb_common
-        dept = {**self._run(monkeypatch), "name": "Department of Literature", "majors": []}
+        dept = {**self._run(monkeypatch), "name": "Department of Literature", "majors": [],
+                "id_names": {"Lee Lect": "Lee A. Lect"}}
         dept["scrape"]["profile_enrich"]["ladder_recheck"]["require_present"] = True
-        ada = "<h1>Ada Prof</h1><header class='hd'><p class='subhead'>Professor</p></header>"
-        monkeypatch.setattr(
-            ucb_common, "fetch_soup",
-            lambda url, **k: BeautifulSoup(self._LISTING, "html.parser") if "faculty/index" in url
-            else BeautifulSoup(ada, "html.parser") if url.endswith("ada.html") else None)
+        profiles = {"ada.html": "<h1>Ada Prof</h1><header class='hd'><p class='subhead'>Professor</p></header>",
+                    "lee.html": "<h1>Lee Lect</h1><header class='hd'><p class='subhead'>Coordinator</p></header>"}
         school = {"school_slug": "x", "source": "x_faculty", "organization": "X University",
                   "id_prefix": "x", "location": "Somewhere", "departments": [dept]}
+        lee = f"faculty-x-{fg._id_tail('LIT', 'Lee A. Lect')}"
 
-        def loss(stored):
+        def loss(stored, down=()):
+            monkeypatch.setattr(
+                ucb_common, "fetch_soup",
+                lambda url, **k: BeautifulSoup(self._LISTING, "html.parser") if "faculty/index" in url
+                else None if url.rsplit("/", 1)[-1] in down
+                else BeautifulSoup(profiles[url.rsplit("/", 1)[-1]], "html.parser"))
             ledger: dict = {}
             with fg.run_start_ids(frozenset(stored)):
                 rows = fg.fetch_and_normalize(school, deep=True, unit_ledger=ledger)
             assert [r["pi_name"] for r in rows] == ["Ada Prof"]
             return ledger["lit"]["coverage"]["identity_match_failures"]
 
-        assert loss({f"faculty-x-{fg._id_tail('LIT', 'Lee Lect')}"}) == 1
+        assert loss({lee}, down={"lee.html"}) == 1
         # A card the corpus holds no row for is nobody the unit could retire.
-        assert loss(set()) == 0
+        assert loss(set(), down={"lee.html"}) == 0
+        # A profile that loads and states no rank was judged.
+        assert loss({lee}) == 0
 
 
 class TestJsonDirPostAndMaps:

@@ -380,35 +380,39 @@ def test_a_carded_unit_retires_nobody_on_a_read_that_could_not_judge_a_stored_pe
     from src.normalizers import deactivate_stale_faculty as stale
 
     view, fetch, _asked = _carded_site(short)
-    office = _profile_link(view, "Gray Office")
     dept = next(d for d in SCHOOL["departments"] if d["short"] == short)
-    unread = f"faculty-tamu-{faculty_graph._id_tail(short, 'Gray Office')}"
+    office, emeritus, staff = (f"faculty-tamu-{faculty_graph._id_tail(short, name)}"
+                               for name in ("Gray Office", "Casey Retired", "Jules Bench"))
     left = f"faculty-tamu-{short.lower()}-00000000"
+    names = {office: "Gray Office", emeritus: "Casey Retired", staff: "Jules Bench", left: "Lane Departed"}
 
-    def stored(rid, name):
+    def stored(rid):
         # A row last read on the directory as it was: nothing on the page ties it to a card.
         return {"id": rid, "source": SCHOOL["source"], "source_type": "faculty_research", "school": "tamu",
-                "department": dept["name"], "pi_name": name,
-                "url": f"https://old.example.edu/people/{name.lower().replace(' ', '-')}/",
+                "department": dept["name"], "pi_name": names[rid],
+                "url": f"https://old.example.edu/people/{names[rid].lower().replace(' ', '-')}/",
                 "metadata": {"is_active": True, "last_seen_at": "2026-07-21"}}
 
-    def retired(known, loads):
-        monkeypatch.setattr(ucb_common, "fetch_soup",
-                            lambda url, **kw: fetch(url, **kw) if loads or url != office else None)
+    def retired(known, down=()):
+        unread = {_profile_link(view, name) for name in down}
+        monkeypatch.setattr(ucb_common, "fetch_soup", lambda url, **kw: None if url in unread else fetch(url, **kw))
         ledger: dict = {}
         with faculty_graph.run_start_ids(frozenset(known)):
             rows = faculty_graph.fetch_and_normalize({**SCHOOL, "departments": [dept]}, deep=True, unit_ledger=ledger)
         read = {r["id"] for r in rows}
-        assert (unread in read) is loads
-        corpus = [*(stored(rid, name) for rid, name in ((unread, "Gray Office"), (left, "Lane Departed"))
-                    if rid in known and rid not in read), *rows]
+        assert (office in read) is ("Gray Office" not in down)
+        corpus = [*(stored(rid) for rid in known if rid not in read), *rows]
         stale.finalize_unit_ledger(ledger, corpus, SCHOOL["source"])
         result = stale.deactivate_stale_faculty(corpus, {SCHOOL["source"]: ledger}, today=date(2026, 12, 22),
                                                 dry_run=True)
         return {proposal["entity_id"] for proposal in result["proposals"]}
 
-    assert retired({unread, left}, loads=True) == {left}
+    assert retired({office, left}) == {left}
     # The card prints no rank, and the profile that states it did not load.
-    assert retired({unread, left}, loads=False) == set()
+    assert retired({office, left}, down=["Gray Office"]) == set()
     # A card the corpus holds no row for is staff as far as the read can tell.
-    assert retired({left}, loads=False) == {left}
+    assert retired({left}, down=["Gray Office"]) == {left}
+    # A card that says emeritus was judged on its own title.
+    assert retired({emeritus, left}, down=["Casey Retired"]) == {emeritus, left}
+    # So was a card whose profile loaded and names no rank.
+    assert retired({staff, left}) == {staff, left}
