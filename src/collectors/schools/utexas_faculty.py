@@ -10,8 +10,8 @@ cleanest source it exposes:
     to the ``cockrell_person_type`` "Faculty" term AND the
     ``cockrell_person_job_type`` "Tenure-Track" term (drops
     emeritus/research/teaching/adjunct), keyworded from the
-    ``cockrell_person_research_area`` taxonomy; rank and public address come
-    from the post's directory ``meta``.
+    ``cockrell_person_research_area`` taxonomy; the rank comes from the post's
+    directory ``meta``, and for Mechanical the public address as well.
   * **College of Natural Sciences** (Physics, Chemistry, Math) — the CNS
     directory is a JS client over a public Algolia index; queried directly,
     filtered to tenure-track and de-emeritus'd, keyworded from
@@ -40,14 +40,21 @@ def _cockrell_meta(records: list) -> list:
 # keyworded from the research-area taxonomy.
 def _cockrell(short: str, name: str, majors: list[str], base: str,
               type_id: int, tt_id: int, directory: str = "/faculty",
-              ladder: dict | None = None, id_names: dict | None = None) -> dict:
+              ladder: dict | None = None, id_names: dict | None = None,
+              address: bool = False) -> dict:
     api = {"type": "wp", "base": base, "post_type": "person",
            "category_include": {"cockrell_person_type": [type_id],
                                 "cockrell_person_job_type": [tt_id]},
            "keyword_tax": ["cockrell_person_research_area"],
            "filter_records": _cockrell_meta,
-           "meta_title_field": "cockrell_directory_position_title",
-           "meta_email_field": "cockrell_directory_contact_email"}
+           "meta_title_field": "cockrell_directory_position_title"}
+    if address:
+        # A row read with an address is matched, within the pass, against the
+        # other units' rows. Of two stored rows for one person the pass emits
+        # the one read first, while the same-person step keeps the one
+        # published first, so the kept row can stop being read. A unit whose
+        # stored rows were read without an address stays out of that.
+        api["meta_email_field"] = "cockrell_directory_contact_email"
     if ladder:
         api["ladder_filter"] = ladder
     return {"short": short, "name": name, "majors": majors,
@@ -166,10 +173,11 @@ SCHOOL: dict = {
              ["Information Studies", "Informatics", "Information Science",
               "Data Science"], "Information"),
         # The department's "Tenure Track" term also holds research, practice
-        # and instruction ranks; the title gate is the one its old directory had.
+        # and instruction ranks; the title gate is the one its old directory
+        # had, and so is the address on every row.
         _cockrell("ME", "Walker Department of Mechanical Engineering",
                   ["Mechanical Engineering"], "https://me.utexas.edu", 34, 36,
-                  directory="/people/faculty/",
+                  directory="/people/faculty/", address=True,
                   ladder={"drop": r"emerit|adjunct|research (professor|scientist)"
                                   r"|practice|instruction|lecturer|visiting"},
                   # The feed writes the nickname in curly quotes; the stored row

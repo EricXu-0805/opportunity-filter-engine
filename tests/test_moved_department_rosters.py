@@ -314,25 +314,31 @@ def _read_cockrell(monkeypatch, short, records):
     assert asked == [f"{base}/wp-json/wp/v2/cockrell_person_research_area?per_page=100&page=1",
                      f"{base}/wp-json/wp/v2/person?per_page=100&page=1"]
     assert dept["directory_url"].startswith(base + "/")
-    return [(s["name"], s["title"], s["email"], s["url"], s["keywords"]) for s in specs]
+    rows = [faculty_graph._normalize(utexas_faculty.SCHOOL, dept, spec) for spec in specs]
+    return [(r["pi_name"], r["metadata"].get("faculty_title"), r["contact_email"], r["url"], r["keywords"])
+            for r in rows if r is not None]
 
 
 @pytest.mark.parametrize("short", ["CHEME", "AERO", "CAEE", "BME", "ME"])
-def test_a_cockrell_department_lands_the_rank_and_address_its_feed_record_carries(monkeypatch, short):
+def test_a_cockrell_department_lands_the_rank_its_feed_record_carries_and_mechanical_the_address(monkeypatch, short):
     include = _dept(utexas_faculty, short)["api"]["category_include"]
     faculty, track = include["cockrell_person_type"][0], include["cockrell_person_job_type"][0]
     base = "https://dept.example.edu/people/"
+    # The four units whose stored rows were read without an address still read none.
+    address = (lambda slug: f"{slug}@example.edu") if short == "ME" else (lambda slug: None)
     assert _read_cockrell(monkeypatch, short, [
         _cockrell_person("asample", "Avery Sample", "Associate Professor ", faculty, track, 7),
         _cockrell_person("bexample", "Blake Example", "Professor &amp; Director of the Sample Center", faculty, track),
-        _cockrell_person("cplaceholder", "Casey Placeholder", "", faculty, track, address=False),
-        # The department files its emeriti and its staff under other terms.
+        _cockrell_person("cplaceholder", "Casey Placeholder", "Assistant Professor", faculty, track, address=False),
+        # Some sites leave a retired professor under the tenure-track term.
+        _cockrell_person("fretired", "Finley Retired", "Professor Emeritus", faculty, track),
+        # The department files its other emeriti and its staff under other terms.
         _cockrell_person("dretired", "Drew Retired", "Professor Emeritus", faculty, 99901),
         _cockrell_person("estaff", "Emery Staff", "Program Coordinator", 99902, track),
     ]) == [
-        ("Avery Sample", "Associate Professor", "asample@example.edu", base + "asample/", ["Sample Systems"]),
-        ("Blake Example", "Professor & Director of the Sample Center", "bexample@example.edu", base + "bexample/", []),
-        ("Casey Placeholder", "", None, base + "cplaceholder/", []),
+        ("Avery Sample", "Associate Professor", address("asample"), base + "asample/", ["Sample Systems"]),
+        ("Blake Example", "Professor & Director of the Sample Center", address("bexample"), base + "bexample/", []),
+        ("Casey Placeholder", "Assistant Professor", None, base + "cplaceholder/", []),
     ]
 
 
@@ -347,7 +353,8 @@ def test_utexas_mechanical_engineering_is_read_from_the_cockrell_feed_under_the_
              "Associate Professor of Practice", "Professor of Instruction", "Professor Emeritus",
              "Senior Lecturer", "Adjunct Professor", "Visiting Associate Professor"]
     read = _read_cockrell(monkeypatch, "ME", [
-        _cockrell_person(f"p{n}", f"Avery Person{n}", rank, faculty, track) for n, rank in enumerate(ranks)])
+        _cockrell_person(f"p{n}", f"Avery Person{'abcdefghij'[n]}", rank, faculty, track)
+        for n, rank in enumerate(ranks)])
     assert [rank for _, rank, *_ in read] == ["Professor", "Research Assistant Professor"]
 
 
@@ -409,6 +416,9 @@ def test_northeastern_business_is_read_from_the_story_cards_one_numbered_page_af
     ]
     # A card with no label line (a student group's entry) is not one of the roster's rows.
     assert faculty_graph._ACTIVE_COVERAGE["raw_roster_rows"] == 6
+    # The two pages past the last one end the walk; they are not pages it failed to read.
+    assert asked[3:] == [first + "?pg=3", first + "?pg=4", first + "?pg=4"]
+    assert faculty_graph._ACTIVE_COVERAGE["partial_render_rows"] == 0
 
 
 @pytest.mark.parametrize(("module", "short", "count"), [
