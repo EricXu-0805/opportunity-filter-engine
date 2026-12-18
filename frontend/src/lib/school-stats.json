@@ -531,9 +531,9 @@
     },
     "uiuc": {
       "listing_count": 1,
-      "faculty_contact_count": 2945,
+      "faculty_contact_count": 2960,
       "unreviewed_count": 0,
-      "total_count": 2946
+      "total_count": 2961
     },
     "uky": {
       "listing_count": 3,
@@ -692,5 +692,5 @@
       "total_count": 1244
     }
   },
-  "national_count": 5656
+  "national_count": 5655
 }
