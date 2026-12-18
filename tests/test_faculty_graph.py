@@ -3826,6 +3826,39 @@ class TestProfileCoreFieldEnrich:
         assert people[0]["title"] == "Professor"
         assert people[0]["email"] == "ada@x.edu"
 
+    def test_a_stored_persons_card_whose_profile_did_not_load_is_identity_loss(self, monkeypatch):
+        # The gate asks for a rank and the card prints none: on a read where the
+        # profile does not load, the card is turned away without being judged.
+        from bs4 import BeautifulSoup
+
+        import src.collectors.ucb_common as ucb_common
+        dept = {**self._run(monkeypatch), "name": "Department of Literature", "majors": [],
+                "id_names": {"Lee Lect": "Lee A. Lect"}}
+        dept["scrape"]["profile_enrich"]["ladder_recheck"]["require_present"] = True
+        profiles = {"ada.html": "<h1>Ada Prof</h1><header class='hd'><p class='subhead'>Professor</p></header>",
+                    "lee.html": "<h1>Lee Lect</h1><header class='hd'><p class='subhead'>Coordinator</p></header>"}
+        school = {"school_slug": "x", "source": "x_faculty", "organization": "X University",
+                  "id_prefix": "x", "location": "Somewhere", "departments": [dept]}
+        lee = f"faculty-x-{fg._id_tail('LIT', 'Lee A. Lect')}"
+
+        def loss(stored, down=()):
+            monkeypatch.setattr(
+                ucb_common, "fetch_soup",
+                lambda url, **k: BeautifulSoup(self._LISTING, "html.parser") if "faculty/index" in url
+                else None if url.rsplit("/", 1)[-1] in down
+                else BeautifulSoup(profiles[url.rsplit("/", 1)[-1]], "html.parser"))
+            ledger: dict = {}
+            with fg.run_start_ids(frozenset(stored)):
+                rows = fg.fetch_and_normalize(school, deep=True, unit_ledger=ledger)
+            assert [r["pi_name"] for r in rows] == ["Ada Prof"]
+            return ledger["lit"]["coverage"]["identity_match_failures"]
+
+        assert loss({lee}, down={"lee.html"}) == 1
+        # A card the corpus holds no row for is nobody the unit could retire.
+        assert loss(set(), down={"lee.html"}) == 0
+        # A profile that loads and states no rank was judged.
+        assert loss({lee}) == 0
+
 
 class TestJsonDirPostAndMaps:
     def test_post_field_filters_and_title_map(self, monkeypatch):

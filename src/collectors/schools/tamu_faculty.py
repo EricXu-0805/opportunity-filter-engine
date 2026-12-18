@@ -1,8 +1,8 @@
 """Texas A&M University faculty config (via the faculty_graph engine).
 
-TAMU's directories fall into seven markup families, all live-verified
-2026-07-18 (no Cloudflare challenges anywhere at a polite throttle; two UA
-regimes — see the VMBS note):
+TAMU's directories fall into seven markup families, live-verified
+2026-07-18 unless a family gives a later date (no Cloudflare challenges
+anywhere at a polite throttle; two UA regimes — see the VMBS note):
 
 * **Cascade profile JSON** (College of Engineering + College of Arts &
   Sciences): ONE college-wide feed at ``/profile-data.json`` — an array of
@@ -55,18 +55,21 @@ regimes — see the VMBS note):
   proper-cased ``.full_name``, the rank, and a plain mailto (verified on
   sacosta + jwahn). ~281 throttled profile fetches per refresh.
 
-* **WordPress REST directory** (Mays Business School, School of Architecture,
-  School of Performance/Visualization/Fine Arts): the REST feed carries name +
-  profile URL only (no rank/email), so records are completed by an always-on
-  per-profile pass (rank selector + mailto) with a ``ladder_recheck`` — the
-  api default title is a non-professorial sentinel ("Directory listing") so a
-  profile whose rank element is missing or whose fetch failed can never slip
-  through as "Professor". Mays mixes 558 faculty/staff/PhD students (title
-  gate on ``.bio-title``); Architecture is split into its three departments
-  via category terms (architecture-faculty 257 / construction-science-faculty
-  260 / laup-faculty 259; rank in the profile callout ``h2`` — emeriti like
-  "Professor Emeritus" verified dropped); PVFA faculty are sptp_group 283
-  (113 of 169; rank in ``h4.sptp-profession-text``, coordinators recheck-drop).
+* **Linked-card directories with the rank on the profile** (Mays Business
+  School, School of Architecture, School of Performance/Visualization/Fine
+  Arts; their WordPress REST feeds list nobody any more): the Bush School's
+  ``div.linked-card--directory`` cards behind the same ``/page/N/`` pager. A
+  card prints one line of the person's title and no address, so records are
+  completed by an always-on per-profile pass (full title, mailto, the
+  person's own interest lists) and the rank is judged after it; a card left
+  with no title is dropped. Mays's faculty view lists 35 people, so its whole
+  directory is read (577 cards on 2026-12-17: faculty, staff and doctoral
+  students) and the rank gate sorts it; Architecture is read as its three
+  departments' faculty views; PVFA as its faculty view. One throttled fetch
+  per card on every read, about 840 in all. Architecture's profiles print
+  the address through Cloudflare's email protection, which is not decoded.
+  The school lists its dean and two center directors outside those views;
+  absence holds keep their rows.
 
 Single source ("tamu_faculty"); department rides each record, ids namespaced
 by department short-code.
@@ -303,64 +306,68 @@ def _bush(short: str, name: str, majors: list[str], team: str) -> dict:
                        "paginate": {"mode": "path", "param": "page", "start": 2, "max": 12}}}
 
 
-# ---- WordPress REST directories (rank + email live on the profile page) ----
+# ---- Linked-card directories whose profile carries the rank -----------------
 
-def _wp_profiled(short: str, name: str, majors: list[str], *, base: str,
-                 post_type: str, directory_url: str, title_selector: str,
-                 query: str = "", category_include: dict | None = None,
-                 research_selector: str | None = None,
-                 research_items_selector: str | None = None) -> dict:
-    """A WP-REST roster completed by an always-on per-profile pass.
+_CARD_SELECTORS = {k: _BUSH_SELECTORS[k] for k in ("card", "name", "link", "title")}
 
-    The REST feed has no rank/email, so the profile pass is where the record's
-    core fields live (the engine's ``always`` idiom). The api default title is
-    a NON-professorial sentinel: a missing rank element or a failed profile
-    fetch leaves the sentinel in place and the ``ladder_recheck`` drops the
-    record — staff/PhD students can never slip through as "Professor".
+# The person's own lists on the profile: the "Areas of Expertise" tags (one tag
+# is printed bare, several as a list), and the items under a "Research
+# Interests" or "Scholarly Interests" heading.
+_EXPERTISE = 'span.profile-preview__label:-soup-contains("Areas of Expertise")'
+_INTERESTS_HEADING = 'h2:-soup-contains("Research Interests", "Scholarly Interests")'
+_OWN_INTERESTS = f"div.section-intro:has({_INTERESTS_HEADING}) + div :is(h3, li)"
+_CARD_INTERESTS = f"{_EXPERTISE} + a.tag, {_EXPERTISE} + ul.tag-collection a.tag, {_OWN_INTERESTS}"
 
-    ``research_selector`` / ``research_items_selector`` ride the SAME already-on
-    fetch (Architecture's "Scholarly Interests" chip list, Mays' ".bio-research"
-    semicolon line) at zero extra cost; absent on a profile, they yield nothing.
+# Mays tags its people from one school-wide list of thirty specialties and
+# course prefixes (ACCT, BUAD, ...). A specialty stands in where the profile
+# has no interests section of the person's own; a prefix never does.
+_MAYS_SPECIALTY = "a.tag:not({})".format(", ".join(
+    f'[href$="/academic-specialty/{prefix}/"]'
+    for prefix in ("acct", "bsb", "buad", "finc", "mgmt", "misy", "mktg", "mre", "scmt")))
+_NO_OWN_INTERESTS = f"main:not(:has({_INTERESTS_HEADING}))"
+_MAYS_INTERESTS = (f"{_NO_OWN_INTERESTS} {_EXPERTISE} + {_MAYS_SPECIALTY}, "
+                   f"{_NO_OWN_INTERESTS} {_EXPERTISE} + ul.tag-collection {_MAYS_SPECIALTY}, {_OWN_INTERESTS}")
+
+
+def _carded(short: str, name: str, majors: list[str], url: str, pages: int,
+            ladder: dict = _LADDER_STRICT, interests: str = _CARD_INTERESTS) -> dict:
+    """A directory of linked cards completed by an always-on per-profile pass.
+
+    A card prints one line of the person's title, for an office holder the
+    office alone; the profile prints all of it, and the address and interests
+    the card leaves out. So rank is judged after the profile is read, and a
+    card left without one (no title on either page) is not a faculty row.
     """
-    api: dict = {"type": "wp", "base": base, "post_type": post_type,
-                 "title": "Directory listing"}
-    if query:
-        api["query"] = query
-    if category_include:
-        api["category_include"] = category_include
-    enrich: dict = {
-        "always": True,
-        "title_selector": title_selector,
-        "email_selector": "a[href^='mailto:']",
-        "email_drop": r"^[^@]*$",
-        "throttle": 0.2,
-        "ladder_recheck": _LADDER_STRICT,
-    }
-    if research_selector:
-        enrich["research_selector"] = research_selector
-    if research_items_selector:
-        enrich["research_items_selector"] = research_items_selector
     return {"short": short, "name": name, "majors": majors,
-            "directory_url": directory_url,
-            "api": api,
-            "profile_enrich": enrich}
+            "directory_url": url,
+            "scrape": {"url": url, "selectors": _CARD_SELECTORS,
+                       "paginate": {"mode": "path", "param": "page", "start": 2, "max": pages},
+                       "profile_enrich": {
+                           "always": True,
+                           "title_selector": "span.info__title",
+                           "email_selector": "ul.info__contact li.email a[href^='mailto:']",
+                           "research_items_selector": interests,
+                           "throttle": 0.2,
+                           "ladder_recheck": {**ladder, "require_present": True},
+                       }}}
 
 
-def _arch(short: str, name: str, majors: list[str], term: int) -> dict:
-    """One School of Architecture department (category term = its faculty).
+def _arch(short: str, name: str, majors: list[str], team: str) -> dict:
+    # The department's faculty view of the School of Architecture directory.
+    return _carded(short, name, majors,
+                   f"https://www.arch.tamu.edu/directory/?filter%5Bteam%5D={team}"
+                   "&filter%5Brole%5D=faculty&s=", 12)
 
-    Profiles publish a clean "Scholarly Interests" ``<h2>`` + ``<ul><li>`` chip
-    list (verified across ARCH/COSC/LAUP); it rides the always-on profile pass.
-    """
-    return _wp_profiled(
-        short, name, majors,
-        base="https://www.arch.tamu.edu", post_type="directory",
-        directory_url="https://www.arch.tamu.edu/directory/",
-        title_selector=".callout__content .heading-group h2",
-        query=f"&categories={term}",
-        category_include={"categories": [term]},
-        research_items_selector='h2:-soup-contains("Scholarly Interests") + .t-body li',
-    )
+
+# A professor the school lists outside the department's faculty view: its
+# dean, and the directors of two of its centers. The absence hold's evidence
+# is the person's own profile, which names the appointment, read 2026-12-17.
+# To be read again before it lapses.
+def _off_the_view(short: str, people: dict[str, str]) -> dict:
+    return {f"faculty-tamu-{short.lower()}-{tail}": {
+                "evidence_url": f"https://www.arch.tamu.edu/directory/{slug}/",
+                "reviewed_on": "2026-12-17", "lapses_on": "2027-06-15"}
+            for tail, slug in people.items()}
 
 
 SCHOOL: dict = {
@@ -545,35 +552,69 @@ SCHOOL: dict = {
                 "throttle": 0.2,
             },
         },
-        # ---- Mays Business School (WP REST + profile pass) ------------------
-        _wp_profiled(
-            "MAYS", "Mays Business School",
-            ["Accounting", "Finance", "Marketing", "Management",
-             "Management Information Systems", "Supply Chain Management"],
-            base="https://mays.tamu.edu", post_type="directory",
-            directory_url="https://mays.tamu.edu/directory/",
-            title_selector=".bio-title",
-            # Where present, a ".bio-research" element carries a semicolon
-            # "Research Interest" line; rides the always-on pass (low yield, safe).
-            research_selector=".bio-research",
-        ),
-        # ---- School of Architecture (WP REST, split by category term) -------
-        _arch("ARCH", "Department of Architecture",
-              ["Architecture", "Environmental Design"], 257),
-        _arch("COSC", "Department of Construction Science",
-              ["Construction Science"], 260),
-        _arch("LAUP", "Department of Landscape Architecture and Urban Planning",
-              ["Landscape Architecture", "Urban and Regional Planning"], 259),
+        # ---- Mays Business School --------------------------------------------
+        # The school's whole directory, staff and doctoral students included:
+        # its faculty view lists 35 people. The profile's rank sorts them.
+        {
+            **_carded("MAYS", "Mays Business School",
+                      ["Accounting", "Finance", "Marketing", "Management",
+                       "Management Information Systems", "Supply Chain Management"],
+                      "https://mays.tamu.edu/directory/", 30, interests=_MAYS_INTERESTS),
+            "id_names": {
+                "Alina Andrei": "Alina Georgiana Andrei",
+                "Brad Hepfer": "Bradford Hepfer",
+                "Camille Hailey": "Camille E. Hailey",
+                "Eric Lee": "Eric Y. Lee",
+                "Heather Graham": "Heather Woodcock",
+                "Hwagyun (Hagen) Kim": "Hwagyun “Hagen” Kim",
+                "Jane Iverson": "Jane Iversen",
+                "Stephen J. Anderson": "Stephen Anderson",
+                "Yan (Lucy) Liu": "Yan “Lucy” Liu",
+            },
+        },
+        # ---- School of Architecture (one faculty view per department) -------
+        {
+            **_arch("ARCH", "Department of Architecture",
+                    ["Architecture", "Environmental Design"], "architecture"),
+            "id_names": {
+                "Juan-Carlos Baltazar": "Juan Carlos Baltazar",
+            },
+            "absence_holds": _off_the_view("ARCH", {
+                "3f605e92": "gregory-anthony-luhan",
+                "c6427802": "a-ray-pentecost",
+            }),
+        },
+        {
+            **_arch("COSC", "Department of Construction Science",
+                    ["Construction Science"], "construction-science"),
+            "id_names": {
+                "Edelmiro F Escamilla Jr.": "Edelmiro F. Escamilla, Jr.",
+                "Leland H. H. Rocchio": "Leland H. Rocchio",
+            },
+        },
+        {
+            **_arch("LAUP", "Department of Landscape Architecture and Urban Planning",
+                    ["Landscape Architecture", "Urban and Regional Planning"],
+                    "landscape-architecture-and-urban-planning"),
+            "absence_holds": _off_the_view("LAUP", {
+                "a0126611": "lingqian-ivy-hu",
+            }),
+        },
         # ---- School of Performance, Visualization and Fine Arts -------------
-        _wp_profiled(
-            "PVFA", "School of Performance, Visualization and Fine Arts",
-            ["Visualization", "Performance Studies", "Music", "Dance Science"],
-            base="https://pvfa.tamu.edu", post_type="sptp_member",
-            directory_url="https://pvfa.tamu.edu/about/directory/",
-            title_selector="h4.sptp-profession-text",
-            query="&sptp_group=283",
-            category_include={"sptp_group": [283]},
-        ),
+        {
+            **_carded("PVFA", "School of Performance, Visualization and Fine Arts",
+                      ["Visualization", "Performance Studies", "Music", "Dance Science"],
+                      "https://pvfa.tamu.edu/directory/?filter%5Brole%5D=faculty&s=", 16,
+                      # This faculty view titles one professor by offices alone,
+                      # on the card and on the profile: the academic director
+                      # of a doctoral program.
+                      ladder={**_LADDER_STRICT,
+                              "require": _LADDER_STRICT["require"] + r"|\bacademic\s+program\s+director\b"}),
+            "id_names": {
+                "Mario L. S. Barbosa": "Mario Barbosa",
+                "William Klugh Connor III": "William Klugh Connor",
+            },
+        },
     ],
 }
 
