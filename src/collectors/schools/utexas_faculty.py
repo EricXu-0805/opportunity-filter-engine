@@ -141,7 +141,9 @@ SCHOOL: dict = {
                   ["Chemical Engineering"], "https://che.utexas.edu", 218, 226),
         _cockrell("AERO", "Department of Aerospace Engineering & Engineering Mechanics",
                   ["Aerospace Engineering", "Engineering Mechanics"],
-                  "https://www.ae.utexas.edu", 3012, 3015),
+                  "https://www.ae.utexas.edu", 3012, 3015,
+                  # The feed dropped a middle name the stored row was read with.
+                  id_names={"Srinivas Bettadpur": "Srinivas V. Bettadpur"}),
         _cockrell("CAEE", "Department of Civil, Architectural & Environmental Engineering",
                   ["Civil Engineering", "Architectural Engineering", "Environmental Engineering"],
                   "https://www.caee.utexas.edu", 45, 180),

@@ -423,7 +423,7 @@ def test_northeastern_business_is_read_from_the_story_cards_one_numbered_page_af
 
 @pytest.mark.parametrize(("module", "short", "count"), [
     (yale_faculty, "SPAN", 3), (umn_faculty, "Anth", 3), (umn_faculty, "HSJMC", 3), (unl_faculty, "BSE", 1),
-    (utexas_faculty, "ME", 1),
+    (utexas_faculty, "ME", 1), (utexas_faculty, "AERO", 1),
 ])
 def test_a_name_the_new_page_writes_another_way_keeps_the_id_it_was_stored_under(module, short, count):
     dept = _dept(module, short)
