@@ -2783,6 +2783,7 @@ def _apply_profile_enrich(people: list[dict], enr: dict | None) -> list[dict]:
     throttle = enr.get("throttle", 0.0)
     tpl = enr.get("url_template")
     url_re = enr.get("profile_url_re")
+    unread: set[int] = set()
     for p in people:
         if _source_budget_spent():
             # The un-enriched tail still ships as listing-level records; the
@@ -2837,6 +2838,8 @@ def _apply_profile_enrich(people: list[dict], enr: dict | None) -> list[dict]:
             if _PROFILE_MEMO is not None:
                 _PROFILE_MEMO[memo_key] = enrichment
         pos, research, items, email, fetched = enrichment
+        if not fetched:
+            unread.add(id(p))
         capture = getattr(enrichment, "contact_instruction_capture", None)
         if isinstance(capture, dict):
             capture = deepcopy(capture)
@@ -2878,7 +2881,14 @@ def _apply_profile_enrich(people: list[dict], enr: dict | None) -> list[dict]:
             time.sleep(throttle)
     lr = enr.get("ladder_recheck")
     if lr:
-        people = [p for p in people if _passes_ladder(p.get("title") or "", lr)]
+        kept = [p for p in people if _passes_ladder(p.get("title") or "", lr)]
+        if _ACTIVE_COVERAGE is not None:
+            # A card the gate turns away on its listing title alone, because
+            # the profile that states the rank did not load, was not judged
+            # (see ``_unit_observation``).
+            _ACTIVE_COVERAGE.setdefault("_unread_profile_names", []).extend(
+                p.get("name") for p in people if id(p) in unread and not _passes_ladder(p.get("title") or "", lr))
+        people = kept
     return people
 
 
@@ -5919,6 +5929,14 @@ def _unit_observation(school: dict, dept: dict, produced: list[dict],
             if canon and canon not in seen_doc:
                 seen_doc.add(canon)
                 document_identities.append(["url", canon])
+        # A stored person whose card the roster shows and whose rank this run
+        # could not read is neither observed nor gone. Counted as identity
+        # loss, so the unit retires nobody on this read: the profile link the
+        # page prints protects such a row only once a read has stored it.
+        prefix = f"faculty-{school.get('id_prefix')}-"
+        unjudged = {prefix + _id_tail(str(dept.get("short") or ""), (dept.get("id_names") or {}).get(name, name))
+                    for name in map(_clean_name, cov.pop("_unread_profile_names", ()))}
+        unresolved += len((unjudged & _RUN_START_IDS) - set(observed_ids))
         shared_roster = cov.pop("_shared_roster", None)
         shown = cov.pop("_page_people", None)
         if shown is not None:
