@@ -2890,7 +2890,8 @@ def _apply_profile_enrich(people: list[dict], enr: dict | None) -> list[dict]:
                   and not (lr.get("drop") and re.search(lr["drop"], title, re.I))):
                 # Turned away for want of a rank while the profile that states
                 # it did not load: not judged (see ``_unit_observation``). A
-                # card whose own title names a rank the gate drops was.
+                # card whose own title carries a word the gate drops was, as
+                # long as the profile's title repeats the card's line.
                 _ACTIVE_COVERAGE.setdefault("_unread_profile_names", []).append(p.get("name"))
         people = kept
     return people
