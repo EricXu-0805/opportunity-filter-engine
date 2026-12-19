@@ -11,7 +11,8 @@ cleanest source it exposes:
     ``cockrell_person_job_type`` "Tenure-Track" term (drops
     emeritus/research/teaching/adjunct), keyworded from the
     ``cockrell_person_research_area`` taxonomy; the rank comes from the post's
-    directory ``meta``, and for Mechanical the public address as well.
+    directory ``meta``. Mechanical reads the address directly. The other
+    four use it only to fill an uncontested gap on an existing profile.
   * **College of Natural Sciences** (Physics, Chemistry, Math) — the CNS
     directory is a JS client over a public Algolia index; queried directly,
     filtered to tenure-track and de-emeritus'd, keyworded from
@@ -49,12 +50,12 @@ def _cockrell(short: str, name: str, majors: list[str], base: str,
            "filter_records": _cockrell_meta,
            "meta_title_field": "cockrell_directory_position_title"}
     if address:
-        # A row read with an address is matched, within the pass, against the
-        # other units' rows. Of two stored rows for one person the pass emits
-        # the one read first, while the same-person step keeps the one
-        # published first, so the kept row can stop being read. A unit whose
-        # stored rows were read without an address stays out of that.
         api["meta_email_field"] = "cockrell_directory_contact_email"
+    else:
+        # These units published their IDs before they read addresses. Their
+        # joint appointments must still be observed on both rosters.
+        api["email_backfill"] = {"field": "cockrell_directory_contact_email",
+                                 "allowed_email_domains": ["utexas.edu"]}
     if ladder:
         api["ladder_filter"] = ladder
     return {"short": short, "name": name, "majors": majors,
