@@ -122,6 +122,7 @@ from .ucb_common import (
     clear_contact_evidence,
     profile_page_matches_person,
     stamp_bound_directory_contact,
+    unique_bound_contact,
     unique_bound_container_contact,
 )
 
@@ -3272,6 +3273,12 @@ def _fetch_wp_api(dept: dict) -> list[dict]:
                 email_from_profile = True
         spec = faculty(name, title=title, url=url, email=email,
                        keywords=list(dict.fromkeys(keywords)))
+        # A supplementary address is not an identity key. Keep it on
+        # the source spec only until the whole school has been read.
+        if backfill := cfg.get("email_backfill"):
+            raw = meta.get(backfill["field"])
+            if isinstance(raw, str) and raw.strip():
+                spec["_wp_email_candidate"] = raw.strip().lower()
         if fetched:
             spec["_verification_scope"] = "profile"
         if isinstance(contact_capture, dict):
@@ -4250,18 +4257,22 @@ def _id_namespace(shorts: list[str], dept: dict, name: str, held: frozenset[str]
     return next((s for s in shorts if _id_tail(s, id_name) in held), shorts[0])
 
 
-def _stored_id_tails(school: dict) -> frozenset[str]:
-    """The school's faculty ids the corpus holds, active or retired, after
-    their ``faculty-{id_prefix}-`` (see ``_id_tail``). A retired person listed
-    again keeps their id."""
+def _stored_corpus() -> list[dict]:
     import json
 
     from .ucb_common import PROCESSED_FILE
 
     if not PROCESSED_FILE.exists():
-        return frozenset()
+        return []
     with PROCESSED_FILE.open("r", encoding="utf-8") as f:
-        corpus = json.load(f)
+        return json.load(f)
+
+
+def _stored_id_tails(school: dict) -> frozenset[str]:
+    """The school's faculty ids the corpus holds, active or retired, after
+    their ``faculty-{id_prefix}-`` (see ``_id_tail``). A retired person listed
+    again keeps their id."""
+    corpus = _stored_corpus()
     prefix = f"faculty-{school['id_prefix']}-"
     return frozenset(i[len(prefix):] for o in corpus
                      if isinstance(i := o.get("id"), str) and i.startswith(prefix))
@@ -6073,6 +6084,67 @@ def _json_dir_for_unit(dept: dict, walks: dict, held: frozenset[str]) -> list[di
     return people
 
 
+class _WpEmailBackfill:
+    """Opt-in gap filling. A new address never chooses which roster emits a row."""
+
+    def __init__(self):
+        self.profiles: Counter = Counter()
+        self.logins: Counter = Counter()
+        self.ids: Counter = Counter()
+        self.candidates: dict[str, str] = {}
+
+    def observe(self, person: dict) -> None:
+        # Include cards suppressed locally by URL, before even the ID is known.
+        self.profiles[canonical_profile_url(person.get("url"))] += 1
+        for key in ("email", "_wp_email_candidate"):
+            value = person.get(key)
+            if isinstance(value, str) and value.strip():
+                self.logins[value.strip().lower().partition("@")[0]] += 1
+
+    def consider(self, row: dict, person: dict, dept: dict) -> None:
+        # A namesake can lose the in-pass dedup and another card then emit
+        # under the same ID. Neither card may supply an address in that case.
+        ident = row["id"]
+        self.ids[ident] += 1
+        if email := _key_email(row):
+            # Reserve even a primary address added by profile enrichment.
+            self.logins[email.partition("@")[0]] += 1
+            return
+        hint = person.get("_wp_email_candidate")
+        if not hint or ident not in _RUN_START_IDS or not person.get("url"):
+            return
+        config = {**dept, **dept["api"]["email_backfill"]}
+        if hint == _clean_email(hint) and hint == unique_bound_contact(hint, config):
+            self.candidates[ident] = hint
+
+    def apply(self, school: dict, emitted: list[dict], listing_urls: set[str]) -> None:
+        if not self.candidates:
+            return
+        # Same-person collapse compares even the login across domains. Reserve
+        # logins and profile URLs of unread and archived appointments as well.
+        stored = {r["id"]: r for r in _stored_corpus()
+                  if r.get("school") == school["school_slug"] and r.get("id")}
+        occupied = {_key_email(r).partition("@")[0] for r in stored.values()}
+        profiles = Counter(canonical_profile_url(r.get("url")) for r in stored.values())
+        for row in emitted:
+            ident = row["id"]
+            email = self.candidates.get(ident)
+            if not email or self.ids[ident] != 1 or row.get("contact_email") or carries_contact_evidence(row):
+                continue
+            old = stored.get(ident)
+            if (not old or not _is_active_faculty(old) or old.get("contact_email")
+                    or carries_contact_evidence(old) or (old.get("metadata") or {}).get("manually_reviewed")
+                    or old.get("pi_name") != row["pi_name"] or old.get("url") != row["url"]):
+                continue
+            identity = identity_key(row, listing_urls)
+            if not identity or identity[0] != "url":
+                continue
+            page, login = identity[1], email.partition("@")[0]
+            if (profiles[page] == self.profiles[page] == 1 and login not in occupied
+                    and self.logins[login] == 1 and verified_send_target({**row, "contact_email": email})):
+                row["contact_email"] = email
+
+
 def _fetch_and_normalize(school: dict, deep: bool, unit_ledger: dict | None) -> list[dict]:
     # A held id is checked against the work file only when it holds the school.
     stored = (_stored_id_tails(school) if deep and any(
@@ -6091,6 +6163,10 @@ def _fetch_and_normalize(school: dict, deep: bool, unit_ledger: dict | None) -> 
     displaced: set[int] = set()
     seen_ids: set[str] = set()
     listing_urls = _listing_urls(school)
+    backfill = None
+    if deep and _RUN_START_IDS and any((d.get("api") or {}).get("email_backfill")
+                                      for d in school.get("departments", [])):
+        backfill = _WpEmailBackfill()
     json_walks: dict = {}
     scrape_walks: dict = {}
     held = (_stored_id_tails(school) if deep and any(
@@ -6144,6 +6220,8 @@ def _fetch_and_normalize(school: dict, deep: bool, unit_ledger: dict | None) -> 
                                + _fetch_sitemap_directory(dept)):
                 discovered.setdefault("_verification_scope", "directory")
                 key = (discovered.get("url") or "").strip().lower()
+                if backfill:
+                    backfill.observe(discovered)
                 if unit_ledger is not None and not discovered.get("_unit_snapshot"):
                     discovered["_seen_on_unit_roster"] = True
                     if key and key not in listing_urls:
@@ -6181,6 +6259,8 @@ def _fetch_and_normalize(school: dict, deep: bool, unit_ledger: dict | None) -> 
                 unit_ids = live_roster_ids if seen_here else retained_ids
                 unit_ids.add(rec["id"])
             ek, uk = _key_email(rec), _key_url(rec)
+            if backfill:
+                backfill.consider(rec, person, dept)
             if uk in listing_urls:
                 uk = ""
             if rec["id"] in seen_ids:
@@ -6227,7 +6307,10 @@ def _fetch_and_normalize(school: dict, deep: bool, unit_ledger: dict | None) -> 
             unit_ledger[_unit_short]["live_roster_count"] = len(live_roster_ids)
             unit_ledger[_unit_short]["retained_only_count"] = len(retained_ids - live_roster_ids)
         _ACTIVE_COVERAGE = None
-    return [r for r in records if id(r) not in displaced]
+    emitted = [r for r in records if id(r) not in displaced]
+    if backfill:
+        backfill.apply(school, emitted, listing_urls)
+    return emitted
 
 
 def merge_into_processed(
