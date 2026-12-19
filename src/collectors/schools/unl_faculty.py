@@ -218,10 +218,12 @@ SCHOOL: dict = {
                     "Biomedical Engineering"],
                    "https://bse.unl.edu/about/faculty-staff/"),
          "id_names": {"Tami Brown-Brandl": "Tami Brown Brandl"}},
+        # The old host redirects and prefixes /durhamschool/ to every profile.
+        # Resolve each root-relative card link against the college host directly.
         _teaser("DURH", "Durham School of Architectural Engineering and Construction",
                 ["Architectural Engineering", "Construction Management",
                  "Construction Engineering"],
-                "https://durhamschool.unl.edu/about/directory/"),
+                "https://engineering.unl.edu/durhamschool/about/faculty-staff/"),
         # ---- College of Arts & Sciences -----------------------------------
         _teaser("PHYS", "Department of Physics and Astronomy",
                 ["Physics", "Astronomy", "Astrophysics"],
