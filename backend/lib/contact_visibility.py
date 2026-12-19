@@ -2,13 +2,13 @@
 
 W10b contact tightening. Two independent bars, both enforced server-side:
 
-1. **Provenance** — an address is a valid SEND TARGET only when a collector
-   has explicitly bound the page/card identity to this professor, recorded an
+1. **Recipient and provenance** — pre-stamping records keep the legacy
+   path. Once a collector has stamped a record, it must have bound the
+   page/card identity to this professor, recorded an
    approved ``metadata.email_source``, and stamped a timezone-aware
    ``metadata.contact_verified_at`` plus the exact verified address and source
-   URL. Legacy, stale, mismatched, and synthesized origins fail closed; an
-   address merely appearing somewhere on a page is not proof that it belongs
-   to this person.
+   URL. Both paths reject known recipient problems, including suspect
+   faculty directory domains.
 
 2. **Session** — the reveal is gated on a signed-in (non-anonymous) Supabase
    account. Guests hold real anonymous-session tokens, so "token present" is
@@ -80,6 +80,28 @@ _CLOCK_SKEW_GRACE = timedelta(minutes=5)
 STATUS_REVEALED = "revealed"
 STATUS_SIGN_IN_REQUIRED = "sign_in_required"
 STATUS_UNAVAILABLE = "unavailable"
+
+
+# Directory cards can faithfully bind a person to a mistyped address. Keep
+# the original for identity matching. Withhold only reviewed school/domain
+# pairs from recipients, never guess a replacement or use edit distance
+# (e.g. both jh.edu and jhu.edu are real). A corrected card clears the bar.
+_WITHHELD_FACULTY_DOMAINS = frozenset({
+    ("cincinnati", "ucmail.cu.edu"),
+    ("columbia", "clumbia.edu"),
+    ("gatech", "gatech.eddu"),
+    ("neu", "northeatern.edu"),
+    ("neu", "northeasten.edu"),
+    ("northwestern", "northestern.edu"),
+    ("rutgers", "ifh.rugters.edu"),
+    ("uci", "ui.edu"),
+    ("ucsd", "ucsd.edua"),
+    ("udel", "ude.edu"),
+    ("umd", "um.edu"),
+    ("umd", "siddiqui.md.edu"),
+    ("upenn", "sas.upenn.edi"),
+    ("vanderbilt", "vanderbilt.ed"),
+})
 
 
 def _valid_email_target(email: str) -> bool:
@@ -360,13 +382,10 @@ def _has_identity_bound_contact_evidence(
 def verified_send_target(opp: dict, *, now: datetime | None = None) -> str:
     """Return a professor-specific, identity-bound send target or ``""``.
 
-    Legacy rows without the three-part evidence contract
-    (``identity_bound``, reviewed ``email_source``, timezone-aware
-    ``contact_verified_at``, matching ``contact_verified_email``, and safe
-    ``contact_source_url``) are deliberately unavailable. A draft can still be
-    generated, but JoinALab must not present an unproven address as verified.
+    Both pre-stamping addresses and identity-bound contacts must pass
+    the same recipient checks. In particular, an identity binding cannot
+    establish that the domain on the original card was spelled correctly.
 
-    On top of that contract, two W12 bars:
     * liveness — a deactivated record (departed/retired faculty, expired
       posting) must not hand out an outreach address: the stored email may be
       dead and the outreach premise ("I saw your posting/lab") is stale;
@@ -397,7 +416,11 @@ def verified_send_target(opp: dict, *, now: datetime | None = None) -> str:
         or md.get("is_active") is False
         or (
             opp.get("source_type") == "faculty_research"
-            and is_unit_mailbox_email(email, opp.get("department") or "")
+            and (
+                is_unit_mailbox_email(email, opp.get("department") or "")
+                or (str(opp.get("school") or "").casefold(), email.rpartition("@")[2].casefold())
+                in _WITHHELD_FACULTY_DOMAINS
+            )
         )
     ):
         return ""
