@@ -31,6 +31,7 @@ from backend.lib.contact_visibility import (
     CONTACT_VERIFICATION_TTL_DAYS,
     _has_identity_bound_contact_evidence,
     contact_email_status,
+    send_target_strength,
     verified_send_target,
 )
 from backend.lib.supabase_auth import authenticated_uid
@@ -139,6 +140,59 @@ def sample_profile_req():
         "can_cold_email": True,
         "research_interests_text": "machine learning",
     }
+
+
+@pytest.mark.parametrize(("school", "domain"), [
+    ("cincinnati", "ucmail.cu.edu"),
+    ("columbia", "clumbia.edu"),
+    ("gatech", "gatech.eddu"),
+    ("neu", "northeatern.edu"),
+    ("neu", "northeasten.edu"),
+    ("northwestern", "northestern.edu"),
+    ("rutgers", "ifh.rugters.edu"),
+    ("uci", "ui.edu"),
+    ("ucsd", "ucsd.edua"),
+    ("udel", "ude.edu"),
+    ("umd", "um.edu"),
+    ("umd", "siddiqui.md.edu"),
+    ("upenn", "sas.upenn.edi"),
+    ("vanderbilt", "vanderbilt.ed"),
+])
+@pytest.mark.parametrize("verified", [False, True])
+def test_reviewed_faculty_domain_is_never_a_recipient(school, domain, verified):
+    email = f"jane@{domain.upper()}"
+    row = dict(_opp("faculty", email, verified=verified), school=school)
+    assert contact_email_status(row, authenticated=True) == ("unavailable", "")
+    assert contact_email_status(row, authenticated=False) == ("unavailable", "")
+    assert send_target_strength(row) == 0
+    assert row["contact_email"] == email
+
+
+@pytest.mark.parametrize(("school", "domain"), [
+    ("neu", "northeastern.edu"), ("neu", "cs.northeastern.edu"),
+    ("neu", "example.org"), ("jhu", "jh.edu"), ("tamu", "tamug.edu"),
+    ("elsewhere", "um.edu"), ("umd", "umd.edu"),
+])
+def test_other_faculty_domains_still_use_the_usual_contact_rules(school, domain):
+    email = f"jane@{domain}"
+    row = dict(_opp("faculty", email, verified=True), school=school)
+    assert send_target_strength(row) == 2
+    assert contact_email_status(row, authenticated=True) == ("revealed", email)
+
+
+def test_suspect_directory_domain_is_scoped_to_faculty():
+    row = dict(_opp("program", "jane@um.edu"), school="umd", source_type="program")
+    assert verified_send_target(row) == "jane@um.edu"
+
+
+def test_misspelled_business_school_address_is_not_in_the_detail_response(fake_corpus, authed, monkeypatch):
+    row = dict(_opp("dmsb", "jane@northeasten.edu"), school="neu")
+    monkeypatch.setitem(CORPUS, row["id"], row)
+    response = client.get("/api/opportunities/dmsb", headers=AUTH)
+    assert response.status_code == 200
+    assert response.json()["contact_email_status"] == "unavailable"
+    assert "contact_email" not in response.json()
+    assert "northeasten.edu" not in response.text
 
 
 class TestVerifiedSendTarget:
