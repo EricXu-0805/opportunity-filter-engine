@@ -266,6 +266,12 @@ def test_archived_supplement_is_never_revived_as_a_recipient(monkeypatch, tmp_pa
     assert not send_target_strength(rows[0])
     if changed:
         assert not rows[0]["contact_email"]
+        # Losing an archive's join key must not make the formerly shared
+        # address available to the next directory pass.
+        for _ in range(2):
+            rows, _ = _read(monkeypatch, tmp_path, {"BME": [card]}, rows)
+            assert not rows[0]["contact_email"]
+            assert not send_target_strength(rows[0])
     else:
         rows, _ = _read(monkeypatch, tmp_path, {"BME": [card]}, rows)
         assert rows[0]["metadata"]["duplicate_of"] == owner["id"]
@@ -288,3 +294,20 @@ def test_duplicate_cannot_override_a_review_or_move_a_supplement_to_another_id(v
     assert not recipient["contact_email"]
     if veto:
         assert recipient["metadata"]["identity_bound"] is False
+
+
+@pytest.mark.parametrize("review", [{"manually_reviewed": True}, {"identity_bound": False}])
+@pytest.mark.parametrize("same_page", [True, False])
+def test_unread_reviewed_contact_cannot_be_filled_by_a_sibling(monkeypatch, tmp_path, review, same_page):
+    card = _card("BME", None)
+    old = _stored("BME", card)
+    old["metadata"].update(review)
+    old["keywords"] = ["Materials"]
+    other = _card("ME", "other@utexas.edu")
+    if same_page:
+        other["link"] = card["link"]
+    rows, _ = _read(monkeypatch, tmp_path, {"BME": [], "ME": [other]}, [old])
+    assert len(rows) == 1 and rows[0]["id"] == old["id"]
+    assert not rows[0]["contact_email"]
+    assert not send_target_strength(rows[0])
+    assert review.items() <= rows[0]["metadata"].items()

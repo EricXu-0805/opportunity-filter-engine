@@ -4684,7 +4684,13 @@ def _move_address(survivor: dict, loser: dict) -> None:
     """Give the survivor the dropped duplicate's address, without its proof."""
     # The supplementary card was checked for exactly one ID. Neither it
     # nor a blocked target may acquire an address through a weaker join.
-    if ((survivor.get("metadata") or {}).get("wp_backfill_blocked")
+    from .schools.utexas_faculty import uses_roster_backfill
+
+    prior = survivor.get("metadata") or {}
+    # On an unread unit, prepare_contact never had a chance to preserve
+    # the review as a veto. Respect the original review directly.
+    if (prior.get("wp_backfill_blocked")
+            or (uses_roster_backfill(survivor) and (prior.get("manually_reviewed") or carries_contact_evidence(survivor)))
             or (loser.get("metadata") or {}).get("email_source") == WP_BACKFILL_SOURCE):
         return
     survivor["contact_email"] = loser["contact_email"]

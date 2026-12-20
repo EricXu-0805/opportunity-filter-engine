@@ -783,9 +783,12 @@ def merge_into_processed(opps: list[dict]):
                 # The independent review now owns the address.
                 prior.pop("email_source")
             elif not carries_contact_evidence(previous):
-                if (prior.get("is_active") is False and prior.get("deactivation_reason") == DUPLICATE_REASON
-                        and previous.get("url") == incoming.get("url") and previous.get("pi_name") == incoming.get("pi_name")):
-                    archived_contacts[previous["id"]] = (prior.get("duplicate_of"), previous["contact_email"], prior)
+                if prior.get("is_active") is False and prior.get("deactivation_reason") == DUPLICATE_REASON:
+                    # A previously shared login needs independent review if
+                    # it stops linking the archive to the active owner.
+                    incoming["metadata"]["wp_backfill_blocked"] = True
+                    if previous.get("url") == incoming.get("url") and previous.get("pi_name") == incoming.get("pi_name"):
+                        archived_contacts[previous["id"]] = (prior.get("duplicate_of"), previous["contact_email"], prior)
                 # This ID was read but the supplement was not reconfirmed.
                 # Do not let listing-only carry reinstall the old address.
                 previous["contact_email"] = None
@@ -797,6 +800,7 @@ def merge_into_processed(opps: list[dict]):
             if (owner and (owner.get("metadata") or {}).get("is_active") is not False
                     and owner.get("contact_email") == email):
                 index[ident]["contact_email"] = email
+                index[ident]["metadata"].pop("wp_backfill_blocked", None)
                 index[ident]["metadata"]["email_source"] = faculty_graph.WP_BACKFILL_SOURCE
                 index[ident]["metadata"].update({k: prior[k] for k in (
                     "is_active", "deactivated_at", "deactivation_reason", "duplicate_of") if k in prior})
