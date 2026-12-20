@@ -14,6 +14,7 @@ from src.normalizers.reviewed_faculty_profiles import (
 )
 
 AS_OF = date(2026, 11, 26)
+ALL_REVIEWS_AS_OF = date(2026, 12, 20)
 BEISE = "faculty-umd-phys-5e8e0edd"
 HERSHATTER = "faculty-ucsc-hist-d64a8110"
 VT_APPOINTMENTS = {
@@ -27,6 +28,7 @@ VT_APPOINTMENTS = {
 NANO_ADJUNCTS = {"faculty-ucsd-nano-2aa92754", "faculty-ucsd-nano-04ac1d79", "faculty-ucsd-nano-27240933"}
 NANO_EMERITI = {"faculty-ucsd-nano-25a6d469", "faculty-ucsd-nano-dc9e3de3"}
 PREVIOUS_TITLES = {
+    "faculty-cmu-lti-91ee2cae": "",
     "faculty-msu-mgi-6af109e0": "Executive Assistant to the Chair",
     "faculty-msu-bmb-350c8c60": "Barnett Rosenberg Chair",
     "faculty-gatech-arch-3a9c2373": "Assistant Professor",
@@ -50,6 +52,7 @@ PREVIOUS_TITLES = {
     "faculty-ucsc-lit-f8043691": "Professor of Literature",
 }
 ARCHIVED = {
+    "faculty-cmu-lti-91ee2cae": ("In Memoriam — Research Professor", "listed_as_deceased"),
     "faculty-udel-me-4b7217c7": ("Professor Emeritus", "retired_title"),
     "faculty-msu-mgi-6af109e0": ("Executive Assistant to the Chair and Communications Manager", "outside_unit_ladder"),
     "faculty-msu-bmb-350c8c60": ("Professor Emeritus", "retired_title"),
@@ -86,7 +89,7 @@ def _old(oid):
 
 def test_reviewed_urls_and_title_replay_once_without_freshening_other_evidence():
     rows = [_old(oid) for oid in REVIEWS]
-    assert apply_reviewed_faculty_profiles(rows, today=AS_OF) == len(rows)
+    assert apply_reviewed_faculty_profiles(rows, today=ALL_REVIEWS_AS_OF) == len(rows)
     assert sum(row["metadata"]["is_active"] is False for row in rows) == len(ARCHIVED)
     for row in rows:
         review = REVIEWS[row["id"]]
@@ -95,6 +98,8 @@ def test_reviewed_urls_and_title_replay_once_without_freshening_other_evidence()
         if review.staff_directory_reference:
             assert row["source_type"] == "campus_department" and row["application"]["application_url"] is None
             assert row["contact_email"] is None and md["reference_only"] is True
+        elif review.memorial_notice:
+            assert row["application"]["application_url"] is None and row["contact_email"] is None
         else:
             assert row["application"]["application_url"] == review.profile_url
         assert md["last_seen_at"] == md["last_verified"] == "2026-07-25"
@@ -108,8 +113,8 @@ def test_reviewed_urls_and_title_replay_once_without_freshening_other_evidence()
         else:
             assert md["is_active"] is True
     before = deepcopy(rows)
-    assert apply_reviewed_faculty_profiles(rows, today=AS_OF) == 0
-    assert deactivate_retired_title_faculty(rows, today=AS_OF)["deactivated"] == 0
+    assert apply_reviewed_faculty_profiles(rows, today=ALL_REVIEWS_AS_OF) == 0
+    assert deactivate_retired_title_faculty(rows, today=ALL_REVIEWS_AS_OF)["deactivated"] == 0
     assert rows == before
 
 
@@ -134,7 +139,7 @@ def test_directory_timestamps_cannot_restore_old_urls_or_appointments(seen, veri
     rows = [_old(oid) for oid in REVIEWS]
     for row in rows:
         row["metadata"].update(last_seen_at=seen, last_verified=verified, verification_scope="directory")
-    assert apply_reviewed_faculty_profiles(rows, today=AS_OF) == len(rows)
+    assert apply_reviewed_faculty_profiles(rows, today=ALL_REVIEWS_AS_OF) == len(rows)
     assert all(row["url"] == REVIEWS[row["id"]].profile_url for row in rows)
     retired = next(row for row in rows if row["id"] == BEISE)
     assert retired["metadata"]["is_active"] is False
@@ -578,3 +583,94 @@ def test_every_quoted_title_is_inside_the_page_words_its_entry_carries():
     for oid, review in quoted.items():
         assert review.title and review.title in review.title_quote.text, oid
         assert review.title_quote.source_url.startswith("https://"), oid
+
+
+@pytest.fixture
+def lti_profile(monkeypatch):
+    class ReviewDate(date):
+        @classmethod
+        def today(cls):
+            return ALL_REVIEWS_AS_OF
+
+    monkeypatch.setattr("src.normalizers.reviewed_faculty_profiles.date", ReviewDate)
+    return _lti_profile
+
+
+def _lti_profile(**fields):
+    from src.collectors import faculty_graph
+    from src.collectors.schools.cmu_faculty import SCHOOL
+
+    dept = next(d for d in SCHOOL["departments"] if d["short"] == "LTI")
+    row = faculty_graph._normalize(SCHOOL, dept, {
+        "name": "Alexander Hauptmann",
+        "url": "https://lti.cs.cmu.edu/people/faculty/hauptmann-alexander.html",
+        **fields,
+    })
+    assert row["id"] == "faculty-cmu-lti-91ee2cae"
+    return row
+
+
+def test_lti_memorial_skips_pi_before_the_refresh_retirement_pass(monkeypatch, lti_profile):
+    from src.collectors import pi_enricher
+    from src.normalizers.deactivate_stale_faculty import deactivate_deceased_faculty
+
+    monkeypatch.setattr(pi_enricher, "_fetch_soup", lambda _: pytest.fail("old profile was scanned"))
+    row = lti_profile()
+    seen = row["metadata"]["last_seen_at"]
+    assert pi_enricher.enrich_opportunities([row])["skipped_in_memoriam"] == 1
+    assert apply_reviewed_faculty_profiles([row], today=date(2026, 12, 19)) == 0
+    assert apply_reviewed_faculty_profiles([row], lambda school: school != "cmu", today=ALL_REVIEWS_AS_OF) == 0
+    assert apply_reviewed_faculty_profiles([row], today=ALL_REVIEWS_AS_OF, classify_title=False) == 1
+    assert deactivate_deceased_faculty([row], today=date(2026, 12, 25))["by_school"] == {"cmu": 1}
+    meta = row["metadata"]
+    assert meta["last_seen_at"] == seen
+    assert meta["faculty_profile_review"] == {
+        "previous_url": "https://lti.cs.cmu.edu/people/faculty/hauptmann-alexander.html",
+        "source_url": "https://lti.cmu.edu/news-and-events/news/2026/2026-11-18-hauptmann-obituary",
+        "reviewed_on": "2026-12-20",
+        "previous_title": "",
+    }
+    assert meta["deactivation_reason"] == "listed_as_deceased"
+    assert row["contact_email"] is None
+    assert all("Contact this faculty member" not in text for text in
+               (row["description_raw"], row["description_clean"], row["eligibility"]["eligibility_text_raw"]))
+    before = deepcopy(row)
+    assert apply_reviewed_faculty_profiles([row], today=ALL_REVIEWS_AS_OF) == 0 and row == before
+
+    incoming = lti_profile(title="Research Professor", email="old@cs.cmu.edu")
+    carry_forward_reviewed_appointment(row, incoming)
+    assert incoming["metadata"]["is_active"] is False
+    assert incoming["metadata"]["deactivated_at"] == "2026-12-25"
+    assert incoming["contact_email"] is None
+    assert "Contact this faculty member" not in incoming["description_clean"]
+
+
+def test_lti_memorial_sanitizes_old_contacts_on_load_without_waiting_for_a_refresh(lti_profile):
+    from backend.lib.contact_visibility import contact_email_status
+
+    row = lti_profile(email="old@cs.cmu.edu")
+    row["metadata"].update(email_source="page_scan", contact_verified_email=row["contact_email"])
+    for _ in range(2):
+        _sanitize_opportunity(row)
+        assert row["metadata"]["is_active"] is False
+        assert row["url"] == row["source_url"] == "https://lti.cs.cmu.edu/people/faculty/hauptmann-alexander.html"
+        assert row["contact_email"] is None
+        assert "email_source" not in row["metadata"] and "contact_verified_email" not in row["metadata"]
+        assert contact_email_status(row, authenticated=True) == ("unavailable", "")
+        assert row["application"]["application_url"] is None
+        assert "Contact this faculty member" not in row["description_clean"]
+
+
+@pytest.mark.parametrize("change", [
+    {"id": "faculty-cmu-lti-00000000"}, {"school": "other"}, {"department": "Another institute"},
+    {"pi_name": "Another Person"}, {"url": "https://lti.cmu.edu/people/faculty/someone-else"},
+    {"source": "manual"}, {"source_type": "internship"},
+])
+def test_lti_memorial_requires_the_same_record_and_biography(change, lti_profile):
+    from src.normalizers.reviewed_faculty_profiles import reviewed_memorial
+
+    other = {**lti_profile(), **change}
+    before = deepcopy(other)
+    assert not reviewed_memorial(other)
+    assert not apply_reviewed_faculty_profiles([other], today=ALL_REVIEWS_AS_OF)
+    assert other == before

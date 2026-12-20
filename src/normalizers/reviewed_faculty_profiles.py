@@ -3,7 +3,14 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime
 
 from src.contact_instructions import contact_instruction_pages, same_source_page
-from src.evidence import DEPARTMENT_FIELD_METHOD, inferred_method, is_retired_title, stamp_inferred
+from src.evidence import (
+    DECEASED_REASON,
+    DEPARTMENT_FIELD_METHOD,
+    FACULTY_PROFILE_CLOSINGS,
+    inferred_method,
+    is_retired_title,
+    stamp_inferred,
+)
 
 from .deactivate_stale_faculty import (
     deactivate_deceased_faculty,
@@ -44,6 +51,7 @@ class ProfileReview:
     # The page's own words for `title`. Without them the title is our entry:
     # the detail page shows it as the page's only when these words hold it.
     title_quote: PageQuote | None = None
+    memorial_notice: bool = False
 
     @property
     def reviewed_on(self) -> date:
@@ -119,6 +127,16 @@ def _ucsd_nano_adjunct(name: str, old_url: str, jacobs_id: int, *, previous_name
 
 
 REVIEWS = {
+    # The LTI biography is still online. The institute's obituary names the
+    # same research professor as the school's Dec 3 memorial announcement:
+    # https://csd.cs.cmu.edu/calendar/2026-12-03/alex-hauptmann-celebration-of-life
+    "faculty-cmu-lti-91ee2cae": ProfileReview(
+        "cmu", "Language Technologies Institute", "Alexander Hauptmann",
+        "https://lti.cs.cmu.edu/people/faculty/hauptmann-alexander.html",
+        "https://lti.cs.cmu.edu/people/faculty/hauptmann-alexander.html",
+        "https://lti.cmu.edu/news-and-events/news/2026/2026-11-18-hauptmann-obituary",
+        datetime(2026, 12, 20, 17, 7, tzinfo=UTC),
+        title="In Memoriam — Research Professor", memorial_notice=True),
     # The department still labels this card "Professor". His March 2026 CV
     # names Mechanical Engineering among his emeritus appointments from 2024.
     "faculty-udel-me-4b7217c7": ProfileReview(
@@ -423,6 +441,29 @@ def _matches_review(row: dict, review: ProfileReview, *, also_urls: tuple[str, .
     )
 
 
+def reviewed_memorial(row: dict) -> bool:
+    """The PI pass runs before retirement, while an old profile can still be active."""
+    review = REVIEWS.get(row.get("id"))
+    return bool(review and review.memorial_notice and date.today() >= review.reviewed_on and _matches_review(row, review))
+
+
+def _remove_memorial_contact(row: dict) -> None:
+    from src.collectors.ucb_common import clear_contact_evidence
+
+    # The address might genuinely be the professor's. Do not invent a
+    # negative identity review when withdrawing it from circulation.
+    clear_contact_evidence(row, tombstone=row["metadata"].get("identity_bound") is False)
+    row["contact_email"] = None
+    if isinstance(row.get("application"), dict):
+        row["application"].update(contact_method="unknown", application_url=None)
+    invitation = " " + FACULTY_PROFILE_CLOSINGS["unknown"]
+    for fields, key in ((row, "description_clean"), (row, "description_raw"),
+                        (row.get("eligibility") or {}, "eligibility_text_raw")):
+        text = fields.get(key)
+        if isinstance(text, str) and text.startswith("Faculty research profile for "):
+            fields[key] = text.removesuffix(invitation)
+
+
 def _restore_reviewed_name(row: dict, review: ProfileReview) -> None:
     if not (review.previous_name or review.outside_unit_ladder):
         return
@@ -481,12 +522,18 @@ def reviewed_primary_appointment(group: list[dict]) -> dict | None:
 
 
 def carry_forward_reviewed_appointment(previous: dict, incoming: dict) -> None:
-    """Keep the last verified appointment when the same roster emits a rank-less card."""
+    """Preserve reviewed memorials and unranked re-reads of a verified appointment."""
     review = REVIEWS.get(incoming.get("id"))
-    if (not review or review.previous_title != "" or previous.get("id") != incoming.get("id")
+    if (not review or previous.get("id") != incoming.get("id")
             or not _matches_review(previous, review) or not _matches_review(incoming, review)):
         return
     old = previous.get("metadata") or {}
+    if review.memorial_notice and old.get("is_active") is False and old.get("deactivation_reason") == DECEASED_REASON:
+        if apply_reviewed_faculty_profile(incoming) and old.get("deactivated_at"):
+            incoming["metadata"]["deactivated_at"] = old["deactivated_at"]
+        return
+    if review.previous_title != "":
+        return
     new = incoming.get("metadata") or {}
     old_title = old.get("faculty_title")
     if not old_title or new.get("faculty_title") not in (None, "", old_title) or new.get("is_active") is False:
@@ -579,6 +626,8 @@ def apply_reviewed_faculty_profile(row: dict, selected=None, *, today: date | No
                 if target.get(field) == original:
                     target[field] = review.appointment_summary
         metadata["faculty_title"] = review.title
+        if review.memorial_notice:
+            _remove_memorial_contact(row)
         if review.outside_unit_ladder:
             # This is the policy of the reviewed unit, not a reason to archive
             # this person's other appointments or adjuncts across the corpus.

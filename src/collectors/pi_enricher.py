@@ -22,6 +22,7 @@ import requests
 from bs4 import BeautifulSoup
 
 from src.evidence import stamp_inferred
+from src.normalizers.reviewed_faculty_profiles import reviewed_memorial
 from src.normalizers.school_audience import SOURCE_DEFAULTS
 
 from .ucb_common import (
@@ -478,7 +479,7 @@ def enrich_opportunities(opps: list[dict], save: bool = False,
         # A professor the directory lists under "In Memoriam" is never a
         # contact: the merge drops the address, and the profile page still
         # shows it, so scraping it would put it back after every refresh.
-        if (opp.get("metadata") or {}).get("deactivation_reason") == IN_MEMORIAM_REASON:
+        if (opp.get("metadata") or {}).get("deactivation_reason") == IN_MEMORIAM_REASON or reviewed_memorial(opp):
             stats["skipped_in_memoriam"] += 1
             continue
         # A row shown as no longer active is offered to no student, and its
