@@ -3,10 +3,11 @@
 import json
 
 import pytest
+from bs4 import BeautifulSoup
 
 from backend.lib.contact_visibility import send_target_strength
 from src.collectors import faculty_graph as fg
-from src.collectors import ucb_common
+from src.collectors import pi_enricher, ucb_common
 from src.collectors.schools import utexas_faculty as ut
 
 
@@ -159,3 +160,131 @@ def test_supplementary_card_without_a_profile_still_reserves_its_login(monkeypat
     rows, _ = _read(monkeypatch, tmp_path, {"BME": [target], "CHEME": [other]},
                     [_stored("BME", target), _stored("CHEME", other)])
     assert [r["contact_email"] for r in rows] == [None, None]
+
+
+@pytest.mark.parametrize("review", [
+    {"identity_bound": False},
+    {"manually_reviewed": True},
+    {"contact_source_url": "https://bme.utexas.edu/people/"},
+])
+def test_a_blank_contact_review_survives_listing_only_updates(monkeypatch, tmp_path, review):
+    card = _card("BME", "avery@utexas.edu")
+    old = _stored("BME", card)
+    old["metadata"].update(review)
+    rows = [old]
+    for current in [_card("BME", None), card, card]:
+        rows, _ = _read(monkeypatch, tmp_path, {"BME": [current]}, rows)
+        assert not rows[0]["contact_email"]
+        assert not send_target_strength(rows[0])
+        assert rows[0]["metadata"]["faculty_title"] == "Professor"
+
+
+@pytest.mark.parametrize("change", ["page", "login", "missing", "duplicate", "sibling", "archived_owner"])
+def test_only_reconfirmed_supplements_survive_a_reread(monkeypatch, tmp_path, change):
+    card = _card("BME", "avery@utexas.edu")
+    rows, _ = _read(monkeypatch, tmp_path, {"BME": [card]}, [_stored("BME", card)])
+    assert send_target_strength(rows[0]) == 1
+    cards = [card]
+    feeds = {"BME": cards}
+    if change == "page":
+        card["link"] += "different/"
+    if change == "login":
+        cards[0] = _card("BME", "other@utexas.edu")
+    if change == "missing":
+        cards[0] = _card("BME", None)
+    if change == "duplicate":
+        cards.append(_card("BME", "other@utexas.edu"))
+    if change == "sibling":
+        feeds["CHEME"] = [_card("CHEME", "avery@austin.utexas.edu", "Blake Other", "blake")]
+    if change == "archived_owner":
+        owner = _stored("ME", _card("ME", None, "Blake Other", "blake"), "avery@austin.utexas.edu")
+        owner["metadata"]["is_active"] = False
+        rows.append(owner)
+    reread, _ = _read(monkeypatch, tmp_path, feeds, rows)
+    current = next(r for r in reread if r["id"] == rows[0]["id"])
+    assert not current["contact_email"]
+    assert not send_target_strength(current)
+    assert current["metadata"]["is_active"]
+    assert current["metadata"]["first_seen_at"] == "2026-01-01"
+
+
+def test_independent_address_is_not_a_supplement(monkeypatch, tmp_path):
+    card = _card("BME", "avery@utexas.edu")
+    old = _stored("BME", card, "avery@utexas.edu")
+    rows, _ = _read(monkeypatch, tmp_path, {"BME": [card]}, [old])
+    rows, _ = _read(monkeypatch, tmp_path, {"BME": [_card("BME", "other@utexas.edu")]}, rows)
+    assert rows[0]["contact_email"] == "avery@utexas.edu"
+
+
+def test_page_scan_cannot_overrule_a_supplement_decision(monkeypatch, tmp_path):
+    monkeypatch.setattr(pi_enricher, "DELAY", 0)
+    fetched = []
+
+    def profile(url):
+        fetched.append(url)
+        return BeautifulSoup("<p>Contact: avery@utexas.edu</p>", "html.parser")
+
+    monkeypatch.setattr(pi_enricher, "_fetch_soup", profile)
+    card = _card("BME", "avery@utexas.edu")
+    rows, _ = _read(monkeypatch, tmp_path, {"BME": [card]}, [_stored("BME", card)])
+    rows, _ = _read(monkeypatch, tmp_path, {"BME": [_card("BME", None)]}, rows)
+    for short in ("CHEME", "CAEE", "AERO"):
+        rows.append(_stored(short, _card(short, None)))
+    rows[1]["metadata"]["manually_reviewed"] = True
+    control = _stored("ME", _card("ME", None))
+    pi_enricher.enrich_opportunities(rows + [control])
+    assert fetched == [control["url"]]
+    assert all(not r["contact_email"] for r in rows)
+    assert control["contact_email"] == "avery@utexas.edu"
+
+
+def test_reviewed_replacement_is_no_longer_a_supplement(monkeypatch, tmp_path):
+    card = _card("BME", "avery@utexas.edu")
+    rows, _ = _read(monkeypatch, tmp_path, {"BME": [card]}, [_stored("BME", card)])
+    rows[0]["contact_email"] = "reviewed@utexas.edu"
+    rows[0]["metadata"]["manually_reviewed"] = True
+    for _ in range(3):
+        rows, _ = _read(monkeypatch, tmp_path, {"BME": [card]}, rows)
+        assert rows[0]["contact_email"] == "reviewed@utexas.edu"
+
+
+@pytest.mark.parametrize("changed", ["profile", "owner", "inactive", None])
+def test_archived_supplement_is_never_revived_as_a_recipient(monkeypatch, tmp_path, changed):
+    card = _card("BME", "avery@utexas.edu")
+    rows, _ = _read(monkeypatch, tmp_path, {"BME": [card]}, [_stored("BME", card)])
+    owner = _stored("ME", _card("ME", None, slug="different-page"), "avery@utexas.edu")
+    rows[0]["metadata"].update(is_active=False, deactivation_reason="duplicate_of_live_record",
+                               duplicate_of=owner["id"], deactivated_at="2026-01-04")
+    if changed == "profile":
+        card["link"] += "other/"
+    if changed == "owner":
+        owner["contact_email"] = "new@utexas.edu"
+    if changed == "inactive":
+        owner["metadata"]["is_active"] = False
+    rows.append(owner)
+    rows, _ = _read(monkeypatch, tmp_path, {"BME": [card]}, rows)
+    assert not send_target_strength(rows[0])
+    if changed:
+        assert not rows[0]["contact_email"]
+    else:
+        rows, _ = _read(monkeypatch, tmp_path, {"BME": [card]}, rows)
+        assert rows[0]["metadata"]["duplicate_of"] == owner["id"]
+        assert rows[0]["metadata"]["deactivated_at"] == "2026-01-04"
+        assert not send_target_strength(rows[0])
+
+
+@pytest.mark.parametrize("veto", [True, False])
+def test_duplicate_cannot_override_a_review_or_move_a_supplement_to_another_id(veto):
+    recipient = _stored("BME", _card("BME", None))
+    other = _stored("ME", _card("ME", None), "avery@utexas.edu")
+    other["keywords"] = ["Materials"]
+    other["metadata"]["first_seen_at"] = "2026-01-02"
+    if veto:
+        recipient["metadata"].update(wp_backfill_blocked=True, identity_bound=False)
+    else:
+        other["metadata"]["email_source"] = fg.WP_BACKFILL_SOURCE
+    result = fg.collapse_same_person_faculty([recipient, other], published_ids=frozenset([recipient["id"]]))
+    assert result["kept"] == [recipient]
+    assert not recipient["contact_email"]
+    if veto:
+        assert recipient["metadata"]["identity_bound"] is False

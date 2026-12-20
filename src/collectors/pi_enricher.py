@@ -426,7 +426,9 @@ def enrich_opportunities(opps: list[dict], save: bool = False,
                          deadline: float | None = None) -> dict:
     """``deadline`` is a ``time.monotonic()`` instant after which no page is
     fetched; the pages it leaves wait for the next run, like ``max_scrapes``."""
-    stats = {"total": len(opps), "already_has_email": 0, "enriched": 0,
+    from .schools.utexas_faculty import uses_roster_backfill
+
+    stats = {"total": len(opps), "skipped_roster_backfill": 0, "already_has_email": 0, "enriched": 0,
              "scraped": 0, "inferred_pi": 0, "failed": 0, "skipped_budget": 0,
              "skipped_deadline": 0, "skipped_program": 0, "skipped_tombstoned": 0,
              "skipped_certificate": 0, "skipped_forbidden": 0, "skipped_in_memoriam": 0, "skipped_inactive": 0}
@@ -467,6 +469,11 @@ def enrich_opportunities(opps: list[dict], save: bool = False,
         # test_no_record_holds_an_address_and_a_tombstone refuses on the data PR.
         if (opp.get("metadata") or {}).get("identity_bound") is False:
             stats["skipped_tombstoned"] += 1
+            continue
+        # A first address anywhere on a profile cannot resolve a conflicting
+        # login or overturn the roster's identity and review checks.
+        if uses_roster_backfill(opp):
+            stats["skipped_roster_backfill"] += 1
             continue
         # A professor the directory lists under "In Memoriam" is never a
         # contact: the merge drops the address, and the profile page still

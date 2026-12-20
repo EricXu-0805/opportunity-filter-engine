@@ -710,6 +710,7 @@ _EVIDENCE_ONLY_METADATA_KEYS = frozenset({
     "skill_mentions",
     "contact_instruction_sources",
     "contact_instruction_capture",
+    "wp_backfill_blocked",
     "contact_instruction_pages",
     "research_snapshot",
     "research_refresh",

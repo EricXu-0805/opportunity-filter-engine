@@ -4656,8 +4656,16 @@ def _carry_sighting(survivor: dict, loser: dict,
         _carry_newest_liveness(survivor, loser)
 
 
+WP_BACKFILL_SOURCE = "wp_directory_backfill"
+
+
 def _move_address(survivor: dict, loser: dict) -> None:
     """Give the survivor the dropped duplicate's address, without its proof."""
+    # The supplementary card was checked for exactly one ID. Neither it
+    # nor a blocked target may acquire an address through a weaker join.
+    if ((survivor.get("metadata") or {}).get("wp_backfill_blocked")
+            or (loser.get("metadata") or {}).get("email_source") == WP_BACKFILL_SOURCE):
+        return
     survivor["contact_email"] = loser["contact_email"]
     # This cross-record dedup is weaker than the stable-id carry path. Move
     # the address as legacy data, but never move a verified five-field claim
@@ -4697,7 +4705,6 @@ def _take_from_duplicate(survivor: dict, loser: dict) -> None:
     if verified_send_target(loser) and (
             not verified_send_target(survivor)
             or (theirs.endswith(".edu") and not _key_email(survivor).endswith(".edu"))):
-        survivor.setdefault("metadata", {}).pop("email_source", None)
         _move_address(survivor, loser)
     mine = list(survivor.get("keywords") or [])
     have = {k.casefold() for k in mine}
@@ -6124,7 +6131,7 @@ class _WpEmailBackfill:
         # logins and profile URLs of unread and archived appointments as well.
         stored = {r["id"]: r for r in _stored_corpus()
                   if r.get("school") == school["school_slug"] and r.get("id")}
-        occupied = {_key_email(r).partition("@")[0] for r in stored.values()}
+        occupied = Counter(_key_email(r).partition("@")[0] for r in stored.values())
         profiles = Counter(canonical_profile_url(r.get("url")) for r in stored.values())
         for row in emitted:
             ident = row["id"]
@@ -6132,17 +6139,24 @@ class _WpEmailBackfill:
             if not email or self.ids[ident] != 1 or row.get("contact_email") or carries_contact_evidence(row):
                 continue
             old = stored.get(ident)
-            if (not old or not _is_active_faculty(old) or old.get("contact_email")
-                    or carries_contact_evidence(old) or (old.get("metadata") or {}).get("manually_reviewed")
+            prior = (old or {}).get("metadata") or {}
+            if (not old or not _is_active_faculty(old)
+                    or carries_contact_evidence(old) or prior.get("manually_reviewed") or prior.get("wp_backfill_blocked")
                     or old.get("pi_name") != row["pi_name"] or old.get("url") != row["url"]):
+                continue
+            # A previous supplement must pass every check again. Only its
+            # own login reservation may be discounted, never a sibling's.
+            renewing = bool(old.get("contact_email"))
+            if renewing and (prior.get("email_source") != WP_BACKFILL_SOURCE or _key_email(old) != email):
                 continue
             identity = identity_key(row, listing_urls)
             if not identity or identity[0] != "url":
                 continue
             page, login = identity[1], email.partition("@")[0]
-            if (profiles[page] == self.profiles[page] == 1 and login not in occupied
+            if (profiles[page] == self.profiles[page] == 1 and occupied[login] == int(renewing)
                     and self.logins[login] == 1 and verified_send_target({**row, "contact_email": email})):
                 row["contact_email"] = email
+                row["metadata"]["email_source"] = WP_BACKFILL_SOURCE
 
 
 def _fetch_and_normalize(school: dict, deep: bool, unit_ledger: dict | None) -> list[dict]:
@@ -6356,7 +6370,12 @@ def merge_into_processed(
                 _carry_sighting(opp, cur)
             # Don't let a broad/empty re-scrape clobber committed OpenAlex/LLM
             # enrichment on the same stable id.
+            # The shared merge strips proof fields on changed addresses.
+            # Keep this origin label only, never an identity or date claim.
+            supplement = opp["metadata"].get("email_source") == WP_BACKFILL_SOURCE
             _carry_forward_enrichment(cur, opp)
+            if supplement and opp.get("contact_email"):
+                opp["metadata"]["email_source"] = WP_BACKFILL_SOURCE
             carry_forward_reviewed_appointment(cur, opp)
             cur.update(opp)
             updated += 1
