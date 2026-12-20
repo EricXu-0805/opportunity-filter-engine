@@ -331,7 +331,9 @@ SCHOOL: dict = {
                               "title_strip_after": r",\s*$",
                               "email": "a.person-line-contact-item__email"},
                 "ladder_filter": _LADDER,
-                "paginate": {"param": "pg", "start": 2, "max": 60},
+                # The 2026-12-19 walk hit HTTP 429 on page 41 of 44.
+                # Pace requests from page two, including the walk's retry.
+                "paginate": {"param": "pg", "start": 2, "max": 60, "throttle": 2},
             },
         },
         # ---- College of Arts, Media and Design -----------------------------

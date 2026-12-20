@@ -121,6 +121,7 @@ from .ucb_common import (
     clear_contact_claim,
     clear_contact_evidence,
     profile_page_matches_person,
+    rate_limit_circuit_open,
     stamp_bound_directory_contact,
     unique_bound_contact,
     unique_bound_container_contact,
@@ -242,9 +243,9 @@ def run_start_profiles(pages: dict[tuple[str | None, str], frozenset[str]]):
         _RUN_START_PROFILES = prev
 
 
-def _source_budget_spent() -> bool:
+def _source_budget_spent(*, delay: float = 0.0) -> bool:
     budget = _ACTIVE_BUDGET
-    if budget.deadline is None or time.monotonic() < budget.deadline:
+    if budget.deadline is None or time.monotonic() + delay < budget.deadline:
         return False
     if not budget.exhausted:
         budget.exhausted = True
@@ -2026,7 +2027,6 @@ def _scrape_directory(dept: dict, walks: dict | None = None,
         # Space out listing hits against burst-rate WAFs (Penn Medicine's
         # Imperva front 403s after ~6 rapid requests) — a terminal 403 here
         # would silently drop the whole department for the run.
-        import time
         time.sleep(cfg["pre_delay"])
     base = cfg["url"]
     sel = cfg.get("selectors", {})
@@ -2138,6 +2138,7 @@ def _scrape_directory(dept: dict, walks: dict | None = None,
             # page that was not read. (A rendered page's URL is whatever the
             # site's script left in the address bar, and says nothing.)
             start, last = pag.get("start", 1), pag.get("max", 12)
+            throttle = pag.get("throttle", 0)
             card_sel = sel.get("card", "")
             landed = getattr(soup, "_ofe_final_url", None) or base
             roots = {_directory_root(base), _directory_root(landed)}
@@ -2152,7 +2153,28 @@ def _scrape_directory(dept: dict, walks: dict | None = None,
                     break
                 next_url = _paginated_url(base, pg, param) if path_mode else (
                     f"{base}{'&' if '?' in base else '?'}{param}={vpre}{pg}")
-                s2 = fetch(next_url) or fetch(next_url)
+                s2 = None
+                for _ in range(2):
+                    if throttle:
+                        # Delay only a request we can still make. The source
+                        # clock may also expire while the process is asleep.
+                        if rate_limit_circuit_open(next_url) or _source_budget_spent(delay=throttle):
+                            not_read.add(pg)
+                            break
+                        time.sleep(throttle)
+                        if _source_budget_spent():
+                            not_read.add(pg)
+                            break
+                    s2 = fetch(next_url)
+                    if s2:
+                        break
+                    # A final retry can open the circuit too. Attribute the
+                    # failed read to this page, not an unattempted next one.
+                    if throttle and rate_limit_circuit_open(next_url):
+                        not_read.add(pg)
+                        break
+                if pg in not_read:
+                    break
                 walked.append(pg)
                 answered_from = None if s2 is None or cfg.get("render") else getattr(s2, "_ofe_final_url", None)
                 elsewhere = bool(answered_from) and not _names_page(answered_from, pg, param, vpre)
@@ -2197,7 +2219,6 @@ def _scrape_directory(dept: dict, walks: dict | None = None,
                 _cover("partial_render_rows")
                 break
             if cfg.get("pre_delay"):
-                import time
                 time.sleep(cfg["pre_delay"])
             _es = fetch(_extra_url) or fetch(_extra_url)
             if _es is None or _is_cf_interstitial(_es) or not _es.get_text(strip=True):
