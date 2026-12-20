@@ -82,6 +82,23 @@ def _hb(short: str, name: str, majors: list[str], url: str, *,
             "directory_url": url, "scrape": scrape}
 
 
+def _dlcl(short: str, name: str, majors: list[str], slug: str) -> dict:
+    # The division-wide search page no longer returns the people in its HTML.
+    # Department People pages separate Faculty from courtesy, emeritus and
+    # student sections. A home roster alone cannot establish a departure
+    # from the broader appointments the division page used to list.
+    url = f"https://dlcl.stanford.edu/departments/{slug}/{slug}-people"
+    dept = _hb(short, name, majors, url, name_sel=".views-field-title h3 a[href]",
+               ladder_filter={"require_present": True, "require": r"\bprofessor\b",
+                              "drop": r"\badjunct\b|\bvisiting\b|\bemerit|\blecturer\b"})
+    dept["roster_is_partial"] = True
+    dept["scrape"].update(
+        section_filter={"heading": "h2", "include": r"^Faculty$"},
+        link_filter=r"^(?:https://dlcl\.stanford\.edu)?/people/[^/?#]+/?$",
+    )
+    return dept
+
+
 SCHOOL: dict = {
     "school_slug": "stanford",
     "source": "stanford_faculty",
@@ -298,51 +315,15 @@ SCHOOL: dict = {
                                   'title': '.views-field-field-hs-person-title',
                                   'research_items': '.views-field-field-hs-person-research a'},
                     'ladder_filter': {'drop': 'emerit|lecturer|adjunct|visiting|postdoc|recalled'}}},
-        {'short': 'FRENCHITAL',
-         'name': 'Department of French & Italian',
-         'majors': ['French', 'Italian'],
-         'directory_url': 'https://dlcl.stanford.edu/people/faculty',
-         'scrape': {'url': 'https://dlcl.stanford.edu/people/faculty',
-                    'selectors': {'card': "div.hb-card:has(a[href*='french-and-italian']"
-                                          ':is(div.hb-card .views-field-custm-department-s- a))',
-                                  'name': '.views-field-title a',
-                                  'link': '.views-field-title a'}}},
-        {'short': 'COMPLIT',
-         'name': 'Department of Comparative Literature',
-         'majors': ['Comparative Literature'],
-         'directory_url': 'https://dlcl.stanford.edu/people/faculty',
-         'scrape': {'url': 'https://dlcl.stanford.edu/people/faculty',
-                    'selectors': {'card': "div.hb-card:has(a[href*='comparative-literature']"
-                                          ':is(div.hb-card .views-field-custm-department-s- a))',
-                                  'name': '.views-field-title a',
-                                  'link': '.views-field-title a'}}},
-        {'short': 'GERMAN',
-         'name': 'Department of German Studies',
-         'majors': ['German Studies'],
-         'directory_url': 'https://dlcl.stanford.edu/people/faculty',
-         'scrape': {'url': 'https://dlcl.stanford.edu/people/faculty',
-                    'selectors': {'card': "div.hb-card:has(a[href*='german-studies']"
-                                          ':is(div.hb-card .views-field-custm-department-s- a))',
-                                  'name': '.views-field-title a',
-                                  'link': '.views-field-title a'}}},
-        {'short': 'SLAVIC',
-         'name': 'Department of Slavic Languages & Literatures',
-         'majors': ['Slavic Languages and Literatures'],
-         'directory_url': 'https://dlcl.stanford.edu/people/faculty',
-         'scrape': {'url': 'https://dlcl.stanford.edu/people/faculty',
-                    'selectors': {'card': "div.hb-card:has(a[href*='slavic']"
-                                          ':is(div.hb-card .views-field-custm-department-s- a))',
-                                  'name': '.views-field-title a',
-                                  'link': '.views-field-title a'}}},
-        {'short': 'IBERLAC',
-         'name': 'Department of Iberian & Latin American Cultures',
-         'majors': ['Iberian and Latin American Cultures'],
-         'directory_url': 'https://dlcl.stanford.edu/people/faculty',
-         'scrape': {'url': 'https://dlcl.stanford.edu/people/faculty',
-                    'selectors': {'card': "div.hb-card:has(a[href*='iberian-and-latin-american']"
-                                          ':is(div.hb-card .views-field-custm-department-s- a))',
-                                  'name': '.views-field-title a',
-                                  'link': '.views-field-title a'}}},
+        _dlcl("FRENCHITAL", "Department of French & Italian", ["French", "Italian"],
+              "french-and-italian"),
+        _dlcl("COMPLIT", "Department of Comparative Literature", ["Comparative Literature"],
+              "comparative-literature"),
+        _dlcl("GERMAN", "Department of German Studies", ["German Studies"], "german-studies"),
+        _dlcl("SLAVIC", "Department of Slavic Languages & Literatures",
+              ["Slavic Languages and Literatures"], "slavic-languages-and-literatures"),
+        _dlcl("IBERLAC", "Department of Iberian & Latin American Cultures",
+              ["Iberian and Latin American Cultures"], "iberian-and-latin-american-cultures"),
         {'short': 'ART',
          'name': 'Department of Art & Art History',
          'majors': ['Art History', 'Art Practice', 'Film and Media Studies'],

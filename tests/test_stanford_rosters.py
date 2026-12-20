@@ -171,3 +171,58 @@ def test_an_environmental_social_sciences_card_keeps_the_id_its_person_was_first
            for page_name in dept.get("id_names") or {}}
     # Stored on 2026-06-29. The page dropped a middle name and a second row was minted on 2026-08-28.
     assert ids == {"faculty-stanford-esos-fb3969d1"}
+
+
+def _dlcl_card(name: str, link: str, rank: str = "Professor", *, heading: str = "h3") -> str:
+    return f"""
+    <div class="hb-card">
+      <div class="views-field-title"><{heading}><a href="{link}">{name}</a></{heading}></div>
+      <div class="views-field-field-hs-person-title"><div class="field-content">{rank}</div></div>
+    </div>"""
+
+
+@pytest.mark.parametrize(("short", "slug"), [
+    ("FRENCHITAL", "french-and-italian"),
+    ("COMPLIT", "comparative-literature"),
+    ("GERMAN", "german-studies"),
+    ("SLAVIC", "slavic-languages-and-literatures"),
+    ("IBERLAC", "iberian-and-latin-american-cultures"),
+])
+def test_dlcl_reads_only_the_departments_faculty_section(monkeypatch, short, slug):
+    monkeypatch.setattr(faculty_graph, "_PROFILE_ENRICH", False)
+    page = f"""
+    <h2>Departments</h2>{_dlcl_card("Other People", "/people/faculty")}
+    <h2>Faculty</h2>
+    {_dlcl_card("Avery Example", "/people/avery-example", "Professor of German and, by courtesy, of History")}
+    {_dlcl_card("Blake Sample", "https://dlcl.stanford.edu/people/blake-sample", "Assistant Professor")}
+    {_dlcl_card("Another Person", "https://example.org/people/not-stanford")}
+    {_dlcl_card("Research Interests", "/research/topic")}
+    <h2>Faculty by Courtesy</h2>{_dlcl_card("Ali Other", "/people/ali-other")}
+    <h2>Emeriti Faculty</h2>{_dlcl_card("Devon Retired", "/people/devon-retired", heading="h4")}
+    <h2>Graduate Students</h2>{_dlcl_card("Lee Learner", "/people/lee-learner")}"""
+    dept, asked, rows = _read(monkeypatch, short, {"": page})
+    assert asked == [f"https://dlcl.stanford.edu/departments/{slug}/{slug}-people"]
+    assert [r["pi_name"] for r in rows] == ["Avery Example", "Blake Sample"]
+    assert rows[0]["url"] == "https://dlcl.stanford.edu/people/avery-example"
+    assert rows[1]["metadata"]["faculty_title"] == "Assistant Professor"
+    assert all(r["id"].startswith(f"faculty-stanford-{short.lower()}-") for r in rows)
+    assert dept["roster_is_partial"] is True
+
+
+@pytest.mark.parametrize("rank", [
+    "", "Senior Lecturer", "Visiting Professor", "Professor Emerita",
+    "Adjunct Professor, Iberian and Latin American Cultures, Autumn 2026 and Spring 2027",
+])
+def test_dlcl_requires_an_eligible_rank_even_in_the_faculty_section(monkeypatch, rank):
+    monkeypatch.setattr(faculty_graph, "_PROFILE_ENRICH", False)
+    _, _, rows = _read(monkeypatch, "IBERLAC", {
+        "": "<h2>Faculty</h2>" + _dlcl_card("Avery Example", "/people/avery-example", rank)})
+    assert not rows
+
+
+def test_dlcl_without_a_faculty_heading_is_not_an_empty_authoritative_roster(monkeypatch):
+    monkeypatch.setattr(faculty_graph, "_PROFILE_ENRICH", False)
+    dept, _, rows = _read(monkeypatch, "COMPLIT", {
+        "": _dlcl_card("Avery Example", "/people/avery-example")})
+    assert not rows
+    assert dept["roster_is_partial"]
