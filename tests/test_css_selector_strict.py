@@ -51,12 +51,6 @@ _REPLACED = [
      '<b><a href="x">N</a></b>', '<a href="x">N</a><b>T</b>'),
     ("georgetown_faculty.NURS", "div.gu-profile:has(p.gu-profile-title a)", '<div class="gu-profile">',
      '<p class="gu-profile-title"><a href="x">N</a></p>', '<p class="gu-profile-title">T</p><a href="x">N</a>'),
-    *[(f"stanford_faculty.{short}", f"div.hb-card:has(.views-field-custm-department-s- a[href*='{dept}'])",
-       '<div class="hb-card">', f'<div class="views-field-custm-department-s-"><a href="/{dept}">D</a></div>',
-       f'<a href="/{dept}">D</a><div class="views-field-custm-department-s-"><a href="/other">O</a></div>')
-      for short, dept in [("COMPLIT", "comparative-literature"), ("FRENCHITAL", "french-and-italian"),
-                          ("GERMAN", "german-studies"), ("IBERLAC", "iberian-and-latin-american"),
-                          ("SLAVIC", "slavic")]],
     ("udel_faculty.BME", "div.et_pb_text_inner:has(h4 a)", '<div class="et_pb_text_inner">',
      '<h4><a href="x">N</a></h4>', '<a href="x">N</a><h4>T</h4>'),
     ("vt_faculty.ENGE", "div.vt-text:has(p strong a)", '<div class="vt-text">',

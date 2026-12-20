@@ -563,6 +563,7 @@ _SEVEN_TRUTH_KEYS = {
 _EXPECTED_EVIDENCE_KEYS = frozenset({
     "skill_mentions",
     "contact_instruction_capture",
+    "wp_backfill_blocked",
     "contact_instruction_pages",
     "is_active",
     "listing_status",

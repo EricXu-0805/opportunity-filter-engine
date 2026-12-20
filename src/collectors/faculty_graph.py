@@ -121,6 +121,7 @@ from .ucb_common import (
     clear_contact_claim,
     clear_contact_evidence,
     profile_page_matches_person,
+    rate_limit_circuit_open,
     stamp_bound_directory_contact,
     unique_bound_contact,
     unique_bound_container_contact,
@@ -242,9 +243,9 @@ def run_start_profiles(pages: dict[tuple[str | None, str], frozenset[str]]):
         _RUN_START_PROFILES = prev
 
 
-def _source_budget_spent() -> bool:
+def _source_budget_spent(*, delay: float = 0.0) -> bool:
     budget = _ACTIVE_BUDGET
-    if budget.deadline is None or time.monotonic() < budget.deadline:
+    if budget.deadline is None or time.monotonic() + delay < budget.deadline:
         return False
     if not budget.exhausted:
         budget.exhausted = True
@@ -2026,7 +2027,6 @@ def _scrape_directory(dept: dict, walks: dict | None = None,
         # Space out listing hits against burst-rate WAFs (Penn Medicine's
         # Imperva front 403s after ~6 rapid requests) — a terminal 403 here
         # would silently drop the whole department for the run.
-        import time
         time.sleep(cfg["pre_delay"])
     base = cfg["url"]
     sel = cfg.get("selectors", {})
@@ -2138,6 +2138,7 @@ def _scrape_directory(dept: dict, walks: dict | None = None,
             # page that was not read. (A rendered page's URL is whatever the
             # site's script left in the address bar, and says nothing.)
             start, last = pag.get("start", 1), pag.get("max", 12)
+            throttle = pag.get("throttle", 0)
             card_sel = sel.get("card", "")
             landed = getattr(soup, "_ofe_final_url", None) or base
             roots = {_directory_root(base), _directory_root(landed)}
@@ -2152,7 +2153,28 @@ def _scrape_directory(dept: dict, walks: dict | None = None,
                     break
                 next_url = _paginated_url(base, pg, param) if path_mode else (
                     f"{base}{'&' if '?' in base else '?'}{param}={vpre}{pg}")
-                s2 = fetch(next_url) or fetch(next_url)
+                s2 = None
+                for _ in range(2):
+                    if throttle:
+                        # Delay only a request we can still make. The source
+                        # clock may also expire while the process is asleep.
+                        if rate_limit_circuit_open(next_url) or _source_budget_spent(delay=throttle):
+                            not_read.add(pg)
+                            break
+                        time.sleep(throttle)
+                        if _source_budget_spent():
+                            not_read.add(pg)
+                            break
+                    s2 = fetch(next_url)
+                    if s2:
+                        break
+                    # A final retry can open the circuit too. Attribute the
+                    # failed read to this page, not an unattempted next one.
+                    if throttle and rate_limit_circuit_open(next_url):
+                        not_read.add(pg)
+                        break
+                if pg in not_read:
+                    break
                 walked.append(pg)
                 answered_from = None if s2 is None or cfg.get("render") else getattr(s2, "_ofe_final_url", None)
                 elsewhere = bool(answered_from) and not _names_page(answered_from, pg, param, vpre)
@@ -2197,7 +2219,6 @@ def _scrape_directory(dept: dict, walks: dict | None = None,
                 _cover("partial_render_rows")
                 break
             if cfg.get("pre_delay"):
-                import time
                 time.sleep(cfg["pre_delay"])
             _es = fetch(_extra_url) or fetch(_extra_url)
             if _es is None or _is_cf_interstitial(_es) or not _es.get_text(strip=True):
@@ -4656,8 +4677,22 @@ def _carry_sighting(survivor: dict, loser: dict,
         _carry_newest_liveness(survivor, loser)
 
 
+WP_BACKFILL_SOURCE = "wp_directory_backfill"
+
+
 def _move_address(survivor: dict, loser: dict) -> None:
     """Give the survivor the dropped duplicate's address, without its proof."""
+    # The supplementary card was checked for exactly one ID. Neither it
+    # nor a blocked target may acquire an address through a weaker join.
+    from .schools.utexas_faculty import uses_roster_backfill
+
+    prior = survivor.get("metadata") or {}
+    # On an unread unit, prepare_contact never had a chance to preserve
+    # the review as a veto. Respect the original review directly.
+    if (prior.get("wp_backfill_blocked")
+            or (uses_roster_backfill(survivor) and (prior.get("manually_reviewed") or carries_contact_evidence(survivor)))
+            or (loser.get("metadata") or {}).get("email_source") == WP_BACKFILL_SOURCE):
+        return
     survivor["contact_email"] = loser["contact_email"]
     # This cross-record dedup is weaker than the stable-id carry path. Move
     # the address as legacy data, but never move a verified five-field claim
@@ -4697,7 +4732,6 @@ def _take_from_duplicate(survivor: dict, loser: dict) -> None:
     if verified_send_target(loser) and (
             not verified_send_target(survivor)
             or (theirs.endswith(".edu") and not _key_email(survivor).endswith(".edu"))):
-        survivor.setdefault("metadata", {}).pop("email_source", None)
         _move_address(survivor, loser)
     mine = list(survivor.get("keywords") or [])
     have = {k.casefold() for k in mine}
@@ -6124,7 +6158,7 @@ class _WpEmailBackfill:
         # logins and profile URLs of unread and archived appointments as well.
         stored = {r["id"]: r for r in _stored_corpus()
                   if r.get("school") == school["school_slug"] and r.get("id")}
-        occupied = {_key_email(r).partition("@")[0] for r in stored.values()}
+        occupied = Counter(_key_email(r).partition("@")[0] for r in stored.values())
         profiles = Counter(canonical_profile_url(r.get("url")) for r in stored.values())
         for row in emitted:
             ident = row["id"]
@@ -6132,17 +6166,24 @@ class _WpEmailBackfill:
             if not email or self.ids[ident] != 1 or row.get("contact_email") or carries_contact_evidence(row):
                 continue
             old = stored.get(ident)
-            if (not old or not _is_active_faculty(old) or old.get("contact_email")
-                    or carries_contact_evidence(old) or (old.get("metadata") or {}).get("manually_reviewed")
+            prior = (old or {}).get("metadata") or {}
+            if (not old or not _is_active_faculty(old)
+                    or carries_contact_evidence(old) or prior.get("manually_reviewed") or prior.get("wp_backfill_blocked")
                     or old.get("pi_name") != row["pi_name"] or old.get("url") != row["url"]):
+                continue
+            # A previous supplement must pass every check again. Only its
+            # own login reservation may be discounted, never a sibling's.
+            renewing = bool(old.get("contact_email"))
+            if renewing and (prior.get("email_source") != WP_BACKFILL_SOURCE or _key_email(old) != email):
                 continue
             identity = identity_key(row, listing_urls)
             if not identity or identity[0] != "url":
                 continue
             page, login = identity[1], email.partition("@")[0]
-            if (profiles[page] == self.profiles[page] == 1 and login not in occupied
+            if (profiles[page] == self.profiles[page] == 1 and occupied[login] == int(renewing)
                     and self.logins[login] == 1 and verified_send_target({**row, "contact_email": email})):
                 row["contact_email"] = email
+                row["metadata"]["email_source"] = WP_BACKFILL_SOURCE
 
 
 def _fetch_and_normalize(school: dict, deep: bool, unit_ledger: dict | None) -> list[dict]:
@@ -6356,7 +6397,12 @@ def merge_into_processed(
                 _carry_sighting(opp, cur)
             # Don't let a broad/empty re-scrape clobber committed OpenAlex/LLM
             # enrichment on the same stable id.
+            # The shared merge strips proof fields on changed addresses.
+            # Keep this origin label only, never an identity or date claim.
+            supplement = opp["metadata"].get("email_source") == WP_BACKFILL_SOURCE
             _carry_forward_enrichment(cur, opp)
+            if supplement and opp.get("contact_email"):
+                opp["metadata"]["email_source"] = WP_BACKFILL_SOURCE
             carry_forward_reviewed_appointment(cur, opp)
             cur.update(opp)
             updated += 1

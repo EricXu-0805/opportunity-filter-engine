@@ -403,11 +403,11 @@ def test_northeastern_business_is_read_from_the_story_cards_one_numbered_page_af
         return BeautifulSoup(pages[url], "html.parser") if url in pages else None
 
     monkeypatch.setattr(faculty_graph, "_PROFILE_ENRICH", False)
-    monkeypatch.setattr("time.sleep", lambda *_args: None)
+    monkeypatch.setattr("time.sleep", asked.append)
     monkeypatch.setattr(ucb_common, "fetch_soup", saved)
     monkeypatch.setattr(faculty_graph, "_ACTIVE_COVERAGE", faculty_graph._new_coverage())
     specs = faculty_graph._scrape_directory(dept)
-    assert asked[:3] == [first, first + "?pg=2", first + "?pg=3"]
+    assert asked[:5] == [first, 2, first + "?pg=2", 2, first + "?pg=3"]
     base = "https://damore-mckim.northeastern.edu/people/"
     assert [(s["name"], s["title"], s["email"], s["url"]) for s in specs] == [
         ("Avery Sample", "Associate Professor, Finance", "avery-sample@example.edu", base + "avery-sample/"),
@@ -417,8 +417,48 @@ def test_northeastern_business_is_read_from_the_story_cards_one_numbered_page_af
     # A card with no label line (a student group's entry) is not one of the roster's rows.
     assert faculty_graph._ACTIVE_COVERAGE["raw_roster_rows"] == 6
     # The two pages past the last one end the walk; they are not pages it failed to read.
-    assert asked[3:] == [first + "?pg=3", first + "?pg=4", first + "?pg=4"]
+    assert asked[5:] == [2, first + "?pg=3", 2, first + "?pg=4", 2, first + "?pg=4"]
     assert faculty_graph._ACTIVE_COVERAGE["partial_render_rows"] == 0
+
+
+@pytest.mark.parametrize("stop", ["circuit", "retry_circuit", "short_budget", "expired_during_pause", "default"])
+def test_northeastern_business_spaces_only_possible_follow_up_reads(monkeypatch, caplog, stop):
+    dept = _dept(neu_faculty, "DMSB" if stop != "default" else "CAMD")
+    first = dept["scrape"]["url"]
+    calls = []
+    monkeypatch.setattr(ucb_common, "_rate_limited_hosts", set())
+    monkeypatch.setattr(faculty_graph, "_ACTIVE_COVERAGE", faculty_graph._new_coverage())
+
+    def saved(url):
+        calls.append(url)
+        if url == first:
+            return BeautifulSoup('<a href="?pg=2">2</a>', "html.parser")
+        if stop == "circuit" or (stop == "retry_circuit" and calls.count(url) == 2):
+            # The common fetcher's 429 circuit opened while reading page two.
+            ucb_common._rate_limited_hosts.add("damore-mckim.northeastern.edu")
+        return None
+
+    def pause(seconds):
+        calls.append(seconds)
+        if stop == "expired_during_pause":
+            budget.deadline = 0
+
+    monkeypatch.setattr(ucb_common, "fetch_soup", saved)
+    monkeypatch.setattr("time.sleep", pause)
+    with faculty_graph.source_budget(1 if stop == "short_budget" else 60) as budget:
+        faculty_graph._scrape_directory(dept)
+    if stop == "default":
+        assert len(calls) > 1 and all(isinstance(call, str) for call in calls)
+        return
+    assert calls == {
+        "circuit": [first, 2, first + "?pg=2"],
+        "retry_circuit": [first, 2, first + "?pg=2", 2, first + "?pg=2"],
+        "short_budget": [first],
+        "expired_during_pause": [first, 2],
+    }[stop]
+    assert budget.exhausted == (stop in {"short_budget", "expired_during_pause"})
+    assert faculty_graph._ACTIVE_COVERAGE["partial_render_rows"] == 1
+    assert "DMSB roster page(s) [2] were not read" in caplog.text
 
 
 @pytest.mark.parametrize(("module", "short", "count"), [

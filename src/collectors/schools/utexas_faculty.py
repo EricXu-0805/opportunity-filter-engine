@@ -27,6 +27,9 @@ ids namespaced by department short-code. Audience "unknown".
 
 from __future__ import annotations
 
+from backend.lib.contact_visibility import carries_contact_evidence
+from src.normalizers.deactivate_stale_faculty import DUPLICATE_REASON, _unit_id_of
+
 from .. import faculty_graph
 
 
@@ -753,5 +756,54 @@ def fetch_and_normalize(deep: bool = True,
                                             unit_ledger=unit_ledger)
 
 
+_BACKFILL_UNITS = frozenset(d["short"].lower() for d in SCHOOL["departments"]
+                            if (d.get("api") or {}).get("email_backfill"))
+
+
+def uses_roster_backfill(row: dict) -> bool:
+    return row.get("source") == SCHOOL["source"] and _unit_id_of(row) in _BACKFILL_UNITS
+
+
 def merge_into_processed(opps: list[dict]):
-    return faculty_graph.merge_into_processed(opps)
+    archived_contacts = {}
+
+    def prepare_contact(previous: dict, incoming: dict) -> None:
+        if not uses_roster_backfill(incoming) or incoming.get("contact_email"):
+            return
+        prior = previous.get("metadata") or {}
+        if not previous.get("contact_email"):
+            # Keep the veto even on a pass without candidates. Do not label
+            # newly scraped fields as manually reviewed or copy stale proof.
+            if prior.get("manually_reviewed") or prior.get("wp_backfill_blocked") or carries_contact_evidence(previous):
+                incoming["metadata"]["wp_backfill_blocked"] = True
+            if prior.get("identity_bound") is False:
+                incoming["metadata"]["identity_bound"] = False
+        elif prior.get("email_source") == faculty_graph.WP_BACKFILL_SOURCE:
+            if prior.get("manually_reviewed"):
+                # The independent review now owns the address.
+                prior.pop("email_source")
+            elif not carries_contact_evidence(previous):
+                if prior.get("is_active") is False and prior.get("deactivation_reason") == DUPLICATE_REASON:
+                    # A previously shared login needs independent review if
+                    # it stops linking the archive to the active owner.
+                    incoming["metadata"]["wp_backfill_blocked"] = True
+                    if previous.get("url") == incoming.get("url") and previous.get("pi_name") == incoming.get("pi_name"):
+                        archived_contacts[previous["id"]] = (prior.get("duplicate_of"), previous["contact_email"], prior)
+                # This ID was read but the supplement was not reconfirmed.
+                # Do not let listing-only carry reinstall the old address.
+                previous["contact_email"] = None
+
+    def keep_duplicate_links(index: dict, rows: list[dict]) -> None:
+        # Restore only the existing archive link, never a sendable address.
+        for ident, (owner_id, email, prior) in archived_contacts.items():
+            owner = index.get(owner_id)
+            if (owner and (owner.get("metadata") or {}).get("is_active") is not False
+                    and owner.get("contact_email") == email):
+                index[ident]["contact_email"] = email
+                index[ident]["metadata"].pop("wp_backfill_blocked", None)
+                index[ident]["metadata"]["email_source"] = faculty_graph.WP_BACKFILL_SOURCE
+                index[ident]["metadata"].update({k: prior[k] for k in (
+                    "is_active", "deactivated_at", "deactivation_reason", "duplicate_of") if k in prior})
+
+    return faculty_graph.merge_into_processed(opps, prepare_update=prepare_contact,
+                                              reconcile_snapshot=keep_duplicate_links)

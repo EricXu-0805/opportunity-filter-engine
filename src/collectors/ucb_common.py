@@ -631,6 +631,11 @@ _consecutive_429: dict[str, int] = {}
 _rate_limited_hosts: set[str] = set()
 
 
+def rate_limit_circuit_open(url: str) -> bool:
+    """Check before a politeness delay whether this run can still request the URL."""
+    return (urlsplit(url).hostname or "").lower() in _rate_limited_hosts
+
+
 def _reset_rate_limit_circuit() -> None:
     _consecutive_429.clear()
     _rate_limited_hosts.clear()
