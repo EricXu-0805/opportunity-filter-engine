@@ -5,8 +5,14 @@ personal-email picker on Wayback snapshots, provenance stamping on apply, and
 the carry-forward of the provenance flag across re-scrapes.
 """
 import json
+from copy import deepcopy
+from datetime import date
+
+import pytest
+from bs4 import BeautifulSoup
 
 from src.collectors import email_backfill as eb
+from src.collectors import profile_email as pe
 
 
 class _Resp:
@@ -257,3 +263,173 @@ class TestUtexasDigitalMeasuresEmail:
             eb, "_get",
             lambda url, **kw: self._resp(email="someone@gmail.com"))
         assert eb.utexas_dm_email_for(self._opp()) is None
+
+
+@pytest.fixture
+def protected_rows(monkeypatch):
+    class ReviewDate(date):
+        @classmethod
+        def today(cls):
+            return cls(2026, 12, 21)
+
+    monkeypatch.setattr("src.normalizers.reviewed_faculty_profiles.date", ReviewDate)
+    return [
+        {"id": "faculty-cmu-lti-91ee2cae", "source_type": "faculty_research",
+         "source": "cmu_faculty", "school": "cmu", "pi_name": "Alexander Hauptmann",
+         "department": "Language Technologies Institute",
+         "url": "https://lti.cs.cmu.edu/people/faculty/hauptmann-alexander.html",
+         "metadata": {"is_active": True}},
+        *[{"id": f"faculty-utexas-{short}-12345678", "school": "utexas", "source": "utexas_faculty",
+           "source_type": "faculty_research", "pi_name": "Avery Sample",
+           "url": f"https://{short}.utexas.edu/person/avery-sample/",
+           "source_url": f"https://{short}.utexas.edu/bio/avery-sample/"}
+          for short in ("cheme", "aero", "caee", "bme")],
+    ]
+
+
+def test_manual_harvest_skips_reviewed_memorial_and_roster_only_units(protected_rows, monkeypatch):
+    control = {**protected_rows[-1], "id": "faculty-utexas-me-12345678",
+               "source_url": "https://me.utexas.edu/person/sample/"}
+    calls = []
+
+    def fetch(url):
+        calls.append(url)
+        return BeautifulSoup('<a href="mailto:sample@utexas.edu">Email</a>', "html.parser")
+
+    mapping = pe.harvest_emails([*protected_rows, control], fetch=fetch, sample=1)
+    assert calls == [control["source_url"]]
+    assert mapping == {control["source_url"]: "sample@utexas.edu"}
+    monkeypatch.setitem(eb._SCHOOL_FNS, "utexas", lambda o: pytest.fail("unexpected lookup"))
+    assert eb.harvest(protected_rows, "utexas", throttle=0) == {}
+
+
+@pytest.mark.parametrize("profile", [True, False])
+def test_old_maps_cannot_fill_protected_records_even_with_a_shared_url(protected_rows, profile):
+    # Check at apply time: a map may predate a review or come from a different run.
+    control = {**protected_rows[-1], "id": "faculty-utexas-me-12345678", "metadata": {}}
+    before = deepcopy(protected_rows)
+    mapping = {o["source_url"] if profile and "source_url" in o else o["url"]:
+               ("sample@utexas.edu" if profile else {"source": "legacy", "email": "sample@utexas.edu"})
+               for o in protected_rows}
+    apply = pe.apply_emails if profile else eb.apply_backfill
+    assert apply([*protected_rows, control], mapping) == 1
+    assert protected_rows == before
+    assert control["contact_email"] == "sample@utexas.edu"
+
+
+@pytest.mark.parametrize("profile", [True, False])
+def test_resume_drops_only_protected_urls_before_rewriting_checkpoint(protected_rows, profile, tmp_path):
+    path = tmp_path / "emails.json"
+    value = "sample@utexas.edu" if profile else {"source": "legacy", "email": "sample@utexas.edu"}
+    keep = {"https://example.edu/other": value}
+    stale = {(r.get("source_url") or r["url"]) if profile else r["url"]: value for r in protected_rows}
+    path.write_text(json.dumps({**keep, **stale}))
+    if profile:
+        result = pe.harvest_emails(protected_rows, checkpoint_path=str(path), resume=True,
+                                   fetch=lambda _: pytest.fail("unexpected profile fetch"))
+    else:
+        result = eb.harvest(protected_rows, "utexas", checkpoint_path=str(path), resume=True, throttle=0)
+    assert result == json.loads(path.read_text()) == keep
+
+
+@pytest.mark.parametrize("review", [
+    {"is_active": False}, {"identity_bound": False}, {"manually_reviewed": True},
+    {"reference_only": True}, {"wp_backfill_blocked": True}, {"source_snapshot": {}},
+])
+def test_other_manual_backfills_respect_existing_vetoes(review):
+    row = {"source_type": "faculty_research", "source": "uiuc_faculty", "school": "uiuc",
+           "url": "https://ece.illinois.edu/about/directory/faculty/sampl", "pi_name": "Avery Sample",
+           "metadata": review}
+    before = deepcopy(row)
+    assert eb.construct_uiuc([row]) == 0
+    assert pe.apply_emails([row], {row["url"]: "sample@illinois.edu"}) == 0
+    assert row == before
+
+
+@pytest.mark.parametrize("kind", [{"source_type": "internship"}, {}])
+def test_school_backfill_does_not_copy_a_profile_address_onto_a_program(kind):
+    program = {**kind, "source": "listing", "pi_name": "Avery Sample", "url": "https://example.edu/shared"}
+    before = deepcopy(program)
+    assert eb.apply_backfill([program], {program["url"]: {"source": "legacy", "email": "sample@example.edu"}}) == 0
+    assert program == before
+
+
+@pytest.mark.parametrize("profile", [True, False])
+@pytest.mark.parametrize("other", [
+    {"pi_name": "Blake Other", "metadata": {"is_active": False}},
+    {"pi_name": "Blake Other", "contact_email": "blake@example.edu"},
+    {"school": "other", "source": "other_faculty"},
+    {"pi_name": "Blake Other", "url": "https://example.edu/people/#blake"},
+])
+def test_url_map_never_supplies_two_different_faculty_identities(profile, other, monkeypatch, tmp_path):
+    url = "https://example.edu/people/"
+    first = {"school": "stanford", "source": "stanford_faculty", "source_type": "faculty_research",
+             "pi_name": "Avery Sample", "url": url}
+    rows = [first, {**first, **other}]
+    before = deepcopy(rows)
+    value = "avery@example.edu" if profile else {"source": "legacy", "email": "avery@example.edu"}
+    path = tmp_path / "previous.json"
+    mapping = {row["url"]: value for row in rows}
+    path.write_text(json.dumps(mapping))
+    apply = pe.apply_emails if profile else eb.apply_backfill
+    assert apply(rows, mapping) == 0
+    assert rows == before
+
+    def forbidden(*args):
+        pytest.fail("a shared directory cannot supply an individual email")
+
+    monkeypatch.setitem(eb._SCHOOL_FNS, "stanford", forbidden)
+    for resume in (True, False):
+        options = dict(sample=1, checkpoint_path=str(path), resume=resume, throttle=0)
+        if profile:
+            result = pe.harvest_emails(rows, schools=["stanford"], fetch=forbidden, **options)
+        else:
+            result = eb.harvest(rows, "stanford", **options)
+        assert result == json.loads(path.read_text()) == {}
+
+
+def test_person_specific_queries_on_the_same_path_do_not_collide():
+    rows = [{"source_type": "faculty_research", "school": "utexas", "pi_name": name,
+             "url": f"https://example.edu/people/?username={user}#bio"}
+            for name, user in (("Avery Sample", "avery"), ("Blake Other", "blake"))]
+    assert pe.apply_emails(rows, {rows[0]["url"]: "avery@example.edu"}) == 1
+    assert rows[0]["contact_email"] == "avery@example.edu"
+    assert "contact_email" not in rows[1]
+
+
+@pytest.mark.parametrize("found", [True, False])
+def test_named_checkpoint_rechecks_a_reassigned_url(monkeypatch, tmp_path, found):
+    url = "https://me.stanford.edu/people/current"
+    row = {"source": "stanford_faculty", "school": "stanford", "pi_name": "Avery Sample", "url": url}
+    other = {**row, "url": url + "-other", "pi_name": "Blake Other"}
+    old = {"display_name": "Blake Other", "source": "constructed_sunetid", "email": "blake@stanford.edu"}
+    fresh = {"display_name": "Avery Sample", "source": "constructed_sunetid", "email": "avery@stanford.edu"}
+    mapping = {url: old, other["url"]: old}
+    assert eb.apply_backfill([row], mapping) == 0
+    assert "contact_email" not in row
+    path = tmp_path / "emails.json"
+    path.write_text(json.dumps(mapping))
+    calls = []
+
+    def lookup(record):
+        calls.append(record["url"])
+        return fresh if found else None
+
+    monkeypatch.setitem(eb._SCHOOL_FNS, "stanford", lookup)
+    result = eb.harvest([row, other], "stanford", checkpoint_path=str(path), resume=True, throttle=0)
+    assert calls == [url]
+    expected = {other["url"]: old}
+    if found:
+        expected[url] = fresh
+    assert result == json.loads(path.read_text()) == expected
+    assert eb.apply_backfill([row, other], result) == len(expected)
+    assert row.get("contact_email") == (fresh["email"] if found else None)
+
+
+def test_incomplete_manual_maps_never_write_a_partial_contact():
+    row = {"source_type": "faculty_research", "pi_name": "Avery Sample"}
+    assert pe.apply_emails([row], {None: "avery@example.edu"}) == 0
+    row["url"] = "https://example.edu/avery"
+    before = deepcopy(row)
+    assert eb.apply_backfill([row], {row["url"]: {"email": "avery@example.edu"}}) == 0
+    assert row == before

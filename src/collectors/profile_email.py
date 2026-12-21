@@ -22,13 +22,20 @@ import os
 import re
 import time
 from collections import Counter
+from collections.abc import Callable
 
 import requests
 from bs4 import BeautifulSoup
 
+from backend.lib.contact_visibility import carries_contact_evidence
+from src.normalizers.reviewed_faculty_profiles import reviewed_memorial
+
+from .atomic_json import atomic_write_json
+from .contact_pages import ambiguous_contact_pages, contact_page, is_faculty_row
 from .faculty_graph import _clean_email
+from .schools.utexas_faculty import uses_roster_backfill
 from .uiuc_experts import _name_parts
-from .uiuc_faculty import HEADERS
+from .uiuc_faculty import HEADERS, IN_MEMORIAM_REASON
 
 logger = logging.getLogger(__name__)
 
@@ -164,14 +171,47 @@ def email_for_profile(url: str, pi_name: str, fetch=None) -> str | None:
     return _pick_personal_email(emails, pi_name)
 
 
-def _email_targets(opps: list[dict], schools: list[str] | None) -> list[dict]:
+def _profile_url(row: dict) -> str | None:
+    return row.get("source_url") or row.get("url")
+
+
+def _protected_contact(row: dict) -> bool:
+    """A manual URL map cannot override an appointment, identity or roster review."""
+    meta = row.get("metadata") or {}
+    return bool(
+        not is_faculty_row(row)
+        or meta.get("is_active") is False or meta.get("reference_only")
+        or meta.get("deactivation_reason") == IN_MEMORIAM_REASON or reviewed_memorial(row)
+        or isinstance(meta.get("source_snapshot"), dict)
+        or meta.get("manually_reviewed") or meta.get("wp_backfill_blocked")
+        or carries_contact_evidence(row) or uses_roster_backfill(row)
+    )
+
+
+def _blocked_map_urls(opps: list[dict], key: Callable[[dict], str | None]) -> set[str]:
+    """A URL-only checkpoint cannot disambiguate two people on one page.
+
+    Inspect all appointments before sampling, including inactive people and
+    people who already have email. The same person can appear in two units.
+    Check each row's own review again before writing, even for a shared URL.
+    """
+    ambiguous = ambiguous_contact_pages(opps)
+    protected, allowed = set(), set()
+    for row in opps:
+        url = key(row)
+        if url:
+            (protected if _protected_contact(row) else allowed).add(url)
+    return (protected - allowed) | {url for url in allowed if contact_page(url) in ambiguous}
+
+
+def _email_targets(opps: list[dict], schools: list[str] | None, blocked: set[str]) -> list[dict]:
     out = []
     for o in opps:
-        if o.get("source_type") != "faculty_research" or o.get("contact_email"):
+        if o.get("source_type") != "faculty_research" or o.get("contact_email") or _protected_contact(o):
             continue
         if schools and o.get("school") not in schools:
             continue
-        if not (o.get("pi_name") and (o.get("source_url") or o.get("url"))):
+        if not (o.get("pi_name") and _profile_url(o)) or _profile_url(o) in blocked:
             continue
         out.append(o)
     return out
@@ -193,39 +233,42 @@ def harvest_emails(
     confidently-personal address. Checkpoints every ``checkpoint_every`` hits so a
     long rate-limited run is never lost; ``resume`` reloads that checkpoint and
     skips URLs already covered."""
-    targets = _email_targets(opps, schools)
+    blocked = _blocked_map_urls(opps, _profile_url)
+    targets = _email_targets(opps, schools, blocked)
     if sample is not None:
         targets = targets[:sample]
     mapping: dict[str, str] = {}
     if resume and checkpoint_path and os.path.exists(checkpoint_path):
         mapping = json.load(open(checkpoint_path))
+        for url in blocked:
+            mapping.pop(url, None)
         done = set(mapping)
         before = len(targets)
-        targets = [o for o in targets if (o.get("source_url") or o.get("url")) not in done]
+        targets = [o for o in targets if _profile_url(o) not in done]
         print(f"  resuming: {len(mapping)} already harvested, "
               f"{len(targets)}/{before} targets remain", flush=True)
     since_checkpoint = 0
     for i, o in enumerate(targets):
-        url = o.get("source_url") or o.get("url")
+        url = _profile_url(o)
         email = email_for_profile(url, o.get("pi_name") or "", fetch=fetch)
         if email:
             mapping[url] = email
             since_checkpoint += 1
             if checkpoint_path and since_checkpoint >= checkpoint_every:
-                json.dump(mapping, open(checkpoint_path, "w"), indent=2)
+                atomic_write_json(checkpoint_path, mapping)
                 since_checkpoint = 0
         if fetch is None:
             time.sleep(throttle)
         if progress and (i + 1) % 100 == 0:
             print(f"  ...{i + 1}/{len(targets)}, {len(mapping)} emails", flush=True)
     name_by_url = {
-        (o.get("source_url") or o.get("url")): (o.get("pi_name") or "")
+        _profile_url(o): (o.get("pi_name") or "")
         for o in opps
         if o.get("source_type") == "faculty_research"
     }
     mapping = drop_shared_inboxes(mapping, name_by_url)
     if checkpoint_path:
-        json.dump(mapping, open(checkpoint_path, "w"), indent=2)
+        atomic_write_json(checkpoint_path, mapping)
     return mapping
 
 
@@ -233,10 +276,13 @@ def apply_emails(opps: list[dict], mapping: dict[str, str]) -> int:
     """Updates-only: set ``contact_email`` on email-less faculty whose profile URL
     is in ``mapping``, and align the application contact method. Never overwrites."""
     n = 0
+    blocked = _blocked_map_urls(opps, _profile_url)
     for o in opps:
-        if o.get("source_type") != "faculty_research" or o.get("contact_email"):
+        url = _profile_url(o)
+        if (not url or url in blocked or o.get("source_type") != "faculty_research"
+                or o.get("contact_email") or _protected_contact(o)):
             continue
-        email = mapping.get(o.get("source_url") or o.get("url"))
+        email = mapping.get(url)
         if email:
             o["contact_email"] = email
             # Same provenance convention as email_backfill ("wayback",
@@ -269,14 +315,13 @@ def _cli(argv: list[str]) -> int:
             opps, schools=schools, sample=sample, progress=True,
             checkpoint_path=out, resume=resume,
         )
-        json.dump(mapping, open(out, "w"), indent=2)
         print(f"harvested {len(mapping)} emails -> {out}")
         return 0
     merged: dict = {}
     for f in rest:
         merged.update(json.load(open(f)))
     n = apply_emails(opps, merged)
-    json.dump(opps, open(PROCESSED_FILE, "w"), ensure_ascii=False, indent=2)
+    atomic_write_json(PROCESSED_FILE, opps)
     print(f"applied {n} emails from {len(rest)} map(s) -> {PROCESSED_FILE}")
     return 0
 

@@ -42,6 +42,7 @@ SCHOOLS_DIR = COLLECTORS_DIR / "schools"
 # silently in either direction.
 KNOWN_UNWIRED = {
     # -- engines / libraries / registries (consumed by wired collectors) --
+    "contact_pages",  # page ownership helper shared by pi_enricher and both manual email collectors
     "application_status",  # shared fail-closed status parser used by campus collectors
     "jhu_neuroscience",  # appointment observations and merge policy used by the scheduled JHU faculty collector
     "bu_questrom_research",  # BU faculty invokes this personal-site reader through its Questrom directory

@@ -287,8 +287,14 @@ SCHOOL: dict = {
         },
         _col("POLI", "Department of Political Science", ["Political Science"],
              "https://politicalscience.case.edu/people/", "div.vc_row.vc_inner"),
-        _col("CLSC", "Department of Classics", ["Classics"],
-             "https://classics.case.edu/people/", "div.entry-content > div.vc_row"),
+        {
+            # Single-column rows include section headings such as "Adjunct Faculty".
+            # Some other people are grouped in a single cell, so this is partial.
+            **_col("CLSC", "Department of Classics", ["Classics"],
+                   "https://classics.case.edu/people/",
+                   "div.entry-content > div.vc_row:has(> div.wpb_column:nth-of-type(2))"),
+            "roster_is_partial": True,
+        },
         {
             "short": "HIST", "name": "Department of History", "majors": ["History"],
             "directory_url": "https://history.case.edu/about/people/",

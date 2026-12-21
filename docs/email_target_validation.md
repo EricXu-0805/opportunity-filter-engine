@@ -13,13 +13,16 @@ The source rules and receipt are defined in [email_target_conditions.md](email_t
 
 The response contains `opportunity_id`, `target_version`, `pipeline_version`, `contact_context_receipt`, required `target_conditions`, `outcome`, and `issues`. It does not return a body. `outcome` is `ready` only when these finite checks report no issues; this is not a qualification, semantic correctness or delivery guarantee.
 
-Issues are limited to:
+The public route can return these issues.
 
 - `unsupported_eligibility_claim`
 - `unsupported_deadline_claim`
 - `unsupported_material_claim`
 - `unsupported_attachment_claim`
+- `unsupported_opening_claim`
 - `empty_draft`
+
+For a public faculty contact, the final check applies the same English opening-claim rules to the subject and body as generation. A statement such as “I am writing about your advertised position” requires review. A question such as “Are there any openings in your lab?” remains usable. This rule leaves posted listings and private imports unchanged. The student can edit the text or copy a draft-only backup.
 
 The manual check uses the existing current-target and contact-policy guards. It deliberately does not apply the generated-email vocabulary whitelist to arbitrary manual writing. A source's minimum GPA cannot establish a student's GPA. A confirmed positive personal GPA fact remains usable; another person's or a negated GPA statement cannot authorize it. No submitted-file contract exists, so current-email attachment claims remain unsupported.
 

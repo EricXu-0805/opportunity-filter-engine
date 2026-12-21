@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { isEmailTargetConditions, readEmailTargetConditions, isEmailConditionIssues, type EmailTargetConditions } from './email-target-conditions';
+import { isEmailTargetConditions, readEmailTargetConditions, isEmailConditionIssues, isPublicDraftIssues, emailConditionIssueText, type EmailTargetConditions } from './email-target-conditions';
 export const conditions: EmailTargetConditions = { version: 1, record_kind: 'listing', template_request: null, conditions: [
   { field: 'eligibility.min_gpa', category: 'eligibility', status: 'stated', value: 0, usage: 'usable', reason: 'source_stated', sources: [
     { quote: 'Minimum GPA: 0. Required documents: CV.', source_url: 'https://example.edu/program', checked_at: '2026-09-28T09:00:00Z' },
@@ -36,6 +36,15 @@ describe('target-condition receipt contract', () => {
   it('accepts a privacy-excluded condition without manufacturing sources', () => {
     const receipt = structuredClone(conditions); Object.assign(receipt.conditions[0], { status: 'unknown', usage: 'excluded', reason: 'source_not_public', value: null, sources: [] });
     expect(isEmailTargetConditions(receipt)).toBe(true);
+  });
+  it('limits opening claims to public final checks and rejects malformed receipts', () => {
+    const code = 'unsupported_opening_claim';
+    expect(isPublicDraftIssues([code, 'unsupported_attachment_claim'])).toBe(true);
+    expect(isEmailConditionIssues([code])).toBe(false);
+    expect(isPublicDraftIssues([code, code])).toBe(false);
+    expect(isPublicDraftIssues([code, 'invented'])).toBe(false);
+    expect(isPublicDraftIssues([[code]])).toBe(false);
+    expect(emailConditionIssueText(code, 'zh')).toContain('询问是否有空缺');
   });
   it('rejects unknown or repeated issue codes', () => {
     expect(isEmailConditionIssues(['unsupported_attachment_claim'])).toBe(true);

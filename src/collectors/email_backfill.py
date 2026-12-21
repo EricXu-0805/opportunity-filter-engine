@@ -50,8 +50,9 @@ import time
 import requests
 
 from .atomic_json import atomic_write_json
+from .contact_pages import is_faculty_row
 from .openalex_enrich import _flush_checkpoint, _load_resume_state, _record_url
-from .profile_email import PROCESSED_FILE, _pick_personal_email
+from .profile_email import PROCESSED_FILE, _blocked_map_urls, _pick_personal_email, _protected_contact
 from .uiuc_experts import _name_parts
 
 _UA = {"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36"}
@@ -261,20 +262,30 @@ def construct_uiuc(opps: list[dict]) -> int:
     (updates-only, provenance-stamped via apply_backfill)."""
     mapping = {
         _record_url(o): found
-        for o in _targets(opps, "uiuc")
+        for o in _targets(opps, "uiuc", _blocked_map_urls(opps, _record_url))
         if (found := uiuc_netid_email_for(o))
     }
     return apply_backfill(opps, mapping)
 
 
-def _targets(opps: list[dict], school: str) -> list[dict]:
+def _targets(opps: list[dict], school: str, blocked: set[str]) -> list[dict]:
     return [
         o for o in opps
         if o.get("school") == school
         and (o.get("source") or "").endswith("_faculty")
-        and o.get("pi_name") and _record_url(o)
-        and not o.get("contact_email")
+        and o.get("pi_name") and _record_url(o) and _record_url(o) not in blocked
+        and not o.get("contact_email") and not _protected_contact(o)
     ]
+
+
+def _entry_matches(row: dict, entry: dict) -> bool:
+    """Recheck named profile results against the current holder of a URL."""
+    if not isinstance(entry, dict):
+        return False
+    if "display_name" not in entry:  # Older maps, NetID and Wayback have no name.
+        return True
+    display = entry["display_name"]
+    return isinstance(display, str) and _names_agree(row.get("pi_name") or "", display)
 
 
 def harvest(opps: list[dict], school: str, *, sample: int | None = None,
@@ -285,11 +296,24 @@ def harvest(opps: list[dict], school: str, *, sample: int | None = None,
     Same checkpoint discipline as the OpenAlex harvests: matches AND misses
     flush periodically, resume skips both."""
     fn = _SCHOOL_FNS[school]
-    targets = _targets(opps, school)
+    blocked = _blocked_map_urls(opps, _record_url)
+    targets = _targets(opps, school, blocked)
     if sample is not None:
         targets = targets[:sample]
-    mapping, misses, targets = _load_resume_state(checkpoint_path, resume, targets)
-    for i, o in enumerate(targets):
+    mapping, misses, remaining = _load_resume_state(checkpoint_path, resume, targets)
+    for url in blocked:
+        mapping.pop(url, None)
+    if mapping:
+        # The shared resume helper already skipped these URLs as hits.
+        # Retire stale hits across the map, retry only in this run's sample.
+        stale = {url for row in opps if (url := _record_url(row)) in mapping
+                 and is_faculty_row(row) and not _entry_matches(row, mapping[url])}
+        for url in stale:
+            del mapping[url]
+            misses.discard(url)
+        if stale:
+            remaining.extend(row for row in targets if _record_url(row) in stale)
+    for i, o in enumerate(remaining):
         found = fn(o)
         time.sleep(throttle)
         if found:
@@ -299,7 +323,7 @@ def harvest(opps: list[dict], school: str, *, sample: int | None = None,
         if checkpoint_path and (i + 1) % checkpoint_every == 0:
             _flush_checkpoint(checkpoint_path, mapping, misses)
         if progress and (i + 1) % 25 == 0:
-            print(f"  ...{i + 1}/{len(targets)}, {len(mapping)} found", flush=True)
+            print(f"  ...{i + 1}/{len(remaining)}, {len(mapping)} found", flush=True)
     _flush_checkpoint(checkpoint_path, mapping, misses)
     return mapping
 
@@ -308,11 +332,13 @@ def apply_backfill(opps: list[dict], mapping: dict[str, dict]) -> int:
     """Updates-only: set contact_email + metadata.email_source on email-less
     faculty whose URL is in mapping. Never overwrites an existing address."""
     n = 0
+    blocked = _blocked_map_urls(opps, _record_url)
     for o in opps:
-        if o.get("contact_email"):
+        url = _record_url(o)
+        if not url or url in blocked or o.get("contact_email") or _protected_contact(o):
             continue
-        entry = mapping.get(_record_url(o) or "")
-        if not entry or not entry.get("email"):
+        entry = mapping.get(url)
+        if not entry or not _entry_matches(o, entry) or not entry.get("email") or not entry.get("source"):
             continue
         o["contact_email"] = entry["email"]
         o.setdefault("metadata", {})["email_source"] = entry["source"]

@@ -428,3 +428,41 @@ def test_a_generic_page_stores_no_labelled_address_the_gate_rejects():
     assert "contact_email" not in _extract_contact_from_generic_page(soup, ("example.edu",))
     plain = BeautifulSoup("<h3>Contact</h3><p>avery.sample@example.org</p>", "html.parser")
     assert _extract_contact_from_generic_page(plain, ("example.edu",))["contact_email"] == "avery.sample@example.org"
+
+
+@pytest.mark.parametrize("second", [
+    {"url": "https://cs.wisc.edu/people#blair", "metadata": {"is_active": False}},
+    {"source_url": "https://cs.wisc.edu/people/#blair", "contact_email": "blair@wisc.edu"},
+])
+def test_enrich_skips_shared_faculty_page_before_spending_budget(monkeypatch, second):
+    fetched = _stub_page(monkeypatch, "<p>Contact: sample@wisc.edu</p>")
+    first = _fac("wisc_faculty", "https://cs.wisc.edu/people#jane")
+    other = {**_fac("wisc_faculty", "https://cs.wisc.edu/blair"), "pi_name": "Blair Sample", **second}
+    person = _fac("wisc_faculty", "https://cs.wisc.edu/people?person=jane")
+    stats = enrich_opportunities([first, other, person], max_scrapes=1)
+    assert fetched == [person["url"]]
+    assert "contact_email" not in first
+    assert person["contact_email"] == "sample@wisc.edu"
+    assert stats["skipped_shared_page"] == 1
+    assert stats["skipped_budget"] == 0
+
+
+def test_limited_save_checks_all_owners_and_retains_unprocessed_rows(monkeypatch, tmp_path):
+    import json
+
+    path = tmp_path / "opportunities.json"
+    monkeypatch.setattr(pi_enricher, "PROCESSED_FILE", path)
+    fetched = _stub_page(monkeypatch, "<p>Contact: jroe@wisc.edu</p>")
+    first = _fac("wisc_faculty", "https://cs.wisc.edu/people/jane")
+    second = _fac("wisc_faculty", "https://cs.wisc.edu/directory#jane")
+    outside = {**second, "pi_name": "Blair Sample", "url": "https://cs.wisc.edu/directory#blair"}
+    tail = _fac("wisc_faculty", "https://cs.wisc.edu/other")
+    rows = [first, second, outside, tail]
+    path.write_text(json.dumps(rows))
+    pi_enricher._cli(["--save", "--limit", "2"])
+    saved = json.loads(path.read_text())
+    assert len(saved) == len(rows) and saved[1:] == rows[1:]
+    assert saved[0]["contact_email"] == "jroe@wisc.edu"
+    assert fetched == [first["url"]]
+    pi_enricher._cli(["--save", "--limit", "0"])
+    assert json.loads(path.read_text()) == saved and fetched == [first["url"]]
