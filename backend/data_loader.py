@@ -17,6 +17,7 @@ from src.evidence import (
 from src.faculty_page_link import mark_roster_links
 from src.import_source import sanitize_import_source
 from src.normalizers import fodommat, host_program_terms
+from src.normalizers.jhu_som import normalize_som_seed_title
 from src.normalizers.reviewed_faculty_profiles import apply_reviewed_faculty_profile
 from src.normalizers.school_audience import apply_program_audience
 from src.program_windows import apply_program_window
@@ -75,6 +76,7 @@ def _strip_html(text: str) -> str:
 
 
 def _sanitize_opportunity(opp: dict) -> dict:
+    normalize_som_seed_title(opp)
     apply_reviewed_faculty_profile(opp)
     # First, so the stamp below judges the keywords that are served.
     drop_non_topic_keywords(opp)

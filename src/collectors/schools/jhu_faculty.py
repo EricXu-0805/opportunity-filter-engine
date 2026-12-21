@@ -23,6 +23,8 @@ ids namespaced by department short-code. Audience "unknown".
 
 from __future__ import annotations
 
+from src.normalizers.jhu_som import normalize_som_seed_title
+
 from .. import faculty_graph, jhu_neuroscience
 
 # The KSAS directory mixes ladder faculty with lecturers, research scientists,
@@ -394,6 +396,8 @@ def fetch_and_normalize(deep: bool = True,
                         unit_ledger: dict | None = None) -> list[dict]:
     """Wrapper bound to SCHOOL so refresh_all can call it like a collector."""
     records = faculty_graph.fetch_and_normalize(SCHOOL, deep=deep, unit_ledger=unit_ledger)
+    for row in records:
+        normalize_som_seed_title(row)
     if deep:
         observed = jhu_neuroscience.observe(records)
         if observed and unit_ledger is not None:
