@@ -87,9 +87,9 @@
     },
     "casewestern": {
       "listing_count": 4,
-      "faculty_contact_count": 725,
+      "faculty_contact_count": 724,
       "unreviewed_count": 0,
-      "total_count": 729
+      "total_count": 728
     },
     "cincinnati": {
       "listing_count": 2,
@@ -111,9 +111,9 @@
     },
     "cmu": {
       "listing_count": 44,
-      "faculty_contact_count": 859,
+      "faculty_contact_count": 858,
       "unreviewed_count": 0,
-      "total_count": 903
+      "total_count": 902
     },
     "colby": {
       "listing_count": 4,
@@ -201,9 +201,9 @@
     },
     "grinnell": {
       "listing_count": 7,
-      "faculty_contact_count": 246,
+      "faculty_contact_count": 245,
       "unreviewed_count": 0,
-      "total_count": 253
+      "total_count": 252
     },
     "hamilton": {
       "listing_count": 4,
@@ -297,9 +297,9 @@
     },
     "ncsu": {
       "listing_count": 5,
-      "faculty_contact_count": 2177,
+      "faculty_contact_count": 2196,
       "unreviewed_count": 0,
-      "total_count": 2182
+      "total_count": 2201
     },
     "nd": {
       "listing_count": 7,
@@ -441,9 +441,9 @@
     },
     "tufts": {
       "listing_count": 5,
-      "faculty_contact_count": 2107,
+      "faculty_contact_count": 2105,
       "unreviewed_count": 0,
-      "total_count": 2112
+      "total_count": 2110
     },
     "ucb": {
       "listing_count": 71,
@@ -525,9 +525,9 @@
     },
     "uiowa": {
       "listing_count": 3,
-      "faculty_contact_count": 934,
+      "faculty_contact_count": 935,
       "unreviewed_count": 0,
-      "total_count": 937
+      "total_count": 938
     },
     "uiuc": {
       "listing_count": 1,
@@ -692,5 +692,5 @@
       "total_count": 1244
     }
   },
-  "national_count": 5688
+  "national_count": 5655
 }
