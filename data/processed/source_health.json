@@ -2,7 +2,7 @@
   "schema_version": 1,
   "shards": {
     "amherst": {
-      "last_publish_at": "2026-12-14T12:00:59.711824+00:00",
+      "last_publish_at": "2026-12-21T19:02:37.859070+00:00",
       "last_publish_record_count": 276
     },
     "arizona": {
@@ -10,7 +10,7 @@
       "last_publish_record_count": 1536
     },
     "asu": {
-      "last_publish_at": "2026-12-14T12:00:59.711824+00:00",
+      "last_publish_at": "2026-12-21T19:02:37.859070+00:00",
       "last_publish_record_count": 2506
     },
     "barnard": {
@@ -22,7 +22,7 @@
       "last_publish_record_count": 215
     },
     "bc": {
-      "last_publish_at": "2026-12-14T12:00:59.711824+00:00",
+      "last_publish_at": "2026-12-21T19:02:37.859070+00:00",
       "last_publish_record_count": 854
     },
     "boulder": {
@@ -46,7 +46,7 @@
       "last_publish_record_count": 1973
     },
     "buffalo": {
-      "last_publish_at": "2026-12-14T12:00:59.711824+00:00",
+      "last_publish_at": "2026-12-21T19:02:37.859070+00:00",
       "last_publish_record_count": 863
     },
     "caltech": {
@@ -54,7 +54,7 @@
       "last_publish_record_count": 464
     },
     "carleton": {
-      "last_publish_at": "2026-12-14T12:00:59.711824+00:00",
+      "last_publish_at": "2026-12-21T19:02:37.859070+00:00",
       "last_publish_record_count": 321
     },
     "casewestern": {
@@ -70,7 +70,7 @@
       "last_publish_record_count": 933
     },
     "cmc": {
-      "last_publish_at": "2026-12-14T12:00:59.711824+00:00",
+      "last_publish_at": "2026-12-21T19:02:37.859070+00:00",
       "last_publish_record_count": 170
     },
     "cmu": {
@@ -106,7 +106,7 @@
       "last_publish_record_count": 971
     },
     "davidson": {
-      "last_publish_at": "2026-12-14T12:00:59.711824+00:00",
+      "last_publish_at": "2026-12-21T19:02:37.859070+00:00",
       "last_publish_record_count": 234
     },
     "drexel": {
@@ -118,11 +118,11 @@
       "last_publish_record_count": 1321
     },
     "emory": {
-      "last_publish_at": "2026-12-14T12:00:59.711824+00:00",
+      "last_publish_at": "2026-12-21T19:02:37.859070+00:00",
       "last_publish_record_count": 1490
     },
     "fsu": {
-      "last_publish_at": "2026-12-14T12:00:59.711824+00:00",
+      "last_publish_at": "2026-12-21T19:02:37.859070+00:00",
       "last_publish_record_count": 689
     },
     "gatech": {
@@ -134,11 +134,11 @@
       "last_publish_record_count": 893
     },
     "grinnell": {
-      "last_publish_at": "2026-12-14T12:00:59.711824+00:00",
+      "last_publish_at": "2026-12-21T19:02:37.859070+00:00",
       "last_publish_record_count": 265
     },
     "hamilton": {
-      "last_publish_at": "2026-12-14T12:00:59.711824+00:00",
+      "last_publish_at": "2026-12-21T19:02:37.859070+00:00",
       "last_publish_record_count": 255
     },
     "harvard": {
@@ -154,7 +154,7 @@
       "last_publish_record_count": 1092
     },
     "iastate": {
-      "last_publish_at": "2026-12-14T12:00:59.711824+00:00",
+      "last_publish_at": "2026-12-21T19:02:37.859070+00:00",
       "last_publish_record_count": 682
     },
     "indiana": {
@@ -178,7 +178,7 @@
       "last_publish_record_count": 1264
     },
     "macalester": {
-      "last_publish_at": "2026-12-14T12:00:59.711824+00:00",
+      "last_publish_at": "2026-12-21T19:02:37.859070+00:00",
       "last_publish_record_count": 213
     },
     "miami": {
@@ -186,7 +186,7 @@
       "last_publish_record_count": 495
     },
     "middlebury": {
-      "last_publish_at": "2026-12-14T12:00:59.711824+00:00",
+      "last_publish_at": "2026-12-21T19:02:37.859070+00:00",
       "last_publish_record_count": 335
     },
     "mit": {
@@ -198,12 +198,12 @@
       "last_publish_record_count": 1063
     },
     "national": {
-      "last_publish_at": "2026-12-20T12:44:58.128343+00:00",
-      "last_publish_record_count": 16488
+      "last_publish_at": "2026-12-21T19:02:37.859070+00:00",
+      "last_publish_record_count": 16512
     },
     "ncsu": {
-      "last_publish_at": "2026-12-14T12:00:59.711824+00:00",
-      "last_publish_record_count": 2337
+      "last_publish_at": "2026-12-21T19:02:37.859070+00:00",
+      "last_publish_record_count": 2356
     },
     "nd": {
       "last_publish_at": "2026-12-17T02:07:19.515972+00:00",
@@ -266,7 +266,7 @@
       "last_publish_record_count": 475
     },
     "rutgers": {
-      "last_publish_at": "2026-12-14T12:00:59.711824+00:00",
+      "last_publish_at": "2026-12-21T19:02:37.859070+00:00",
       "last_publish_record_count": 2094
     },
     "sbu": {
@@ -282,7 +282,7 @@
       "last_publish_record_count": 1431
     },
     "stevens": {
-      "last_publish_at": "2026-12-14T12:00:59.711824+00:00",
+      "last_publish_at": "2026-12-21T19:02:37.859070+00:00",
       "last_publish_record_count": 348
     },
     "swarthmore": {
@@ -298,8 +298,8 @@
       "last_publish_record_count": 3334
     },
     "tufts": {
-      "last_publish_at": "2026-12-14T12:00:59.711824+00:00",
-      "last_publish_record_count": 2162
+      "last_publish_at": "2026-12-21T19:02:37.859070+00:00",
+      "last_publish_record_count": 2166
     },
     "ucb": {
       "last_publish_at": "2026-12-15T04:51:49.538737+00:00",
@@ -330,7 +330,7 @@
       "last_publish_record_count": 1202
     },
     "ucr": {
-      "last_publish_at": "2026-12-14T12:00:59.711824+00:00",
+      "last_publish_at": "2026-12-21T19:02:37.859070+00:00",
       "last_publish_record_count": 1184
     },
     "ucsb": {
@@ -358,11 +358,11 @@
       "last_publish_record_count": 2231
     },
     "uiowa": {
-      "last_publish_at": "2026-12-14T12:00:59.711824+00:00",
+      "last_publish_at": "2026-12-21T19:02:37.859070+00:00",
       "last_publish_record_count": 966
     },
     "uiuc": {
-      "last_publish_at": "2026-12-18T01:57:44.659604+00:00",
+      "last_publish_at": "2026-12-21T19:02:37.859070+00:00",
       "last_publish_record_count": 3475
     },
     "uky": {
@@ -482,15 +482,15 @@
       },
       "faculty_unit_reads": {
         "active_rows": 266,
-        "counted_at": "2026-12-14T11:56:03.398015+00:00",
-        "runs": 13,
+        "counted_at": "2026-12-21T18:56:08.559696+00:00",
+        "runs": 14,
         "unread": {}
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-14T11:56:03.398015+00:00",
+      "last_attempt_at": "2026-12-21T18:56:08.559696+00:00",
       "last_good_count": 265,
-      "last_nonzero_at": "2026-12-14T11:56:03.398015+00:00",
-      "last_success_at": "2026-12-14T11:56:03.398015+00:00",
+      "last_nonzero_at": "2026-12-21T18:56:08.559696+00:00",
+      "last_success_at": "2026-12-21T18:56:08.559696+00:00",
       "school": "amherst",
       "status": "success_nonzero"
     },
@@ -546,15 +546,15 @@
       },
       "faculty_unit_reads": {
         "active_rows": 2447,
-        "counted_at": "2026-12-14T11:56:03.398015+00:00",
-        "runs": 16,
+        "counted_at": "2026-12-21T18:56:08.559696+00:00",
+        "runs": 17,
         "unread": {}
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-14T11:56:03.398015+00:00",
+      "last_attempt_at": "2026-12-21T18:56:08.559696+00:00",
       "last_good_count": 2309,
-      "last_nonzero_at": "2026-12-14T11:56:03.398015+00:00",
-      "last_success_at": "2026-12-14T11:56:03.398015+00:00",
+      "last_nonzero_at": "2026-12-21T18:56:08.559696+00:00",
+      "last_success_at": "2026-12-21T18:56:08.559696+00:00",
       "school": "asu",
       "status": "success_nonzero",
       "unchecked_faculty_units": [
@@ -618,15 +618,15 @@
       },
       "faculty_unit_reads": {
         "active_rows": 841,
-        "counted_at": "2026-12-14T11:56:03.398015+00:00",
-        "runs": 12,
+        "counted_at": "2026-12-21T18:56:08.559696+00:00",
+        "runs": 13,
         "unread": {
           "cs": {
             "active_rows": 23,
             "detail": null,
             "last_seen_at": "2026-07-27T09:33:34.335129+00:00",
             "reason": "no_cards",
-            "runs": 8,
+            "runs": 9,
             "since": "2026-10-12T19:13:14.049438+00:00"
           },
           "poli": {
@@ -634,16 +634,16 @@
             "detail": null,
             "last_seen_at": "2026-08-31T08:48:21.827226+00:00",
             "reason": "no_cards",
-            "runs": 8,
+            "runs": 9,
             "since": "2026-10-12T19:13:14.049438+00:00"
           }
         }
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-14T11:56:03.398015+00:00",
+      "last_attempt_at": "2026-12-21T18:56:08.559696+00:00",
       "last_good_count": 772,
-      "last_nonzero_at": "2026-12-14T11:56:03.398015+00:00",
-      "last_success_at": "2026-12-14T11:56:03.398015+00:00",
+      "last_nonzero_at": "2026-12-21T18:56:08.559696+00:00",
+      "last_success_at": "2026-12-21T18:56:08.559696+00:00",
       "school": "bc",
       "status": "success_nonzero",
       "unchecked_faculty_units": [
@@ -832,7 +832,7 @@
     "buffalo_faculty": {
       "baseline_count": 840,
       "bootstrapped_from": "corpus_last_seen_at",
-      "consecutive_failures": 2,
+      "consecutive_failures": 3,
       "current_count": 0,
       "faculty_sightings": {
         "active": 840,
@@ -840,15 +840,15 @@
       },
       "faculty_unit_reads": {
         "active_rows": 840,
-        "counted_at": "2026-12-14T11:56:03.398015+00:00",
-        "runs": 15,
+        "counted_at": "2026-12-21T18:56:08.559696+00:00",
+        "runs": 16,
         "unread": {
           "aas": {
             "active_rows": 9,
             "detail": "http_403",
             "last_seen_at": "2026-11-30T21:15:42.035501+00:00",
             "reason": "fetch_failed",
-            "runs": 2,
+            "runs": 3,
             "since": "2026-12-07T22:35:51.877660+00:00"
           },
           "anth": {
@@ -856,7 +856,7 @@
             "detail": "http_403",
             "last_seen_at": "2026-11-30T21:15:33.443360+00:00",
             "reason": "fetch_failed",
-            "runs": 2,
+            "runs": 3,
             "since": "2026-12-07T22:35:51.877660+00:00"
           },
           "arch": {
@@ -864,7 +864,7 @@
             "detail": "http_403",
             "last_seen_at": "2026-11-30T21:15:43.524644+00:00",
             "reason": "fetch_failed",
-            "runs": 2,
+            "runs": 3,
             "since": "2026-12-07T22:35:51.877660+00:00"
           },
           "art": {
@@ -872,7 +872,7 @@
             "detail": "http_403",
             "last_seen_at": "2026-10-19T15:10:30.017106+00:00",
             "reason": "fetch_failed",
-            "runs": 8,
+            "runs": 9,
             "since": "2026-10-26T16:48:23.635933+00:00"
           },
           "bio": {
@@ -880,7 +880,7 @@
             "detail": "http_403",
             "last_seen_at": "2026-11-30T21:15:28.563110+00:00",
             "reason": "fetch_failed",
-            "runs": 2,
+            "runs": 3,
             "since": "2026-12-07T22:35:51.877660+00:00"
           },
           "bme": {
@@ -888,7 +888,7 @@
             "detail": "http_403",
             "last_seen_at": "2026-11-30T21:15:25.134362+00:00",
             "reason": "fetch_failed",
-            "runs": 2,
+            "runs": 3,
             "since": "2026-12-07T22:35:51.877660+00:00"
           },
           "cbe": {
@@ -896,7 +896,7 @@
             "detail": "http_403",
             "last_seen_at": "2026-11-30T21:15:23.582745+00:00",
             "reason": "fetch_failed",
-            "runs": 2,
+            "runs": 3,
             "since": "2026-12-07T22:35:51.877660+00:00"
           },
           "chem": {
@@ -904,7 +904,7 @@
             "detail": "http_403",
             "last_seen_at": "2026-11-30T21:15:26.611695+00:00",
             "reason": "fetch_failed",
-            "runs": 2,
+            "runs": 3,
             "since": "2026-12-07T22:35:51.877660+00:00"
           },
           "clas": {
@@ -912,7 +912,7 @@
             "detail": "http_403",
             "last_seen_at": "2026-11-30T21:15:41.440675+00:00",
             "reason": "fetch_failed",
-            "runs": 2,
+            "runs": 3,
             "since": "2026-12-07T22:35:51.877660+00:00"
           },
           "comm": {
@@ -920,7 +920,7 @@
             "detail": "http_403",
             "last_seen_at": "2026-11-30T21:15:35.553454+00:00",
             "reason": "fetch_failed",
-            "runs": 2,
+            "runs": 3,
             "since": "2026-12-07T22:35:51.877660+00:00"
           },
           "complit": {
@@ -928,7 +928,7 @@
             "detail": "http_403",
             "last_seen_at": "2026-11-30T21:15:43.085324+00:00",
             "reason": "fetch_failed",
-            "runs": 2,
+            "runs": 3,
             "since": "2026-12-07T22:35:51.877660+00:00"
           },
           "cse": {
@@ -936,7 +936,7 @@
             "detail": "http_403",
             "last_seen_at": "2026-11-30T21:15:21.870807+00:00",
             "reason": "fetch_failed",
-            "runs": 2,
+            "runs": 3,
             "since": "2026-12-07T22:35:51.877660+00:00"
           },
           "csee": {
@@ -944,7 +944,7 @@
             "detail": "http_403",
             "last_seen_at": "2026-11-30T21:15:23.821563+00:00",
             "reason": "fetch_failed",
-            "runs": 2,
+            "runs": 3,
             "since": "2026-12-07T22:35:51.877660+00:00"
           },
           "ear": {
@@ -952,7 +952,7 @@
             "detail": "http_403",
             "last_seen_at": "2026-11-30T21:15:30.202234+00:00",
             "reason": "fetch_failed",
-            "runs": 2,
+            "runs": 3,
             "since": "2026-12-07T22:35:51.877660+00:00"
           },
           "econ": {
@@ -960,7 +960,7 @@
             "detail": "http_403",
             "last_seen_at": "2026-11-30T21:15:31.662120+00:00",
             "reason": "fetch_failed",
-            "runs": 2,
+            "runs": 3,
             "since": "2026-12-07T22:35:51.877660+00:00"
           },
           "ee": {
@@ -968,7 +968,7 @@
             "detail": "http_403",
             "last_seen_at": "2026-11-30T21:15:22.866603+00:00",
             "reason": "fetch_failed",
-            "runs": 2,
+            "runs": 3,
             "since": "2026-12-07T22:35:51.877660+00:00"
           },
           "engl": {
@@ -976,7 +976,7 @@
             "detail": "http_403",
             "last_seen_at": "2026-11-30T21:15:37.585441+00:00",
             "reason": "fetch_failed",
-            "runs": 2,
+            "runs": 3,
             "since": "2026-12-07T22:35:51.877660+00:00"
           },
           "ens": {
@@ -984,7 +984,7 @@
             "detail": "http_403",
             "last_seen_at": "2026-11-30T21:15:36.853039+00:00",
             "reason": "fetch_failed",
-            "runs": 2,
+            "runs": 3,
             "since": "2026-12-07T22:35:51.877660+00:00"
           },
           "geog": {
@@ -992,7 +992,7 @@
             "detail": "http_403",
             "last_seen_at": "2026-10-05T16:19:59.646515+00:00",
             "reason": "fetch_failed",
-            "runs": 10,
+            "runs": 11,
             "since": "2026-10-12T19:13:14.049438+00:00"
           },
           "ggss": {
@@ -1000,7 +1000,7 @@
             "detail": "http_403",
             "last_seen_at": "2026-11-30T21:15:42.716755+00:00",
             "reason": "fetch_failed",
-            "runs": 2,
+            "runs": 3,
             "since": "2026-12-07T22:35:51.877660+00:00"
           },
           "hist": {
@@ -1008,7 +1008,7 @@
             "detail": "http_403",
             "last_seen_at": "2026-11-30T21:15:38.177122+00:00",
             "reason": "fetch_failed",
-            "runs": 2,
+            "runs": 3,
             "since": "2026-12-07T22:35:51.877660+00:00"
           },
           "ise": {
@@ -1016,7 +1016,7 @@
             "detail": "http_403",
             "last_seen_at": "2026-11-30T21:15:24.920013+00:00",
             "reason": "fetch_failed",
-            "runs": 2,
+            "runs": 3,
             "since": "2026-12-07T22:35:51.877660+00:00"
           },
           "ling": {
@@ -1024,7 +1024,7 @@
             "detail": "http_403",
             "last_seen_at": "2026-11-30T21:15:36.271945+00:00",
             "reason": "fetch_failed",
-            "runs": 2,
+            "runs": 3,
             "since": "2026-12-07T22:35:51.877660+00:00"
           },
           "mae": {
@@ -1032,7 +1032,7 @@
             "detail": "http_403",
             "last_seen_at": "2026-11-30T21:15:23.301630+00:00",
             "reason": "fetch_failed",
-            "runs": 2,
+            "runs": 3,
             "since": "2026-12-07T22:35:51.877660+00:00"
           },
           "math": {
@@ -1040,7 +1040,7 @@
             "detail": "http_403",
             "last_seen_at": "2026-11-30T21:15:27.569185+00:00",
             "reason": "fetch_failed",
-            "runs": 2,
+            "runs": 3,
             "since": "2026-12-07T22:35:51.877660+00:00"
           },
           "media": {
@@ -1048,7 +1048,7 @@
             "detail": "http_403",
             "last_seen_at": "2026-11-30T21:15:39.940493+00:00",
             "reason": "fetch_failed",
-            "runs": 2,
+            "runs": 3,
             "since": "2026-12-07T22:35:51.877660+00:00"
           },
           "mus": {
@@ -1056,7 +1056,7 @@
             "detail": "http_403",
             "last_seen_at": "2026-11-30T21:15:39.448250+00:00",
             "reason": "fetch_failed",
-            "runs": 2,
+            "runs": 3,
             "since": "2026-12-07T22:35:51.877660+00:00"
           },
           "phil": {
@@ -1064,7 +1064,7 @@
             "detail": "http_403",
             "last_seen_at": "2026-11-30T21:15:38.761689+00:00",
             "reason": "fetch_failed",
-            "runs": 2,
+            "runs": 3,
             "since": "2026-12-07T22:35:51.877660+00:00"
           },
           "phys": {
@@ -1072,7 +1072,7 @@
             "detail": "http_403",
             "last_seen_at": "2026-11-30T21:15:25.565520+00:00",
             "reason": "fetch_failed",
-            "runs": 2,
+            "runs": 3,
             "since": "2026-12-07T22:35:51.877660+00:00"
           },
           "polsci": {
@@ -1080,7 +1080,7 @@
             "detail": "http_403",
             "last_seen_at": "2026-11-30T21:15:32.221725+00:00",
             "reason": "fetch_failed",
-            "runs": 2,
+            "runs": 3,
             "since": "2026-12-07T22:35:51.877660+00:00"
           },
           "psyc": {
@@ -1088,7 +1088,7 @@
             "detail": "http_403",
             "last_seen_at": "2026-11-30T21:15:31.295184+00:00",
             "reason": "fetch_failed",
-            "runs": 2,
+            "runs": 3,
             "since": "2026-12-07T22:35:51.877660+00:00"
           },
           "rll": {
@@ -1096,7 +1096,7 @@
             "detail": "http_403",
             "last_seen_at": "2026-11-30T21:15:40.863051+00:00",
             "reason": "fetch_failed",
-            "runs": 2,
+            "runs": 3,
             "since": "2026-12-07T22:35:51.877660+00:00"
           },
           "soc": {
@@ -1104,7 +1104,7 @@
             "detail": "http_403",
             "last_seen_at": "2026-11-30T21:15:32.880537+00:00",
             "reason": "fetch_failed",
-            "runs": 2,
+            "runs": 3,
             "since": "2026-12-07T22:35:51.877660+00:00"
           },
           "thd": {
@@ -1112,13 +1112,13 @@
             "detail": "http_403",
             "last_seen_at": "2026-11-30T21:15:40.151859+00:00",
             "reason": "fetch_failed",
-            "runs": 2,
+            "runs": 3,
             "since": "2026-12-07T22:35:51.877660+00:00"
           }
         }
       },
       "failure_reason": "emitted 0 records against a baseline of 840 active record(s)",
-      "last_attempt_at": "2026-12-14T11:56:03.398015+00:00",
+      "last_attempt_at": "2026-12-21T18:56:08.559696+00:00",
       "last_good_count": 800,
       "last_nonzero_at": "2026-11-30T22:33:44.365618+00:00",
       "last_success_at": "2026-11-30T22:33:44.365618+00:00",
@@ -1188,10 +1188,10 @@
       "consecutive_failures": 0,
       "current_count": 9,
       "failure_reason": null,
-      "last_attempt_at": "2026-12-14T11:56:03.398015+00:00",
+      "last_attempt_at": "2026-12-21T18:56:08.559696+00:00",
       "last_good_count": 9,
-      "last_nonzero_at": "2026-12-14T11:56:03.398015+00:00",
-      "last_success_at": "2026-12-14T11:56:03.398015+00:00",
+      "last_nonzero_at": "2026-12-21T18:56:08.559696+00:00",
+      "last_success_at": "2026-12-21T18:56:08.559696+00:00",
       "school": "amherst",
       "status": "success_nonzero"
     },
@@ -1211,10 +1211,10 @@
     "campus_graph:asu": {
       "baseline_count": 0,
       "bootstrapped_from": "corpus_last_seen_at",
-      "consecutive_failures": 11,
+      "consecutive_failures": 12,
       "current_count": 6,
       "failure_reason": "Source check incomplete: condition_capture_unsupported",
-      "last_attempt_at": "2026-12-14T11:56:03.398015+00:00",
+      "last_attempt_at": "2026-12-21T18:56:08.559696+00:00",
       "last_good_count": 6,
       "last_nonzero_at": null,
       "last_success_at": "2026-09-10T04:41:40.150282+00:00",
@@ -1250,10 +1250,10 @@
     "campus_graph:bc": {
       "baseline_count": 0,
       "bootstrapped_from": "corpus_last_seen_at",
-      "consecutive_failures": 11,
+      "consecutive_failures": 12,
       "current_count": 9,
       "failure_reason": "Source check incomplete: condition_capture_unsupported",
-      "last_attempt_at": "2026-12-14T11:56:03.398015+00:00",
+      "last_attempt_at": "2026-12-21T18:56:08.559696+00:00",
       "last_good_count": 4,
       "last_nonzero_at": null,
       "last_success_at": "2026-08-31T08:15:59.653574+00:00",
@@ -1328,10 +1328,10 @@
     "campus_graph:buffalo": {
       "baseline_count": 0,
       "bootstrapped_from": "corpus_last_seen_at",
-      "consecutive_failures": 2,
+      "consecutive_failures": 3,
       "current_count": 6,
       "failure_reason": "Source check incomplete: condition_capture_failed, live_pages_loaded_incomplete, crawl_sources_loaded_incomplete, seed_pages_failed, crawl_errors",
-      "last_attempt_at": "2026-12-14T11:56:03.398015+00:00",
+      "last_attempt_at": "2026-12-21T18:56:08.559696+00:00",
       "last_good_count": 6,
       "last_nonzero_at": "2026-11-30T22:33:44.365618+00:00",
       "last_success_at": "2026-11-30T22:33:44.365618+00:00",
@@ -1354,10 +1354,10 @@
     "campus_graph:carleton": {
       "baseline_count": 0,
       "bootstrapped_from": "corpus_last_seen_at",
-      "consecutive_failures": 11,
+      "consecutive_failures": 12,
       "current_count": 10,
       "failure_reason": "Source check incomplete: condition_capture_unsupported",
-      "last_attempt_at": "2026-12-14T11:56:03.398015+00:00",
+      "last_attempt_at": "2026-12-21T18:56:08.559696+00:00",
       "last_good_count": 10,
       "last_nonzero_at": null,
       "last_success_at": "2026-08-31T08:12:08.475032+00:00",
@@ -1406,10 +1406,10 @@
     "campus_graph:cmc": {
       "baseline_count": 0,
       "bootstrapped_from": "corpus_last_seen_at",
-      "consecutive_failures": 11,
+      "consecutive_failures": 12,
       "current_count": 10,
       "failure_reason": "Source check incomplete: condition_capture_unsupported",
-      "last_attempt_at": "2026-12-14T11:56:03.398015+00:00",
+      "last_attempt_at": "2026-12-21T18:56:08.559696+00:00",
       "last_good_count": 10,
       "last_nonzero_at": null,
       "last_success_at": "2026-08-31T08:12:26.234096+00:00",
@@ -1525,10 +1525,10 @@
       "consecutive_failures": 0,
       "current_count": 8,
       "failure_reason": null,
-      "last_attempt_at": "2026-12-14T11:56:03.398015+00:00",
+      "last_attempt_at": "2026-12-21T18:56:08.559696+00:00",
       "last_good_count": 8,
-      "last_nonzero_at": "2026-12-14T11:56:03.398015+00:00",
-      "last_success_at": "2026-12-14T11:56:03.398015+00:00",
+      "last_nonzero_at": "2026-12-21T18:56:08.559696+00:00",
+      "last_success_at": "2026-12-21T18:56:08.559696+00:00",
       "school": "davidson",
       "status": "success_nonzero"
     },
@@ -1561,10 +1561,10 @@
     "campus_graph:emory": {
       "baseline_count": 0,
       "bootstrapped_from": "corpus_last_seen_at",
-      "consecutive_failures": 11,
+      "consecutive_failures": 12,
       "current_count": 8,
       "failure_reason": "Source check incomplete: condition_capture_unsupported",
-      "last_attempt_at": "2026-12-14T11:56:03.398015+00:00",
+      "last_attempt_at": "2026-12-21T18:56:08.559696+00:00",
       "last_good_count": 8,
       "last_nonzero_at": null,
       "last_success_at": "2026-08-31T08:16:17.924304+00:00",
@@ -1574,10 +1574,10 @@
     "campus_graph:fsu": {
       "baseline_count": 0,
       "bootstrapped_from": "corpus_last_seen_at",
-      "consecutive_failures": 11,
+      "consecutive_failures": 12,
       "current_count": 5,
       "failure_reason": "Source check incomplete: condition_capture_unsupported",
-      "last_attempt_at": "2026-12-14T11:56:03.398015+00:00",
+      "last_attempt_at": "2026-12-21T18:56:08.559696+00:00",
       "last_good_count": 5,
       "last_nonzero_at": null,
       "last_success_at": "2026-08-31T08:15:03.061395+00:00",
@@ -1616,20 +1616,20 @@
       "consecutive_failures": 0,
       "current_count": 9,
       "failure_reason": null,
-      "last_attempt_at": "2026-12-14T11:56:03.398015+00:00",
+      "last_attempt_at": "2026-12-21T18:56:08.559696+00:00",
       "last_good_count": 9,
-      "last_nonzero_at": "2026-12-14T11:56:03.398015+00:00",
-      "last_success_at": "2026-12-14T11:56:03.398015+00:00",
+      "last_nonzero_at": "2026-12-21T18:56:08.559696+00:00",
+      "last_success_at": "2026-12-21T18:56:08.559696+00:00",
       "school": "grinnell",
       "status": "success_nonzero"
     },
     "campus_graph:hamilton": {
       "baseline_count": 0,
       "bootstrapped_from": "corpus_last_seen_at",
-      "consecutive_failures": 11,
+      "consecutive_failures": 12,
       "current_count": 9,
       "failure_reason": "Source check incomplete: condition_capture_unsupported",
-      "last_attempt_at": "2026-12-14T11:56:03.398015+00:00",
+      "last_attempt_at": "2026-12-21T18:56:08.559696+00:00",
       "last_good_count": 7,
       "last_nonzero_at": null,
       "last_success_at": "2026-08-31T08:11:12.829208+00:00",
@@ -1678,15 +1678,15 @@
     "campus_graph:iastate": {
       "baseline_count": 0,
       "bootstrapped_from": "corpus_last_seen_at",
-      "consecutive_failures": 0,
+      "consecutive_failures": 1,
       "current_count": 4,
-      "failure_reason": null,
-      "last_attempt_at": "2026-12-14T11:56:03.398015+00:00",
+      "failure_reason": "Source check incomplete: condition_capture_failed, live_pages_loaded_incomplete, crawl_sources_loaded_incomplete, seed_pages_failed, crawl_errors",
+      "last_attempt_at": "2026-12-21T18:56:08.559696+00:00",
       "last_good_count": 4,
       "last_nonzero_at": "2026-12-14T11:56:03.398015+00:00",
       "last_success_at": "2026-12-14T11:56:03.398015+00:00",
       "school": "iastate",
-      "status": "success_nonzero"
+      "status": "failed"
     },
     "campus_graph:indiana": {
       "baseline_count": 0,
@@ -1756,10 +1756,10 @@
     "campus_graph:macalester": {
       "baseline_count": 0,
       "bootstrapped_from": "corpus_last_seen_at",
-      "consecutive_failures": 11,
+      "consecutive_failures": 12,
       "current_count": 7,
       "failure_reason": "Source check incomplete: condition_capture_unsupported",
-      "last_attempt_at": "2026-12-14T11:56:03.398015+00:00",
+      "last_attempt_at": "2026-12-21T18:56:08.559696+00:00",
       "last_good_count": 8,
       "last_nonzero_at": null,
       "last_success_at": "2026-08-31T08:11:30.958856+00:00",
@@ -1785,10 +1785,10 @@
       "consecutive_failures": 0,
       "current_count": 9,
       "failure_reason": null,
-      "last_attempt_at": "2026-12-14T11:56:03.398015+00:00",
+      "last_attempt_at": "2026-12-21T18:56:08.559696+00:00",
       "last_good_count": 9,
-      "last_nonzero_at": "2026-12-14T11:56:03.398015+00:00",
-      "last_success_at": "2026-12-14T11:56:03.398015+00:00",
+      "last_nonzero_at": "2026-12-21T18:56:08.559696+00:00",
+      "last_success_at": "2026-12-21T18:56:08.559696+00:00",
       "school": "middlebury",
       "status": "success_nonzero"
     },
@@ -1824,10 +1824,10 @@
       "consecutive_failures": 0,
       "current_count": 11,
       "failure_reason": null,
-      "last_attempt_at": "2026-12-14T11:56:03.398015+00:00",
+      "last_attempt_at": "2026-12-21T18:56:08.559696+00:00",
       "last_good_count": 11,
-      "last_nonzero_at": "2026-12-14T11:56:03.398015+00:00",
-      "last_success_at": "2026-12-14T11:56:03.398015+00:00",
+      "last_nonzero_at": "2026-12-21T18:56:08.559696+00:00",
+      "last_success_at": "2026-12-21T18:56:08.559696+00:00",
       "school": "ncsu",
       "status": "success_nonzero"
     },
@@ -2029,10 +2029,10 @@
     "campus_graph:rutgers": {
       "baseline_count": 0,
       "bootstrapped_from": "corpus_last_seen_at",
-      "consecutive_failures": 11,
+      "consecutive_failures": 12,
       "current_count": 8,
       "failure_reason": "Source check incomplete: condition_capture_unsupported, condition_capture_failed, live_pages_loaded_incomplete, seed_pages_failed, crawl_errors",
-      "last_attempt_at": "2026-12-14T11:56:03.398015+00:00",
+      "last_attempt_at": "2026-12-21T18:56:08.559696+00:00",
       "last_good_count": 8,
       "last_nonzero_at": null,
       "last_success_at": "2026-09-10T04:41:40.150282+00:00",
@@ -2081,10 +2081,10 @@
     "campus_graph:stevens": {
       "baseline_count": 0,
       "bootstrapped_from": "corpus_last_seen_at",
-      "consecutive_failures": 11,
+      "consecutive_failures": 12,
       "current_count": 5,
-      "failure_reason": "Source check incomplete: condition_capture_unsupported",
-      "last_attempt_at": "2026-12-14T11:56:03.398015+00:00",
+      "failure_reason": "Source check incomplete: condition_capture_failed, live_pages_loaded_incomplete, crawl_sources_loaded_incomplete, seed_pages_failed, crawl_errors",
+      "last_attempt_at": "2026-12-21T18:56:08.559696+00:00",
       "last_good_count": 5,
       "last_nonzero_at": null,
       "last_success_at": "2026-08-31T08:16:55.268371+00:00",
@@ -2132,10 +2132,10 @@
     "campus_graph:tufts": {
       "baseline_count": 0,
       "bootstrapped_from": "corpus_last_seen_at",
-      "consecutive_failures": 11,
+      "consecutive_failures": 12,
       "current_count": 8,
       "failure_reason": "Source check incomplete: condition_capture_unsupported",
-      "last_attempt_at": "2026-12-14T11:56:03.398015+00:00",
+      "last_attempt_at": "2026-12-21T18:56:08.559696+00:00",
       "last_good_count": 8,
       "last_nonzero_at": null,
       "last_success_at": "2026-08-31T08:16:36.281714+00:00",
@@ -2222,10 +2222,10 @@
     "campus_graph:ucr": {
       "baseline_count": 0,
       "bootstrapped_from": "corpus_last_seen_at",
-      "consecutive_failures": 11,
+      "consecutive_failures": 12,
       "current_count": 6,
       "failure_reason": "Source check incomplete: condition_capture_unsupported",
-      "last_attempt_at": "2026-12-14T11:56:03.398015+00:00",
+      "last_attempt_at": "2026-12-21T18:56:08.559696+00:00",
       "last_good_count": 6,
       "last_nonzero_at": null,
       "last_success_at": "2026-08-31T08:14:07.523534+00:00",
@@ -2313,10 +2313,10 @@
     "campus_graph:uiowa": {
       "baseline_count": 0,
       "bootstrapped_from": "corpus_last_seen_at",
-      "consecutive_failures": 5,
+      "consecutive_failures": 6,
       "current_count": 4,
       "failure_reason": "Source check incomplete: condition_capture_unsupported",
-      "last_attempt_at": "2026-12-14T11:56:03.398015+00:00",
+      "last_attempt_at": "2026-12-21T18:56:08.559696+00:00",
       "last_good_count": 4,
       "last_nonzero_at": "2026-11-09T19:36:02.340408+00:00",
       "last_success_at": "2026-11-09T19:36:02.340408+00:00",
@@ -2655,19 +2655,19 @@
       "current_count": 274,
       "faculty_sightings": {
         "active": 297,
-        "reobserved": 275
+        "reobserved": 274
       },
       "faculty_unit_reads": {
         "active_rows": 297,
-        "counted_at": "2026-12-14T11:56:03.398015+00:00",
-        "runs": 12,
+        "counted_at": "2026-12-21T18:56:08.559696+00:00",
+        "runs": 13,
         "unread": {}
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-14T11:56:03.398015+00:00",
+      "last_attempt_at": "2026-12-21T18:56:08.559696+00:00",
       "last_good_count": 274,
-      "last_nonzero_at": "2026-12-14T11:56:03.398015+00:00",
-      "last_success_at": "2026-12-14T11:56:03.398015+00:00",
+      "last_nonzero_at": "2026-12-21T18:56:08.559696+00:00",
+      "last_success_at": "2026-12-21T18:56:08.559696+00:00",
       "school": "carleton",
       "status": "success_nonzero",
       "unchecked_faculty_units": [
@@ -2881,15 +2881,15 @@
       },
       "faculty_unit_reads": {
         "active_rows": 159,
-        "counted_at": "2026-12-14T11:56:03.398015+00:00",
-        "runs": 12,
+        "counted_at": "2026-12-21T18:56:08.559696+00:00",
+        "runs": 13,
         "unread": {}
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-14T11:56:03.398015+00:00",
+      "last_attempt_at": "2026-12-21T18:56:08.559696+00:00",
       "last_good_count": 159,
-      "last_nonzero_at": "2026-12-14T11:56:03.398015+00:00",
-      "last_success_at": "2026-12-14T11:56:03.398015+00:00",
+      "last_nonzero_at": "2026-12-21T18:56:08.559696+00:00",
+      "last_success_at": "2026-12-21T18:56:08.559696+00:00",
       "school": "cmc",
       "status": "success_nonzero"
     },
@@ -3886,15 +3886,15 @@
       },
       "faculty_unit_reads": {
         "active_rows": 225,
-        "counted_at": "2026-12-14T11:56:03.398015+00:00",
-        "runs": 11,
+        "counted_at": "2026-12-21T18:56:08.559696+00:00",
+        "runs": 12,
         "unread": {}
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-14T11:56:03.398015+00:00",
+      "last_attempt_at": "2026-12-21T18:56:08.559696+00:00",
       "last_good_count": 225,
-      "last_nonzero_at": "2026-12-14T11:56:03.398015+00:00",
-      "last_success_at": "2026-12-14T11:56:03.398015+00:00",
+      "last_nonzero_at": "2026-12-21T18:56:08.559696+00:00",
+      "last_success_at": "2026-12-21T18:56:08.559696+00:00",
       "school": "davidson",
       "status": "success_nonzero"
     },
@@ -4022,7 +4022,7 @@
       "status": "success_nonzero"
     },
     "emory_faculty": {
-      "baseline_count": 1464,
+      "baseline_count": 1463,
       "bootstrapped_from": "corpus_last_seen_at",
       "consecutive_failures": 0,
       "current_count": 1433,
@@ -4032,15 +4032,15 @@
       },
       "faculty_unit_reads": {
         "active_rows": 1438,
-        "counted_at": "2026-12-14T11:56:03.398015+00:00",
-        "runs": 12,
+        "counted_at": "2026-12-21T18:56:08.559696+00:00",
+        "runs": 13,
         "unread": {}
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-14T11:56:03.398015+00:00",
+      "last_attempt_at": "2026-12-21T18:56:08.559696+00:00",
       "last_good_count": 1433,
-      "last_nonzero_at": "2026-12-14T11:56:03.398015+00:00",
-      "last_success_at": "2026-12-14T11:56:03.398015+00:00",
+      "last_nonzero_at": "2026-12-21T18:56:08.559696+00:00",
+      "last_success_at": "2026-12-21T18:56:08.559696+00:00",
       "school": "emory",
       "status": "success_nonzero",
       "unchecked_faculty_units": [
@@ -4058,134 +4058,37 @@
       "baseline_count": 670,
       "bootstrapped_from": "corpus_last_seen_at",
       "consecutive_failures": 0,
-      "current_count": 352,
+      "current_count": 633,
       "faculty_sightings": {
         "active": 669,
-        "reobserved": 664
+        "reobserved": 633
       },
       "faculty_unit_reads": {
         "active_rows": 669,
-        "counted_at": "2026-12-14T11:56:03.398015+00:00",
-        "runs": 14,
+        "counted_at": "2026-12-21T18:56:08.559696+00:00",
+        "runs": 15,
         "unread": {
-          "bio": {
-            "active_rows": 65,
-            "detail": "timeout",
-            "last_seen_at": "2026-12-07T21:51:03.190747+00:00",
-            "reason": "fetch_failed",
-            "runs": 1,
-            "since": "2026-12-14T11:56:03.398015+00:00"
-          },
           "chem": {
             "active_rows": 31,
-            "detail": "timeout",
+            "detail": null,
             "last_seen_at": "2026-12-07T21:51:31.159294+00:00",
-            "reason": "fetch_failed",
-            "runs": 1,
-            "since": "2026-12-14T11:56:03.398015+00:00"
-          },
-          "comm": {
-            "active_rows": 25,
-            "detail": "timeout",
-            "last_seen_at": "2026-12-07T21:52:27.771673+00:00",
-            "reason": "fetch_failed",
-            "runs": 1,
-            "since": "2026-12-14T11:56:03.398015+00:00"
-          },
-          "econ": {
-            "active_rows": 30,
-            "detail": "timeout",
-            "last_seen_at": "2026-12-07T21:52:04.572492+00:00",
-            "reason": "fetch_failed",
-            "runs": 1,
-            "since": "2026-12-14T11:56:03.398015+00:00"
-          },
-          "eoas": {
-            "active_rows": 37,
-            "detail": "timeout",
-            "last_seen_at": "2026-12-07T21:51:42.420466+00:00",
-            "reason": "fetch_failed",
-            "runs": 1,
-            "since": "2026-12-14T11:56:03.398015+00:00"
-          },
-          "geog": {
-            "active_rows": 15,
-            "detail": "timeout",
-            "last_seen_at": "2026-12-07T21:52:19.598917+00:00",
-            "reason": "fetch_failed",
-            "runs": 1,
-            "since": "2026-12-14T11:56:03.398015+00:00"
-          },
-          "inta": {
-            "active_rows": 7,
-            "detail": "timeout",
-            "last_seen_at": "2026-12-07T21:52:24.536496+00:00",
-            "reason": "fetch_failed",
-            "runs": 1,
-            "since": "2026-12-14T11:56:03.398015+00:00"
-          },
-          "isch": {
-            "active_rows": 23,
-            "detail": "timeout",
-            "last_seen_at": "2026-12-07T21:52:30.475154+00:00",
-            "reason": "fetch_failed",
-            "runs": 1,
-            "since": "2026-12-14T11:56:03.398015+00:00"
-          },
-          "padp": {
-            "active_rows": 13,
-            "detail": "timeout",
-            "last_seen_at": "2026-12-07T21:52:22.566520+00:00",
-            "reason": "fetch_failed",
-            "runs": 1,
-            "since": "2026-12-14T11:56:03.398015+00:00"
-          },
-          "pols": {
-            "active_rows": 22,
-            "detail": "timeout",
-            "last_seen_at": "2026-12-07T21:52:09.672135+00:00",
-            "reason": "fetch_failed",
-            "runs": 1,
-            "since": "2026-12-14T11:56:03.398015+00:00"
-          },
-          "scsd": {
-            "active_rows": 21,
-            "detail": "timeout",
-            "last_seen_at": "2026-12-07T21:52:34.185991+00:00",
-            "reason": "fetch_failed",
-            "runs": 1,
-            "since": "2026-12-14T11:56:03.398015+00:00"
-          },
-          "soc": {
-            "active_rows": 26,
-            "detail": "timeout",
-            "last_seen_at": "2026-12-07T21:52:15.928834+00:00",
-            "reason": "fetch_failed",
-            "runs": 1,
+            "reason": "no_cards",
+            "runs": 2,
             "since": "2026-12-14T11:56:03.398015+00:00"
           }
         }
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-14T11:56:03.398015+00:00",
-      "last_good_count": 352,
-      "last_nonzero_at": "2026-12-14T11:56:03.398015+00:00",
-      "last_success_at": "2026-12-14T11:56:03.398015+00:00",
+      "last_attempt_at": "2026-12-21T18:56:08.559696+00:00",
+      "last_good_count": 633,
+      "last_nonzero_at": "2026-12-21T18:56:08.559696+00:00",
+      "last_success_at": "2026-12-21T18:56:08.559696+00:00",
       "school": "fsu",
       "status": "success_nonzero",
       "unchecked_faculty_units": [
-        "bio",
         "chem",
-        "comm",
         "econ",
-        "eoas",
-        "geog",
-        "inta",
         "isch",
-        "padp",
-        "pols",
-        "scsd",
-        "soc",
         "stat"
       ]
     },
@@ -4278,20 +4181,20 @@
       "consecutive_failures": 0,
       "current_count": 241,
       "faculty_sightings": {
-        "active": 246,
+        "active": 245,
         "reobserved": 241
       },
       "faculty_unit_reads": {
-        "active_rows": 246,
-        "counted_at": "2026-12-14T11:56:03.398015+00:00",
-        "runs": 13,
+        "active_rows": 245,
+        "counted_at": "2026-12-21T18:56:08.559696+00:00",
+        "runs": 14,
         "unread": {}
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-14T11:56:03.398015+00:00",
+      "last_attempt_at": "2026-12-21T18:56:08.559696+00:00",
       "last_good_count": 241,
-      "last_nonzero_at": "2026-12-14T11:56:03.398015+00:00",
-      "last_success_at": "2026-12-14T11:56:03.398015+00:00",
+      "last_nonzero_at": "2026-12-21T18:56:08.559696+00:00",
+      "last_success_at": "2026-12-21T18:56:08.559696+00:00",
       "school": "grinnell",
       "status": "success_nonzero",
       "unchecked_faculty_units": [
@@ -4311,15 +4214,15 @@
       },
       "faculty_unit_reads": {
         "active_rows": 236,
-        "counted_at": "2026-12-14T11:56:03.398015+00:00",
-        "runs": 12,
+        "counted_at": "2026-12-21T18:56:08.559696+00:00",
+        "runs": 13,
         "unread": {}
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-14T11:56:03.398015+00:00",
+      "last_attempt_at": "2026-12-21T18:56:08.559696+00:00",
       "last_good_count": 236,
-      "last_nonzero_at": "2026-12-14T11:56:03.398015+00:00",
-      "last_success_at": "2026-12-14T11:56:03.398015+00:00",
+      "last_nonzero_at": "2026-12-21T18:56:08.559696+00:00",
+      "last_success_at": "2026-12-21T18:56:08.559696+00:00",
       "school": "hamilton",
       "status": "success_nonzero"
     },
@@ -4656,31 +4559,131 @@
       ]
     },
     "iastate_faculty": {
-      "baseline_count": 671,
+      "baseline_count": 675,
       "bootstrapped_from": "corpus_last_seen_at",
       "consecutive_failures": 0,
-      "current_count": 652,
+      "current_count": 328,
       "faculty_sightings": {
         "active": 671,
         "reobserved": 652
       },
       "faculty_unit_reads": {
         "active_rows": 671,
-        "counted_at": "2026-12-14T11:56:03.398015+00:00",
-        "runs": 14,
-        "unread": {}
+        "counted_at": "2026-12-21T18:56:08.559696+00:00",
+        "runs": 15,
+        "unread": {
+          "ageds": {
+            "active_rows": 13,
+            "detail": "connection_failed",
+            "last_seen_at": "2026-12-14T10:47:38.073068+00:00",
+            "reason": "fetch_failed",
+            "runs": 1,
+            "since": "2026-12-21T18:56:08.559696+00:00"
+          },
+          "ans": {
+            "active_rows": 47,
+            "detail": "connection_failed",
+            "last_seen_at": "2026-12-14T10:47:15.558941+00:00",
+            "reason": "fetch_failed",
+            "runs": 1,
+            "since": "2026-12-21T18:56:08.559696+00:00"
+          },
+          "bbmb": {
+            "active_rows": 17,
+            "detail": "connection_failed",
+            "last_seen_at": "2026-12-14T10:45:18.845248+00:00",
+            "reason": "fetch_failed",
+            "runs": 1,
+            "since": "2026-12-21T18:56:08.559696+00:00"
+          },
+          "cs": {
+            "active_rows": 45,
+            "detail": "connection_failed",
+            "last_seen_at": "2026-12-14T10:42:54.804198+00:00",
+            "reason": "fetch_failed",
+            "runs": 1,
+            "since": "2026-12-21T18:56:08.559696+00:00"
+          },
+          "econ": {
+            "active_rows": 36,
+            "detail": "connection_failed",
+            "last_seen_at": "2026-12-14T10:44:55.093402+00:00",
+            "reason": "fetch_failed",
+            "runs": 1,
+            "since": "2026-12-21T18:56:08.559696+00:00"
+          },
+          "gdcb": {
+            "active_rows": 26,
+            "detail": "connection_failed",
+            "last_seen_at": "2026-12-14T10:45:09.584916+00:00",
+            "reason": "fetch_failed",
+            "runs": 1,
+            "since": "2026-12-21T18:56:08.559696+00:00"
+          },
+          "ihs": {
+            "active_rows": 27,
+            "detail": "connection_failed",
+            "last_seen_at": "2026-12-14T10:48:23.329636+00:00",
+            "reason": "fetch_failed",
+            "runs": 1,
+            "since": "2026-12-21T18:56:08.559696+00:00"
+          },
+          "nrem": {
+            "active_rows": 29,
+            "detail": "connection_failed",
+            "last_seen_at": "2026-12-14T10:47:30.849754+00:00",
+            "reason": "fetch_failed",
+            "runs": 1,
+            "since": "2026-12-21T18:56:08.559696+00:00"
+          },
+          "phys": {
+            "active_rows": 27,
+            "detail": "connection_failed",
+            "last_seen_at": "2026-12-14T10:43:08.390961+00:00",
+            "reason": "fetch_failed",
+            "runs": 1,
+            "since": "2026-12-21T18:56:08.559696+00:00"
+          },
+          "ppem": {
+            "active_rows": 29,
+            "detail": "connection_failed",
+            "last_seen_at": "2026-12-14T10:47:53.318475+00:00",
+            "reason": "fetch_failed",
+            "runs": 1,
+            "since": "2026-12-21T18:56:08.559696+00:00"
+          },
+          "stat": {
+            "active_rows": 33,
+            "detail": "connection_failed",
+            "last_seen_at": "2026-12-14T10:44:36.534003+00:00",
+            "reason": "fetch_failed",
+            "runs": 1,
+            "since": "2026-12-21T18:56:08.559696+00:00"
+          }
+        }
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-14T11:56:03.398015+00:00",
-      "last_good_count": 652,
-      "last_nonzero_at": "2026-12-14T11:56:03.398015+00:00",
-      "last_success_at": "2026-12-14T11:56:03.398015+00:00",
+      "last_attempt_at": "2026-12-21T18:56:08.559696+00:00",
+      "last_good_count": 328,
+      "last_nonzero_at": "2026-12-21T18:56:08.559696+00:00",
+      "last_success_at": "2026-12-21T18:56:08.559696+00:00",
       "school": "iastate",
       "status": "success_nonzero",
       "unchecked_faculty_units": [
+        "ageds",
+        "ans",
+        "bbmb",
+        "cs",
+        "econ",
         "engl",
+        "gdcb",
+        "ihs",
+        "nrem",
+        "phys",
         "pols",
-        "psych"
+        "ppem",
+        "psych",
+        "stat"
       ]
     },
     "indiana_faculty": {
@@ -5158,24 +5161,24 @@
       },
       "faculty_unit_reads": {
         "active_rows": 204,
-        "counted_at": "2026-12-14T11:56:03.398015+00:00",
-        "runs": 12,
+        "counted_at": "2026-12-21T18:56:08.559696+00:00",
+        "runs": 13,
         "unread": {
           "reli": {
             "active_rows": 6,
             "detail": "http_404",
             "last_seen_at": "2026-08-31T08:37:55.052253+00:00",
             "reason": "fetch_failed",
-            "runs": 9,
+            "runs": 10,
             "since": "2026-10-12T19:13:14.049438+00:00"
           }
         }
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-14T11:56:03.398015+00:00",
+      "last_attempt_at": "2026-12-21T18:56:08.559696+00:00",
       "last_good_count": 194,
-      "last_nonzero_at": "2026-12-14T11:56:03.398015+00:00",
-      "last_success_at": "2026-12-14T11:56:03.398015+00:00",
+      "last_nonzero_at": "2026-12-21T18:56:08.559696+00:00",
+      "last_success_at": "2026-12-21T18:56:08.559696+00:00",
       "school": "macalester",
       "status": "success_nonzero",
       "unchecked_faculty_units": [
@@ -5410,22 +5413,22 @@
       "baseline_count": 318,
       "bootstrapped_from": "corpus_last_seen_at",
       "consecutive_failures": 0,
-      "current_count": 309,
+      "current_count": 308,
       "faculty_sightings": {
         "active": 317,
         "reobserved": 308
       },
       "faculty_unit_reads": {
         "active_rows": 317,
-        "counted_at": "2026-12-14T11:56:03.398015+00:00",
-        "runs": 12,
+        "counted_at": "2026-12-21T18:56:08.559696+00:00",
+        "runs": 13,
         "unread": {}
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-14T11:56:03.398015+00:00",
-      "last_good_count": 309,
-      "last_nonzero_at": "2026-12-14T11:56:03.398015+00:00",
-      "last_success_at": "2026-12-14T11:56:03.398015+00:00",
+      "last_attempt_at": "2026-12-21T18:56:08.559696+00:00",
+      "last_good_count": 308,
+      "last_nonzero_at": "2026-12-21T18:56:08.559696+00:00",
+      "last_success_at": "2026-12-21T18:56:08.559696+00:00",
       "school": "middlebury",
       "status": "success_nonzero",
       "unchecked_faculty_units": [
@@ -5434,7 +5437,8 @@
         "edst",
         "fren",
         "glhl",
-        "igst"
+        "igst",
+        "psci"
       ]
     },
     "mit_faculty": {
@@ -5615,66 +5619,42 @@
       ]
     },
     "ncsu_faculty": {
-      "baseline_count": 2183,
+      "baseline_count": 2208,
       "bootstrapped_from": "corpus_last_seen_at",
       "consecutive_failures": 0,
-      "current_count": 1911,
+      "current_count": 2069,
       "faculty_sightings": {
-        "active": 2177,
-        "reobserved": 1973
+        "active": 2196,
+        "reobserved": 2117
       },
       "faculty_unit_reads": {
-        "active_rows": 2177,
-        "counted_at": "2026-12-14T11:56:03.398015+00:00",
-        "runs": 16,
+        "active_rows": 2196,
+        "counted_at": "2026-12-21T18:56:08.559696+00:00",
+        "runs": 17,
         "unread": {
-          "ece": {
-            "active_rows": 83,
+          "tex": {
+            "active_rows": 75,
             "detail": null,
-            "last_seen_at": "2026-12-07T21:24:24.662335+00:00",
+            "last_seen_at": "2026-12-14T10:18:59.029559+00:00",
             "reason": "no_cards",
             "runs": 1,
-            "since": "2026-12-14T11:56:03.398015+00:00"
-          },
-          "ise": {
-            "active_rows": 35,
-            "detail": "http_404",
-            "last_seen_at": "2026-07-27T09:24:50.414505+00:00",
-            "reason": "fetch_failed",
-            "runs": 11,
-            "since": "2026-10-05T16:24:08.000608+00:00"
-          },
-          "mae": {
-            "active_rows": 60,
-            "detail": null,
-            "last_seen_at": "2026-07-27T09:24:44.009007+00:00",
-            "reason": "no_cards",
-            "runs": 11,
-            "since": "2026-10-05T16:24:08.000608+00:00"
-          },
-          "mse": {
-            "active_rows": 45,
-            "detail": "http_404",
-            "last_seen_at": "2026-07-27T09:24:44.612209+00:00",
-            "reason": "fetch_failed",
-            "runs": 11,
-            "since": "2026-10-05T16:24:08.000608+00:00"
+            "since": "2026-12-21T18:56:08.559696+00:00"
           }
         }
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-14T11:56:03.398015+00:00",
-      "last_good_count": 1911,
-      "last_nonzero_at": "2026-12-14T11:56:03.398015+00:00",
-      "last_success_at": "2026-12-14T11:56:03.398015+00:00",
+      "last_attempt_at": "2026-12-21T18:56:08.559696+00:00",
+      "last_good_count": 2069,
+      "last_nonzero_at": "2026-12-21T18:56:08.559696+00:00",
+      "last_success_at": "2026-12-21T18:56:08.559696+00:00",
       "school": "ncsu",
       "status": "success_nonzero",
       "unchecked_faculty_units": [
         "cbe",
-        "ece",
         "ise",
         "mae",
-        "mse"
+        "mse",
+        "tex"
       ]
     },
     "nd_faculty": {
@@ -6921,34 +6901,34 @@
       ]
     },
     "rutgers_faculty": {
-      "baseline_count": 2045,
+      "baseline_count": 2046,
       "bootstrapped_from": "corpus_last_seen_at",
       "consecutive_failures": 0,
-      "current_count": 2016,
+      "current_count": 2012,
       "faculty_sightings": {
         "active": 2043,
         "reobserved": 2014
       },
       "faculty_unit_reads": {
         "active_rows": 2043,
-        "counted_at": "2026-12-14T11:56:03.398015+00:00",
-        "runs": 17,
+        "counted_at": "2026-12-21T18:56:08.559696+00:00",
+        "runs": 18,
         "unread": {
           "nutr": {
             "active_rows": 12,
             "detail": null,
             "last_seen_at": "2026-11-30T21:06:14.865685+00:00",
             "reason": "no_cards",
-            "runs": 2,
+            "runs": 3,
             "since": "2026-12-07T22:35:51.877660+00:00"
           }
         }
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-14T11:56:03.398015+00:00",
-      "last_good_count": 2016,
-      "last_nonzero_at": "2026-12-14T11:56:03.398015+00:00",
-      "last_success_at": "2026-12-14T11:56:03.398015+00:00",
+      "last_attempt_at": "2026-12-21T18:56:08.559696+00:00",
+      "last_good_count": 2012,
+      "last_nonzero_at": "2026-12-21T18:56:08.559696+00:00",
+      "last_success_at": "2026-12-21T18:56:08.559696+00:00",
       "school": "rutgers",
       "status": "success_nonzero",
       "unchecked_faculty_units": [
@@ -7002,15 +6982,15 @@
       ]
     },
     "simplify_internships": {
-      "baseline_count": 5151,
+      "baseline_count": 5118,
       "bootstrapped_from": "corpus_last_seen_at",
       "consecutive_failures": 0,
-      "current_count": 5151,
+      "current_count": 5118,
       "failure_reason": null,
-      "last_attempt_at": "2026-12-20T12:40:20.625511+00:00",
-      "last_good_count": 5151,
-      "last_nonzero_at": "2026-12-20T12:40:20.625511+00:00",
-      "last_success_at": "2026-12-20T12:40:20.625511+00:00",
+      "last_attempt_at": "2026-12-21T18:56:08.559696+00:00",
+      "last_good_count": 5118,
+      "last_nonzero_at": "2026-12-21T18:56:08.559696+00:00",
+      "last_success_at": "2026-12-21T18:56:08.559696+00:00",
       "school": "national",
       "status": "success_nonzero"
     },
@@ -7172,15 +7152,15 @@
       },
       "faculty_unit_reads": {
         "active_rows": 337,
-        "counted_at": "2026-12-14T11:56:03.398015+00:00",
-        "runs": 15,
+        "counted_at": "2026-12-21T18:56:08.559696+00:00",
+        "runs": 16,
         "unread": {}
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-14T11:56:03.398015+00:00",
+      "last_attempt_at": "2026-12-21T18:56:08.559696+00:00",
       "last_good_count": 327,
-      "last_nonzero_at": "2026-12-14T11:56:03.398015+00:00",
-      "last_success_at": "2026-12-14T11:56:03.398015+00:00",
+      "last_nonzero_at": "2026-12-21T18:56:08.559696+00:00",
+      "last_success_at": "2026-12-21T18:56:08.559696+00:00",
       "school": "stevens",
       "status": "success_nonzero",
       "unchecked_faculty_units": [
@@ -7589,36 +7569,33 @@
       ]
     },
     "tufts_faculty": {
-      "baseline_count": 2126,
+      "baseline_count": 2111,
       "bootstrapped_from": "corpus_last_seen_at",
       "consecutive_failures": 0,
       "current_count": 2067,
       "faculty_sightings": {
-        "active": 2107,
-        "reobserved": 2067
+        "active": 2105,
+        "reobserved": 2071
       },
       "faculty_unit_reads": {
-        "active_rows": 2107,
-        "counted_at": "2026-12-14T11:56:03.398015+00:00",
-        "runs": 12,
+        "active_rows": 2105,
+        "counted_at": "2026-12-21T18:56:08.559696+00:00",
+        "runs": 13,
         "unread": {}
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-14T11:56:03.398015+00:00",
+      "last_attempt_at": "2026-12-21T18:56:08.559696+00:00",
       "last_good_count": 2067,
-      "last_nonzero_at": "2026-12-14T11:56:03.398015+00:00",
-      "last_success_at": "2026-12-14T11:56:03.398015+00:00",
+      "last_nonzero_at": "2026-12-21T18:56:08.559696+00:00",
+      "last_success_at": "2026-12-21T18:56:08.559696+00:00",
       "school": "tufts",
       "status": "success_nonzero",
       "unchecked_faculty_units": [
         "bio",
-        "cogs",
         "cs",
-        "data",
         "ece",
         "econ",
         "fletch",
-        "fms",
         "ilcs",
         "mus",
         "pols",
@@ -9272,19 +9249,19 @@
       "current_count": 1139,
       "faculty_sightings": {
         "active": 1178,
-        "reobserved": 1140
+        "reobserved": 1139
       },
       "faculty_unit_reads": {
         "active_rows": 1178,
-        "counted_at": "2026-12-14T11:56:03.398015+00:00",
-        "runs": 15,
+        "counted_at": "2026-12-21T18:56:08.559696+00:00",
+        "runs": 16,
         "unread": {}
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-14T11:56:03.398015+00:00",
+      "last_attempt_at": "2026-12-21T18:56:08.559696+00:00",
       "last_good_count": 1139,
-      "last_nonzero_at": "2026-12-14T11:56:03.398015+00:00",
-      "last_success_at": "2026-12-14T11:56:03.398015+00:00",
+      "last_nonzero_at": "2026-12-21T18:56:08.559696+00:00",
+      "last_success_at": "2026-12-21T18:56:08.559696+00:00",
       "school": "ucr",
       "status": "success_nonzero"
     },
@@ -9553,25 +9530,25 @@
       ]
     },
     "uiowa_faculty": {
-      "baseline_count": 934,
+      "baseline_count": 936,
       "bootstrapped_from": "corpus_last_seen_at",
       "consecutive_failures": 0,
-      "current_count": 923,
+      "current_count": 921,
       "faculty_sightings": {
-        "active": 934,
-        "reobserved": 925
+        "active": 935,
+        "reobserved": 924
       },
       "faculty_unit_reads": {
-        "active_rows": 934,
-        "counted_at": "2026-12-14T11:56:03.398015+00:00",
-        "runs": 14,
+        "active_rows": 935,
+        "counted_at": "2026-12-21T18:56:08.559696+00:00",
+        "runs": 15,
         "unread": {}
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-14T11:56:03.398015+00:00",
-      "last_good_count": 923,
-      "last_nonzero_at": "2026-12-14T11:56:03.398015+00:00",
-      "last_success_at": "2026-12-14T11:56:03.398015+00:00",
+      "last_attempt_at": "2026-12-21T18:56:08.559696+00:00",
+      "last_good_count": 921,
+      "last_nonzero_at": "2026-12-21T18:56:08.559696+00:00",
+      "last_success_at": "2026-12-21T18:56:08.559696+00:00",
       "school": "uiowa",
       "status": "success_nonzero",
       "unchecked_faculty_units": [
@@ -9583,10 +9560,10 @@
       "consecutive_failures": 0,
       "current_count": 2,
       "failure_reason": null,
-      "last_attempt_at": "2026-12-18T01:52:12.978045+00:00",
+      "last_attempt_at": "2026-12-21T18:56:08.559696+00:00",
       "last_good_count": 2,
-      "last_nonzero_at": "2026-12-18T01:52:12.978045+00:00",
-      "last_success_at": "2026-12-18T01:52:12.978045+00:00",
+      "last_nonzero_at": "2026-12-21T18:56:08.559696+00:00",
+      "last_success_at": "2026-12-21T18:56:08.559696+00:00",
       "school": "uiuc",
       "status": "success_nonzero"
     },
@@ -9594,22 +9571,22 @@
       "baseline_count": 2984,
       "bootstrapped_from": "corpus_last_seen_at",
       "consecutive_failures": 0,
-      "current_count": 3460,
+      "current_count": 3398,
       "faculty_sightings": {
         "active": 2960,
         "reobserved": 2636
       },
       "faculty_unit_reads": {
         "active_rows": 2960,
-        "counted_at": "2026-12-18T01:52:12.978045+00:00",
-        "runs": 28,
+        "counted_at": "2026-12-21T18:56:08.559696+00:00",
+        "runs": 29,
         "unread": {
           "Department of Anthropology": {
             "active_rows": 37,
             "detail": "http_403",
             "last_seen_at": "2026-11-02T17:06:05.566481+00:00",
             "reason": "fetch_failed",
-            "runs": 3,
+            "runs": 4,
             "since": "2026-11-20T11:47:58.334847+00:00"
           },
           "Department of Communication": {
@@ -9617,7 +9594,7 @@
             "detail": "http_403",
             "last_seen_at": "2026-11-02T17:04:39.050947+00:00",
             "reason": "fetch_failed",
-            "runs": 3,
+            "runs": 4,
             "since": "2026-11-20T11:47:58.334847+00:00"
           },
           "Department of Earth Science & Environmental Change": {
@@ -9625,7 +9602,7 @@
             "detail": "http_403",
             "last_seen_at": "2026-11-23T19:16:06.291394+00:00",
             "reason": "fetch_failed",
-            "runs": 1,
+            "runs": 2,
             "since": "2026-12-18T01:52:12.978045+00:00"
           },
           "Department of English": {
@@ -9633,7 +9610,7 @@
             "detail": "http_403",
             "last_seen_at": "2026-11-23T19:16:06.291766+00:00",
             "reason": "fetch_failed",
-            "runs": 1,
+            "runs": 2,
             "since": "2026-12-18T01:52:12.978045+00:00"
           },
           "Department of History": {
@@ -9641,7 +9618,7 @@
             "detail": "http_403",
             "last_seen_at": "2026-11-23T19:18:07.674382+00:00",
             "reason": "fetch_failed",
-            "runs": 1,
+            "runs": 2,
             "since": "2026-12-18T01:52:12.978045+00:00"
           },
           "Department of Philosophy": {
@@ -9649,7 +9626,7 @@
             "detail": "http_403",
             "last_seen_at": "2026-11-23T19:17:09.653393+00:00",
             "reason": "fetch_failed",
-            "runs": 1,
+            "runs": 2,
             "since": "2026-12-18T01:52:12.978045+00:00"
           },
           "Department of Political Science": {
@@ -9657,7 +9634,7 @@
             "detail": "http_403",
             "last_seen_at": "2026-11-23T19:14:29.769477+00:00",
             "reason": "fetch_failed",
-            "runs": 1,
+            "runs": 2,
             "since": "2026-12-18T01:52:12.978045+00:00"
           },
           "Department of Sociology": {
@@ -9665,16 +9642,16 @@
             "detail": "http_403",
             "last_seen_at": "2026-11-23T19:12:11.380445+00:00",
             "reason": "fetch_failed",
-            "runs": 1,
+            "runs": 2,
             "since": "2026-12-18T01:52:12.978045+00:00"
           }
         }
       },
       "failure_reason": null,
-      "last_attempt_at": "2026-12-18T01:52:12.978045+00:00",
-      "last_good_count": 3460,
-      "last_nonzero_at": "2026-12-18T01:52:12.978045+00:00",
-      "last_success_at": "2026-12-18T01:52:12.978045+00:00",
+      "last_attempt_at": "2026-12-21T18:56:08.559696+00:00",
+      "last_good_count": 3398,
+      "last_nonzero_at": "2026-12-21T18:56:08.559696+00:00",
+      "last_success_at": "2026-12-21T18:56:08.559696+00:00",
       "school": "uiuc",
       "status": "success_nonzero",
       "unchecked_faculty_units": [
@@ -9693,10 +9670,10 @@
       "consecutive_failures": 0,
       "current_count": 7,
       "failure_reason": null,
-      "last_attempt_at": "2026-12-18T01:52:12.978045+00:00",
+      "last_attempt_at": "2026-12-21T18:56:08.559696+00:00",
       "last_good_count": 7,
-      "last_nonzero_at": "2026-12-18T01:52:12.978045+00:00",
-      "last_success_at": "2026-12-18T01:52:12.978045+00:00",
+      "last_nonzero_at": "2026-12-21T18:56:08.559696+00:00",
+      "last_success_at": "2026-12-21T18:56:08.559696+00:00",
       "school": "uiuc",
       "status": "success_nonzero"
     },
@@ -9706,10 +9683,10 @@
       "consecutive_failures": 0,
       "current_count": 25,
       "failure_reason": null,
-      "last_attempt_at": "2026-12-18T01:52:12.978045+00:00",
+      "last_attempt_at": "2026-12-21T18:56:08.559696+00:00",
       "last_good_count": 25,
-      "last_nonzero_at": "2026-12-18T01:52:12.978045+00:00",
-      "last_success_at": "2026-12-18T01:52:12.978045+00:00",
+      "last_nonzero_at": "2026-12-21T18:56:08.559696+00:00",
+      "last_success_at": "2026-12-21T18:56:08.559696+00:00",
       "school": "uiuc",
       "status": "success_nonzero"
     },
@@ -9718,10 +9695,10 @@
       "consecutive_failures": 0,
       "current_count": 14,
       "failure_reason": null,
-      "last_attempt_at": "2026-12-18T01:52:12.978045+00:00",
+      "last_attempt_at": "2026-12-21T18:56:08.559696+00:00",
       "last_good_count": 14,
-      "last_nonzero_at": "2026-12-18T01:52:12.978045+00:00",
-      "last_success_at": "2026-12-18T01:52:12.978045+00:00",
+      "last_nonzero_at": "2026-12-21T18:56:08.559696+00:00",
+      "last_success_at": "2026-12-21T18:56:08.559696+00:00",
       "school": "uiuc",
       "status": "success_nonzero"
     },
@@ -9743,10 +9720,10 @@
       "consecutive_failures": 0,
       "current_count": 1,
       "failure_reason": null,
-      "last_attempt_at": "2026-12-18T01:52:12.978045+00:00",
+      "last_attempt_at": "2026-12-21T18:56:08.559696+00:00",
       "last_good_count": 1,
-      "last_nonzero_at": "2026-12-18T01:52:12.978045+00:00",
-      "last_success_at": "2026-12-18T01:52:12.978045+00:00",
+      "last_nonzero_at": "2026-12-21T18:56:08.559696+00:00",
+      "last_success_at": "2026-12-21T18:56:08.559696+00:00",
       "school": "uiuc",
       "status": "success_nonzero"
     },
@@ -9755,10 +9732,10 @@
       "consecutive_failures": 0,
       "current_count": 1,
       "failure_reason": null,
-      "last_attempt_at": "2026-12-18T01:52:12.978045+00:00",
+      "last_attempt_at": "2026-12-21T18:56:08.559696+00:00",
       "last_good_count": 1,
-      "last_nonzero_at": "2026-12-18T01:52:12.978045+00:00",
-      "last_success_at": "2026-12-18T01:52:12.978045+00:00",
+      "last_nonzero_at": "2026-12-21T18:56:08.559696+00:00",
+      "last_success_at": "2026-12-21T18:56:08.559696+00:00",
       "school": "uiuc",
       "status": "success_nonzero"
     },
