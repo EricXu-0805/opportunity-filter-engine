@@ -21,7 +21,8 @@ Everything is server-rendered Adobe AEM (no WAF, no render mode anywhere;
   ``/courtesy-appointment-faculty/`` and are link-filtered out.
 
 * ``vt_grid`` — hand-built AEM "vt-multicolumn" photo grids, one bespoke
-  selector set per dept: PHYS (``vt-phys-people-id``/``-contact`` cells,
+  selector set per dept: BIOL (paired photo and name links), PHYS
+  (``vt-phys-people-id``/``-contact`` cells,
   h2-sectioned with Adjunct/Emeriti siblings), STAT (h2-name + mailto rows),
   ENGE (one ``vt-text`` per person: name link + ", Rank |" + Gmail-compose
   email link — the email selector reads the cell TEXT), AAEC (figcaption
@@ -31,8 +32,7 @@ Everything is server-rendered Adobe AEM (no WAF, no render mode anywhere;
   "Department Head" h2; the Post-Doctoral Scholars / Emeritus sections that
   follow are section-gated out).
 
-* ``vt_table`` — plain HTML tables: BIOL (Name|Office|Phone|Email|Title, one
-  table, "Last, First" names) and ENTO (Name|Discipline|Title|Contact, three
+* ``vt_table`` — ENTO (Name|Discipline|Title|Contact, three
   h2-sectioned tables — only the "Faculty" one kept; the Discipline column is
   a clean research area).
 
@@ -76,6 +76,8 @@ Deferred (2026-07-18 recon + this pass):
 """
 
 from __future__ import annotations
+
+from src.normalizers.deactivate_stale_faculty import canonical_profile_url
 
 from .. import faculty_graph, vt_aoe
 
@@ -148,6 +150,37 @@ _ENRICH_SPIA = {**_ENRICH, "research_items_selector":
                 'ul.tagcloud a.vt-tag-link[href*="/specialties/"]'}
 _ENRICH_EXPERTISE = {**_ENRICH, "research_items_selector":
                      'h4:-soup-contains("Expertise") + ul > li'}
+
+
+_BIOL_ROSTER = "https://www.biol.vt.edu/People/Faculty_Members_2026.html"
+
+
+def _biol_rank(card) -> str | None:
+    # Several names link to a different professor's page. Require the photo
+    # and the name to agree before using either. Only the first text block
+    # states the appointment; the remaining blocks describe research and
+    # contact details, including a neighbouring person's mailto on one card.
+    heading = card.select_one(".vt-text")
+    photos = card.select("a.vt-image-link[href]")
+    if heading is None or len(photos) != 1:
+        return None
+    links = heading.select("a[href]")
+    if len(links) != 1:
+        return None
+    page = canonical_profile_url(links[0]["href"])
+    if not page or page != canonical_profile_url(photos[0]["href"]):
+        return None
+    name = links[0].get_text(" ", strip=True)
+    labels = heading.select("p strong")
+    if not name or len(labels) != 1 or labels[0].get_text(" ", strip=True) != name:
+        return None
+    # The card and the published BEAM profile (faculty-vt-beam-24d3c52f)
+    # share the person's name and campus email. Leave this joint appointment
+    # with its original unit even on a run that could not read BEAM.
+    if (name, page) == ("Liwu Li", "biol.vt.edu/faculty/li.html"):
+        return None
+    line = heading.get_text(" ", strip=True)
+    return line[len(name):].strip() if line.startswith(name + " ") else None
 
 
 def _lst(short: str, name: str, majors: list[str], url: str, *,
@@ -288,18 +321,27 @@ SCHOOL: dict = {
         {
             "short": "BIOL", "name": "Department of Biological Sciences",
             "majors": ["Biological Sciences", "Biology"],
-            "directory_url": "https://www.biol.vt.edu/People/Faculty.html",
+            "directory_url": _BIOL_ROSTER,
+            # Unlinked cards, external lab sites and conflicting links are
+            # left unread. Their absence does not establish a departure.
+            "roster_is_partial": True,
+            "profile_id_names": {
+                "biol.vt.edu/faculty/rosenzweig": ("Mike Rosenzweig", "Michael Rosenzweig"),
+                "biol.vt.edu/faculty/tokuhisa": ("James Tokuhisa", "Jim Tokuhisa"),
+                "fbri.vtc.vt.edu/people-directory/primary-faculty/smyth.html": ("Jamie Smyth", "James Smyth"),
+            },
             "scrape": {
-                "url": "https://www.biol.vt.edu/People/Faculty.html",
-                # Some real faculty have no profile link, so the name is the
-                # whole cell; a trailing legend row (building/fax/mail-code
-                # abbreviations) is rejected by the engine's name-length guard.
-                "selectors": {"card": "table tr", "name": "td:nth-of-type(1)",
-                              "link": "td:nth-of-type(1) a[href*='.html']",
-                              "email": "td:nth-of-type(4)",
-                              "title": "td:nth-of-type(5)"},
-                "name_flip": True,
-                "ladder_filter": _LADDER_REQ,
+                "url": _BIOL_ROSTER,
+                "selectors": {
+                    "card": ".vt-bodycol-content .vt-col:has(strong)",
+                    "name": ".vt-text p strong",
+                    "link": "a.vt-image-link",
+                    "link_sub": (r"^https://www\.biol\.vt\.edu/", "https://biol.vt.edu/"),
+                    "directory_rank": _biol_rank,
+                },
+                "link_filter": (r"^https://(?:(?:www\.)?biol\.vt\.edu/faculty/"
+                                r"|fbri\.vtc\.vt\.edu/people-directory/primary-faculty/)[^?#]+\.html$"),
+                "ladder_filter": {"require": r"professor|\bprof\.|instructor|lecturer", "drop": _DROP},
             },
         },
         {

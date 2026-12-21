@@ -153,7 +153,9 @@ def test_null_wrong_person_emails_nulls_only_curated_ids():
     assert opps[1]["contact_email"] == "aex@illinois.edu"
 
 
-def test_normalize_keeps_real_person():
+def test_normalize_keeps_real_person(monkeypatch):
+    # A name-only card also looks up research keywords on the profile.
+    monkeypatch.setattr("src.collectors.uiuc_faculty.requests.get", _answer(200))
     cfg = DEPARTMENTS["mcb"]
     opp = normalize_faculty(
         {"name": "Milan K. Exampleton",
@@ -162,6 +164,7 @@ def test_normalize_keeps_real_person():
     )
     assert opp is not None
     assert opp["pi_name"] == "Milan K. Exampleton"
+    assert opp["keywords"] == cfg["keywords"][:1]
     assert opp["source"] == "uiuc_faculty"
     assert opp["department"] == cfg["name"]
     assert opp["on_campus"] is None
@@ -4048,6 +4051,8 @@ def test_an_ischool_teaser_states_the_title_under_its_name_link(monkeypatch):
 
     monkeypatch.setattr(f, "_fetch_soup", lambda url: BeautifulSoup(ISCHOOL_TEASERS_PAGE, "html.parser")
                         if url == DEPARTMENTS["ischool"]["url"] else None)
+    # enrich=False skips contact enrichment, but normalization still reads profile keywords.
+    monkeypatch.setattr(f.requests, "get", _answer(200))
     titles = {r["pi_name"]: r["metadata"]["faculty_title"] for r in f.fetch_department("ischool", enrich=False)}
     assert titles == {"Avery Example": "Teaching Assistant Professor and Example Program Director",
                       "Blair Sample": "Lecturer"}
