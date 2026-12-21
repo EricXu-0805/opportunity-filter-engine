@@ -552,9 +552,54 @@ def carry_forward_reviewed_appointment(previous: dict, incoming: dict) -> None:
     new["faculty_title"] = old_title
 
 
+# On 2026-12-21 the two Classics names were section headings. UCI lists
+# the first rejected address under Maureen Albia on the roster and the
+# second under Undergraduate Programs at /about/offices-staff/. Neither
+# address identifies the dean. A later, different address needs its own review.
+_CLASSICS = "https://classics.case.edu/people/"
+_DIRECTORY_CONTACTS = {
+    "faculty-casewestern-clsc-3c4b57e5": ("casewestern", "Cooperating Faculty", _CLASSICS, None),
+    "faculty-casewestern-clsc-f0229346": ("casewestern", "Adjunct Faculty", _CLASSICS, None),
+    "faculty-uci-pubhlth-651c620a": (
+        "uci", "Jan D. Hirsch", "https://publichealth.uci.edu/about/our-faculty/", "malbia@hs.uci.edu"),
+    "faculty-uci-pubhlth-b4ab017b": (
+        "uci", "Jan D. Hirsch, BS Pharm", "https://publichealth.uci.edu/faculty/jan-d-hirsch-bs-pharm-phd/",
+        "phuao@uci.edu"),
+}
+
+
+def _reject_directory_contact(row: dict, selected, today: date | None) -> bool:
+    from src.collectors.ucb_common import clear_contact_claim
+
+    school, name, url, rejected = _DIRECTORY_CONTACTS[row["id"]]
+    meta = row.get("metadata")
+    if (not isinstance(meta, dict) or row.get("source_type") != "faculty_research"
+            or row.get("school") != school or row.get("source") != school + "_faculty"
+            or row.get("pi_name") != name or row.get("url") != url or row.get("source_url") != url
+            or (selected is not None and not selected(school))
+            or (today or date.today()) < date(2026, 12, 21)):
+        return False
+    if rejected:
+        if (row.get("contact_email") or "").strip().lower() != rejected:
+            return False
+    else:
+        # Keep old saved IDs resolvable. Neither heading is a person, and
+        # one cannot be the surviving profile of the other's duplicate.
+        if (meta.get("is_active") is False and meta.get("deactivation_reason") == "profile_identity_mismatch"
+                and not row.get("contact_email") and meta.get("identity_bound") is False):
+            return False
+        meta.update(is_active=False, deactivation_reason="profile_identity_mismatch")
+        meta["deactivated_at"] = meta.get("deactivated_at") or "2026-12-21"
+        meta.pop("duplicate_of", None)
+    clear_contact_claim(row)
+    return True
+
+
 def apply_reviewed_faculty_profile(row: dict, selected=None, *, today: date | None = None,
                                  classify_title: bool = True) -> bool:
     """Correct a known URL or appointment while a reset record still claims it."""
+    if row.get("id") in _DIRECTORY_CONTACTS:
+        return _reject_directory_contact(row, selected, today)
     review = REVIEWS.get(row.get("id"))
     if (not review or (today or date.today()) < review.reviewed_on or not _matches_review(row, review)
             or (selected and not selected(review.school))):
