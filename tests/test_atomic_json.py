@@ -21,6 +21,7 @@ _AUTOMATIC_CORPUS_WRITERS = (
     "scripts/shard_corpus.py",
     "src/collectors/campus_graph.py",
     "src/collectors/email_backfill.py",
+    "src/collectors/pi_enricher.py",
     "src/collectors/profile_email.py",
     "src/collectors/refresh_all.py",
     "src/collectors/ucb_campus.py",

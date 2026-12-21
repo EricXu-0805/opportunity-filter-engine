@@ -25,6 +25,8 @@ from src.evidence import stamp_inferred
 from src.normalizers.reviewed_faculty_profiles import reviewed_memorial
 from src.normalizers.school_audience import SOURCE_DEFAULTS
 
+from .atomic_json import atomic_write_json
+from .contact_pages import ambiguous_contact_pages, contact_page, is_faculty_row
 from .ucb_common import (
     _ca_bundle,
     _is_person_name,
@@ -424,12 +426,16 @@ def _is_ucb_program_record(opp: dict) -> bool:
 
 def enrich_opportunities(opps: list[dict], save: bool = False,
                          max_scrapes: int | None = None,
-                         deadline: float | None = None) -> dict:
+                         deadline: float | None = None, *, limit: int | None = None) -> dict:
     """``deadline`` is a ``time.monotonic()`` instant after which no page is
     fetched; the pages it leaves wait for the next run, like ``max_scrapes``."""
     from .schools.utexas_faculty import uses_roster_backfill
 
-    stats = {"total": len(opps), "skipped_roster_backfill": 0, "already_has_email": 0, "enriched": 0,
+    # A CLI limit bounds work, never the page ownership check or the file saved.
+    ambiguous = ambiguous_contact_pages(opps)
+    targets = opps if limit is None else opps[:limit]
+    stats = {"total": len(targets), "skipped_roster_backfill": 0, "already_has_email": 0, "enriched": 0,
+             "skipped_shared_page": 0,
              "scraped": 0, "inferred_pi": 0, "failed": 0, "skipped_budget": 0,
              "skipped_deadline": 0, "skipped_program": 0, "skipped_tombstoned": 0,
              "skipped_certificate": 0, "skipped_forbidden": 0, "skipped_in_memoriam": 0, "skipped_inactive": 0}
@@ -437,7 +443,7 @@ def enrich_opportunities(opps: list[dict], save: bool = False,
     positions = dict.fromkeys(refused_profiles, 0)
     probe_phase = _contact_probe_phase()
 
-    for i, opp in enumerate(opps):
+    for i, opp in enumerate(targets):
         if opp.get("contact_email"):
             stats["already_has_email"] += 1
             continue
@@ -496,6 +502,9 @@ def enrich_opportunities(opps: list[dict], save: bool = False,
 
         enriched = False
         url = opp.get("url") or ""
+        if url and is_faculty_row(opp) and contact_page(url) in ambiguous:
+            stats["skipped_shared_page"] += 1
+            continue
         domains = _school_domains(opp)
         if opp.get("source") == "uiuc_sro" and url.startswith("https://researchops"):
             scrapeable, extract = True, _extract_contact_from_sro
@@ -574,17 +583,16 @@ def enrich_opportunities(opps: list[dict], save: bool = False,
             stats["failed"] += 1
 
         if (i + 1) % 20 == 0:
-            logger.info(f"Progress: {i+1}/{len(opps)} processed, {stats['enriched']} enriched")
+            logger.info(f"Progress: {i+1}/{len(targets)} processed, {stats['enriched']} enriched")
 
     if save:
-        with open(PROCESSED_FILE, "w", encoding="utf-8") as f:
-            json.dump(opps, f, indent=2, ensure_ascii=False, default=str)
+        atomic_write_json(PROCESSED_FILE, opps)
         logger.info(f"Saved {len(opps)} opportunities to {PROCESSED_FILE}")
 
     return stats
 
 
-if __name__ == "__main__":
+def _cli(argv: list[str] | None = None) -> None:
     import argparse
 
     logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
@@ -592,26 +600,28 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Enrich opportunities with PI/contact info")
     parser.add_argument("--save", action="store_true", help="Write enriched data back to file")
     parser.add_argument("--limit", type=int, default=None, help="Max opportunities to process")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
+    if args.limit is not None and args.limit < 0:
+        parser.error("--limit must be non-negative")
 
     with open(PROCESSED_FILE, encoding="utf-8") as f:
         opps = json.load(f)
 
-    if args.limit:
-        opps_to_process = opps[:args.limit]
-    else:
-        opps_to_process = opps
-
-    stats = enrich_opportunities(opps_to_process, save=args.save)
+    stats = enrich_opportunities(opps, save=args.save, limit=args.limit)
 
     print(f"\n{'='*50}")
     print("PI ENRICHER RESULTS")
     print(f"{'='*50}")
     print(f"Total opportunities:   {stats['total']}")
     print(f"Already had email:     {stats['already_has_email']}")
+    print(f"Shared pages skipped:  {stats['skipped_shared_page']}")
     print(f"Pages scraped:         {stats['scraped']}")
     print(f"Successfully enriched: {stats['enriched']}")
     print(f"PI inferred from lab:  {stats['inferred_pi']}")
     print(f"No contact found:      {stats['failed']}")
     if not args.save:
         print("\n(Use --save to write enriched data back to file)")
+
+
+if __name__ == "__main__":
+    _cli()

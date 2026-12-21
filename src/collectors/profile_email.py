@@ -31,6 +31,7 @@ from backend.lib.contact_visibility import carries_contact_evidence
 from src.normalizers.reviewed_faculty_profiles import reviewed_memorial
 
 from .atomic_json import atomic_write_json
+from .contact_pages import ambiguous_contact_pages, contact_page, is_faculty_row
 from .faculty_graph import _clean_email
 from .schools.utexas_faculty import uses_roster_backfill
 from .uiuc_experts import _name_parts
@@ -174,18 +175,11 @@ def _profile_url(row: dict) -> str | None:
     return row.get("source_url") or row.get("url")
 
 
-def _map_faculty(row: dict) -> bool:
-    """Only school-specific faculty collectors may omit the legacy source type."""
-    if "source_type" in row:
-        return row["source_type"] == "faculty_research"
-    return (row.get("source") or "").endswith("_faculty")
-
-
 def _protected_contact(row: dict) -> bool:
     """A manual URL map cannot override an appointment, identity or roster review."""
     meta = row.get("metadata") or {}
     return bool(
-        not _map_faculty(row)
+        not is_faculty_row(row)
         or meta.get("is_active") is False or meta.get("reference_only")
         or meta.get("deactivation_reason") == IN_MEMORIAM_REASON or reviewed_memorial(row)
         or isinstance(meta.get("source_snapshot"), dict)
@@ -201,26 +195,13 @@ def _blocked_map_urls(opps: list[dict], key: Callable[[dict], str | None]) -> se
     people who already have email. The same person can appear in two units.
     Check each row's own review again before writing, even for a shared URL.
     """
-    owners = {}
-    protected, allowed, ambiguous = set(), set(), set()
+    ambiguous = ambiguous_contact_pages(opps)
+    protected, allowed = set(), set()
     for row in opps:
         url = key(row)
-        if not url:
-            continue
-        (protected if _protected_contact(row) else allowed).add(url)
-        if not _map_faculty(row):
-            continue
-        # A fragment selects an anchor in the same HTTP document. Keep the
-        # query intact, since it can select an individual directory record.
-        page = url.partition("#")[0]
-        name = " ".join((row.get("pi_name") or "").casefold().split())
-        person = (row.get("school"), name)
-        if not name or owners.setdefault(page, person) != person:
-            ambiguous.add(page)
-    blocked = protected - allowed
-    if ambiguous:
-        blocked.update(url for url in allowed if url.partition("#")[0] in ambiguous)
-    return blocked
+        if url:
+            (protected if _protected_contact(row) else allowed).add(url)
+    return (protected - allowed) | {url for url in allowed if contact_page(url) in ambiguous}
 
 
 def _email_targets(opps: list[dict], schools: list[str] | None, blocked: set[str]) -> list[dict]:

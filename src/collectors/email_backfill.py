@@ -50,8 +50,9 @@ import time
 import requests
 
 from .atomic_json import atomic_write_json
+from .contact_pages import is_faculty_row
 from .openalex_enrich import _flush_checkpoint, _load_resume_state, _record_url
-from .profile_email import PROCESSED_FILE, _blocked_map_urls, _map_faculty, _pick_personal_email, _protected_contact
+from .profile_email import PROCESSED_FILE, _blocked_map_urls, _pick_personal_email, _protected_contact
 from .uiuc_experts import _name_parts
 
 _UA = {"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36"}
@@ -306,7 +307,7 @@ def harvest(opps: list[dict], school: str, *, sample: int | None = None,
         # The shared resume helper already skipped these URLs as hits.
         # Retire stale hits across the map, retry only in this run's sample.
         stale = {url for row in opps if (url := _record_url(row)) in mapping
-                 and _map_faculty(row) and not _entry_matches(row, mapping[url])}
+                 and is_faculty_row(row) and not _entry_matches(row, mapping[url])}
         for url in stale:
             del mapping[url]
             misses.discard(url)
