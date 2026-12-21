@@ -28,6 +28,10 @@ export interface EmailTargetConditions {
 export const EMAIL_CONDITION_ISSUES = ['unsupported_eligibility_claim', 'unsupported_deadline_claim',
   'unsupported_material_claim', 'unsupported_attachment_claim', 'empty_draft'] as const;
 export type EmailConditionIssue = typeof EMAIL_CONDITION_ISSUES[number];
+// Only the public final check can report an unconfirmed faculty opening.
+// Private imports and refinement receipts keep the shared condition codes.
+const PUBLIC_DRAFT_ISSUES = [...EMAIL_CONDITION_ISSUES, 'unsupported_opening_claim'] as const;
+export type PublicDraftIssue = typeof PUBLIC_DRAFT_ISSUES[number];
 const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const text = (v: unknown, max: number): v is string => typeof v === 'string' && Array.from(v).length <= max && !/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/u.test(v);
 const reasons = ['source_stated', 'inferred_field', 'program_policy', 'unverified_legacy_value', 'no_source_evidence',
@@ -59,12 +63,13 @@ export function readEmailTargetConditions(response: unknown): EmailTargetConditi
   if (!isEmailTargetConditions(response.target_conditions)) throw Object.assign(new Error('Invalid email condition receipt'), { code: 'INVALID_EMAIL_TARGET_CONDITIONS' });
   return response.target_conditions;
 }
-export function emailConditionIssueText(issue: EmailConditionIssue, locale: 'en' | 'zh'): string {
-  const messages: Record<EmailConditionIssue, [string, string]> = {
+export function emailConditionIssueText(issue: PublicDraftIssue, locale: 'en' | 'zh'): string {
+  const messages: Record<PublicDraftIssue, [string, string]> = {
     unsupported_eligibility_claim: ['Review claims that you meet the eligibility requirements. The current information does not support them.', '请核对“我已符合资格”的表述，现有资料无法支持。'],
     unsupported_deadline_claim: ['Review the deadline stated in your draft against the source.', '请对照来源核对邮件中的截止日期。'],
     unsupported_material_claim: ['Review the materials described as required against the source.', '请对照来源核对邮件中称为必需的申请材料。'],
     unsupported_attachment_claim: ['The draft claims files are attached. No attachment has been confirmed here.', '邮件写了已附上文件，但这里尚未确认附件。'],
+    unsupported_opening_claim: ['This faculty profile does not confirm the opening named in your draft. You can ask whether one is available.', '教师主页未确认邮件中提到的招聘信息。你可以改为询问是否有空缺。'],
     empty_draft: ['Add a subject and message before continuing.', '请先填写主题和正文。'],
   };
   return messages[issue][locale === 'zh' ? 1 : 0];
@@ -90,9 +95,17 @@ export function targetConditionStatus(condition: EmailTargetCondition, locale: '
   return status[condition.status][locale === 'zh' ? 1 : 0];
 }
 
+function isIssueList<T extends string>(value: unknown, allowed: readonly T[]): value is T[] {
+  return Array.isArray(value) && value.length <= allowed.length && new Set(value).size === value.length
+    && value.every(issue => allowed.includes(issue));
+}
+
 export function isEmailConditionIssues(value: unknown): value is EmailConditionIssue[] {
-  return Array.isArray(value) && value.length <= EMAIL_CONDITION_ISSUES.length && new Set(value).size === value.length
-    && value.every(issue => EMAIL_CONDITION_ISSUES.includes(issue));
+  return isIssueList(value, EMAIL_CONDITION_ISSUES);
+}
+
+export function isPublicDraftIssues(value: unknown): value is PublicDraftIssue[] {
+  return isIssueList(value, PUBLIC_DRAFT_ISSUES);
 }
 
 export function targetConditionReason(condition: EmailTargetCondition, locale: 'en' | 'zh'): string | null {

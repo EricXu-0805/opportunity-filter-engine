@@ -13,7 +13,10 @@ import { isEmailPaperReadingCurrent } from '@/lib/email-paper-reading';
 import type { ProfileViewSnapshot } from '@/lib/profile-sync';
 import ContactInstructionsPanel from './ContactInstructionsPanel';
 import EmailTargetConditionsPanel from './EmailTargetConditionsPanel';
-import { readEmailTargetConditions, isEmailConditionIssues, emailConditionIssueText, type EmailTargetConditions, type EmailConditionIssue } from '@/lib/email-target-conditions';
+import {
+  readEmailTargetConditions, isEmailConditionIssues, isPublicDraftIssues, emailConditionIssueText,
+  type EmailTargetConditions, type PublicDraftIssue,
+} from '@/lib/email-target-conditions';
 import { contactEmailBlock, contactInstructionCopy } from '@/lib/contact-instructions';
 import { verifyComposeRecipient } from '@/lib/email-compose';
 import { writingTargetVersion } from '@/lib/writing-target-version';
@@ -565,7 +568,7 @@ export default function ColdEmailModal({
   // false all-clear.
   const [experienceUsage, setExperienceUsage] = useState<ExperienceUsage | null>(null);
   const [targetConditions, setTargetConditions] = useState<EmailTargetConditions | null>(null);
-  const [conditionCheck, setConditionCheck] = useState<{ key: string; issues: PrivateEmailIssue[]; message?: string } | null>(null);
+  const [conditionCheck, setConditionCheck] = useState<{ key: string; issues: (PublicDraftIssue | PrivateEmailIssue)[]; message?: string } | null>(null);
   const [experienceNeedsReview, setExperienceNeedsReview] = useState(false);
   const experienceBudgetOmission = experienceUsage?.notices.some((notice) =>
     notice === 'experience_prompt_budget_omission' || notice === 'experience_template_budget_omission',
@@ -2211,7 +2214,7 @@ export default function ColdEmailModal({
         await requireContactReceipt(validation, requestContactContext);
         if (!current()) return;
         const conditions = readEmailTargetConditions(validation);
-        if (!conditions || !isEmailConditionIssues(validation.issues)
+        if (!conditions || !isPublicDraftIssues(validation.issues)
           || !['ready', 'review_required'].includes(validation.outcome)
           || (validation.outcome === 'ready') !== (validation.issues.length === 0)) throw new Error('Invalid draft check');
         setTargetConditions(conditions);

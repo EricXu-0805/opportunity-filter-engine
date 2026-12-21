@@ -1,5 +1,5 @@
 import { matchExperienceRows } from './match-experience';
-import type { EmailTargetConditions, EmailConditionIssue } from './email-target-conditions';
+import type { EmailTargetConditions, EmailConditionIssue, PublicDraftIssue } from './email-target-conditions';
 import { assertProfileInput, ProfileInputError } from './profile-input';
 import type { EmailTextSelection } from './email-revision';
 import type { MatchReasonKey } from './match-reasons';
@@ -1179,7 +1179,7 @@ export interface EmailValidationResponse {
   contact_context_receipt: EmailContactContextReceipt;
   target_conditions: EmailTargetConditions;
   outcome: 'ready' | 'review_required';
-  issues: EmailConditionIssue[];
+  issues: PublicDraftIssue[];
 }
 
 /** Checks the current text against explicit target conditions without generating or sending mail. */
