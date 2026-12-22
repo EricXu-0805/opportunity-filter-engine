@@ -14,7 +14,7 @@ from src.normalizers.reviewed_faculty_profiles import (
 )
 
 AS_OF = date(2026, 11, 26)
-ALL_REVIEWS_AS_OF = date(2026, 12, 20)
+ALL_REVIEWS_AS_OF = date(2026, 12, 22)
 BEISE = "faculty-umd-phys-5e8e0edd"
 HERSHATTER = "faculty-ucsc-hist-d64a8110"
 VT_APPOINTMENTS = {
@@ -28,6 +28,7 @@ VT_APPOINTMENTS = {
 NANO_ADJUNCTS = {"faculty-ucsd-nano-2aa92754", "faculty-ucsd-nano-04ac1d79", "faculty-ucsd-nano-27240933"}
 NANO_EMERITI = {"faculty-ucsd-nano-25a6d469", "faculty-ucsd-nano-dc9e3de3"}
 PREVIOUS_TITLES = {
+    "faculty-law-be3dcbed": "Research Professor; Swanlund Chair Emeritus",
     "faculty-cmu-lti-91ee2cae": "",
     "faculty-msu-mgi-6af109e0": "Executive Assistant to the Chair",
     "faculty-msu-bmb-350c8c60": "Barnett Rosenberg Chair",
@@ -52,6 +53,7 @@ PREVIOUS_TITLES = {
     "faculty-ucsc-lit-f8043691": "Professor of Literature",
 }
 ARCHIVED = {
+    "faculty-law-be3dcbed": ("In Memoriam — Research Professor", "listed_as_deceased"),
     "faculty-cmu-lti-91ee2cae": ("In Memoriam — Research Professor", "listed_as_deceased"),
     "faculty-udel-me-4b7217c7": ("Professor Emeritus", "retired_title"),
     "faculty-msu-mgi-6af109e0": ("Executive Assistant to the Chair and Communications Manager", "outside_unit_ladder"),

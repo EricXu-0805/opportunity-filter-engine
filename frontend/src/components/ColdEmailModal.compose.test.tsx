@@ -7,7 +7,7 @@ import type { ProfileActionReceipt } from '@/lib/use-profile-refresh';
 import type { TargetActionReceipt } from '@/lib/use-writing-target';
 import type { ProfileData } from '@/lib/types';
 
-const api = vi.hoisted(() => ({ variants: vi.fn(), stream: vi.fn(), recipient: vi.fn(), confirm: vi.fn(), validate: vi.fn() }));
+const api = vi.hoisted(() => ({ auth: vi.fn(), variants: vi.fn(), stream: vi.fn(), recipient: vi.fn(), confirm: vi.fn(), validate: vi.fn() }));
 vi.mock('@/lib/api', () => ({
   validateEmailDraft: (...args: unknown[]) => api.validate(...args),
   getEmailVariants: (...args: unknown[]) => emailReceipt(api.variants(), args[1] as string),
@@ -15,7 +15,7 @@ vi.mock('@/lib/api', () => ({
   generateColdEmail: vi.fn(), refineEmail: vi.fn(), getVapidPublicKey: vi.fn(),
 }));
 vi.mock('@/lib/email-compose', () => ({ verifyComposeRecipient: api.recipient }));
-vi.mock('@/lib/supabase', () => ({ onAuthChange: () => () => {}, confirmContactEvent: api.confirm, updateInteractionDetails: vi.fn() }));
+vi.mock('@/lib/supabase', () => ({ onAuthChange: api.auth, confirmContactEvent: api.confirm, updateInteractionDetails: vi.fn() }));
 vi.mock('@/lib/auth-modal-context', () => ({ useAuthModal: () => ({ openModal: vi.fn() }) }));
 vi.mock('@/i18n/client', () => { const t = (key: string) => key; return { useT: () => ({ t, locale: 'en' }), useLocale: () => 'en' }; });
 import ColdEmailModal from './ColdEmailModal';
@@ -31,6 +31,7 @@ const profileReceipt = (): ProfileActionReceipt => ({ checkId: 1, owner: capture
 let sequence = 0;
 beforeEach(async () => {
   localStorage.clear(); advanceOwnerEpoch('compose-' + ++sequence); await syncLocalIdentityOwner('compose-' + sequence);
+  api.auth.mockReset().mockReturnValue(() => {});
   api.variants.mockReset().mockResolvedValue({ variants: [draft], pipeline_version: 'test', recipient_status: 'revealed' });
   api.stream.mockReset().mockResolvedValue({ ...draft, method: 'template' }); api.recipient.mockReset().mockResolvedValue(undefined); api.confirm.mockReset(); api.validate.mockReset().mockImplementation(emailValidationReceipt);
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: vi.fn().mockResolvedValue(undefined) } });
@@ -81,6 +82,58 @@ describe('new composer source checks', () => {
     const view = await harness(); fireEvent.change(screen.getByLabelText('coldEmail.to'), { target: { value: 'chosen@example.edu' } }); fireEvent.click(button('gmail'));
     await waitFor(() => expect(view.window.location.href).toContain('chosen%40example.edu'));
     expect(view.profileCheck).toHaveBeenCalledOnce(); expect(view.targetCheck).toHaveBeenCalledOnce(); expect(api.recipient).not.toHaveBeenCalled();
+  });
+  it.each(['template', 'AI'])('respects a cleared recipient on %s changes and keeps external compose disabled', async kind => {
+    const next = { ...draft, id: 'v2', label: 'Alternative', body: 'Another draft' };
+    api.variants.mockResolvedValue({ variants: [draft, next], recipient_status: 'revealed' });
+    api.stream.mockResolvedValue({ ...next, method: 'ai', recipient_status: 'revealed' });
+    const view = await harness();
+    const to = screen.getByLabelText('coldEmail.to');
+    expect(to).toHaveValue(draft.recipient_email);
+    fireEvent.change(to, { target: { value: '' } });
+    fireEvent.click(kind === 'AI' ? button('generateAiDraft') : screen.getByRole('button', { name: next.label }));
+    await screen.findByDisplayValue(next.body);
+    expect(to).toHaveValue('');
+    expect(button('openInEmail')).toBeDisabled();
+    expect(button('gmail')).toBeDisabled();
+    expect(button('outlook')).toBeDisabled();
+    expect(view.open).not.toHaveBeenCalled();
+    expect(screen.queryByText('coldEmail.emailUnavailableTitle')).toBeNull();
+  });
+  it.each(['untouched', 'cleared', 'replaced'])('handles a delayed sign-in reveal with the recipient field %s', async edit => {
+    api.variants.mockResolvedValueOnce({ variants: [{ ...draft, recipient_email: '' }], recipient_status: 'sign_in_required' });
+    const view = await harness();
+    const to = screen.getByLabelText('coldEmail.to');
+    const reveal = deferred<unknown>();
+    api.variants.mockReturnValueOnce(reveal.promise);
+    const onChange = api.auth.mock.calls.at(-1)![0];
+    act(() => onChange({ session: {}, isAnonymous: false }));
+    await waitFor(() => expect(api.variants).toHaveBeenCalledTimes(2));
+    if (edit !== 'untouched') fireEvent.change(to, { target: { value: 'manual@example.edu' } });
+    if (edit === 'cleared') fireEvent.change(to, { target: { value: '' } });
+    await act(async () => reveal.resolve({ variants: [draft], recipient_status: 'revealed' }));
+    await waitFor(() => expect(screen.queryByTestId('recipient-sign-in')).toBeNull());
+    expect(to).toHaveValue(edit === 'untouched' ? draft.recipient_email : edit === 'cleared' ? '' : 'manual@example.edu');
+    if (edit === 'cleared') {
+      expect(button('gmail')).toBeDisabled();
+      expect(screen.queryByText('coldEmail.emailUnavailableTitle')).toBeNull();
+      return;
+    }
+    fireEvent.click(button('gmail'));
+    await waitFor(() => expect(view.window.location.href).toContain(edit === 'untouched' ? 'lab%40example.edu' : 'manual%40example.edu'));
+    expect(api.recipient).toHaveBeenCalledTimes(edit === 'untouched' ? 1 : 0);
+  });
+  it.each([draft.recipient_email, '  LAB@Example.EDU  '])('rechecks a restored server address after editing back to %s', async value => {
+    const view = await harness();
+    const to = screen.getByLabelText('coldEmail.to');
+    fireEvent.change(to, { target: { value: 'lab@example.ed' } });
+    fireEvent.change(to, { target: { value } });
+    api.recipient.mockRejectedValue(new Error('recipient_changed'));
+    fireEvent.click(button());
+    await waitFor(() => expect(view.window.close).toHaveBeenCalledOnce());
+    expect(api.recipient).toHaveBeenCalledWith(target.id, target.writing_target_version, draft.recipient_email, expect.any(AbortSignal));
+    expect(view.window.location.href).toBe('about:blank');
+    expect(screen.queryByTestId('cold-email-confirm-sent')).toBeNull();
   });
   it('closes and silently cancels after editing during a pending source read, even if the old response succeeds', async () => {
     const view = await harness(); const held = deferred<TargetActionReceipt>(); view.targetCheck.mockReturnValue(held.promise); fireEvent.click(button());

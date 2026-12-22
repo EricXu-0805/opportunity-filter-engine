@@ -137,6 +137,22 @@ def test_school_configs_name_their_unit_directories(monkeypatch):
     assert all(source.endswith("_faculty") for source in directories)
 
 
+def test_berkeley_linguistics_synthetic_anchors_are_directory_links_even_for_one_person(monkeypatch):
+    from src.collectors.ucb_ling_faculty import LING_CONFIG
+
+    monkeypatch.undo()
+    directory = LING_CONFIG["url"] + "#avery-sample"
+    own = "https://linguistics.berkeley.edu/~bexample/"
+    source = LING_CONFIG["source"]
+    rows = [_row(1, "Avery Sample", directory, source=source, school="ucb"),
+            _row(2, "Blair Example", own, source=source, school="ucb"),
+            _row(3, "Casey Example", directory)]
+    mark_roster_links(rows)
+    assert _page(rows[0]) == {"kind": "directory", "url": directory}
+    assert _page(rows[1]) == {"kind": "profile", "url": own}
+    assert _page(rows[2])["kind"] == "profile"
+
+
 def test_a_row_the_loader_never_marked_claims_neither():
     row = _row(1, "Ada Example", "https://chem.example.edu/people/ada-example")
     payload = project_public_opportunity_payload(dict(row), row)

@@ -4,7 +4,7 @@ Macalester is a highly ranked US liberal arts college (~2,100 undergraduates,
 no graduate school) in Saint Paul, Minnesota, known for its internationalism,
 strong economics program, and the natural sciences. Its entire public site is
 one shared WordPress multisite build, and every academic department publishes
-its roster on a ``/<dept>/facultystaff/`` page using the SAME
+its roster (usually ``/<dept>/facultystaff/``) using the SAME
 ``card-profile`` (hCard ``vcard`` / ``tease-profile``) component, so ONE
 selector family covers the whole college — no per-department bespoke markup and
 no render mode anywhere.
@@ -68,9 +68,10 @@ _LADDER = {
 }
 
 
-def _dept(short: str, name: str, majors: list[str], slug: str) -> dict:
+def _dept(short: str, name: str, majors: list[str], slug: str, *,
+          roster: str = "facultystaff") -> dict:
     """A department on the shared card-profile people-list component."""
-    url = f"https://www.macalester.edu/{slug}/facultystaff/"
+    url = f"https://www.macalester.edu/{slug}/{roster}/"
     return {
         "short": short,
         "name": name,
@@ -126,8 +127,9 @@ SCHOOL: dict = {
               ["English", "Creative Writing"], "english-and-creative-writing"),
         _dept("LING", "Department of Linguistics", ["Linguistics"], "linguistics"),
         _dept("PHIL", "Department of Philosophy", ["Philosophy"], "philosophy"),
+        # Only the roster changed to faculty-staff. Its profile links still use facultystaff.
         _dept("RELI", "Department of Religious Studies", ["Religious Studies"],
-              "religiousstudies"),
+              "religious-studies", roster="faculty-staff"),
         _dept("FREN", "French and Francophone Studies",
               ["French", "Francophone Studies"], "french"),
         _dept("GERM", "German Studies", ["German Studies"], "german"),

@@ -397,6 +397,8 @@ export type FacultyAvailabilityStatus =
   | 'research_inactive';
 
 export interface Opportunity {
+  /** Another live channel for this posting, used only for saved-search highlights. */
+  alternate_listing_id?: string;
   target_conditions?: EmailTargetConditions;
   /** Validated source snapshot; available does not imply an opening or user reading. */
   research_context?: ResearchContext;

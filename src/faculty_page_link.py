@@ -42,8 +42,13 @@ def link_key(url: object) -> str | None:
 def configured_directory_urls() -> dict[str, frozenset[str]]:
     """Collector source -> the unit directories its school config names."""
     from src.collectors import schools
+    from src.collectors.ucb_ling_faculty import LING_CONFIG
 
     directories: dict[str, set[str]] = defaultdict(set)
+    # Berkeley Linguistics lives outside schools/. Its synthetic #name
+    # anchors point into the department roster even below the sharing threshold.
+    if key := link_key(LING_CONFIG["url"]):
+        directories[LING_CONFIG["source"]].add(key)
     for module in pkgutil.iter_modules(schools.__path__):
         if not module.name.endswith("_faculty"):
             continue

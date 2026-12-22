@@ -98,7 +98,7 @@ const DESC_CHARS = 200; // keep a snippet so the free-text search still matches 
 // source_type drives MatchCard's faculty CTA (#218); dropping it on a
 // cache-hit turns every faculty card into a dead-end "Apply Now".
 const OPP_FIELDS = [
-  'id', 'title', 'organization', 'department', 'opportunity_type', 'paid',
+  'id', 'alternate_listing_id', 'title', 'organization', 'department', 'opportunity_type', 'paid',
   'deadline', 'is_rolling', 'source', 'on_campus', 'posted_date', 'location', 'url',
   'duration', 'compensation_details', 'keywords', 'lab_or_program', 'pi_name',
   'school', 'audience', 'source_type', 'recent_works',

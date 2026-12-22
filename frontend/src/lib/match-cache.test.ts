@@ -399,6 +399,13 @@ describe('match-cache', () => {
     expect((opp.eligibility as Record<string, unknown>).eligibility_text_raw).toBeUndefined();
   });
 
+  it('keeps the verified alternate listing for saved-alert highlights on a cache hit', () => {
+    const response = makeResponse(1);
+    response.results[0].opportunity.alternate_listing_id = 'simplify-intern-early';
+    writeMatchCache('h1', false, response);
+    expect(readMatchCache('h1', false)!.results[0].opportunity.alternate_listing_id).toBe('simplify-intern-early');
+  });
+
   it('keeps the server’s answer about a faculty link on a cache hit', () => {
     // Without it a restored faculty card would call a department directory
     // the person's page again.

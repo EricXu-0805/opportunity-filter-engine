@@ -363,6 +363,15 @@ function listingVariant(overrides: Partial<Opportunity>): MatchResult {
   };
 }
 
+it('highlights a saved alert even when the other posting channel is displayed', () => {
+  const match = listingVariant({ alternate_listing_id: 'opp-b' });
+  const props = baseListProps({ matches: [match], highlightSet: new Set(['opp-b']) });
+  const { rerender } = render(<MatchList {...props} />);
+  expect(screen.getByText('results.newMatchBadge')).toBeInTheDocument();
+  rerender(<MatchList {...props} highlightSet={new Set(['unrelated'])} />);
+  expect(screen.queryByText('results.newMatchBadge')).toBeNull();
+});
+
 describe('MatchList — a new match object is repainted, whatever its id and score say', () => {
   it('the same id/score/truth arriving as a DIFFERENT KIND repaints the card', () => {
     // The digest that used to guard this memo listed id, score and seven

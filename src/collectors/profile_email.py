@@ -31,7 +31,7 @@ from backend.lib.contact_visibility import carries_contact_evidence
 from src.normalizers.reviewed_faculty_profiles import reviewed_memorial
 
 from .atomic_json import atomic_write_json
-from .contact_pages import ambiguous_contact_pages, contact_page, is_faculty_row
+from .contact_pages import ambiguous_contact_pages, contact_page, is_faculty_row, uses_law_contact_block
 from .faculty_graph import _clean_email
 from .schools.utexas_faculty import uses_roster_backfill
 from .uiuc_experts import _name_parts
@@ -184,7 +184,7 @@ def _protected_contact(row: dict) -> bool:
         or meta.get("deactivation_reason") == IN_MEMORIAM_REASON or reviewed_memorial(row)
         or isinstance(meta.get("source_snapshot"), dict)
         or meta.get("manually_reviewed") or meta.get("wp_backfill_blocked")
-        or carries_contact_evidence(row) or uses_roster_backfill(row)
+        or carries_contact_evidence(row) or uses_roster_backfill(row) or uses_law_contact_block(row)
     )
 
 

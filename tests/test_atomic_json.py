@@ -26,6 +26,7 @@ _AUTOMATIC_CORPUS_WRITERS = (
     "src/collectors/refresh_all.py",
     "src/collectors/ucb_campus.py",
     "src/collectors/ucb_common.py",
+    "src/collectors/uiuc_faculty.py",
     "src/collectors/uiuc_our_rss.py",
 )
 

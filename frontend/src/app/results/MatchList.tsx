@@ -179,7 +179,8 @@ export function MatchList({
             pick up the parent's space-y margin and move the list. */}
         <h2 className="sr-only">{t('results.listHeading')}</h2>
         {matches.map((match: MatchResult, idx: number) => {
-          const isNew = highlightSet.has(match.opportunity.id);
+          const alternate = match.opportunity.alternate_listing_id;
+          const isNew = highlightSet.has(match.opportunity.id) || (!!alternate && highlightSet.has(alternate));
           const ringClass = focusedIdx === idx
             ? 'ring-2 ring-indigo-500/40 rounded-2xl'
             : isNew

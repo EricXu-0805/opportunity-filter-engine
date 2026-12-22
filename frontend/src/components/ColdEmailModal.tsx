@@ -547,7 +547,25 @@ export default function ColdEmailModal({
   const [recipient, setRecipient] = useState('');
   const [privateReview, setPrivateReview] = useState<{ version: string; recipient: string } | null>(null);
   const privateReviewed = !privateMode || !!privateReview && privateReview.version === expectedTargetVersion && privateReview.recipient === recipient;
+  // Clearing To is also a manual choice. A later server prefill would be
+  // persisted as user-entered and skip recipient verification on compose.
   const recipientEditedRef = useRef(false);
+  // Remember only addresses actually prefilled during this editing session.
+  // Undoing a recipient edit restores the original verification requirement.
+  const suppliedRecipients = useRef(new Map<string, string>());
+  useLayoutEffect(() => {
+    const address = recipient.trim();
+    if (address && !recipientEditedRef.current) suppliedRecipients.current.set(address.toLowerCase(), address);
+  }, [recipient]);
+  function editRecipient(value: string) {
+    const supplied = suppliedRecipients.current.get(value.trim().toLowerCase());
+    recipientEditedRef.current = supplied === undefined;
+    editorUsedRef.current = true;
+    draftRevisionRef.current += 1;
+    noteUserEdit();
+    // The send check compares the exact spelling returned by the server.
+    setRecipient(supplied ?? value);
+  }
   const [actualSentAt, setActualSentAt] = useState('');
   // W10b contact bar: why the To field is (or isn't) prefilled. 'sign_in_required'
   // renders the sign-in-to-reveal affordance; 'unavailable' the honest
@@ -1187,6 +1205,7 @@ export default function ColdEmailModal({
       setSubject(''); setSubjectFormatConfirmation(null);
       setBody('');
       setRecipient(''); setPrivateReview(null); recipientEditedRef.current = false;
+      suppliedRecipients.current = new Map();
       draftSourcesRef.current = null; setOriginKey(null);
       setRecipientStatus('unavailable');
       setGrounding('specific');
@@ -1568,7 +1587,7 @@ export default function ColdEmailModal({
           if (!current()) return;
           const email = data.variants[0]?.recipient_email ?? '';
           setRecipientStatus(statusOf(data.recipient_status, email));
-          if (email) setRecipient((prev) => prev || email);
+          if (email && !recipientEditedRef.current) setRecipient((prev) => prev || email);
         } catch (error) {
           const failure = targetVersionFailure(error);
           if (current() && profileInputMessage(error, t)) {
@@ -1601,9 +1620,7 @@ export default function ColdEmailModal({
     setRestoredSources(null);
     setExperienceUsage(v.experience_usage ?? null);
     setTargetConditions(readEmailTargetConditions(v));
-    // Variants share one server-resolved recipient; when the reveal is locked
-    // they carry "" — never wipe an address the user typed themselves.
-    setRecipient((prev) => prev || v.recipient_email);
+    if (!recipientEditedRef.current) setRecipient((prev) => prev || v.recipient_email);
     setChatMessages((prev) => [
       ...prev,
       { role: 'assistant', content: t('coldEmail.switched', { label: variantLabel(v, t) }) },
@@ -1668,7 +1685,7 @@ export default function ColdEmailModal({
         setRestoredSources(null);
         setExperienceUsage(v.experience_usage ?? null);
     setTargetConditions(readEmailTargetConditions(v));
-        if (contactIsCurrent) {
+        if (contactIsCurrent && !recipientEditedRef.current) {
           setRecipient((prev) => prev || v.recipient_email);
         }
       }
@@ -2597,7 +2614,7 @@ export default function ColdEmailModal({
                       aria-invalid={!!recipient.trim() && !validContactRecipient(recipient.trim())}
                       type="email"
                       value={recipient}
-                      onChange={(e) => { recipientEditedRef.current = true; editorUsedRef.current = true; draftRevisionRef.current += 1; noteUserEdit(); setRecipient(e.target.value); }}
+                      onChange={(e) => editRecipient(e.target.value)}
                       placeholder={t('coldEmail.toPlaceholder')}
                       className={`w-full min-w-0 px-3.5 py-2.5 border rounded-xl text-sm text-gray-900 placeholder:text-gray-400 focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 outline-none transition-all ${!recipient ? 'border-amber-300 bg-amber-50/30' : 'border-gray-200'}`}
                     />
@@ -2626,7 +2643,7 @@ export default function ColdEmailModal({
                           {t('coldEmail.signInToRevealCta')}
                         </button>
                       </div>
-                    ) : !recipient ? (
+                    ) : !recipient && recipientStatus === 'unavailable' ? (
                       <div className="mt-2 rounded-lg bg-amber-50 border border-amber-200 px-3 py-2">
                         <p className="text-[12px] font-medium text-amber-800">
                           {t('coldEmail.emailUnavailableTitle')}

@@ -35,8 +35,9 @@ LAW_LISTING = """
 """
 
 LAW_PROFILE = """<html><body>
+<div class="wp-block-column"><h2>Jane Doe</h2><h3>Contact</h3>
 <a href="mailto:jdoe@illinois.edu">Email</a>
-<a href="mailto:assistant@illinois.edu">Assistant</a>
+<h4>Assistant:</h4><a href="mailto:assistant@illinois.edu">Assistant</a></div>
 <details><summary>Areas of Expertise</summary>
 <div class="il-formatted"><p>Civil Procedure<br>Constitutional Law<br>Federal Courts</p></div>
 </details>
