@@ -675,11 +675,10 @@ def test_lti_memorial_sanitizes_old_contacts_on_load_without_waiting_for_a_refre
 
 
 @pytest.mark.parametrize("change", [
-    {"id": "faculty-cmu-lti-00000000"}, {"school": "other"}, {"department": "Another institute"},
-    {"pi_name": "Another Person"}, {"url": "https://lti.cmu.edu/people/faculty/someone-else"},
+    {"id": "faculty-cmu-lti-00000000"}, {"school": "other"}, {"pi_name": "Another Person"},
     {"source": "manual"}, {"source_type": "internship"},
 ])
-def test_lti_memorial_requires_the_same_record_and_biography(change, lti_profile):
+def test_lti_memorial_requires_the_same_record_and_person(change, lti_profile):
     from src.normalizers.reviewed_faculty_profiles import reviewed_memorial
 
     other = {**lti_profile(), **change}
@@ -687,6 +686,33 @@ def test_lti_memorial_requires_the_same_record_and_biography(change, lti_profile
     assert not reviewed_memorial(other)
     assert not apply_reviewed_faculty_profiles([other], today=ALL_REVIEWS_AS_OF)
     assert other == before
+
+
+@pytest.mark.parametrize("change", [
+    {"department": "Another institute"}, {"url": "https://lti.cmu.edu/people/faculty/someone-else"},
+    {"url": "https://www.example.edu/people/moved-profile", "source_url": "https://www.example.edu/people/moved-profile"},
+])
+def test_lti_memorial_follows_the_record_to_another_address_or_unit_name(change, lti_profile):
+    """The id and the name are the person: a roster that lists them again at
+    another address, or under a renamed unit, brings back no one to write to."""
+    from src.normalizers.reviewed_faculty_profiles import reviewed_memorial
+
+    stored = lti_profile()
+    assert apply_reviewed_faculty_profiles([stored], today=ALL_REVIEWS_AS_OF) == 1
+    assert stored["metadata"]["is_active"] is False
+    incoming = {**lti_profile(title="Research Professor", email="old@cs.cmu.edu"), **change}
+    assert incoming["metadata"]["is_active"] is not False and incoming["contact_email"]
+    assert reviewed_memorial(incoming)
+    carry_forward_reviewed_appointment(stored, incoming)
+    stored.update(incoming)
+    assert stored["metadata"]["is_active"] is False
+    assert stored["metadata"]["deactivation_reason"] == "listed_as_deceased"
+    assert stored["contact_email"] is None and stored["application"]["application_url"] is None
+    assert "Contact this faculty member" not in stored["description_clean"]
+    # A row that reaches the store active all the same is withdrawn by the next pass.
+    fresh = {**lti_profile(title="Research Professor", email="old@cs.cmu.edu"), **change}
+    assert apply_reviewed_faculty_profiles([fresh], today=ALL_REVIEWS_AS_OF) == 1
+    assert fresh["metadata"]["is_active"] is False and fresh["contact_email"] is None
 
 
 @pytest.mark.parametrize("oid", VANDERBILT_ARCHIVED)
