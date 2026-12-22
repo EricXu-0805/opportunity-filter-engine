@@ -282,6 +282,18 @@ GRACE_DAYS = 14
 # after one broken endpoint. This ratio is only meaningful after the source is
 # proven to contain one named unit; aggregate sources are held below.
 MIN_SCRAPE_RATIO = 0.95
+# A unit that resolved every row it read, and whose read accounts for fewer
+# than half of the people it holds active, waits this long before an absent
+# row retires. Accounted for: read here or by another unit this run, still
+# shown by the page, or under a reviewed hold. A read that low has been a page
+# that changed under the reader as often as a roster that shrank: Penn State
+# IST began paging its directory (6 of 84 read, 78 retired a week later) and
+# Case Western's rosters moved to a template whose profile links were new (2
+# of 29, 6 of 15), so no row was left unparsed and no stored link was left on
+# the page. Eight weekly reads leave time to look (``low_reads`` in the run
+# summary); a roster that did shrink still retires.
+LOW_READ_RATIO = 0.5
+LOW_READ_GRACE_DAYS = 56
 
 
 def _seen_date(opp: dict) -> date | None:
@@ -1091,6 +1103,7 @@ def deactivate_stale_faculty(
     held_sources = held_sources or frozenset()
     today = today or date.today()
     cutoff = today - timedelta(days=GRACE_DAYS)
+    low_read_cutoff = today - timedelta(days=LOW_READ_GRACE_DAYS)
     counts: dict = {
         "newly_deactivated": 0,
         "kept_fresh": 0,
@@ -1129,6 +1142,9 @@ def deactivate_stale_faculty(
         "proposals": [],
         "units_authorized": [],
         "units_withheld": [],
+        # Authorized units whose read accounts for fewer than half of their
+        # stored people (``LOW_READ_RATIO``), and the rows each keeps for now.
+        "low_reads": [],
     }
 
     for source, entry_map in sorted(fetched_counts.items()):
@@ -1257,6 +1273,25 @@ def deactivate_stale_faculty(
                 counts["units_authorized"].append(
                     {"unit": label, "reason": reason,
                      "records": len(unit_records)})
+                low_read = None
+                read_count = entry.get("observed_count")
+                if (entry.get("shared_roster") is None and type(read_count) is int
+                        and read_count < LOW_READ_RATIO * len(unit_records)):
+                    # Few rows read (rare): count the stored people nothing
+                    # else in the run accounts for either, by the tests the
+                    # loop below applies to each row.
+                    absent = sum(
+                        1 for opp in unit_records
+                        if (who := identity_key(opp, listing)) is not None
+                        and who not in observed_run_wide
+                        and not (unit in listed_units and listed & _listed_tokens_of(opp))
+                        and not (who[0] == "person" and _shown_on_page(opp, ledger, unit, read))
+                        and not _reviewed_hold(entry, opp.get("id"), today))
+                    if len(unit_records) - absent < LOW_READ_RATIO * len(unit_records):
+                        low_read = {"unit": label, "observed_count": read_count,
+                                    "baseline_active_count": len(unit_records),
+                                    "absent_count": absent, "records_waiting": 0}
+                        counts["low_reads"].append(low_read)
                 seen_identities = _observed_identities(entry) or set()
                 for opp in unit_records:
                     seen = _seen_date(opp)
@@ -1332,6 +1367,10 @@ def deactivate_stale_faculty(
                     hold = _reviewed_hold(entry, opp.get("id"), today)
                     if hold:
                         counts["reviewed_holds"].append({"entity_id": opp.get("id"), **hold})
+                        counts["kept_fresh"] += 1
+                        continue
+                    if low_read is not None and seen >= low_read_cutoff:
+                        low_read["records_waiting"] += 1
                         counts["kept_fresh"] += 1
                         continue
                     counts["records_retirement_authorized"] += 1

@@ -2023,8 +2023,19 @@ def refresh_all(
             "reviewed_holds": stale_faculty["reviewed_holds"],
             "lapsed_holds": stale_faculty["lapsed_holds"],
             "holds_lapsing_soon": stale_faculty["holds_lapsing_soon"],
+            # Units whose read accounts for fewer than half of their stored
+            # people: their absent rows wait LOW_READ_GRACE_DAYS to retire.
+            "low_reads": stale_faculty["low_reads"],
             "status": "ok",
         }
+        if stale_faculty["low_reads"]:
+            logger.warning(
+                "deactivate_stale_faculty: %d unit(s) read fewer than half of "
+                "their stored people; their absent rows wait (unit, absent, stored): %s",
+                len(stale_faculty["low_reads"]),
+                [(low["unit"], low["absent_count"], low["baseline_active_count"])
+                 for low in stale_faculty["low_reads"][:20]],
+            )
         if stale_faculty["lapsed_holds"] or stale_faculty["holds_lapsing_soon"]:
             logger.warning(
                 "deactivate_stale_faculty: reviewed hold(s) lapsed on %s; lapsing "
