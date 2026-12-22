@@ -183,7 +183,7 @@ publish data through the workflow's PR, not a hand-committed shard.
 
 | Workflow | When (UTC) | What it does |
 |---|---|---|
-| `ops-scan.yml` | daily 11:13 | `POST /api/cron/ops-scan`: files collector and drift incidents |
+| `ops-scan.yml` | daily 11:13 | `POST /api/cron/ops-scan`: files collector and drift incidents. Then fails if a committed file has reached 85 MB (GitHub refuses 100 MiB) |
 | `snapshot-reminder.yml` | daily 13:23 | Once a week (the week's first good run) emails the operator when a hand-exported snapshot (CMU) is due |
 | `daily-reminders.yml` | daily 23:11 | `GET /api/cron/reminders` (Web Push, email fallback), then the data-quality check and the feedback and orders digests |
 | `saved-searches-refresh.yml` | daily 23:41 | `GET /api/cron/saved-searches/refresh`, then `/digest` |
