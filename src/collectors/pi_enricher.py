@@ -32,6 +32,7 @@ from .ucb_common import (
     _is_person_name,
     note_rejected_certificate,
     skip_rejected_certificate,
+    stated_crawl_delay,
 )
 from .uiuc_faculty import IN_MEMORIAM_REASON
 
@@ -438,7 +439,8 @@ def enrich_opportunities(opps: list[dict], save: bool = False,
              "skipped_shared_page": 0,
              "scraped": 0, "inferred_pi": 0, "failed": 0, "skipped_budget": 0,
              "skipped_deadline": 0, "skipped_program": 0, "skipped_tombstoned": 0,
-             "skipped_certificate": 0, "skipped_forbidden": 0, "skipped_in_memoriam": 0, "skipped_inactive": 0}
+             "skipped_certificate": 0, "skipped_crawl_delay": 0, "skipped_forbidden": 0, "skipped_in_memoriam": 0,
+             "skipped_inactive": 0}
     refused_profiles = {directory: set() for directory in _REFUSAL_LIMITED_DIRECTORIES.values()}
     positions = dict.fromkeys(refused_profiles, 0)
     probe_phase = _contact_probe_phase()
@@ -520,7 +522,11 @@ def enrich_opportunities(opps: list[dict], save: bool = False,
         if limited:
             position = positions[directory]
             positions[directory] += 1
-        if scrapeable and limited and len(refused_profiles[directory]) >= 3 and position % 4 != probe_phase:
+        if scrapeable and stated_crawl_delay(url):
+            # The host's robots.txt asks for a longer pause than DELAY: the
+            # unit that lists the page reads it, at the host's own pace.
+            stats["skipped_crawl_delay"] += 1
+        elif scrapeable and limited and len(refused_profiles[directory]) >= 3 and position % 4 != probe_phase:
             stats["skipped_forbidden"] += 1
         elif scrapeable and max_scrapes is not None and stats["scraped"] >= max_scrapes:
             stats["skipped_budget"] += 1

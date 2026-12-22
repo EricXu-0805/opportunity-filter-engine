@@ -307,32 +307,39 @@ def _tamu_id_tails():
     return faculty_graph._stored_id_tails(SCHOOL)
 
 
+def _stored_as(monkeypatch, short, *names):
+    tails = frozenset({faculty_graph._id_tail(short, name) for name in names} | {f"{short.lower()}-00000000"})
+    monkeypatch.setattr(faculty_graph, "_stored_id_tails", lambda school: tails)
+
+
 @pytest.fixture
 def carded_dept(short, monkeypatch, request):
     dept = next(d for d in SCHOOL["departments"] if d["short"] == short)
     if dept.get("absence_holds"):
         tails = request.getfixturevalue("_tamu_id_tails")
         monkeypatch.setattr(faculty_graph, "_stored_id_tails", lambda school: tails)
-    # All profile requests in these tests are served by _carded_site.
-    monkeypatch.setitem(dept["scrape"]["profile_enrich"], "throttle", 0)
+    elif short == "MAYS":
+        # Mays reads its whole directory, and an unranked card's profile only for a stored person.
+        _stored_as(monkeypatch, short, "Gray Office")
     return dept
 
 
 @pytest.mark.parametrize("short", sorted(_CARD_VIEWS))
-def test_a_carded_unit_takes_rank_address_and_interests_from_each_profile(monkeypatch, short, carded_dept):
+def test_a_carded_unit_takes_rank_from_the_card_and_reads_a_profile_where_it_must(monkeypatch, short, carded_dept):
     view, fetch, asked = _carded_site(short)
     monkeypatch.setattr(ucb_common, "fetch_soup", fetch)
     monkeypatch.setattr("requests.get", lambda *_args, **_kwargs: pytest.fail("the old feed was asked"))
     rows = faculty_graph.fetch_and_normalize({**SCHOOL, "departments": [carded_dept]}, deep=True)
     read = {r["pi_name"]: (r["metadata"]["faculty_title"], r["contact_email"], r["keywords"], r["url"]) for r in rows}
     director = {"Harper Bureau": (
-        "Academic Program Director for the Ph.D. in Example Studies; Head of Research for the Example Lab",
+        "Academic Program Director for the Ph.D. in Example Studies",
         "hbureau@example.edu", [], _profile_link(view, "Harper Bureau"))}
     # Mays's tags are the school's specialties and course prefixes: a specialty stands in only for
     # a person with no interests section of their own, and a prefix never does.
     mays = short == "MAYS"
     assert read == {
-        "Avery Sample": ("Professor, Example Studies Example Chair in Example Studies", "asample@example.edu",
+        # A card that states a rank keeps its own line: the chair the profile adds is not read into it.
+        "Avery Sample": ("Professor, Example Studies", "asample@example.edu",
                          ["Closed-Loop Examples", "Sample Markets"] if mays else
                          ["Example Systems", "Sample Markets", "Closed-Loop Examples"],
                          _profile_link(view, "Avery Sample")),
@@ -350,6 +357,75 @@ def test_a_carded_unit_takes_rank_address_and_interests_from_each_profile(monkey
     }
     # Both pages of the view were read before any profile.
     assert asked[:2] == [view, view.replace("/directory/", "/directory/page/2/")]
+    # Then the profiles that decide a rank, then the ones read for an address and interests. A card
+    # that says emeritus or visiting is judged without its profile; of Mays's cards with no rank,
+    # the school's staff and students among them, only a stored person's is asked for.
+    unranked = ["Gray Office"] if mays else [
+        "Gray Office", "Jules Bench", "Kit Student", *([] if short == "PVFA" else ["Harper Bureau"]), "Lane Campus"]
+    ranked = ["Avery Sample", "Blake Example", *(["Harper Bureau"] if short == "PVFA" else []),
+              "Marlow Ledger", "Indigo Bench"]
+    profiles = [url for url in asked if url != view and "/directory/page/" not in url]
+    assert profiles == [_profile_link(view, name) for name in unranked + ranked]
+
+
+def test_mays_reads_every_unranked_card_while_the_corpus_holds_none_of_its_people(monkeypatch):
+    dept = next(d for d in SCHOOL["departments"] if d["short"] == "MAYS")
+    view, fetch, asked = _carded_site("MAYS")
+    monkeypatch.setattr(ucb_common, "fetch_soup", fetch)
+    monkeypatch.setattr(faculty_graph, "_stored_id_tails", lambda school: frozenset({"arch-00000000"}))
+    rows = faculty_graph.fetch_and_normalize({**SCHOOL, "departments": [dept]}, deep=True)
+    assert "Gray Office" in [r["pi_name"] for r in rows]
+    assert {_profile_link(view, name) for name in ("Gray Office", "Jules Bench", "Kit Student", "Lane Campus")} <= set(asked)
+
+
+@pytest.mark.parametrize("short", ["MAYS", "PVFA"])
+def test_a_ranked_cards_profile_is_read_once_and_six_people_a_week(monkeypatch, tmp_path, short, carded_dept):
+    import json
+
+    view = _CARD_VIEWS[short]
+    people = [(f"Sample Person{n}", "Professor, Example Studies") for n in "ABCDEFGHIJ"]
+    pages = {view: _card_page(view, 1, 1, people),
+             **{_profile_link(view, name): _profile_page(name, [title], _mailto(f"p{i}@example.edu"))
+                for i, (name, title) in enumerate(people)}}
+    down: set[str] = set()
+    asked: list[str] = []
+
+    def fetch(url, **_kwargs):
+        asked.append(url)
+        if url in down or url not in pages:
+            return None
+        # As the real fetch marks a page it read: the row keeps a capture of it.
+        return ucb_common._mark_fetched_soup_observation(
+            BeautifulSoup(pages[url], "html.parser"), requested_url=url, final_url=url)
+
+    monkeypatch.setattr(ucb_common, "fetch_soup", fetch)
+    stored = tmp_path / "opportunities.json"
+    stored.write_text("[]", encoding="utf-8")
+    monkeypatch.setattr(ucb_common, "PROCESSED_FILE", stored)
+
+    def week():
+        """One refresh: read against what the corpus holds, then merge into it."""
+        del asked[:]
+        corpus = json.loads(stored.read_text(encoding="utf-8"))
+        with faculty_graph.run_start_profiles(faculty_graph.captured_profile_pages(corpus)):
+            rows = faculty_graph.fetch_and_normalize({**SCHOOL, "departments": [carded_dept]}, deep=True)
+        assert [r["pi_name"] for r in rows] == [name for name, _title in people]
+        if not corpus:
+            stored.write_text(json.dumps(rows, default=str), encoding="utf-8")
+        else:
+            faculty_graph.merge_into_processed(rows)
+        addresses = [bool(r["contact_email"]) for r in json.loads(stored.read_text(encoding="utf-8"))]
+        return addresses, [url.split("/directory/")[1].strip("/") for url in asked if url in pages and url != view]
+
+    assert week() == ([True] * 6 + [False] * 4, [f"sample-person{n}" for n in "abcdef"])
+    # The next week reads the four that are left; the six read before come from their cards alone
+    # and keep what their profiles gave. The week after reads none.
+    assert week() == ([True] * 10, [f"sample-person{n}" for n in "ghij"])
+    assert week() == ([True] * 10, [])
+    # A host that stops answering is asked six times, not once for every card.
+    stored.write_text("[]", encoding="utf-8")
+    down.update(url for url in pages if url != view)
+    assert week() == ([False] * 10, [f"sample-person{n}" for n in "abcdef"])
 
 
 @pytest.mark.parametrize("short", ["ARCH", "COSC", "LAUP", "PVFA"])
@@ -408,13 +484,17 @@ def test_a_carded_unit_retires_nobody_on_a_read_that_could_not_judge_a_stored_pe
                 "metadata": {"is_active": True, "last_seen_at": "2026-07-21"}}
 
     def retired(known, down=()):
+        if short == "MAYS":
+            tails = frozenset(rid.removeprefix("faculty-tamu-") for rid in known)
+            monkeypatch.setattr(faculty_graph, "_stored_id_tails", lambda school: tails)
         unread = {_profile_link(view, name) for name in down}
         monkeypatch.setattr(ucb_common, "fetch_soup", lambda url, **kw: None if url in unread else fetch(url, **kw))
         ledger: dict = {}
         with faculty_graph.run_start_ids(frozenset(known)):
             rows = faculty_graph.fetch_and_normalize({**SCHOOL, "departments": [carded_dept]}, deep=True, unit_ledger=ledger)
         read = {r["id"] for r in rows}
-        assert (office in read) is ("Gray Office" not in down)
+        # Mays asks for an office holder's profile only when the corpus holds the person.
+        assert (office in read) is ("Gray Office" not in down and (short != "MAYS" or office in known))
         corpus = [*(stored(rid) for rid in known if rid not in read), *rows]
         stale.finalize_unit_ledger(ledger, corpus, SCHOOL["source"])
         result = stale.deactivate_stale_faculty(corpus, {SCHOOL["source"]: ledger}, today=date(2026, 12, 22),

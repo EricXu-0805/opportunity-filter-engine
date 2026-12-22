@@ -2260,6 +2260,13 @@ def _scrape_directory(dept: dict, walks: dict | None = None,
                 logger.warning("faculty_graph: no stored id names a unit of %s's directory "
                                "(%s); the unit retires nobody this run",
                                dept.get("short"), ", ".join(cfg["id_namespaces"]))
+        if (cfg.get("profile_enrich") or {}).get("known_only") and held is not None:
+            short = dept.get("short") or ""
+            # A unit the corpus holds no id under yet is read whole.
+            first_read = not any(tail.startswith(f"{short.lower()}-") for tail in held)
+            for p in people:
+                clean = _clean_name(p["name"])
+                p["_stored"] = first_read or _id_tail(short, (dept.get("id_names") or {}).get(clean, clean)) in held
         people = _apply_profile_enrich(people, cfg.get("profile_enrich"))
         if observe_roster := cfg.get("observe_roster"):
             observe_roster(soup)
@@ -2802,7 +2809,18 @@ def _apply_profile_enrich(people: list[dict], enr: dict | None) -> list[dict]:
     umich), where the listing omits the email/research the profile carries.
     ``profile_url_re`` refuses any target the pattern does not match, for
     rosters that link to professors' own websites rather than to the
-    university's profile pages.
+    university's profile pages. ``rank_from_card: N`` (beside ``title_selector``
+    and ``ladder_recheck``) is for a host that allows few requests: a profile
+    is read for rank only where the card cannot settle it. A card whose own
+    title passes the gate keeps that title, and its profile is read for the
+    address and interests alone, once (not while the run-start corpus holds a
+    capture of the page) and for at most N people a pass, the pass giving up
+    after N that did not load. A card whose title carries a word the gate
+    drops is not read. A card with no rank on it is read; under
+    ``known_only`` (a directory that lists staff and students too) only when
+    the corpus holds the person's id (``_stored``, set by
+    ``_scrape_directory``), so an office holder not yet stored is added only
+    once a card states their rank.
     """
     if not enr or not (_PROFILE_ENRICH or enr.get("always")):
         return people
@@ -2811,7 +2829,13 @@ def _apply_profile_enrich(people: list[dict], enr: dict | None) -> list[dict]:
     tpl = enr.get("url_template")
     url_re = enr.get("profile_url_re")
     unread: set[int] = set()
-    for p in people:
+    card_rank = enr.get("ladder_recheck") if enr.get("rank_from_card") else None
+    settled: set[int] = set()
+    catch_up = misses = 0
+    if card_rank:
+        settled = {id(p) for p in people if _passes_ladder(p.get("title") or "", card_rank)}
+    # The reads that decide rank come first.
+    for p in sorted(people, key=lambda p: id(p) in settled):
         if _source_budget_spent():
             # The un-enriched tail still ships as listing-level records; the
             # merge's richer-guard keeps previously committed profile fields.
@@ -2853,6 +2877,12 @@ def _apply_profile_enrich(people: list[dict], enr: dict | None) -> list[dict]:
         checks_stated_research = bool(enr.get("stated_research_items_selector") and want_research)
         if not (enr.get("always") or reads_title or checks_stated_research) and held is not None and reads <= held:
             continue
+        if id(p) in settled:
+            if held is not None or enr["rank_from_card"] <= max(catch_up, misses):
+                continue
+        elif card_rank and (not p.get("_stored", True)
+                            or (card_rank.get("drop") and re.search(card_rank["drop"], p.get("title") or "", re.I))):
+            continue
         memo_key = (target, p.get("name"), repr(sorted(enr.items())))
         enrichment = _PROFILE_MEMO.get(memo_key) if _PROFILE_MEMO is not None else None
         requested = enrichment is None
@@ -2867,6 +2897,9 @@ def _apply_profile_enrich(people: list[dict], enr: dict | None) -> list[dict]:
         pos, research, items, email, fetched = enrichment
         if not fetched:
             unread.add(id(p))
+        if id(p) in settled:
+            catch_up += bool(fetched)
+            misses += not fetched
         capture = getattr(enrichment, "contact_instruction_capture", None)
         if isinstance(capture, dict):
             capture = deepcopy(capture)
@@ -2902,7 +2935,7 @@ def _apply_profile_enrich(people: list[dict], enr: dict | None) -> list[dict]:
         if email and want_email:
             p["email"] = email
             p["_email_source"] = "profile_page"
-        if pos and (enr.get("use_position_title") or enr.get("title_selector")):
+        if pos and (enr.get("use_position_title") or enr.get("title_selector")) and id(p) not in settled:
             p["title"] = pos
         if throttle and requested:
             time.sleep(throttle)
@@ -6216,7 +6249,7 @@ def _fetch_and_normalize(school: dict, deep: bool, unit_ledger: dict | None) -> 
     json_walks: dict = {}
     scrape_walks: dict = {}
     held = (_stored_id_tails(school) if deep and any(
-        (d.get(kind) or {}).get("id_namespaces")
+        (d.get(kind) or {}).get("id_namespaces") or ((d.get(kind) or {}).get("profile_enrich") or {}).get("known_only")
         for d in school.get("departments", []) for kind in ("json_dir", "scrape"))
         else frozenset())
     for dept in school.get("departments", []):
@@ -6251,8 +6284,9 @@ def _fetch_and_normalize(school: dict, deep: bool, unit_ledger: dict | None) -> 
             seen_urls_local = set(seeds_by_url)
             # Only the units that split one directory take its walk: tests
             # (and older collectors) stub _scrape_directory with one argument.
+            _scrape = dept.get("scrape") or {}
             scraped = (_scrape_directory(dept, scrape_walks, held)
-                       if (dept.get("scrape") or {}).get("id_namespaces")
+                       if _scrape.get("id_namespaces") or (_scrape.get("profile_enrich") or {}).get("known_only")
                        else _scrape_directory(dept))
             for discovered in (scraped + _fetch_wp_api(dept)
                                + _fetch_seas_ajax(dept) + _fetch_futurevu_ajax(dept)
