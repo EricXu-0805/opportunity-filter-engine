@@ -245,6 +245,22 @@ def test_dependency_audits_live_in_a_non_required_advisory_job():
         assert "npm audit " not in job_runs, job_id
 
 
+def test_python_findings_do_not_skip_the_npm_audit():
+    # The advisory job must record both ecosystems, even when pip-audit
+    # already failed. Failed prerequisites must still block their own steps.
+    steps = _jobs(ADVISORY_WORKFLOW)[ADVISORY_CI_JOB]["steps"]
+    by_id = {step["id"]: step for step in steps if "id" in step}
+    checkout = next(s for s in steps if s.get("uses", "").startswith("actions/checkout@"))
+    setup = next(s for s in steps if s.get("uses", "").startswith("actions/setup-node@"))
+    install = next(s for s in steps if s.get("run", "").startswith("npm ci"))
+    audit = next(s for s in steps if s.get("run", "").startswith("npm audit"))
+    for dependency, step in ((checkout, setup), (setup, install), (install, audit)):
+        assert by_id[dependency["id"]] is dependency and steps.index(dependency) < steps.index(step)
+        condition = " ".join(step.get("if", "").split())
+        assert "!cancelled()" in condition
+        assert f"steps.{dependency['id']}.outcome == 'success'" in condition
+
+
 def test_frontend_lint_cannot_be_deleted_into_a_pass():
     """`npm run lint --if-present` exits 0 when the script is missing.
 
