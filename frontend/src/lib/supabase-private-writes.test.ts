@@ -983,7 +983,9 @@ describe('every tokenless writer now refuses an account that changed under it', 
   it('deleteAttachment: zero remove — the object removed would have been U2\'s', async () => {
     const remove = vi.fn().mockResolvedValue({ error: null });
     mockStorageFrom.mockImplementation(() => ({ remove }));
-    await expect(raceAsU1((t) => deleteAttachment(OPP, 'resume.pdf', t))).rejects.toBeInstanceOf(OwnerMismatchError);
+    await expect(raceAsU1((t) => deleteAttachment(OPP, {
+      name: 'resume.pdf', storageId: 'old-object', createdAt: '', mimeType: 'application/pdf', sizeBytes: 14,
+    }, t))).rejects.toBeInstanceOf(OwnerMismatchError);
     expect(remove).not.toHaveBeenCalled();
   });
 

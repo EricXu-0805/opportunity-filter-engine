@@ -18,6 +18,7 @@ const path = `${U1}/${OPP}/resume.pdf`;
 const file = () => new File(['original bytes'], 'resume.pdf', { type: 'application/pdf' });
 const session = (uid: string | null = U1, guest = false) => ({ data: { session: uid ? { user: { id: uid, is_anonymous: guest }, access_token: 'token' } : null }, error: null });
 const row = { name: 'resume.pdf', id: 'object-id', metadata: { size: 14, mimetype: 'application/pdf' }, created_at: '2026-01-01T00:00:00Z' };
+const displayed = { name: row.name, storageId: row.id, sizeBytes: 14, mimeType: row.metadata.mimetype, createdAt: row.created_at };
 const target = { name: 'resume.pdf', sizeBytes: 14, mimeType: 'application/pdf', createdAt: row.created_at,
   revision: { id: row.id, etag: '"original"', updatedAt: null } };
 function deferred<T>() { let resolve!: (value: T) => void; let reject!: (cause: unknown) => void;
@@ -40,13 +41,13 @@ const operations = {
   list: (signal?: AbortSignal) => listAttachments(OPP, captureOwnerToken(), { signal }),
   upload: (signal?: AbortSignal) => uploadAttachment(OPP, file(), captureOwnerToken(), { signal }),
   replace: (signal?: AbortSignal) => replaceAttachment(OPP, target, file(), captureOwnerToken(), { signal }),
-  remove: (signal?: AbortSignal) => deleteAttachment(OPP, 'resume.pdf', captureOwnerToken(), { signal }),
+  remove: (signal?: AbortSignal) => deleteAttachment(OPP, displayed, captureOwnerToken(), { signal }),
   signed: (signal?: AbortSignal) => getAttachmentSignedUrl(OPP, 'resume.pdf', 300, captureOwnerToken(), { signal }),
 };
 
 describe('legacy attachment protocol and failures', () => {
   it('uses the old bucket/prefix and preserves actual metadata', async () => {
-    expect(await operations.list()).toEqual([{ name: 'resume.pdf', sizeBytes: 14, mimeType: 'application/pdf', createdAt: row.created_at }]);
+    expect(await operations.list()).toEqual([displayed]);
     expect(mocks.from).toHaveBeenCalledWith(ATTACHMENTS_BUCKET);
     expect(ATTACHMENTS_BUCKET).toBe('tracker-attachments');
     expect(mocks.list).toHaveBeenCalledWith(`${U1}/${OPP}`, { limit: 100, offset: 0, sortBy: { column: 'name', order: 'asc' } }, { signal: expect.any(AbortSignal) });
@@ -88,7 +89,7 @@ describe('legacy attachment protocol and failures', () => {
   });
   it('ignores storage virtual directories/placeholders but keeps old metadata-light files without inventing dates', async () => {
     mocks.list.mockResolvedValue({ data: [{ name: 'folder', id: null, metadata: null }, { name: '.emptyFolderPlaceholder' }, { name: 'trailing/' }, { name: 'old.txt', id: 'old-id', metadata: null }], error: null });
-    expect(await operations.list()).toEqual([{ name: 'old.txt', sizeBytes: 0, mimeType: 'application/octet-stream', createdAt: '' }]);
+    expect(await operations.list()).toEqual([{ name: 'old.txt', storageId: 'old-id', sizeBytes: 0, mimeType: 'application/octet-stream', createdAt: '' }]);
   });
   it.each([null, { name: 12 }, { name: 'wrong/target.pdf' }, { name: 'size.pdf', metadata: { size: -1 } }])('malformed row cannot become successful empty or a usable file (%j)', async bad => {
     mocks.list.mockResolvedValue({ data: [bad], error: null });
@@ -119,6 +120,46 @@ describe('legacy attachment protocol and failures', () => {
   it('duplicate is a safe explicit refusal with no server message', async () => {
     mocks.upload.mockResolvedValue({ data: null, error: { message: 'Duplicate private path secret' } });
     expect(await operations.upload()).toEqual({ ok: false, reason: 'duplicate' });
+  });
+  it('rejects missing, ambiguous and re-uploaded objects before any delete', async () => {
+    for (const data of [[], [row, row], [{ ...row, id: null }], [{ ...row, id: 'new-id' }],
+      [{ ...row, metadata: { ...row.metadata, size: 15 } }]]) {
+      mocks.list.mockResolvedValueOnce({ data, error: null });
+      await expect(operations.remove()).rejects.toMatchObject({ code: 'changed' });
+    }
+    await expect(deleteAttachment(OPP, { ...displayed, storageId: undefined }, captureOwnerToken()))
+      .rejects.toMatchObject({ code: 'changed' });
+    expect(mocks.remove).not.toHaveBeenCalled();
+  });
+  it('requires the same revision even if the name, size and object id still match', async () => {
+    const original = { ...row, updated_at: row.created_at, metadata: { ...row.metadata, eTag: 'v1' } };
+    mocks.list.mockResolvedValue({ data: [original], error: null });
+    const [snapshot] = await operations.list();
+    for (const item of [row, { ...original, updated_at: '2026-02-01T00:00:00Z' },
+      { ...original, metadata: { ...original.metadata, eTag: 'v2' } }]) {
+      mocks.list.mockResolvedValueOnce({ data: [item], error: null });
+      await expect(deleteAttachment(OPP, snapshot, captureOwnerToken())).rejects.toMatchObject({ code: 'changed' });
+    }
+    expect(mocks.remove).not.toHaveBeenCalled();
+    expect(await deleteAttachment(OPP, snapshot, captureOwnerToken())).toBe(true);
+    expect(mocks.remove).toHaveBeenCalledTimes(1);
+  });
+  it('fails closed when the pre-delete list fails or changes owner', async () => {
+    mocks.list.mockResolvedValueOnce({ data: [], error: { statusCode: '503' } });
+    await expect(operations.remove()).rejects.toMatchObject({ code: 'unavailable' });
+    const pending = deferred<{ data: typeof row[]; error: null }>();
+    mocks.list.mockReturnValueOnce(pending.promise);
+    const read = operations.remove();
+    const rejected = expect(read).rejects.toBeInstanceOf(OwnerMismatchError);
+    await until(() => mocks.list.mock.calls.length === 2);
+    await owner(U2);
+    pending.resolve({ data: [row], error: null });
+    await rejected;
+    expect(mocks.remove).not.toHaveBeenCalled();
+  });
+  it('rejects a receipt for a different object at the same path', async () => {
+    mocks.remove.mockResolvedValueOnce({ data: [{ name: path, id: 'another-id' }], error: null });
+    await expect(operations.remove()).rejects.toMatchObject({ code: 'unavailable' });
   });
   it('empty or unrelated delete receipt is not confirmation', async () => {
     mocks.remove.mockResolvedValueOnce({ data: [], error: null }).mockResolvedValueOnce({ data: [{ name: 'someone-else/file.pdf' }], error: null });
