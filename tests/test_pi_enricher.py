@@ -166,6 +166,24 @@ def test_records_behind_a_rejected_certificate_skip_the_fetch_and_the_delay(monk
     assert report == {"hosts": {"www.math.ucla.edu": 4}, "skipped": 4}
 
 
+def test_a_host_with_a_stated_crawl_delay_is_left_to_the_unit_that_reads_it(monkeypatch):
+    """The pass asks for a page every two seconds. A profile on a host whose
+    robots.txt asks for more is read by its unit, at the host's pace."""
+    calls: list[str] = []
+
+    def fake_get(url, **kwargs):
+        calls.append(url)
+        raise pi_enricher.requests.ConnectionError("down")
+
+    monkeypatch.setattr(pi_enricher.requests, "get", fake_get)
+    monkeypatch.setattr(pi_enricher.time, "sleep", lambda s: None)
+    opps = [_fac("tamu_faculty", f"https://{host}/directory/sample-person/", school="tamu")
+            for host in ("www.arch.tamu.edu", "mays.tamu.edu", "pvfa.tamu.edu", "bush.tamu.edu")]
+    stats = enrich_opportunities(opps)
+    assert calls == [opps[3]["url"]]
+    assert (stats["scraped"], stats["skipped_crawl_delay"]) == (1, 3)
+
+
 @pytest.mark.parametrize(("source", "directory"), [
     ("colby_faculty", "https://www.colby.edu/people/people-directory"),
     ("haverford_faculty", "https://www.haverford.edu/users"),
