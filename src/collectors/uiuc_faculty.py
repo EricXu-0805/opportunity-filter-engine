@@ -513,6 +513,7 @@ _ROLE_SPLIT_RE = re.compile(r"[,;/|]")
 # Marks a row listed this run with a current role while merge_into_processed
 # dedups, holding that card's title and section; never written.
 _LISTED_CURRENT = "_listed_current"
+_LAW_ASSISTANT_EMAILS = "_law_assistant_emails"
 
 
 def _says_emeritus(text: str | None) -> bool:
@@ -3378,6 +3379,11 @@ def merge_into_processed(new_opps: list[dict], filepath: str = None,
         with open(filepath, encoding="utf-8") as f:
             existing = json.load(f)
 
+    from src.normalizers.reviewed_faculty_profiles import (
+        apply_reviewed_faculty_profile,
+        carry_forward_reviewed_appointment,
+    )
+
     index = {opp["id"]: opp for opp in existing}
     # Each unit's site menu (read off its list page this run) comes out of its
     # stored rows before anything is carried from them; this run's own reads
@@ -3390,6 +3396,9 @@ def merge_into_processed(new_opps: list[dict], filepath: str = None,
                 menus[unit].append(run)
     for opp in existing:
         _drop_site_menu_areas(opp, menus.get(opp["id"].rsplit("-", 1)[0]))
+        # Corrections still apply when the roster was empty or its links unusable.
+        if opp.get("source") == "uiuc_faculty" and opp.get("department") == "College of Law":
+            apply_reviewed_faculty_profile(opp, today=today)
     added, updated = 0, 0
     # The day each stored row was first retired as emeritus, kept below when
     # it is still retired after the dedups (its own card or one folded into it).
@@ -3405,6 +3414,8 @@ def merge_into_processed(new_opps: list[dict], filepath: str = None,
     read_this_run: set[str] = set()
 
     for opp in new_opps:
+        law = opp.get("source") == "uiuc_faculty" and opp.get("department") == "College of Law"
+        assistants = (opp.get("metadata") or {}).pop(_LAW_ASSISTANT_EMAILS, ())
         if (opp["id"] in read_this_run
                 and (opp.get("metadata") or {}).get("deactivation_reason") == EMERITUS_REASON
                 and (index[opp["id"]].get("metadata") or {}).get("is_active") is not False):
@@ -3437,22 +3448,20 @@ def merge_into_processed(new_opps: list[dict], filepath: str = None,
                 emeritus_since.setdefault(opp["id"], prior["deactivated_at"])
             # Don't let a broad/empty re-scrape clobber committed OpenAlex/LLM
             # enrichment on the same stable id.
+            # A name-based ID is not proof that a different profile owns the old email.
+            if law and cur.get("url") != opp.get("url"):
+                cur = {**cur, "contact_email": None}
             _carry_forward_enrichment(cur, opp)
-            if opp.get("department") == "College of Law":
-                # A missing Contact block may just have restored the old assistant's
-                # address. A memorial must also keep its original retirement date.
-                from src.normalizers.reviewed_faculty_profiles import (
-                    apply_reviewed_faculty_profile,
-                    carry_forward_reviewed_appointment,
-                )
-
+            if law:
                 carry_forward_reviewed_appointment(cur, opp)
-                apply_reviewed_faculty_profile(opp, today=today)
-            index[opp["id"]] = opp
             updated += 1
         else:
-            index[opp["id"]] = opp
             added += 1
+        if law:
+            if (opp.get("contact_email") or "").strip().casefold() in assistants:
+                clear_contact_claim(opp)
+            apply_reviewed_faculty_profile(opp, today=today)
+        index[opp["id"]] = opp
 
     all_opps = list(index.values())
     for opp_id, role in listed_current.items():

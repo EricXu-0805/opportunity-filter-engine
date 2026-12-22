@@ -37,6 +37,7 @@ from pathlib import Path
 from ..evidence import is_unit_mailbox_email
 from .ucb_common import EMAIL_RE, NOISE_EMAILS
 from .uiuc_faculty import (
+    _LAW_ASSISTANT_EMAILS,
     DELAY,
     _clean_name,
     _directory_role_title,
@@ -244,7 +245,16 @@ def fetch_carle() -> list[dict]:
     return out
 
 
-def _law_contact_email(soup, name: str) -> str:
+def _law_profile_url(href: str) -> str:
+    """Use one official URL for a profile, never a query or a nested page."""
+    match = re.fullmatch(
+        r"(?:https://law\.illinois\.edu)?/faculty(?:-research)?/faculty-profiles/([a-z0-9]+(?:-[a-z0-9]+)*)/?",
+        href,
+    )
+    return LAW_URL + match[1] + "/" if match else ""
+
+
+def _law_contact_email(soup, name: str, *, assistants: set[str] | None = None) -> str:
     """Read only the named professor's Contact section, up to the next heading.
 
     Adjuncts often list an external work address followed by their assistant's
@@ -260,15 +270,21 @@ def _law_contact_email(soup, name: str) -> str:
     if len(names) != 1 or _clean_name(names[0].get_text(" ", strip=True)).casefold() != name.casefold():
         return ""
     addresses = set()
+    assistant_addresses = set()
     for link in column.select('a[href^="mailto:"]'):
-        if link.find_previous(["h1", "h2", "h3", "h4", "h5", "h6"]) is not contacts[0]:
-            continue
+        heading = link.find_previous(["h1", "h2", "h3", "h4", "h5", "h6"])
         email = link["href"][7:].split("?", 1)[0].strip().casefold()
-        label = link.get_text(" ", strip=True).casefold()
-        if "@" in label and label != email:
-            return ""
-        addresses.add(email)
-    if len(addresses) != 1:
+        if heading is contacts[0]:
+            addresses.add(email)
+            label = link.get_text(" ", strip=True).casefold()
+            if "@" in label:
+                addresses.add(label)
+        elif (heading and heading.name == "h4" and
+              heading.get_text(" ", strip=True).rstrip(":").casefold() == "assistant"):
+            assistant_addresses.add(email)
+    if assistants is not None:
+        assistants.update(assistant_addresses)
+    if len(addresses) != 1 or addresses & assistant_addresses:
         return ""
     email = addresses.pop()
     # Use exact mailbox markers. Personal NetIDs can end in "hr" too.
@@ -289,17 +305,17 @@ def fetch_law() -> list[dict]:
     for art in soup.select("article.faculty-member"):
         h2 = art.select_one("h2")
         link = art.find("a", href=True)
-        if h2 and link and "/faculty-profiles/" in link["href"]:
+        if h2 and link and (url := _law_profile_url(link["href"])):
             # The listing states the title under the name, one role per line.
-            profiles.setdefault(link["href"], (h2.get_text(strip=True),
-                                               _title_lines(art.select_one("div.entry-details > p"))))
+            profiles.setdefault(url, (h2.get_text(strip=True), _title_lines(art.select_one("div.entry-details > p"))))
     out: list[dict] = []
     for i, (url, (name, title)) in enumerate(profiles.items()):
         name = _clean_name(name)
         if not name:
             continue
         prof = _fetch_soup(url)
-        email = _law_contact_email(prof, name) if prof else ""
+        assistants: set[str] = set()
+        email = _law_contact_email(prof, name, assistants=assistants) if prof else ""
         stated = _labeled_phrases(prof) if prof else []
         kws = stated or list(LAW_CFG["keywords"])
         rec = normalize_faculty(
@@ -311,6 +327,9 @@ def fetch_law() -> list[dict]:
         if rec:
             # Apply reviewed identity corrections before the later school tagging pass.
             rec["school"] = "uiuc"
+            if assistants and not email:
+                # A merge-only veto, never part of the published record.
+                rec["metadata"][_LAW_ASSISTANT_EMAILS] = sorted(assistants)
             out.append(rec)
         if i < len(profiles) - 1:
             time.sleep(DELAY)
