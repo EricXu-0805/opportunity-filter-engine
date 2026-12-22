@@ -1691,18 +1691,19 @@ def _parse_cards(soup, sel: dict, base_url: str, ladder_filter: dict | None = No
     return people
 
 
-def _paginated_url(base: str, page: int, param: str) -> str:
+def _paginated_url(base: str, page: int, param: str, joined: bool = False) -> str:
     """Insert WordPress/Elementor ``/<param>/N/`` path pagination into a URL.
 
     Some list widgets (e.g. UW School of Social Work's Elementor directory)
     paginate via the *path* — ``/directory/page/2/?team_roles=professor`` — and
     ignore a ``?page=2`` query param (it just re-serves page 1). Splitting on the
     query string and rebuilding ``<path>/<param>/N/?<query>`` reaches later pages
-    that the query-param paginator can't.
+    that the query-param paginator can't. ``joined`` writes the page as one
+    segment, ``<path>/<param>N`` (Craft's ``/faculty/p2``).
     """
     head, sep, query = base.partition("?")
     head = head.rstrip("/")
-    paged = f"{head}/{param}/{page}/"
+    paged = f"{head}/{param}{page}" if joined else f"{head}/{param}/{page}/"
     return f"{paged}{sep}{query}" if query else paged
 
 
@@ -1712,7 +1713,7 @@ def _directory_root(url: str) -> tuple[str, str]:
 
 
 def _pager_pages(soup, page_url: str, roots: set[tuple[str, str]], param: str,
-                 value_prefix: str = "", path_mode: bool = False) -> set[int]:
+                 value_prefix: str = "", path_mode: bool = False, joined: bool = False) -> set[int]:
     """Page numbers this roster page's own pager links to.
 
     A link counts only when it points at the walk's own directory (a host and
@@ -1733,7 +1734,10 @@ def _pager_pages(soup, page_url: str, roots: set[tuple[str, str]], param: str,
         host, path = link.netloc.lower(), link.path.rstrip("/")
         if path_mode:
             head, _, n = path.rpartition("/")
-            head, _, word = head.rpartition("/")
+            if joined:
+                word, n = n[:len(param)], n[len(param):]
+            else:
+                head, _, word = head.rpartition("/")
             if word == param and n.isdigit() and (host, head) in roots:
                 pages.add(int(n))
         elif (host, path) in roots:
@@ -1744,10 +1748,10 @@ def _pager_pages(soup, page_url: str, roots: set[tuple[str, str]], param: str,
     return pages
 
 
-def _names_page(url: str, page: int, param: str, value_prefix: str = "") -> bool:
+def _names_page(url: str, page: int, param: str, value_prefix: str = "", joined: bool = False) -> bool:
     """Whether ``url`` asks for roster page ``page``, as a path segment or a query value."""
     link = urlsplit(url)
-    if re.search(rf"/{re.escape(param)}/{page}(?:/|$)", link.path):
+    if re.search(rf"/{re.escape(param)}{'' if joined else '/'}{page}(?:/|$)", link.path):
         return True
     return f"{unquote(value_prefix)}{page}" in parse_qs(link.query).get(param, [])
 
@@ -1958,8 +1962,9 @@ def _scrape_directory(dept: dict, walks: dict | None = None,
     the rendered HTML.
 
     When the directory paginates (``scrape["paginate"]``), follow ``?<param>=N``
-    until a page surfaces no new (name, url) pair or the page cap is hit — so a
-    100-professor school isn't truncated to its first page.
+    (``/<param>/N/`` with ``"mode": "path"``, ``/<param>N`` with ``"mode":
+    "segment"``) until a page surfaces no new (name, url) pair or the page cap
+    is hit — so a 100-professor school isn't truncated to its first page.
 
     ``scrape["id_namespaces"]`` lists the units that read one directory
     together (UF's College of the Arts schools, once one unit per page): each
@@ -2102,7 +2107,9 @@ def _scrape_directory(dept: dict, walks: dict | None = None,
         people = _parse_cards(soup, sel, base, lf, flip, link_f, sf, ff)
         if pag and pag.get("mode") != "hash":
             param = pag.get("param", "page")
-            path_mode = pag.get("mode") == "path"
+            # "path" is /<param>/N/, "segment" is /<param>N.
+            joined = pag.get("mode") == "segment"
+            path_mode = joined or pag.get("mode") == "path"
             seen = {(p["name"], p["url"]) for p in people}
             # Drupal multi-view pagers prefix the page value ("?page=%2C3" —
             # SEAS's faculty view is the second view on the page).
@@ -2147,7 +2154,7 @@ def _scrape_directory(dept: dict, walks: dict | None = None,
             card_sel = sel.get("card", "")
             landed = getattr(soup, "_ofe_final_url", None) or base
             roots = {_directory_root(base), _directory_root(landed)}
-            linked = _pager_pages(soup, landed, roots, param, vpre, path_mode)
+            linked = _pager_pages(soup, landed, roots, param, vpre, path_mode, joined)
             shown = {_card_print(c) for c in soup.select(card_sel)}
             walked: list[int] = []
             read: set[int] = set()
@@ -2156,7 +2163,7 @@ def _scrape_directory(dept: dict, walks: dict | None = None,
             for pg in range(start, last + 1):
                 if _source_budget_spent():
                     break
-                next_url = _paginated_url(base, pg, param) if path_mode else (
+                next_url = _paginated_url(base, pg, param, joined) if path_mode else (
                     f"{base}{'&' if '?' in base else '?'}{param}={vpre}{pg}")
                 s2 = None
                 for _ in range(2):
@@ -2182,14 +2189,14 @@ def _scrape_directory(dept: dict, walks: dict | None = None,
                     break
                 walked.append(pg)
                 answered_from = None if s2 is None or cfg.get("render") else getattr(s2, "_ofe_final_url", None)
-                elsewhere = bool(answered_from) and not _names_page(answered_from, pg, param, vpre)
+                elsewhere = bool(answered_from) and not _names_page(answered_from, pg, param, vpre, joined)
                 cards = [] if s2 is None or elsewhere else [_card_print(c) for c in s2.select(card_sel)]
                 if not shown.issuperset(cards):
                     read.add(pg)
                     shown.update(cards)
                     linked |= _pager_pages(
                         s2, getattr(s2, "_ofe_final_url", None) or next_url,
-                        roots, param, vpre, path_mode)
+                        roots, param, vpre, path_mode, joined)
                 elif (s2 is None and cfg.get("render")) or (s2 is not None and (
                         _is_cf_interstitial(s2) or not s2.get_text(strip=True))):
                     not_read.add(pg)

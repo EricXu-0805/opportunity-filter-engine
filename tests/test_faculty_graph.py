@@ -869,6 +869,41 @@ class TestScrapeLayer:
                              paginate={"mode": "path", "param": "page", "start": 2, "max": 5})
         assert cov["partial_render_rows"] == 1
 
+    # Craft writes the page as one segment: /f/p2.
+    _SEGMENT = {"mode": "segment", "param": "p", "start": 2, "max": 9}
+
+    def test_a_one_segment_pager_is_walked_to_its_last_page(self, monkeypatch):
+        # Past its last page the site serves the last page again, whose pager
+        # links the page asked for as the current one.
+        last = self._card("c", "Cy Gamma") + '<a href="/f/p2">2</a><a href="{0}">3</a>'
+        pages = {"https://x.edu/f": self._card("a", "Ann Alpha") + '<a href="/f/p2">2</a><a href="/f/p3">3</a>',
+                 "https://x.edu/f/p2": self._card("b", "Ben Beta") + '<a href="https://x.edu/f/p3">3</a>',
+                 "https://x.edu/f/p3": last.format("/f/p3"),
+                 "https://x.edu/f/p4": last.format("/f/p4"),
+                 "https://x.edu/f/p5": last.format("/f/p5")}
+        assert self._coverage(monkeypatch, pages, paginate=self._SEGMENT)["partial_render_rows"] == 0
+        dept = {"short": "X", "scrape": {"url": "https://x.edu/f", "paginate": self._SEGMENT,
+                                         "selectors": {"card": "div.c", "name": ".n", "link": ".n"}}}
+        assert [p["name"] for p in fg._scrape_directory(dept)] == ["Ann Alpha", "Ben Beta", "Cy Gamma"]
+
+    @pytest.mark.parametrize("linked_from", ["https://x.edu/f", "https://x.edu/f/p2"])
+    def test_a_one_segment_page_the_pager_links_that_does_not_load_withholds_the_unit(self, monkeypatch, linked_from):
+        pages = {"https://x.edu/f": self._card("a", "Ann Alpha") + '<a href="/f/p2">2</a>',
+                 "https://x.edu/f/p2": self._card("b", "Ben Beta")}
+        pages[linked_from] += '<a href="/f/p3">3</a>'
+        cov = self._coverage(monkeypatch, pages, paginate=self._SEGMENT)
+        assert cov["raw_roster_rows"] == 2
+        assert cov["partial_render_rows"] == 1
+
+    def test_a_one_segment_link_off_the_directory_or_the_parameter_promises_nothing(self, monkeypatch):
+        # Another listing's pager, a profile whose slug starts with the
+        # parameter, and the two-segment form of another site.
+        links = '<a href="/news/p2">2</a><a href="/f/p2x">x</a><a href="/f/pat2">y</a><a href="/f/p/2/">z</a>'
+        cov = self._coverage(monkeypatch, {"https://x.edu/f": self._card("a", "Ann Alpha") + links},
+                             paginate=self._SEGMENT)
+        assert cov["raw_roster_rows"] == 1
+        assert cov["partial_render_rows"] == 0
+
     @staticmethod
     def _answered_from(final_url, page):
         from bs4 import BeautifulSoup
@@ -953,6 +988,31 @@ class TestScrapeLayer:
         cov = self._coverage(monkeypatch, pages, paginate={"param": "page", "start": 1, "max": 5})
         assert cov["raw_roster_rows"] == cov["parsed_faculty_rows"] == 2
         assert cov["partial_render_rows"] == 1
+
+    def test_a_one_segment_request_answered_without_its_segment_is_not_read(self, monkeypatch):
+        elsewhere = self._card("s1", "Sam Staff") + '<a href="/f/p30">30</a>'
+        pages = {
+            "https://x.edu/f": self._card("a", "Ann Alpha") + '<a href="/f/p2">2</a>',
+            "https://x.edu/f/p2": self._answered_from("https://x.edu/f/p2/", self._card("b", "Ben Beta")),
+            "https://x.edu/f/p3": self._answered_from("https://x.edu/f", elsewhere),
+            "https://x.edu/f/p4": self._answered_from("https://x.edu/f", elsewhere),
+        }
+        cov = self._coverage(monkeypatch, pages, paginate={**self._SEGMENT, "max": 40})
+        assert cov["raw_roster_rows"] == cov["parsed_faculty_rows"] == 2
+        assert cov["partial_render_rows"] == 0
+
+    @pytest.mark.parametrize(("url", "named"), [
+        ("https://x.edu/f/p3", True),
+        ("https://x.edu/f/p3/", True),
+        ("https://x.edu/f/p3?sort=a", True),
+        ("https://x.edu/f/p30", False),
+        ("https://x.edu/f/p13", False),
+        ("https://x.edu/f/p/3/", False),
+        ("https://x.edu/f/xp3", False),
+        ("https://x.edu/f", False),
+    ])
+    def test_a_one_segment_url_names_a_page_only_by_its_whole_number(self, url, named):
+        assert fg._names_page(url, 3, "p", joined=True) is named
 
     @pytest.mark.parametrize(("url", "named"), [
         ("https://x.edu/f/page/3/", True),
