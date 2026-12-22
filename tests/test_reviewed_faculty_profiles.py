@@ -738,3 +738,48 @@ def test_vanderbilt_primary_profile_moves_do_not_assert_a_new_email_read():
         assert row["contact_email"] is None and "contact_verified_at" not in row["metadata"]
         assert row["metadata"]["last_verified"] == "2026-07-25"
         assert not apply_reviewed_faculty_profiles([row], today=ALL_REVIEWS_AS_OF)
+
+
+def test_mit_literature_moves_keep_names_dates_and_null_application_links():
+    entries = {oid: review for oid, review in REVIEWS.items() if oid.startswith("faculty-mit-lit-")}
+    assert len(entries) == 18
+    for oid, review in entries.items():
+        row = _old(oid)
+        row["application"]["application_url"] = None
+        assert apply_reviewed_faculty_profiles([row], today=ALL_REVIEWS_AS_OF) == 1
+        assert row["url"] == row["source_url"] == review.profile_url
+        assert row["application"]["application_url"] is None
+        assert row["metadata"]["last_verified"] == "2026-07-25"
+        assert row["pi_name"] == review.name
+    assert entries["faculty-mit-lit-1243ae30"].profile_url == "https://lit.mit.edu/people/joaquin-terrones/"
+    assert entries["faculty-mit-lit-138296cd"].profile_url == "https://lit.mit.edu/people/mary-c-fuller/"
+
+
+def test_mit_old_biography_without_email_stays_readable_and_new_evidence_wins():
+    from backend.lib.contact_visibility import verified_send_target
+
+    old = "https://lit.mit.edu/jsylvester/"
+    row = {
+        "id": "faculty-mit-lit-c9804bdd", "school": "mit", "source": "mit_faculty",
+        "source_type": "faculty_research", "pi_name": "Janet Sylvester", "department": "Literature Section",
+        "url": old, "source_url": old, "contact_email": "sample.person@mit.edu",
+        "metadata": {"email_source": "page_scan", "is_active": True, "faculty_title": "Lecturer"},
+        "application": {"application_url": None, "contact_method": "email"},
+    }
+    assert verified_send_target(row)
+    for edits in ({"url": "https://lit.mit.edu/people/new-profile/"}, {"id": "another"},
+                  {"pi_name": "New Person"}, {"source_url": "https://lit.mit.edu/other/"},
+                  {"metadata": {**row["metadata"], "email_source": "bound_directory_card"}},
+                  {"metadata": {**row["metadata"], "manually_reviewed": True}}):
+        candidate = {**deepcopy(row), **edits}
+        before = deepcopy(candidate)
+        assert apply_reviewed_faculty_profiles([candidate], today=ALL_REVIEWS_AS_OF) == 0
+        assert candidate == before
+    assert not apply_reviewed_faculty_profiles([row], lambda s: s != "mit", today=ALL_REVIEWS_AS_OF)
+    assert not apply_reviewed_faculty_profiles([row], today=date(2026, 12, 21))
+    assert apply_reviewed_faculty_profiles([row], today=ALL_REVIEWS_AS_OF) == 1
+    assert row["url"] == old and row["metadata"]["is_active"]
+    assert row["metadata"]["faculty_title"] == "Lecturer" and "deactivation_reason" not in row["metadata"]
+    assert row["contact_email"] is None and not verified_send_target(row)
+    assert row["application"]["contact_method"] == "website"
+    assert apply_reviewed_faculty_profiles([row], today=ALL_REVIEWS_AS_OF) == 0

@@ -21,7 +21,7 @@ the Schwarzman College of Computing, all selectors live-verified 2026-07-15:
   its intermediate cert), Economics (self-link teasers), Global Languages +
   History + IDSS (wp-block-post family, role in the ``li`` class list),
   Linguistics (bare link list under role headings), Philosophy (content boxes
-  under ``h1`` role headings), Literature (Divi grid), Music & Theater Arts
+  under ``h1`` role headings), Literature (WordPress people grid), Music & Theater Arts
   (Drupal 7 views, one mixed faculty+staff list — title filter), STS (WP-VIP
   host that 429s BROWSER UAs — ``ua: curl`` override; /people/sts-faculty/).
 * Sloan: one giant static A-Z ``<dl>`` — the rank lives in the card's
@@ -41,6 +41,11 @@ Concourse/experimental programs.
 """
 
 from __future__ import annotations
+
+import re
+import unicodedata
+
+from bs4 import Tag
 
 from .. import faculty_graph
 
@@ -71,6 +76,56 @@ def _dept(short: str, name: str, majors: list[str], url: str, selectors: dict,
     scrape.update(scrape_extra)
     return {"short": short, "name": name, "majors": majors,
             "directory_url": url, "scrape": scrape}
+
+
+_LIT_DIRECTORY = "https://lit.mit.edu/our-people/faculty/"
+_LIT_NAME = "h4.person-name > a[href]"
+
+
+def _literature_rank(card: Tag) -> str | None:
+    """Require the name, its profile and the role to belong to one faculty card."""
+    page = card.find_parent("[document]")
+    if any(getattr(page, field, None) not in (None, _LIT_DIRECTORY)
+           for field in ("_ofe_requested_url", "_ofe_final_url")):
+        return None
+    links, roles = card.select(_LIT_NAME), card.select("p.person-role")
+    if (len(links) != 1 or len(roles) != 1 or len(card.select("h4.person-name")) != 1
+            or card.select_one(".person-card")):
+        return None
+    # The new site uses the complete name, with accents folded and initials
+    # retained (e.g. Mary C. Fuller). Neither an old root-level bio nor a
+    # different person's page is evidence for this card.
+    name = links[0].get_text(" ", strip=True)
+    folded = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode()
+    slug = "-".join(re.findall("[a-z0-9]+", folded.lower()))
+    path = f"/people/{slug}/"
+    valid = {path, f"https://lit.mit.edu{path}"}
+    if not slug or links[0]["href"] not in valid or any(
+        avatar.get("href") not in valid for avatar in card.select("a.person-avatar-link")
+    ):
+        return None
+    return " ".join(roles[0].get_text(" ", strip=True).split())
+
+
+def _literature_department() -> dict:
+    dept = _dept(
+        "LIT", "Literature Section", ["Literature"], _LIT_DIRECTORY,
+        {"card": ".global-people-archive > .people-grid > .person-card",
+         "name": _LIT_NAME, "link": _LIT_NAME, "directory_rank": _literature_rank,
+         "bound_contact": {"allowed_email_domains": ["mit.edu"], "short": "lit", "name": "Literature Section"}},
+        section_filter={"heading": "h1", "include": r"^faculty$"},
+        ladder={"require_present": True, "require": r"\b(?:professor|lecturer)\b",
+                "drop": _LADDER_LIGHT["drop"] + r"|\bpost[\s‐‑–—]+tenure\b"},
+    )
+    # The replacement directory omits a previously listed lecturer and has
+    # no stated total. A positive sighting can update a profile, absence alone
+    # cannot establish departure.
+    dept["roster_is_partial"] = True
+    dept["profile_id_names"] = {
+        "https://lit.mit.edu/people/joaquin-terrones/": ("Joaquin Terrones", "Joaquín Terrones"),
+        "https://lit.mit.edu/people/mary-c-fuller/": ("Mary C Fuller", "Mary C. Fuller"),
+    }
+    return dept
 
 
 SCHOOL: dict = {
@@ -328,12 +383,7 @@ SCHOOL: dict = {
                "link": "a.heading-link", "title": ".content-container h5"},
               ladder=None,
               section_filter={"heading": "h1", "include": r"^faculty$"}),
-        _dept("LIT", "Literature Section", ["Literature"],
-              "https://lit.mit.edu/people/faculty/",
-              {"card": "article.dp-dfg-item", "name": "h2.entry-title a",
-               "link": "h2.entry-title a",
-               "title": ".dp-dfg-cf-title .dp-dfg-custom-field-value"},
-              ladder=_LADDER_LIGHT),
+        _literature_department(),
         _dept("MTA", "Music and Theater Arts Section", ["Music", "Theater Arts"],
               "https://mta.mit.edu/faculty-staff",
               {"card": ".views-row", "name": ".views-field-nothing-1 a",

@@ -145,7 +145,36 @@ def _vanderbilt_archived(short: str, name: str, old_slug: str, slug: str, headin
     )
 
 
+_MIT_LITERATURE_DIRECTORY = "https://lit.mit.edu/our-people/faculty/"
+
+
+def _mit_literature(name: str, previous: str, current: str) -> ProfileReview:
+    return ProfileReview(
+        "mit", "Literature Section", name,
+        f"https://lit.mit.edu/{previous}/", f"https://lit.mit.edu/people/{current}/",
+        _MIT_LITERATURE_DIRECTORY, datetime(2026, 12, 22, 5, 29, tzinfo=UTC),
+    )
+
+
 REVIEWS = {
+    "faculty-mit-lit-598c64f9": _mit_literature("Sandy Alexandre", "salexandre", "sandy-alexandre"),
+    "faculty-mit-lit-8c8e9d61": _mit_literature("Arthur Bahr", "abahr", "arthur-bahr"),
+    "faculty-mit-lit-b4220b5a": _mit_literature("Joshua Bennett", "joshua-bennett", "joshua-bennett"),
+    "faculty-mit-lit-ef25430c": _mit_literature("Eugenie Brinkema", "ebrinkema", "eugenie-brinkema"),
+    "faculty-mit-lit-8d6dbcbd": _mit_literature("Wiebke Denecke", "denecke", "wiebke-denecke"),
+    "faculty-mit-lit-27fda007": _mit_literature("Caitlyn Doyle", "doylec", "caitlyn-doyle"),
+    "faculty-mit-lit-bcd304d6": _mit_literature("Eric Driscoll", "eric-driscoll", "eric-driscoll"),
+    "faculty-mit-lit-138296cd": _mit_literature("Mary C. Fuller", "mfuller", "mary-c-fuller"),
+    "faculty-mit-lit-0cfc8353": _mit_literature("Diana Henderson", "dhenderson", "diana-henderson"),
+    "faculty-mit-lit-51b3bb2b": _mit_literature("Noel Jackson", "njackson", "noel-jackson"),
+    "faculty-mit-lit-8a45447b": _mit_literature("Benjamin Mangrum", "bmangrum", "benjamin-mangrum"),
+    "faculty-mit-lit-96873ac7": _mit_literature("Bruno Perreau", "bruno-perreau", "bruno-perreau"),
+    "faculty-mit-lit-2f75890b": _mit_literature("Shankar Raman", "sraman", "shankar-raman"),
+    "faculty-mit-lit-1c1e6c2d": _mit_literature("Margery Resnick", "mresnick", "margery-resnick"),
+    "faculty-mit-lit-43a90093": _mit_literature("Jessica Ruffin", "jessica-ruffin", "jessica-ruffin"),
+    "faculty-mit-lit-7dd299cd": _mit_literature("Stephanie Seed", "sseed", "stephanie-seed"),
+    "faculty-mit-lit-2376027a": _mit_literature("Stephen Tapscott", "stapscott", "stephen-tapscott"),
+    "faculty-mit-lit-1243ae30": _mit_literature("Joaquín Terrones", "jterrones", "joaquin-terrones"),
     **{
         oid: ProfileReview(
             "vanderbilt", profile.old_department, profile.old_name,
@@ -651,9 +680,35 @@ def _reject_directory_contact(row: dict, selected, today: date | None) -> bool:
     return True
 
 
+def _withdraw_legacy_literature_scan(row: dict, selected, today: date | None) -> bool:
+    """The old biography still exists, but no longer lists a contact.
+
+    The December directory does not list the lecturer. Neither observation
+    proves departure. Withdraw only the unbound page scan on that old page.
+    """
+    from src.collectors.ucb_common import clear_contact_claim
+
+    meta = row.get("metadata")
+    if (not isinstance(meta, dict) or row.get("source_type") != "faculty_research"
+            or row.get("school") != "mit" or row.get("source") != "mit_faculty"
+            or row.get("department") != "Literature Section" or row.get("pi_name") != "Janet Sylvester"
+            or row.get("url") != "https://lit.mit.edu/jsylvester/" or row.get("source_url") != row["url"]
+            or meta.get("manually_reviewed") or meta.get("email_source") != "page_scan"
+            or meta.get("identity_bound") is True or meta.get("contact_verified_at") or not row.get("contact_email")
+            or (selected is not None and not selected("mit")) or (today or date.today()) < date(2026, 12, 22)):
+        return False
+    clear_contact_claim(row)
+    application = row.get("application")
+    if isinstance(application, dict) and application.get("contact_method") == "email":
+        application["contact_method"] = "website"
+    return True
+
+
 def apply_reviewed_faculty_profile(row: dict, selected=None, *, today: date | None = None,
                                  classify_title: bool = True) -> bool:
     """Correct a known URL or appointment while a reset record still claims it."""
+    if row.get("id") == "faculty-mit-lit-c9804bdd":
+        return _withdraw_legacy_literature_scan(row, selected, today)
     if row.get("id") in _DIRECTORY_CONTACTS:
         return _reject_directory_contact(row, selected, today)
     review = REVIEWS.get(row.get("id"))
