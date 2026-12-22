@@ -881,10 +881,18 @@ class _MatchSnapshot:
     last_view: _PageableMatchView | None = None
 
     @cached_property
+    def listing_aliases(self) -> dict[str, str]:
+        return _snapshot_rbc_aliases(self.view_rows)
+
+    @cached_property
+    def alternate_listings(self) -> dict[str, str]:
+        return {**self.listing_aliases, **{v: k for k, v in self.listing_aliases.items()}}
+
+    @cached_property
     def duplicate_program_indices(self) -> tuple[int, ...]:
         """The reviewed directory ranks stay fixed for this ranking snapshot."""
         hidden = {oid for pair in _snapshot_program_pairs(self.view_rows) for oid in pair.directory_ids}
-        hidden.update(_snapshot_rbc_aliases(self.view_rows))
+        hidden.update(self.listing_aliases)
         if not hidden:
             return ()
         return tuple(i for i, result in enumerate(self.visible) if result.opportunity_id in hidden)
@@ -1397,7 +1405,12 @@ def _snapshot_cards(snap: _MatchSnapshot, results: list[MatchResult]) -> dict[st
             row = snap.view_rows.get(opportunity_id)
             if row is None or row.record is None:
                 continue
-            card = snap.cards[opportunity_id] = _match_card(row.record)
+            card = _match_card(row.record)
+            # A queued alert can name the other channel. Share only the
+            # verified counterpart's public ID, never its source record.
+            if alternate := snap.alternate_listings.get(opportunity_id):
+                card["alternate_listing_id"] = alternate
+            snap.cards[opportunity_id] = card
         cards[opportunity_id] = card
     return cards
 
@@ -1935,6 +1948,12 @@ def _apply_match_view_rows(
     # Rank both channels so old favorites keep their own links. As with the
     # reviewed program pairs, collapse only after applying the view filters.
     aliases = _snapshot_rbc_aliases(rows)
+    # Dismissing a job must not surface its other board on the next page.
+    # A separately starred link remains accessible unless itself dismissed.
+    if not view.show_dismissed:
+        for alternate, main in aliases.items():
+            if alternate in dismissed_ids or main in dismissed_ids:
+                dismissed_ids.update({alternate, main} - favorite_ids)
     default_duplicates.update(aliases)
     member_ids.update(aliases)
     member_ids.update(aliases.values())

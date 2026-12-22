@@ -141,6 +141,9 @@ def test_saved_matches_retain_the_original_id_and_public_count_is_one(monkeypatc
     profile = _profile(major="Computer Science", desired_fields=["computer science"], seeking_type=["internship"])
     for options, expected in (
         ({}, [main]), ({"favorite_ids": [alternate]}, [alternate]),
+        ({"dismissed_ids": [main]}, []), ({"dismissed_ids": [alternate]}, []),
+        ({"dismissed_ids": [main], "show_dismissed": True}, [main]),
+        ({"tab": "starred", "dismissed_ids": [main], "favorite_ids": [alternate]}, [alternate]),
         ({"tab": "starred", "favorite_ids": [alternate]}, [alternate]),
         ({"tab": "starred", "favorite_ids": [main, alternate]}, [main, alternate]),
     ):
@@ -150,7 +153,85 @@ def test_saved_matches_retain_the_original_id_and_public_count_is_one(monkeypatc
         page = response.json()
         assert page["filtered_total"] == len(expected)
         assert {result["opportunity_id"] for result in page["results"]} == set(expected)
-        assert page["view_counts"]["all"] == 1
+        for result in page["results"]:
+            assert result["opportunity"]["alternate_listing_id"] == (
+                alternate if result["opportunity_id"] == main else main
+            )
+        assert page["view_counts"]["all"] == int(bool(expected))
     response = client.post("/api/opportunities/batch", json={"ids": [main, alternate]})
     assert response.status_code == 200
     assert [r["id"] for r in response.json()["opportunities"]] == [main, alternate]
+
+
+def _archived(row):
+    row = deepcopy(row)
+    row["metadata"].update(is_active=False, deactivated_at="2026-12-22", deactivation_reason="no_longer_listed")
+    return row
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_throttled_alert_uses_the_surviving_board_once(monkeypatch, reverse):
+    from tests.test_saved_search_digest import _night_opp, _Nights
+
+    main, alternate = listing(), early()
+    nights = _Nights(monkeypatch, corpus=[_night_opp("previous")])
+    nights.night()
+    nights.row["last_digest_sent_at"] = nights.clock.isoformat()
+    nights.night(corpus=[main, alternate])
+    # One pending ID drives both the badge count and the highlight URL.
+    assert nights.row["new_match_ids"] == [main["id"]]
+    if reverse:
+        # A student could already have the old early-talent link queued.
+        nights.row["new_match_ids"] = [alternate["id"]]
+    old, live = (alternate, main) if reverse else (main, alternate)
+    nights.night(corpus=[live, _archived(old)])
+    assert nights.row["new_match_ids"] == [live["id"]]
+    assert nights.mailed() == []
+    for _ in range(7):
+        nights.night()
+    assert nights.mailed() == [[live["id"]]]
+    assert nights.row["new_match_ids"] == []
+    nights.night(corpus=[main, alternate])
+    assert sum(r["new_matches"] for r in nights.refreshes) == 1
+    assert nights.row["new_match_ids"] == []
+
+
+@pytest.mark.parametrize("queued", [["general"], ["general", "early"]])
+def test_digest_alone_recovers_one_pending_link_without_reactivating_a_closed_board(monkeypatch, queued):
+    from tests.test_saved_search_digest import AUTH, _Nights, client
+
+    nights = _Nights(monkeypatch, corpus=[early(), _archived(listing())])
+    nights.row["new_match_ids"] = [f"simplify-intern-{key}" for key in queued]
+    assert client.get("/api/cron/saved-searches/digest", headers=AUTH).status_code == 200
+    assert nights.mailed() == [[early()["id"]]]
+    assert nights.row["new_match_ids"] == []
+
+
+def test_digest_does_not_retarget_a_different_job_or_an_unverified_missing_id(monkeypatch):
+    from tests.test_saved_search_digest import AUTH, _Nights, client
+
+    other = {**early(), "duration": "Fall 2027"}
+    nights = _Nights(monkeypatch, corpus=[other, _archived(listing())])
+    nights.row["new_match_ids"] = [listing()["id"], "not-in-this-load"]
+    assert client.get("/api/cron/saved-searches/digest", headers=AUTH).status_code == 200
+    assert nights.mailed() == []
+    assert nights.row["new_match_ids"] == ["not-in-this-load"]
+
+
+@pytest.mark.parametrize("changed", [False, True])
+def test_missing_historical_board_requires_a_verified_live_counterpart(monkeypatch, changed):
+    from tests.test_saved_search_digest import _Nights
+
+    main = "simplify-intern-709efec6-ce79-4ae2-92bf-2c32b329f6a4"
+    alternate = listing("RBCEARLYTALENT1", "-1", "bf07495d-51af-4bfa-8cb9-e1a0b8ef439c")
+    url = alternate["url"].replace("Quantitative-Risk", "XMLNAME-2027-Summer---GRM--Quantitative-Risk-Intern--4-Months-")
+    alternate.update(title="Quantitative Risk Intern - Group Risk Management", duration="Summer 2027",
+                     url=url, source_url=url, application={"application_url": url})
+    if changed:
+        alternate["posted_date"] = "2026-12-22"
+    nights = _Nights(monkeypatch, corpus=[alternate])
+    nights.row.update(last_result_ids=[main, alternate["id"]], new_match_ids=[main], last_run_at="2026-12-21")
+    nights.night()
+    assert nights.mailed() == ([] if changed else [[alternate["id"]]])
+    assert nights.row["new_match_ids"] == ([main] if changed else [])
+    assert nights.refreshes[-1]["new_matches"] == 0

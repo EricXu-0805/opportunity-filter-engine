@@ -32,7 +32,7 @@ from fastapi import APIRouter, Header, HTTPException
 from fastapi.responses import HTMLResponse
 
 from backend.data_loader import load_opportunities
-from backend.lib.rbc_internships import distinct_alerts, rbc_aliases
+from backend.lib.rbc_internships import alert_replacements, distinct_alerts, pending_links, rbc_aliases
 from backend.lib.release_scope import (
     opportunity_visible_in_release,
     release_visible_opportunities,
@@ -564,6 +564,7 @@ async def saved_searches_refresh(authorization: str | None = Header(default=None
 
         pairs = program_pairs.pairs_in_records(opportunities)
         aliases = rbc_aliases(opportunities)
+        replacements = alert_replacements(corpus, hidden_opportunity_ids)
         for row in rows:
             try:
                 ineligible = ineligible_by_device.get(row.get("device_id") or "", set())
@@ -578,7 +579,8 @@ async def saved_searches_refresh(authorization: str | None = Header(default=None
                 home_school = home_schools.get(row.get("device_id") or "")
                 prior_result_ids = row.get("last_result_ids") or []
                 prior_ids = set(prior_result_ids)
-                queued_ids = row.get("new_match_ids") or []
+                prior_ids.update(new for old, new in replacements.items() if old in prior_ids)
+                queued_ids = pending_links(row.get("new_match_ids") or [], replacements)
                 # Queued before the refresh read the scope, or under another.
                 out_of_scope = out_of_scope_ids(
                     queued_ids, filters, home_school=home_school, view_rows=view_rows,
@@ -739,6 +741,7 @@ async def saved_searches_digest(authorization: str | None = Header(default=None)
         )
     }
 
+    replacements = alert_replacements(corpus, hidden_opportunity_ids)
     supabase_url = env["SUPABASE_URL"].rstrip("/")
     headers = {
         "apikey": env["SUPABASE_SERVICE_ROLE_KEY"],
@@ -808,7 +811,7 @@ async def saved_searches_digest(authorization: str | None = Header(default=None)
                 deadline_filter = (row.get("filters_json") or {}).get("deadline")
                 new_ids = [
                     opportunity_id
-                    for opportunity_id in stored_new_ids
+                    for opportunity_id in pending_links(stored_new_ids, replacements)
                     if opportunity_id not in hidden_opportunity_ids
                     # A record this student's own profile excludes is not
                     # theirs to be mailed. Positive set, like the line above:
