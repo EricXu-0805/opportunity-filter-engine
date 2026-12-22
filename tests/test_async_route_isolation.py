@@ -145,8 +145,8 @@ def _post(path: str, payload: dict):
 @pytest.mark.parametrize(
     ("path", "scan_name"),
     [
-        ("/api/opportunities?opportunity_type=bogus&limit=1", "actionable_opportunities"),
-        ("/api/opportunities/upcoming?days=30", "actionable_opportunities"),
+        ("/api/opportunities?opportunity_type=bogus&limit=1", "browse_opportunities"),
+        ("/api/opportunities/upcoming?days=30", "browse_opportunities"),
         ("/api/opportunities/stats/summary", "countable_opportunities"),
         ("/api/opportunities/coverage", "coverage_payload"),
         # A miss parses the whole per-source ledger and judges every source.
