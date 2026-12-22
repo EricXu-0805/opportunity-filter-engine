@@ -49,6 +49,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
+from backend.lib.rbc_internships import distinct_jobs
 from backend.lib.release_scope import release_visible_opportunities, seekable_types
 from backend.lib.target_actionability import actionable_opportunities
 from src.evidence import record_kind
@@ -105,7 +106,7 @@ def countable_opportunities(opportunities: Iterable[dict]) -> list[dict]:
     seekable = seekable_types()
     return [
         record
-        for record in actionable_opportunities(release_visible_opportunities(opportunities))
+        for record in distinct_jobs(actionable_opportunities(release_visible_opportunities(opportunities)))
         if opportunity_type_key(record) in seekable
     ]
 

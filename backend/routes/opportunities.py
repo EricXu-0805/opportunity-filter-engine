@@ -55,6 +55,7 @@ from backend.lib.public_projection import (
     redact_embedded_emails,
     sanitize_public_urls,
 )
+from backend.lib.rbc_internships import distinct_jobs, rbc_aliases
 from backend.lib.release_scope import (
     feature_enabled,
     release_visible_opportunities,
@@ -286,7 +287,7 @@ def list_opportunities(
     # so offset paging here is a deterministic total order: same filters + same
     # corpus generation → same pages, no duplicates, no omissions.
     opportunities = [
-        o for o in actionable_opportunities(release_visible_opportunities(load_opportunities()))
+        o for o in distinct_jobs(actionable_opportunities(release_visible_opportunities(load_opportunities())))
         if (o.get("metadata") or {}).get("is_active") is not False
     ]
 
@@ -530,7 +531,7 @@ def get_upcoming_deadlines(days: int = Query(default=30, ge=1, le=365)):
     Useful for building a calendar / "what's due soon" widget without
     re-ranking the full corpus per request.
     """
-    records = actionable_opportunities(release_visible_opportunities(load_opportunities()))
+    records = distinct_jobs(actionable_opportunities(release_visible_opportunities(load_opportunities())))
     opportunities = [
         opportunity
         for opportunity in records
@@ -602,9 +603,13 @@ def get_similar_opportunities(
     source_type = source.get("opportunity_type")
     source_org = (source.get("organization") or "").lower()
 
+    # A saved alternate URL must not suggest its own job on the other board.
+    live = release_actionable_corpus(corpus)
+    aliases = rbc_aliases(live)
+    source_id = aliases.get(opportunity_id, opportunity_id)
     scored: list[tuple[float, dict]] = []
-    for opp in release_actionable_corpus(corpus):
-        if opp.get("id") == opportunity_id:
+    for opp in live:
+        if opp.get("id") == source_id or opp.get("id") in aliases:
             continue
         if not (opp.get("metadata") or {}).get("is_active", True):
             continue

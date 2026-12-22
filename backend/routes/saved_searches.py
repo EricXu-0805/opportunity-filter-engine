@@ -32,6 +32,7 @@ from fastapi import APIRouter, Header, HTTPException
 from fastapi.responses import HTMLResponse
 
 from backend.data_loader import load_opportunities
+from backend.lib.rbc_internships import distinct_alerts, rbc_aliases
 from backend.lib.release_scope import (
     opportunity_visible_in_release,
     release_visible_opportunities,
@@ -562,6 +563,7 @@ async def saved_searches_refresh(authorization: str | None = Header(default=None
         )
 
         pairs = program_pairs.pairs_in_records(opportunities)
+        aliases = rbc_aliases(opportunities)
         for row in rows:
             try:
                 ineligible = ineligible_by_device.get(row.get("device_id") or "", set())
@@ -602,6 +604,12 @@ async def saved_searches_refresh(authorization: str | None = Header(default=None
                     # Changing the source for a verified cohort is not a new match.
                     if prior_ids.intersection(pair.historical_ids):
                         prior_ids.update(pair.ids)
+                # Keep both raw IDs in the baseline: if one board disappears,
+                # the surviving board is still the job the student already saw.
+                pending_ids = distinct_alerts(pending_ids, aliases)
+                for alternate, main in aliases.items():
+                    if alternate in prior_ids or main in prior_ids or alternate in pending_ids or main in pending_ids:
+                        prior_ids.update((alternate, main))
                 current_ids = matching_ids(
                     opportunities, filters, query, served=served, home_school=home_school,
                     view_rows=view_rows, excluded_ids=ineligible, preferred_ids=preferred_ids,
@@ -618,7 +626,7 @@ async def saved_searches_refresh(authorization: str | None = Header(default=None
                 new_ids = (
                     []
                     if first_run
-                    else [oid for oid in current_ids if oid not in prior_ids]
+                    else distinct_alerts([oid for oid in current_ids if oid not in prior_ids], aliases)
                 )
                 total_new_matches += len(new_ids)
 
@@ -712,6 +720,7 @@ async def saved_searches_digest(authorization: str | None = Header(default=None)
     opportunities = actionable_opportunities(release_visible_opportunities(corpus))
     opp_by_id = {o.get("id"): o for o in opportunities if o.get("id")}
     pairs = program_pairs.verified_pairs(opp_by_id)
+    aliases = rbc_aliases(opportunities)
     # Ids the queue must stop carrying: hidden by release scope, or stated
     # closed / reference-only / inactive / not-accepting by the source.
     #
@@ -810,6 +819,7 @@ async def saved_searches_digest(authorization: str | None = Header(default=None)
                 source = (row.get("filters_json") or {}).get("source") or ""
                 for pair in pairs:
                     new_ids = pair.reconcile_pending(new_ids, source)
+                new_ids = distinct_alerts(new_ids, aliases)
                 if new_ids != stored_new_ids:
                     cleanup_resp = await client.patch(
                         f"{supabase_url}/rest/v1/saved_searches",
