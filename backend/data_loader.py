@@ -8,6 +8,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from src.collectors.faculty_graph import drop_non_topic_keywords
+from src.collectors.ucb_campus import apply_reviewed_program_move
 from src.collectors.uiuc_faculty import stamp_department_field_keywords
 from src.evidence import (
     faculty_summary_inferred_keywords,
@@ -78,6 +79,7 @@ def _strip_html(text: str) -> str:
 def _sanitize_opportunity(opp: dict) -> dict:
     normalize_som_seed_title(opp)
     apply_reviewed_faculty_profile(opp)
+    apply_reviewed_program_move(opp)
     # First, so the stamp below judges the keywords that are served.
     drop_non_topic_keywords(opp)
     # Before the faculty description is rebuilt below, which leaves keywords

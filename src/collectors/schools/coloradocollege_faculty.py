@@ -174,7 +174,7 @@ SCHOOL: dict = {
               ["Spanish", "Portuguese"], "spanish", "about/people/index.html"),
         _dept("FGS", "Feminist & Gender Studies Program",
               ["Feminist and Gender Studies"], "feministandgenderstudies",
-              "people/faculty.html"),
+              "people/index.html"),
         # ---- Arts ----------------------------------------------------------
         _dept("ART", "Department of Art", ["Studio Art", "Art History"], "art",
               "people/faculty.html"),

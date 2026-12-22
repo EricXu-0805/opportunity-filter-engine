@@ -54,6 +54,7 @@ from backend.lib.release_scope import release_visible_opportunities, seekable_ty
 from backend.lib.target_actionability import actionable_opportunities
 from src.evidence import record_kind
 from src.matcher.ranker import opportunity_type_key
+from src.reviewed_program_pairs import SURF
 
 # Bumped whenever the *meaning* of the numbers changes, not when the numbers do.
 # Clients compare it before reading any count: a payload without it is a
@@ -94,6 +95,18 @@ class SchoolCoverage:
         }
 
 
+def surf_alias(records: list[dict]) -> dict[str, str]:
+    """Berkeley News and the summer program link to the same application."""
+    pair = {record["id"]: record for record in records if record.get("id") in SURF.ids}
+    return {SURF.directory_id: SURF.host_id} if SURF.verified(pair) else {}
+
+
+def browse_opportunities(opportunities: Iterable[dict]) -> list[dict]:
+    records = distinct_jobs(actionable_opportunities(release_visible_opportunities(opportunities)))
+    aliases = surf_alias(records)
+    return [r for r in records if r.get("id") not in aliases] if aliases else records
+
+
 def countable_opportunities(opportunities: Iterable[dict]) -> list[dict]:
     """The records every public count describes: home stats, the school picker
     and its static fallback.
@@ -106,7 +119,7 @@ def countable_opportunities(opportunities: Iterable[dict]) -> list[dict]:
     seekable = seekable_types()
     return [
         record
-        for record in distinct_jobs(actionable_opportunities(release_visible_opportunities(opportunities)))
+        for record in browse_opportunities(opportunities)
         if opportunity_type_key(record) in seekable
     ]
 

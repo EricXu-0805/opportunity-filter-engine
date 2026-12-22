@@ -57,6 +57,15 @@ DSI_DIRECTORY = "https://researchops.web.illinois.edu/opportunity/data-science-i
 _NCSA = "https://reu.ncsa.illinois.edu/"
 _SUPERB = "https://eecs.berkeley.edu/resources/undergrads/undergraduate-research/superb/"
 _SULI = "https://science.osti.gov/wdts/suli/How-to-Apply"
+_SURF = "https://research.berkeley.edu/surf/"
+_AMGEN = "https://amgenscholars.berkeley.edu/"
+_STRONACH = "https://research.berkeley.edu/stronach-prize/"
+SURF_DISCOVERY_ID = "ucb-6b34e0e60f71fc"
+BERKELEY_2027_IDS = {
+    "surf": "ucb-1aaa89ae1be6e5",
+    "amgen_scholars": "ucb-d56c9a01d6e94e",
+    "stronach": "ucb-dc0abb779c2d9d",
+}
 _HAAS = "https://research.berkeley.edu/haas-scholars/"
 _SROP = "https://www.tgs.northwestern.edu/success/thoughtful-recruitment/summer-research-opportunity-program/"
 _SFP = "https://sfp.caltech.edu/undergraduate-research/programs/"
@@ -104,6 +113,18 @@ WINDOWS: dict[tuple[str, str], ProgramWindow] = {
         "Online application: December 15, 2026 – February 15, 2027",
         date(2026, 12, 15), "Online application: December 15, 2026 – February 15, 2027",
         "America/Chicago", "December 15, 2026",
+    ),
+    ("ucb", "surf"): ProgramWindow(
+        _SURF, _SURF, date(2026, 12, 22), date(2027, 3, 19),
+        "12:00 NOON (Pacific Time) on Friday, March 19, 2027",
+    ),
+    ("ucb", "amgen_scholars"): ProgramWindow(
+        _AMGEN, _AMGEN, date(2026, 12, 22), date(2027, 2, 1),
+        "Application Deadline: February 1, 2027",
+    ),
+    ("ucb", "stronach"): ProgramWindow(
+        _STRONACH, _STRONACH, date(2026, 12, 22), date(2027, 3, 1),
+        "Application Deadline: March 1, 2027",
     ),
     ("ucb", "eecs_sure"): ProgramWindow(
         _SUPERB, _SUPERB, date(2026, 11, 25), date(2025, 1, 25),
@@ -302,7 +323,22 @@ def reviewed_window(record: object) -> ProgramWindow | None:
     not had the new page read.
     """
     metadata = record.get("metadata") if isinstance(record, dict) else None
-    if not isinstance(metadata, dict) or metadata.get("discovered"):
+    if not isinstance(metadata, dict):
+        return None
+    if record.get("id") == SURF_DISCOVERY_ID:
+        # This exact program page was previously found through Berkeley
+        # News. Only the verified target may keep its old bookmark and cutoff.
+        application = record.get("application")
+        surf = WINDOWS[("ucb", "surf")]
+        if (metadata.get("discovered") is True and metadata.get("discovered_page_verified") is True
+                and metadata.get("collector_source") == "ucb_research_news"
+                and record.get("school") == "ucb" and record.get("source") == "ucb_research_programs"
+                and record.get("url") == record.get("source_url") == surf.url
+                and isinstance(application, dict) and application.get("application_url") == surf.url
+                and record.get("deadline") in (None, surf.closes_on.isoformat())):
+            return surf
+        return None
+    if metadata.get("discovered"):
         return None
     if record.get("source") in ("nsf_reu", "uiuc_sro"):
         identifier = record.get("id")
@@ -323,6 +359,12 @@ def reviewed_window(record: object) -> ProgramWindow | None:
         return None
     window = WINDOWS.get((school, key))
     if window is None or record.get("url") != window.url or record.get("source_url") != window.url:
+        return None
+    if school == "ucb" and key in BERKELEY_2027_IDS and (
+        record.get("id") != BERKELEY_2027_IDS[key] or record.get("source") != "ucb_research_programs"
+        or not isinstance(record.get("application"), dict) or record["application"].get("application_url") != window.url
+        or record.get("school") != "ucb" or record.get("deadline") not in (None, window.closes_on.isoformat())
+    ):
         return None
     if (school, key) == ("ucsd", "mcnair") and (
         record.get("id") != "ucsd-c6d547c9321a" or record.get("source") != "ucsd_research_programs"
@@ -359,7 +401,12 @@ def reviewed_window(record: object) -> ProgramWindow | None:
 
 
 def reviewed_program_cutoff(record: dict) -> datetime | None:
-    """The host's published instant, only for the two verified 2027 DSI records."""
+    """Use an exact closing instant only when the program publishes a time."""
+    if record.get("id") in (BERKELEY_2027_IDS["surf"], SURF_DISCOVERY_ID):
+        window = reviewed_window(record)
+        if window and window.page == _SURF and record.get("deadline") == window.closes_on.isoformat():
+            return datetime.combine(window.closes_on, time(12), ZoneInfo("America/Los_Angeles")).astimezone(UTC)
+        return None
     if record.get("id") not in DSI_IDS:
         return None
     window = reviewed_window(record)

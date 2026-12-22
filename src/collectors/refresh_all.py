@@ -1053,6 +1053,7 @@ def refresh_all(
             other_file_program_keys = campus_evidence.pop("other_file_program_keys", None)
             added, updated = merge_ucb_campus(
                 campus_opps,
+                overlapping_discoveries=campus_evidence.pop("overlapping_discoveries", None),
                 complete_recursive_sources=set(
                     campus_evidence.get("complete_recursive_sources") or ()
                 ),

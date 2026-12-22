@@ -127,6 +127,7 @@ def _prog(
     min_gpa: float | None = None,
     citizenship_required: bool | None = None,
     reference_only: bool = False,
+    previous_url: str | None = None,
     keywords: list[str] | None = None,
 ) -> dict:
     """Build one curated opportunity spec. Kept terse so the registry below
@@ -135,6 +136,7 @@ def _prog(
         "key": key,
         "title": title,
         "url": url,
+        **({"previous_url": previous_url} if previous_url else {}),
         "description": description,
         "organization": organization,
         "department": department,
@@ -167,8 +169,9 @@ UCB_SOURCES: list[dict] = [
         "source_type": ANNOUNCEMENT,
         "emit": EMIT_CAMPUS,
         "seeds": [
-            "https://research.berkeley.edu/our/",
-            "https://research.berkeley.edu/undergraduate-research/",
+            "https://research.berkeley.edu/about/",
+            "https://research.berkeley.edu/resources/",
+            "https://events.berkeley.edu/ours",
         ],
         "crawl": RECURSIVE,
         "crawl_depth": 2,
@@ -177,12 +180,11 @@ UCB_SOURCES: list[dict] = [
             _prog(
                 "ours_hub",
                 "Office of Undergraduate Research & Scholarships (OURS) — Research Hub",
-                "https://research.berkeley.edu/our/",
-                "Central hub for UC Berkeley undergraduate research. OURS lists "
-                "campus research programs (URAP, SURF, Haas Scholars, SPUR), "
-                "scholarship-connected research awards, info sessions, and "
-                "deadlines. Start here to find a program that matches your year "
-                "and field, then follow through to the specific application.",
+                "https://research.berkeley.edu/about/",
+                "The Office of Undergraduate Research and Scholarships introduces Berkeley research, "
+                "scholarship and mentorship programs. Use the program pages to check eligibility and "
+                "deadlines.",
+                previous_url="https://research.berkeley.edu/our/",
                 lab_or_program="OURS",
                 preferred_year=["freshman", "sophomore", "junior", "senior"],
                 international_friendly="yes",
@@ -192,11 +194,11 @@ UCB_SOURCES: list[dict] = [
             _prog(
                 "ours_discovery",
                 "OURS Research Discovery & Info Sessions",
-                "https://research.berkeley.edu/our/events",
-                "Recurring OURS info sessions and workshops that walk "
-                "undergraduates through finding a faculty mentor, writing a "
-                "research proposal, and applying to URAP/SURF. Useful entry "
-                "point for first-time researchers with no prior lab experience.",
+                "https://events.berkeley.edu/ours",
+                "The Office of Undergraduate Research and Scholarships lists its workshops and "
+                "information sessions on the Berkeley calendar. Check the individual event for the "
+                "time and registration details.",
+                previous_url="https://research.berkeley.edu/our/events",
                 lab_or_program="OURS",
                 opportunity_type="research",
                 preferred_year=["freshman", "sophomore", "junior", "senior"],
@@ -237,58 +239,64 @@ UCB_SOURCES: list[dict] = [
         "source_type": PROGRAM,
         "emit": EMIT_CAMPUS,
         "seeds": [
-            "https://research.berkeley.edu/our/undergraduate-research-programs/",
+            "https://research.berkeley.edu/resources/",
+            "https://research.berkeley.edu/surf/",
+            "https://research.berkeley.edu/rose-hills-program/",
+            "https://nature.berkeley.edu/undergraduate-research/spur",
+            "https://amgenscholars.berkeley.edu/",
         ],
         "crawl": STATIC,
         "update": SEASONAL,
         "programs": [
             _prog(
                 "surf",
-                "SURF — Summer Undergraduate Research Fellowship (UC Berkeley)",
-                "https://research.berkeley.edu/our/surf/",
-                "SURF funds Berkeley undergraduates to do full-time faculty-mentored "
-                "research over the summer (roughly 8-10 weeks). Tracks include SURF "
-                "L&S, SURF Rose Hills (STEM), and SMART. Students propose a project "
-                "with a faculty mentor and receive a summer stipend. Application "
-                "opens in the fall/winter for the following summer.",
+                "SURF L&S — Summer Undergraduate Research Fellowship (UC Berkeley)",
+                "https://research.berkeley.edu/surf/",
+                "SURF L&S funds seven weeks of summer research with a faculty mentor. Applicants "
+                "need junior or senior standing, a Berkeley GPA of at least 3.0 and an L&S major "
+                "declared or in progress. Review the required application preparation before "
+                "submitting.",
+                previous_url="https://research.berkeley.edu/our/surf/",
                 lab_or_program="SURF",
                 opportunity_type="summer_program",
                 paid="stipend",
-                compensation="Summer stipend (varies by track; typically $4,000-$6,000+)",
-                preferred_year=["sophomore", "junior", "senior"],
+                compensation="$5,000 summer stipend", min_gpa=3.0,
+                preferred_year=["junior", "senior"],
                 international_friendly="yes",
-                deadline_note="Annual cycle — applications typically due late winter (Feb).",
+                deadline_note="March 19, 2027 at noon Pacific time.",
                 contact_email="surf@berkeley.edu",
                 keywords=["summer research", "fellowship", "stipend", "undergraduate research"],
             ),
             _prog(
                 "rose_hills",
-                "SURF Rose Hills — Summer STEM Research Fellowship",
-                "https://research.berkeley.edu/our/surf/rose-hills/",
-                "The Rose Hills track of SURF supports California-resident STEM "
-                "undergraduates conducting summer research in science, math, and "
-                "engineering with a Berkeley faculty mentor. Comes with a summer "
-                "stipend and a research-skills cohort.",
-                lab_or_program="SURF Rose Hills",
+                "Rose Hills Summer Scholarships (UC Berkeley)",
+                "https://research.berkeley.edu/rose-hills-program/",
+                "Rose Hills Summer Scholarships support Berkeley undergraduates in selected STEM "
+                "fields. Applicants must be U.S. citizens with permanent residence in an eligible "
+                "Southern California county. Check the program page for the list of counties and "
+                "other requirements.",
+                previous_url="https://research.berkeley.edu/our/surf/rose-hills/",
+                lab_or_program="Rose Hills Summer Scholarships",
                 opportunity_type="summer_program",
                 paid="stipend",
                 compensation="Summer stipend",
                 eligibility_majors=["Engineering", "Computer Science", "Biology",
                                     "Chemistry", "Physics", "Mathematics", "Statistics"],
                 preferred_year=["sophomore", "junior", "senior"],
-                deadline_note="Annual cycle — typically due February.",
-                contact_email="surf@berkeley.edu",
+                international_friendly="no", citizenship_required=True,
+                contact_email="rose_hills_summer_scholarships@berkeley.edu",
                 keywords=["summer research", "stem", "fellowship", "stipend"],
             ),
             _prog(
                 "spur",
                 "SPUR — Sponsored Projects for Undergraduate Research (Rausser CNR)",
-                "https://nature.berkeley.edu/research/sponsored-projects-undergraduate-research-spur",
+                "https://nature.berkeley.edu/undergraduate-research/spur",
                 "SPUR matches undergraduates with faculty-led research projects in "
                 "the Rausser College of Natural Resources across environmental "
                 "science, ecology, microbial biology, nutrition, and resource "
                 "economics. Semester and summer cohorts; some tracks are paid or "
                 "for academic credit.",
+                previous_url="https://nature.berkeley.edu/research/sponsored-projects-undergraduate-research-spur",
                 organization="Rausser College of Natural Resources, UC Berkeley",
                 department="Rausser College of Natural Resources",
                 lab_or_program="SPUR",
@@ -304,19 +312,20 @@ UCB_SOURCES: list[dict] = [
             _prog(
                 "amgen_scholars",
                 "Amgen Scholars Program at UC Berkeley (Summer Research)",
-                "https://research.berkeley.edu/amgen-scholars/",
-                "A 10-week summer research program in science and biotechnology for "
-                "undergraduates from across the country, hosted at UC Berkeley. "
-                "Includes a stipend, housing, travel, and a national symposium. "
-                "Open to U.S. undergraduates (not limited to Berkeley students).",
+                "https://amgenscholars.berkeley.edu/",
+                "The Berkeley Amgen Scholars summer program requires U.S. citizenship or permanent "
+                "residence and a cumulative GPA of at least 3.2. Eligible students attend a "
+                "four-year institution in the U.S. or its territories. Check the completed terms "
+                "requirement for sophomores. Seniors must return to undergraduate study in the fall.",
+                previous_url="https://research.berkeley.edu/amgen-scholars/",
                 opportunity_type="summer_program",
                 paid="yes",
                 compensation="Stipend + housing + travel",
                 eligibility_majors=["Biology", "Chemistry", "Bioengineering",
                                     "Chemical Engineering", "Molecular & Cell Biology"],
-                preferred_year=["sophomore", "junior"],
-                international_friendly="no",
-                deadline_note="Summer program — national application, typically due February.",
+                preferred_year=["sophomore", "junior", "senior"], min_gpa=3.2,
+                international_friendly="no", citizenship_required=False,
+                deadline_note="Applications and supporting documents are due February 1, 2027.",
                 keywords=["summer research", "biotechnology", "stipend", "reu"],
             ),
         ],
@@ -387,12 +396,12 @@ UCB_SOURCES: list[dict] = [
         "source_type": DEPARTMENT,
         "emit": EMIT_CAMPUS,
         "seeds": [
-            "https://eecs.berkeley.edu/resources/undergrads/research",
-            "https://www2.eecs.berkeley.edu/Research/",
-            "https://statistics.berkeley.edu/undergraduate/research",
+            "https://eecs.berkeley.edu/resources/undergrads/undergraduate-research/",
+            "https://www2.eecs.berkeley.edu/Research/Areas/",
+            "https://statistics.berkeley.edu/academics/undergrad/research",
             "https://mcb.berkeley.edu/undergrad/research",
-            "https://physics.berkeley.edu/academics/undergraduate/research-opportunities",
-            "https://bioeng.berkeley.edu/academics/undergraduate/research/",
+            "https://physics.berkeley.edu/academics/undergraduate-research",
+            "https://bioeng.berkeley.edu/undergradresearch",
         ],
         "crawl": RECURSIVE,
         "crawl_depth": 1,
@@ -401,10 +410,10 @@ UCB_SOURCES: list[dict] = [
             _prog(
                 "eecs_research_page",
                 "EECS Undergraduate Research Opportunities (UC Berkeley)",
-                "https://eecs.berkeley.edu/resources/undergrads/research",
-                "The EECS department's guide to undergraduate research: how to find a "
-                "faculty mentor, the URAP and SUPERB pathways, unit-bearing 199 "
-                "research, and lab openings in AI, systems, theory, circuits, and HCI.",
+                "https://eecs.berkeley.edu/resources/undergrads/undergraduate-research/",
+                "The EECS guide describes ways for undergraduates to explore research and approach "
+                "faculty. Check individual program and research group pages for current openings.",
+                previous_url="https://eecs.berkeley.edu/resources/undergrads/research",
                 organization="EECS, UC Berkeley",
                 department="Electrical Engineering and Computer Sciences",
                 eligibility_majors=["Computer Science", "Electrical Engineering",
@@ -416,10 +425,11 @@ UCB_SOURCES: list[dict] = [
             _prog(
                 "stat_research_page",
                 "Statistics Undergraduate Research (UC Berkeley)",
-                "https://statistics.berkeley.edu/undergraduate/research",
-                "Department of Statistics page on undergraduate research routes: "
-                "faculty-mentored projects, the Stat 199 independent research units, "
-                "and data-science research collaborations.",
+                "https://statistics.berkeley.edu/academics/undergrad/research",
+                "The statistics department lists undergraduate research and discovery options. "
+                "Follow the links for project descriptions, prerequisites and application "
+                "instructions.",
+                previous_url="https://statistics.berkeley.edu/undergraduate/research",
                 organization="Department of Statistics, UC Berkeley",
                 department="Statistics",
                 eligibility_majors=["Statistics", "Data Science", "Applied Mathematics"],
@@ -442,11 +452,10 @@ UCB_SOURCES: list[dict] = [
             _prog(
                 "physics_research_page",
                 "Physics Undergraduate Research Opportunities (UC Berkeley)",
-                "https://physics.berkeley.edu/academics/undergraduate/research-opportunities",
-                "Department of Physics guide to undergraduate research: the Physics "
-                "199 units, the senior thesis, summer research, and a list of "
-                "research groups (astrophysics, condensed matter, AMO, particle "
-                "physics) open to undergraduate involvement.",
+                "https://physics.berkeley.edu/academics/undergraduate-research",
+                "The department explains how to get involved in physics research and links to its "
+                "undergraduate research opportunities board.",
+                previous_url="https://physics.berkeley.edu/academics/undergraduate/research-opportunities",
                 organization="Department of Physics, UC Berkeley",
                 department="Physics",
                 eligibility_majors=["Physics", "Astrophysics", "Engineering Physics"],
@@ -456,11 +465,11 @@ UCB_SOURCES: list[dict] = [
             _prog(
                 "bioe_research_page",
                 "Bioengineering Undergraduate Research (UC Berkeley)",
-                "https://bioeng.berkeley.edu/academics/undergraduate/research/",
-                "Department of Bioengineering page on undergraduate research: lab "
-                "rotations, the BioE 196 research units, design teams, and faculty "
-                "labs recruiting undergraduates in synthetic biology, imaging, and "
-                "biomechanics.",
+                "https://bioeng.berkeley.edu/undergradresearch",
+                "The bioengineering department explains how to find a research group and prepare to "
+                "approach a lab. Check the linked opportunities for specific eligibility "
+                "requirements.",
+                previous_url="https://bioeng.berkeley.edu/academics/undergraduate/research/",
                 organization="Department of Bioengineering, UC Berkeley",
                 department="Bioengineering",
                 eligibility_majors=["Bioengineering", "Biomedical Engineering"],
@@ -491,7 +500,7 @@ UCB_SOURCES: list[dict] = [
         "emit": EMIT_CAMPUS,
         "seeds": [
             "https://career.berkeley.edu/",
-            "https://career.berkeley.edu/explore-careers/",
+            "https://www.career.berkeley.edu/start-exploring/",
         ],
         "crawl": RECURSIVE,
         "crawl_depth": 1,
@@ -537,18 +546,17 @@ UCB_SOURCES: list[dict] = [
         "source_name": "ucb_engineering_internships",
         "source_type": CAREER,
         "emit": EMIT_CAMPUS,
-        "seeds": ["https://engineering.berkeley.edu/students/undergraduate-guide/academic-opportunities/research/"],
+        "seeds": ["https://engineering.berkeley.edu/research-and-faculty/undergrad-research/"],
         "crawl": STATIC,
         "update": MONTHLY,
         "programs": [
             _prog(
                 "coe_research_internships",
                 "College of Engineering — Undergraduate Research & Internships (UC Berkeley)",
-                "https://engineering.berkeley.edu/students/undergraduate-guide/academic-opportunities/research/",
-                "Berkeley Engineering's hub for undergraduate research and internship "
-                "pathways: faculty research (ENGIN 199), the Engineering Student "
-                "Services research advising, design teams, and partner-lab internship "
-                "placements. Open to engineering undergraduates across all majors.",
+                "https://engineering.berkeley.edu/research-and-faculty/undergrad-research/",
+                "Berkeley Engineering lists research pathways for undergraduates. Follow the program "
+                "links to find participating labs, eligibility rules and application dates.",
+                previous_url="https://engineering.berkeley.edu/students/undergraduate-guide/academic-opportunities/research/",
                 organization="College of Engineering, UC Berkeley",
                 department="College of Engineering",
                 opportunity_type="research",
@@ -633,34 +641,38 @@ UCB_SOURCES: list[dict] = [
         "source_type": DEPARTMENT,
         "emit": EMIT_CAMPUS,
         "seeds": [
-            "https://chemistry.berkeley.edu/research",
+            "https://chemistry.berkeley.edu/ugrad/student-services/research",
             "https://www.ce.berkeley.edu/research",
-            "https://me.berkeley.edu/research/",
+            "https://me.berkeley.edu/undergraduate/research/",
             "https://mse.berkeley.edu/research/",
             "https://astro.berkeley.edu/research/",
             "https://ib.berkeley.edu/undergrad/research.php",
-            "https://psychology.berkeley.edu/students/undergraduate-program/research-opportunities",
-            "https://www.econ.berkeley.edu/undergrad/research",
-            "https://data.berkeley.edu/research",
-            "https://math.berkeley.edu/programs/undergraduate",
+            "https://psychology.berkeley.edu/undergraduate/research-and-discovery",
+            "https://econ.berkeley.edu/undergraduate/program/research-opportunities",
+            "https://cdss.berkeley.edu/research",
+            "https://math.berkeley.edu/undergraduate",
+            "https://chemistry.berkeley.edu/cbe-research",
+            "https://neuroscience.berkeley.edu/undergraduate-research-neuroscience",
         ],
         "crawl": RECURSIVE,
         "crawl_depth": 1,
         "update": MONTHLY,
         "programs": [
             _prog("chem_dept", "Chemistry Undergraduate Research (UC Berkeley)",
-                  "https://chemistry.berkeley.edu/research",
-                  "College of Chemistry research page covering undergraduate routes into "
-                  "synthetic, physical, and chemical-biology labs, the Chem 199 research "
-                  "units, and faculty groups recruiting undergraduate researchers.",
+                  "https://chemistry.berkeley.edu/ugrad/student-services/research",
+                  "Chemistry and Chemical Biology majors can work with a faculty mentor for research "
+                  "credit. The college explains how to choose a lab, contact a mentor and request "
+                  "enrollment.",
+                  previous_url="https://chemistry.berkeley.edu/research",
                   organization="College of Chemistry, UC Berkeley", department="Chemistry",
                   eligibility_majors=["Chemistry", "Chemical Biology", "Biochemistry"],
                   keywords=["undergraduate research", "organic chemistry", "catalysis", "spectroscopy"]),
             _prog("cbe_dept", "Chemical & Biomolecular Engineering Research (UC Berkeley)",
-                  "https://cbe.berkeley.edu/research/",
-                  "Department of Chemical & Biomolecular Engineering research overview: "
-                  "energy, catalysis, biomolecular, and materials labs that take "
-                  "undergraduate researchers through ChemE 199 and summer projects.",
+                  "https://chemistry.berkeley.edu/cbe-research",
+                  "Explore research groups and faculty in Chemical and Biomolecular Engineering at the "
+                  "College of Chemistry. Check individual group pages for projects and participation "
+                  "requirements.",
+                  previous_url="https://cbe.berkeley.edu/research/",
                   organization="College of Chemistry, UC Berkeley", department="Chemical & Biomolecular Engineering",
                   eligibility_majors=["Chemical Engineering", "Chemical & Biomolecular Engineering"],
                   keywords=["undergraduate research", "catalysis", "energy systems", "materials science"]),
@@ -673,10 +685,11 @@ UCB_SOURCES: list[dict] = [
                   eligibility_majors=["Civil Engineering", "Environmental Engineering"],
                   keywords=["undergraduate research", "structural engineering", "transportation", "water treatment"]),
             _prog("me_dept", "Mechanical Engineering Research (UC Berkeley)",
-                  "https://me.berkeley.edu/research/",
-                  "Department of Mechanical Engineering research areas — controls, "
-                  "manufacturing, fluids, biomechanics, energy — with faculty labs "
-                  "open to undergraduate researchers via ME 196/199.",
+                  "https://me.berkeley.edu/undergraduate/research/",
+                  "Explore research areas and sample projects in mechanical engineering. The "
+                  "department points students to the engineering research board and the Undergraduate "
+                  "Research Apprentice Program.",
+                  previous_url="https://me.berkeley.edu/research/",
                   organization="College of Engineering, UC Berkeley", department="Mechanical Engineering",
                   eligibility_majors=["Mechanical Engineering"],
                   keywords=["undergraduate research", "robotics", "manufacturing", "fluid dynamics"]),
@@ -705,34 +718,36 @@ UCB_SOURCES: list[dict] = [
                   eligibility_majors=["Integrative Biology", "Biology"],
                   keywords=["undergraduate research", "ecology", "evolutionary biology", "physiology"]),
             _prog("psych_dept", "Psychology Research Opportunities (UC Berkeley)",
-                  "https://psychology.berkeley.edu/students/undergraduate-program/research-opportunities",
-                  "Department of Psychology page listing labs recruiting undergraduate "
-                  "research assistants across cognitive, clinical, developmental, and "
-                  "social psychology, plus the Psych 199 research units.",
+                  "https://psychology.berkeley.edu/undergraduate/research-and-discovery",
+                  "Find psychology research assistant opportunities and information on courses for "
+                  "research credit. The department also links to campus research and summer funding "
+                  "programs.",
+                  previous_url="https://psychology.berkeley.edu/students/undergraduate-program/research-opportunities",
                   organization="Department of Psychology, UC Berkeley", department="Psychology",
                   eligibility_majors=["Psychology", "Cognitive Science", "Neuroscience"],
                   keywords=["undergraduate research", "cognitive psychology", "clinical psychology", "perception"]),
             _prog("econ_dept", "Economics Undergraduate Research (UC Berkeley)",
-                  "https://www.econ.berkeley.edu/undergrad/research",
-                  "Department of Economics research page: research-assistant openings "
-                  "with faculty, the Econ honors thesis, and data-intensive policy "
-                  "research labs (CEGA, O-Lab, Opportunity Lab) hiring undergraduates.",
+                  "https://econ.berkeley.edu/undergraduate/program/research-opportunities",
+                  "The department explains how to join the Economics Undergraduate Research "
+                  "Assistantship Program (E-URAP), find semester projects and arrange independent "
+                  "study for Econ 199 credit.",
+                  previous_url="https://www.econ.berkeley.edu/undergrad/research",
                   organization="Department of Economics, UC Berkeley", department="Economics",
                   eligibility_majors=["Economics", "Data Science", "Statistics"],
                   keywords=["undergraduate research", "econometrics", "economics", "causal inference"]),
             _prog("cdss_research", "Data Science Research (CDSS, UC Berkeley)",
-                  "https://data.berkeley.edu/research",
-                  "Computing, Data Science & Society research hub. Connects undergraduates "
-                  "to data-science research teams, the Data Science Discovery program, "
-                  "and domain labs applying data methods across campus.",
+                  "https://cdss.berkeley.edu/research",
+                  "Explore research areas, centers and initiatives in computing, data science and "
+                  "society. Individual projects set their own participation requirements.",
+                  previous_url="https://data.berkeley.edu/research",
                   organization="Computing, Data Science & Society, UC Berkeley", department="Data Science",
                   eligibility_majors=["Data Science", "Statistics", "Computer Science"],
                   keywords=["undergraduate research", "data science", "machine learning", "statistics"]),
             _prog("math_dept", "Mathematics Undergraduate Research (UC Berkeley)",
-                  "https://math.berkeley.edu/programs/undergraduate",
-                  "Department of Mathematics undergraduate page covering directed reading, "
-                  "the Math 199 research units, and summer research / REU pathways in pure "
-                  "and applied mathematics.",
+                  "https://math.berkeley.edu/undergraduate",
+                  "Use the Undergraduate Research Opportunities link on the department page to find "
+                  "the Directed Reading Program, summer fellowships and faculty research pathways.",
+                  previous_url="https://math.berkeley.edu/programs/undergraduate",
                   organization="Department of Mathematics, UC Berkeley", department="Mathematics",
                   eligibility_majors=["Mathematics", "Applied Mathematics"],
                   keywords=["undergraduate research", "mathematics", "applied mathematics", "probability"]),
@@ -777,9 +792,10 @@ UCB_SOURCES: list[dict] = [
                   eligibility_majors=["Nutritional Science", "Molecular & Cell Biology"],
                   keywords=["undergraduate research", "nutrition", "metabolism", "toxicology"]),
             _prog("neuro_dept", "Neuroscience Undergraduate Research (UC Berkeley)",
-                  "https://neuroscience.berkeley.edu/undergraduate-research/",
-                  "Helen Wills Neuroscience Institute page connecting undergraduates to "
-                  "systems, cognitive, and molecular neuroscience labs across campus.",
+                  "https://neuroscience.berkeley.edu/undergraduate-research-neuroscience",
+                  "The neuroscience program explains how undergraduates can find a research lab and "
+                  "get involved in a project.",
+                  previous_url="https://neuroscience.berkeley.edu/undergraduate-research/",
                   organization="Helen Wills Neuroscience Institute, UC Berkeley", department="Neuroscience",
                   eligibility_majors=["Neuroscience", "Molecular & Cell Biology", "Cognitive Science"],
                   keywords=["undergraduate research", "neuroscience", "cognitive neuroscience", "neural engineering"]),
@@ -791,7 +807,12 @@ UCB_SOURCES: list[dict] = [
         "source_name": "ucb_signature_programs",
         "source_type": PROGRAM,
         "emit": EMIT_CAMPUS,
-        "seeds": ["https://research.berkeley.edu/our/undergraduate-research-programs/"],
+        "seeds": [
+            "https://research.berkeley.edu/resources/",
+            "https://datadisco.cdss.berkeley.edu/student-researchers/",
+            "https://transfers.berkeley.edu/research-resources",
+            "https://research.berkeley.edu/stronach-prize/",
+        ],
         "crawl": STATIC,
         "update": SEASONAL,
         "programs": [
@@ -826,11 +847,10 @@ UCB_SOURCES: list[dict] = [
                   international_friendly="yes",
                   keywords=["mentorship", "undergraduate research"]),
             _prog("data_discovery", "Data Science Discovery Research Program (UC Berkeley)",
-                  "https://data.berkeley.edu/research/discovery-research-program",
-                  "The Discovery program places teams of undergraduates onto real "
-                  "data-science research and industry projects each semester, mentored "
-                  "by domain researchers — a structured, low-barrier entry into "
-                  "data-intensive research.",
+                  "https://datadisco.cdss.berkeley.edu/student-researchers/",
+                  "Student researchers work on data science projects with mentors. Review the project "
+                  "list and the semester timeline before applying. Exact deadlines vary by semester.",
+                  previous_url="https://data.berkeley.edu/research/discovery-research-program",
                   organization="Computing, Data Science & Society, UC Berkeley",
                   lab_or_program="Data Science Discovery",
                   eligibility_majors=["Data Science", "Statistics", "Computer Science", "Economics"],
@@ -847,23 +867,25 @@ UCB_SOURCES: list[dict] = [
                   preferred_year=["freshman", "sophomore", "junior"],
                   international_friendly="yes",
                   keywords=["stem", "undergraduate research", "education"]),
-            _prog("transfer_research", "Transfer Student Research Pathways (OURS)",
-                  "https://research.berkeley.edu/our/transfer-students/",
-                  "OURS guidance and programs designed for transfer students to enter "
-                  "research quickly — accelerated mentor-matching, transfer-specific "
-                  "research seminars, and funding.",
-                  lab_or_program="OURS Transfer",
+            _prog("transfer_research", "Transfer Student Research Resources (UC Berkeley)",
+                  "https://transfers.berkeley.edu/research-resources",
+                  "The Transfer Student Center links to research resources, including Berkeley "
+                  "undergraduate programs and the Office of Undergraduate Research and Scholarships.",
+                  previous_url="https://research.berkeley.edu/our/transfer-students/",
+                  lab_or_program="Transfer Student Center",
                   preferred_year=["junior", "senior"],
                   international_friendly="yes",
                   keywords=["undergraduate research", "transfer students", "mentorship"]),
             _prog("stronach", "Stronach Baccalaureate Prize — Year-Long Project",
-                  "https://research.berkeley.edu/our/stronach/",
-                  "A competitive award funding a year-long independent research or "
-                  "creative project for graduating seniors, with a faculty sponsor.",
+                  "https://research.berkeley.edu/stronach-prize/",
+                  "The Judith Lee Stronach Baccalaureate Prize funds independent projects. The 2027 "
+                  "competition is for Berkeley students graduating in fall 2026, spring 2027 or summer "
+                  "2027.",
+                  previous_url="https://research.berkeley.edu/our/stronach/",
                   lab_or_program="Stronach Prize",
                   preferred_year=["senior"],
                   paid="stipend", compensation="Project award",
-                  deadline_note="Annual — spring of senior year.",
+                  deadline_note="Applications are due March 1, 2027.",
                   keywords=["research grant", "thesis", "undergraduate research"]),
             _prog("summer_sessions_research", "Berkeley Summer Sessions Research & Internships",
                   "https://summer.berkeley.edu/",
@@ -994,20 +1016,19 @@ UCB_SOURCES: list[dict] = [
         "source_type": ANNOUNCEMENT,
         "emit": EMIT_CAMPUS,
         "seeds": [
-            "https://research.berkeley.edu/our/newsletter/",
+            "https://research.berkeley.edu/",
             "https://engineering.berkeley.edu/news/",
-            "https://data.berkeley.edu/news",
+            "https://cdss.berkeley.edu/news-events/news",
         ],
         "crawl": RECURSIVE,
         "crawl_depth": 1,
         "update": WEEKLY,
         "programs": [
             _prog("ours_newsletter", "OURS Undergraduate Research Newsletter (UC Berkeley)",
-                  "https://research.berkeley.edu/our/newsletter/",
-                  "The OURS newsletter aggregates fresh undergraduate research calls, "
-                  "deadlines, info sessions, and newly funded programs each cycle. "
-                  "A bulletin-style feed of campus-wide opportunities that often "
-                  "predate dedicated program pages.",
+                  "https://research.berkeley.edu/",
+                  "Use Newsletter Sign Up on the Office of Undergraduate Research and Scholarships "
+                  "homepage to receive announcements.",
+                  previous_url="https://research.berkeley.edu/our/newsletter/",
                   lab_or_program="OURS Newsletter",
                   preferred_year=["freshman", "sophomore", "junior", "senior"],
                   international_friendly="yes",
@@ -1024,10 +1045,11 @@ UCB_SOURCES: list[dict] = [
                   international_friendly="yes",
                   keywords=["announcement", "undergraduate research", "engineering"]),
             _prog("cdss_news", "CDSS / Data Science News — Research Bulletin",
-                  "https://data.berkeley.edu/news",
+                  "https://cdss.berkeley.edu/news-events/news",
                   "Computing, Data Science & Society news feed that surfaces data-science "
                   "research program calls, Discovery cohort openings, and undergraduate "
                   "research announcements.",
+                  previous_url="https://data.berkeley.edu/news",
                   organization="Computing, Data Science & Society, UC Berkeley",
                   lab_or_program="CDSS News",
                   eligibility_majors=["Data Science", "Statistics", "Computer Science"],

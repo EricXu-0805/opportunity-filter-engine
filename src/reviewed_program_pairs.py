@@ -4,6 +4,7 @@ from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, replace
 
 from src.program_windows import (
+    BERKELEY_2027_IDS,
     DSI_DIRECTORY,
     DSI_WINDOW,
     NCSA_DIRECTORY,
@@ -12,6 +13,7 @@ from src.program_windows import (
     STARS_SRO_ALIAS,
     STARS_SRO_CURRENT,
     STARS_WINDOW,
+    SURF_DISCOVERY_ID,
     WINDOWS,
     WISCONSIN_DIRECTORY,
     ProgramWindow,
@@ -28,6 +30,7 @@ class ProgramPair:
     directory_url: str
     previous_directory_ids: tuple[str, ...] = ()
     additional_directory_ids: tuple[str, ...] = ()
+    directory_source: str = "uiuc_sro"
 
     @property
     def directory_ids(self) -> tuple[str, ...]:
@@ -44,7 +47,7 @@ class ProgramPair:
     def verified(self, records: Mapping[str, dict | None], projected: bool = False) -> bool:
         for oid, source, url in (
             (self.host_id, self.host_source, self.window.url),
-            (self.directory_id, "uiuc_sro", self.directory_url),
+            (self.directory_id, self.directory_source, self.directory_url),
         ):
             record = records.get(oid)
             if not record or record.get("id") != oid or record.get("source") != source or record.get("url") != url:
@@ -58,7 +61,7 @@ class ProgramPair:
             if checked and checked.page == self.window.page and checked.closes_on == self.window.closes_on:
                 continue
             # A verified closing-date citation also identifies programs with no stated opening day.
-            if (projected and self.window in (STARS_WINDOW, DSI_WINDOW) and record.get("deadline_is_estimate") is False
+            if (projected and self.window in (STARS_WINDOW, DSI_WINDOW, WINDOWS[("ucb", "surf")]) and record.get("deadline_is_estimate") is False
                     and record.get("application_deadline_source_url") == self.window.page):
                 continue
             # Other public cards omit collector metadata but carry the source-bound opening.
@@ -90,7 +93,8 @@ class ProgramPair:
         return members - {keep}
 
     def reconcile_pending(self, ids: list[str], source: str) -> list[str]:
-        allowed = {self.host_source: (self.host_id,), "uiuc_sro": self.directory_ids, "": self.ids}.get(source, ())
+        allowed = tuple(oid for oid in self.ids
+                        if not source or source == (self.host_source if oid == self.host_id else self.directory_source))
         # A queued reminder retains one of its own links, including when it
         # contains two directory IDs and never contained the campus ID.
         keep = next((oid for oid in allowed if oid in ids), None)
@@ -129,7 +133,11 @@ STARS = ProgramPair(
 _STARS_FALLBACK = replace(
     STARS, directory_id="sro-bc33bc08", directory_url=STARS_SRO_ALIAS, previous_directory_ids=(STARS.directory_id,),
 )
-SOURCES_BY_PROGRAM = ((DSI,), (NCSA,), (WISCONSIN, _WISCONSIN_FALLBACK), (SMU,), (STARS, _STARS_FALLBACK))
+SURF = ProgramPair(
+    BERKELEY_2027_IDS["surf"], "ucb_research_programs", WINDOWS[("ucb", "surf")],
+    SURF_DISCOVERY_ID, WINDOWS[("ucb", "surf")].url, directory_source="ucb_research_programs",
+)
+SOURCES_BY_PROGRAM = ((SURF,), (DSI,), (NCSA,), (WISCONSIN, _WISCONSIN_FALLBACK), (SMU,), (STARS, _STARS_FALLBACK))
 ALL_IDS = frozenset(oid for choices in SOURCES_BY_PROGRAM for pair in choices for oid in pair.ids)
 
 
