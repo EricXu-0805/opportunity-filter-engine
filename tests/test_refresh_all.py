@@ -2981,7 +2981,9 @@ def test_the_run_summary_counts_fetches_skipped_for_a_rejected_certificate(monke
 def test_listed_program_keys_reach_the_ucb_campus_merge_without_report_content(monkeypatch, tmp_path):
     _stub_all_collectors(monkeypatch, tmp_path)
     listed, other = ["first_program", "second_program"], ["open_program"]
-    proof = {"complete_recursive_sources": [], "listed_program_keys": listed, "other_file_program_keys": other}
+    overlaps = [{"id": "existing-discovery", "description": "not report data"}]
+    proof = {"complete_recursive_sources": [], "listed_program_keys": listed,
+             "other_file_program_keys": other, "overlapping_discoveries": overlaps}
     monkeypatch.setattr(refresh_all, "fetch_ucb_campus_with_evidence", lambda *a, **k: ([], proof))
     calls = []
     monkeypatch.setattr(refresh_all, "merge_ucb_campus", lambda records, **kwargs: (calls.append(kwargs) or (0, 0)))
@@ -2994,6 +2996,9 @@ def test_listed_program_keys_reach_the_ucb_campus_merge_without_report_content(m
     assert "other_file_program_keys" not in summary["sources"]["ucb_campus"]
     assert proof["listed_program_keys"] == listed
     assert proof["other_file_program_keys"] == other
+    assert [call["overlapping_discoveries"] for call in calls] == [overlaps]
+    assert "overlapping_discoveries" not in summary["sources"]["ucb_campus"]
+    assert proof["overlapping_discoveries"] == overlaps
 
 
 def test_a_ucb_refresh_retires_a_program_dropped_from_its_registry(monkeypatch, tmp_path):

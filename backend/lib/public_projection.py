@@ -26,8 +26,10 @@ from src.faculty_page_link import ROSTER_LINKS_MARKER, faculty_page
 from src.lab_context import lab_context_for
 from src.normalizers import bu_stars, host_program_terms
 from src.program_windows import (
+    BERKELEY_2027_IDS,
     DSI_IDS,
     DSI_WINDOW,
+    SURF_DISCOVERY_ID,
     public_opening,
     read_before_opening,
     reviewed_program_cutoff,
@@ -1151,6 +1153,10 @@ def project_public_opportunity_payload(payload: dict, canonical_record: dict) ->
     projected.pop("application_closes_at", None)
     projected.pop("application_deadline_source_url", None)
     window = bu_stars.checked_window(canonical_record)
+    if canonical_record.get("id") in (*BERKELEY_2027_IDS.values(), SURF_DISCOVERY_ID):
+        window = reviewed_window(canonical_record)
+        if window and canonical_record["metadata"].get("is_active") is False:
+            window = None
     if canonical_record.get("id") in DSI_IDS:
         window = reviewed_window(canonical_record)
         if window and (window.page != DSI_WINDOW.page or canonical_record["metadata"].get("is_active") is False):

@@ -55,21 +55,21 @@ from backend.lib.public_projection import (
     redact_embedded_emails,
     sanitize_public_urls,
 )
-from backend.lib.rbc_internships import distinct_jobs, rbc_aliases
+from backend.lib.rbc_internships import rbc_aliases
 from backend.lib.release_scope import (
     feature_enabled,
-    release_visible_opportunities,
     release_visible_opportunity_by_id,
 )
 from backend.lib.request_body import SMALL_BOUNDS, WRITING_BOUNDS, BoundedJSONRoute, json_body_bounds
 from backend.lib.school_coverage import (
     SCHOOL_COVERAGE_SCHEMA,
+    browse_opportunities,
     countable_opportunities,
     coverage_payload,
+    surf_alias,
 )
 from backend.lib.supabase_auth import authenticated_uid
 from backend.lib.target_actionability import (
-    actionable_opportunities,
     assert_target_actionable,
 )
 from backend.routes.cold_email import _format_recent_works
@@ -287,7 +287,7 @@ def list_opportunities(
     # so offset paging here is a deterministic total order: same filters + same
     # corpus generation → same pages, no duplicates, no omissions.
     opportunities = [
-        o for o in distinct_jobs(actionable_opportunities(release_visible_opportunities(load_opportunities())))
+        o for o in browse_opportunities(load_opportunities())
         if (o.get("metadata") or {}).get("is_active") is not False
     ]
 
@@ -531,7 +531,7 @@ def get_upcoming_deadlines(days: int = Query(default=30, ge=1, le=365)):
     Useful for building a calendar / "what's due soon" widget without
     re-ranking the full corpus per request.
     """
-    records = distinct_jobs(actionable_opportunities(release_visible_opportunities(load_opportunities())))
+    records = browse_opportunities(load_opportunities())
     opportunities = [
         opportunity
         for opportunity in records
@@ -605,7 +605,7 @@ def get_similar_opportunities(
 
     # A saved alternate URL must not suggest its own job on the other board.
     live = release_actionable_corpus(corpus)
-    aliases = rbc_aliases(live)
+    aliases = rbc_aliases(live) | surf_alias(live)
     source_id = aliases.get(opportunity_id, opportunity_id)
     scored: list[tuple[float, dict]] = []
     for opp in live:

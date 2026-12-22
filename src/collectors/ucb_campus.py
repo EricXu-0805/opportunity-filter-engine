@@ -45,8 +45,8 @@ from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 
 from src.contact_instructions import same_source_page as _same_page_url
-from src.normalizers.ucb_dedup import dedupe_against_existing
-from src.program_windows import apply_program_window
+from src.normalizers.ucb_dedup import canonicalize_url, dedupe_against_existing
+from src.program_windows import BERKELEY_2027_IDS, SURF_DISCOVERY_ID, apply_program_window, reviewed_window
 
 from . import ucb_sources as reg
 from .application_status import detect_application_status
@@ -227,6 +227,75 @@ def _normalize_program(
     }
     apply_program_window(record)
     return record
+
+
+# Existing bookmarks and stored campus rows must follow a reviewed move
+# before the next deep read. Never bind a discovery to a configured program.
+_MOVED_PROGRAMS = {
+    _hash_id(source["emit"], spec["key"]): (source, spec)
+    for source, spec in reg.iter_programs() if spec.get("previous_url")
+}
+
+
+def apply_reviewed_program_move(record: dict) -> None:
+    """Update an old, unverified seed without claiming a successful crawl."""
+    if record.get("source") != reg.EMIT_CAMPUS or record.get("school") != "ucb":
+        return
+    rid = record.get("id")
+    if rid == SURF_DISCOVERY_ID:
+        # Existing News bookmarks must not keep the discovery template's
+        # sophomore eligibility after the verified program became the host.
+        if not reviewed_window(record) or record["metadata"].get("manually_reviewed"):
+            return
+        eligibility = record.get("eligibility")
+        if not isinstance(eligibility, dict):
+            return
+        current = _normalize_program(*_MOVED_PROGRAMS[BERKELEY_2027_IDS["surf"]])
+        for key, default in (("preferred_year", ["sophomore", "junior", "senior"]), ("min_gpa", None),
+                             ("citizenship_required", None), ("international_friendly", "unknown")):
+            if eligibility.get(key) == default:
+                eligibility[key] = current["eligibility"][key]
+        if record.get("opportunity_type") == "research":
+            record["opportunity_type"] = current["opportunity_type"]
+        if not record.get("compensation_details") and record.get("paid") in ("unknown", "yes", "stipend"):
+            record["compensation_details"] = current["compensation_details"]
+            record["paid"] = current["paid"]
+            inferred = record["metadata"].get("inferred_fields")
+            if isinstance(inferred, dict):
+                inferred.pop("paid", None)
+        if record.get("description") == record.get("title"):
+            for key in ("description", "description_clean", "description_raw"):
+                if record.get(key) == record.get("title"):
+                    record[key] = current[key]
+        return
+    move = _MOVED_PROGRAMS.get(rid) if isinstance(rid, str) else None
+    if not move:
+        return
+    source, spec = move
+    old = spec["previous_url"]
+    meta = record.get("metadata")
+    application = record.get("application")
+    eligibility = record.get("eligibility")
+    if (record.get("url") != old or record.get("source_url") != old
+            or not isinstance(application, dict) or application.get("application_url") != old
+            or not isinstance(eligibility, dict) or not isinstance(meta, dict)
+            or meta.get("collector_source") != source["source_name"] or meta.get("collector_key") != spec["key"]
+            or meta.get("discovered") or meta.get("manually_reviewed") or meta.get("reference_only")
+            or meta.get("seed_page_verified") is not False or meta.get("status") != "unknown"
+            or record.get("deadline") is not None):
+        return
+    current = _normalize_program(source, spec)
+    for field in ("url", "source_url", "title", "description", "description_clean", "description_raw", "lab_or_program"):
+        if field in record:
+            record[field] = current[field]
+    application["application_url"] = spec["url"]
+    # An observation of the old page cannot vouch for its replacement.
+    meta["last_verified"] = None
+    if spec["key"] in {"surf", "amgen_scholars", "rose_hills", "stronach"}:
+        for field in ("min_gpa", "preferred_year", "international_friendly", "citizenship_required", "eligibility_text_raw"):
+            eligibility[field] = current["eligibility"][field]
+        meta["deadline_note"] = spec["deadline_note"]
+        record["compensation_details"] = current["compensation_details"]
 
 
 def _normalize_discovered(source: dict, title: str, url: str, snippet: str) -> dict:
@@ -521,6 +590,7 @@ def _crawl_source(source: dict) -> tuple[dict, list[dict], dict]:
         metadata["status"] = status
         metadata["last_verified"] = verified_at
         metadata["is_active"] = status == "open"
+        apply_program_window(record)
         verified_discovered.append(record)
 
     seed_pages_loaded = sum(url in status_by_url for url in seed_urls)
@@ -675,7 +745,20 @@ def fetch_and_normalize_with_evidence(
     # Collapse within-batch duplicates (a discovered URL that matches a seed, a
     # lab listed under two sources, ...). Existing list is empty here so this is
     # purely intra-batch.
+    # A recursively found anchor can precede the program whose new home it
+    # links to. Keep the registered ID, rather than turning an old bookmark
+    # into a second, unmaintained record. Preserve order within each group.
+    moved = {canonicalize_url(r["url"]) for r in records if r["id"] in _MOVED_PROGRAMS}
+    overlapping = [r for r in records if r["metadata"].get("discovered") is True
+                   and canonicalize_url(r["url"]) in moved]
+    overlapping_ids = {r["id"] for r in overlapping}
+    records.sort(key=lambda r: r["id"] in overlapping_ids)
     records, dropped = dedupe_against_existing(records, [])
+    # The merge still needs the actual read (including explicit closure)
+    # for a discovery that was saved before the program moved here.
+    if overlapping:
+        retained = {r["id"] for r in records}
+        evidence["overlapping_discoveries"] = [r for r in overlapping if r["id"] not in retained]
     if dropped:
         logger.info("ucb_campus: dropped %d intra-batch duplicate(s)", dropped)
     return records, evidence
@@ -709,6 +792,7 @@ def merge_into_processed(
     new_opps: list[dict],
     *,
     complete_recursive_sources: set[str] | frozenset[str] = frozenset(),
+    overlapping_discoveries: list[dict] | None = None,
     listed_program_keys: set[str] | frozenset[str] | None = None,
     national: bool | None = None,
     other_file_program_keys: set[str] | frozenset[str] | None = None,
@@ -747,6 +831,21 @@ def merge_into_processed(
         raise ValueError("complete recursive source names must be nonempty strings")
     with PROCESSED_FILE.open("r", encoding="utf-8") as f:
         existing = json.load(f)
+    if overlapping_discoveries:
+        # Dedupe is a presentation choice. Refresh exact stored discoveries
+        # only. Never create a new alias or transfer a different source's read.
+        saved = {row["id"]: row for row in existing if (row.get("metadata") or {}).get("discovered") is True}
+        seen = {row["id"] for row in new_opps}
+        new_opps = list(new_opps)
+        for row in overlapping_discoveries:
+            prior = saved.get(row["id"])
+            if (prior and row["id"] not in seen and row.get("school") == prior.get("school") == "ucb"
+                    and row.get("source") == prior.get("source") == reg.EMIT_CAMPUS
+                    and row["metadata"].get("discovered_page_verified") is True
+                    and row["metadata"].get("collector_source") == prior["metadata"].get("collector_source")
+                    and row.get("url") == prior.get("url")):
+                new_opps.append(row)
+                seen.add(row["id"])
     observed_discovered_ids = {
         opp.get("id")
         for opp in new_opps
