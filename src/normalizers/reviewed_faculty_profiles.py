@@ -127,6 +127,13 @@ def _ucsd_nano_adjunct(name: str, old_url: str, jacobs_id: int, *, previous_name
 
 
 REVIEWS = {
+    "faculty-law-be3dcbed": ProfileReview(
+        "uiuc", "College of Law", "Thomas S. Ulen",
+        "https://law.illinois.edu/faculty-research/faculty-profiles/thomas-s-ulen/",
+        "https://law.illinois.edu/faculty-research/faculty-profiles/thomas-s-ulen/",
+        "https://law.illinois.edu/remembering-tom-ulen-beloved-longtime-professor/",
+        datetime(2026, 12, 22, 2, 22, tzinfo=UTC),
+        title="In Memoriam — Research Professor", memorial_notice=True),
     # The LTI biography is still online. The institute's obituary names the
     # same research professor as the school's Dec 3 memorial announcement:
     # https://csd.cs.cmu.edu/calendar/2026-12-03/alex-hauptmann-celebration-of-life
@@ -557,7 +564,13 @@ def carry_forward_reviewed_appointment(previous: dict, incoming: dict) -> None:
 # second under Undergraduate Programs at /about/offices-staff/. Neither
 # address identifies the dean. A later, different address needs its own review.
 _CLASSICS = "https://classics.case.edu/people/"
+_ILLINOIS_LAW = "https://law.illinois.edu/faculty-research/faculty-profiles/"
 _DIRECTORY_CONTACTS = {
+    # Each profile lists the campus address under Assistant, below the
+    # professor's own Contact block. Checked 2026-12-22.
+    "faculty-law-ecd2f6d6": ("uiuc", "John Bradley", _ILLINOIS_LAW + "john-bradley/", "brw@illinois.edu"),
+    "faculty-law-73dff257": ("uiuc", "Eugene L. Miller", _ILLINOIS_LAW + "eugene-l-miller/", "ssosa@illinois.edu"),
+    "faculty-law-8f0454b9": ("uiuc", "Timothy K. Sendek", _ILLINOIS_LAW + "timothy-k-sendek/", "ched16@illinois.edu"),
     "faculty-casewestern-clsc-3c4b57e5": ("casewestern", "Cooperating Faculty", _CLASSICS, None),
     "faculty-casewestern-clsc-f0229346": ("casewestern", "Adjunct Faculty", _CLASSICS, None),
     "faculty-uci-pubhlth-651c620a": (
@@ -577,7 +590,7 @@ def _reject_directory_contact(row: dict, selected, today: date | None) -> bool:
             or row.get("school") != school or row.get("source") != school + "_faculty"
             or row.get("pi_name") != name or row.get("url") != url or row.get("source_url") != url
             or (selected is not None and not selected(school))
-            or (today or date.today()) < date(2026, 12, 21)):
+            or (today or date.today()) < date(2026, 12, 22 if school == "uiuc" else 21)):
         return False
     if rejected:
         if (row.get("contact_email") or "").strip().lower() != rejected:

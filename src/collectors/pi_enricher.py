@@ -26,7 +26,7 @@ from src.normalizers.reviewed_faculty_profiles import reviewed_memorial
 from src.normalizers.school_audience import SOURCE_DEFAULTS
 
 from .atomic_json import atomic_write_json
-from .contact_pages import ambiguous_contact_pages, contact_page, is_faculty_row
+from .contact_pages import ambiguous_contact_pages, contact_page, is_faculty_row, uses_law_contact_block
 from .ucb_common import (
     _ca_bundle,
     _is_person_name,
@@ -479,7 +479,7 @@ def enrich_opportunities(opps: list[dict], save: bool = False,
             continue
         # A first address anywhere on a profile cannot resolve a conflicting
         # login or overturn the roster's identity and review checks.
-        if uses_roster_backfill(opp):
+        if uses_roster_backfill(opp) or uses_law_contact_block(opp):
             stats["skipped_roster_backfill"] += 1
             continue
         # A professor the directory lists under "In Memoriam" is never a

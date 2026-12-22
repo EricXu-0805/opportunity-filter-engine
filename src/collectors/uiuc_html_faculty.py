@@ -34,6 +34,8 @@ import tempfile
 import time
 from pathlib import Path
 
+from ..evidence import is_unit_mailbox_email
+from .ucb_common import EMAIL_RE, NOISE_EMAILS
 from .uiuc_faculty import (
     DELAY,
     _clean_name,
@@ -64,6 +66,7 @@ LAW_CFG = {
     "name": "College of Law",
     "majors": ["Law", "Pre-Law", "Political Science"],
     "keywords": ["law"],
+    "profile_contact_only": True,
 }
 LER_CFG = {
     "short": "LER",
@@ -241,6 +244,41 @@ def fetch_carle() -> list[dict]:
     return out
 
 
+def _law_contact_email(soup, name: str) -> str:
+    """Read only the named professor's Contact section, up to the next heading.
+
+    Adjuncts often list an external work address followed by their assistant's
+    campus address. A scan for the first campus address would select the latter.
+    """
+    contacts = [h for h in soup.select("h3") if h.get_text(" ", strip=True).rstrip(":").casefold() == "contact"]
+    if len(contacts) != 1:
+        return ""
+    column = contacts[0].find_parent("div", class_="wp-block-column")
+    if column is None:
+        return ""
+    names = column.select("h2")
+    if len(names) != 1 or _clean_name(names[0].get_text(" ", strip=True)).casefold() != name.casefold():
+        return ""
+    addresses = set()
+    for link in column.select('a[href^="mailto:"]'):
+        if link.find_previous(["h1", "h2", "h3", "h4", "h5", "h6"]) is not contacts[0]:
+            continue
+        email = link["href"][7:].split("?", 1)[0].strip().casefold()
+        label = link.get_text(" ", strip=True).casefold()
+        if "@" in label and label != email:
+            return ""
+        addresses.add(email)
+    if len(addresses) != 1:
+        return ""
+    email = addresses.pop()
+    # Use exact mailbox markers. Personal NetIDs can end in "hr" too.
+    if (not EMAIL_RE.fullmatch(email) or not email.endswith("@illinois.edu")
+            or email in NOISE_EMAILS or is_unit_mailbox_email(email, LAW_CFG["name"])
+            or re.fullmatch(r"(?:law[._-]?)?(?:assistant|office|admin|staff|admissions|info|hr)@illinois.edu", email)):
+        return ""
+    return email
+
+
 def fetch_law() -> list[dict]:
     """College of Law faculty — name on the listing, email per profile page."""
     soup = _fetch_soup(LAW_URL)
@@ -261,7 +299,7 @@ def fetch_law() -> list[dict]:
         if not name:
             continue
         prof = _fetch_soup(url)
-        email = _first_illinois_email(prof) if prof else ""
+        email = _law_contact_email(prof, name) if prof else ""
         stated = _labeled_phrases(prof) if prof else []
         kws = stated or list(LAW_CFG["keywords"])
         rec = normalize_faculty(
@@ -271,6 +309,8 @@ def fetch_law() -> list[dict]:
             keywords=kws,
         )
         if rec:
+            # Apply reviewed identity corrections before the later school tagging pass.
+            rec["school"] = "uiuc"
             out.append(rec)
         if i < len(profiles) - 1:
             time.sleep(DELAY)

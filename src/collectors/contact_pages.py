@@ -10,6 +10,14 @@ def is_faculty_row(row: dict) -> bool:
     return (row.get("source") or "").endswith("_faculty")
 
 
+def uses_law_contact_block(row: dict) -> bool:
+    """Only the Illinois Law reader distinguishes faculty from assistant links."""
+    return row.get("source") == "uiuc_faculty" and (
+        row.get("department") == "College of Law"
+        or any((row.get(k) or "").startswith("https://law.illinois.edu/") for k in ("url", "source_url"))
+    )
+
+
 def contact_page(url: str) -> str:
     # A GET cannot select an anchor or a client-side hash route. Preserve
     # queries, which often identify a single person in a campus directory.

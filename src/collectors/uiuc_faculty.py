@@ -51,6 +51,7 @@ from ..evidence import (
     source_verified_at,
     stamp_inferred,
 )
+from .atomic_json import atomic_write_json
 from .faculty_graph import DUPLICATE_REASON, settle_dropped_rows
 from .ucb_common import (
     _RETIRED_TITLE_RE,
@@ -1041,7 +1042,9 @@ def normalize_faculty(
         return None
 
     email = person.get("email", "")
-    if not email and person.get("url", ""):
+    if is_known_unit_mailbox(email):
+        email = ""
+    elif not email and not dept_config.get("profile_contact_only") and person.get("url", ""):
         netid_match = re.search(r"/([a-z][a-z0-9]{1,10})/?$", person.get("url", ""))
         if netid_match:
             email = f"{netid_match.group(1)}@illinois.edu"
@@ -2844,7 +2847,8 @@ def _null_unit_inbox_emails(opps: list[dict]) -> int:
         local = re.sub(r"[^a-z]", "", email.split("@")[0].lower())
         if not local:
             continue
-        if local in _UNIT_MAILBOX_LOCALPARTS or local in _dept_name_stems(opp.get("department", "")):
+        if (is_known_unit_mailbox(email) or local in _UNIT_MAILBOX_LOCALPARTS
+                or local in _dept_name_stems(opp.get("department", ""))):
             clear_contact_claim(opp)
             nulled += 1
     return nulled
@@ -3434,6 +3438,16 @@ def merge_into_processed(new_opps: list[dict], filepath: str = None,
             # Don't let a broad/empty re-scrape clobber committed OpenAlex/LLM
             # enrichment on the same stable id.
             _carry_forward_enrichment(cur, opp)
+            if opp.get("department") == "College of Law":
+                # A missing Contact block may just have restored the old assistant's
+                # address. A memorial must also keep its original retirement date.
+                from src.normalizers.reviewed_faculty_profiles import (
+                    apply_reviewed_faculty_profile,
+                    carry_forward_reviewed_appointment,
+                )
+
+                carry_forward_reviewed_appointment(cur, opp)
+                apply_reviewed_faculty_profile(opp, today=today)
             index[opp["id"]] = opp
             updated += 1
         else:
@@ -3490,8 +3504,7 @@ def merge_into_processed(new_opps: list[dict], filepath: str = None,
         # The mark is this run's; an archived duplicate must not carry it into a later merge.
         (opp.get("metadata") or {}).pop(_LISTED_CURRENT, None)
 
-    with open(filepath, "w", encoding="utf-8") as f:
-        json.dump(all_opps, f, indent=2, ensure_ascii=False, default=str)
+    atomic_write_json(filepath, all_opps)
 
     return added, updated
 
@@ -3661,8 +3674,7 @@ if __name__ == "__main__":
             corpus, dropped_decred = _dedup_decredentialed_faculty(corpus)
             if dropped_decred:
                 logger.info(f"Removed {dropped_decred} faculty record(s) duplicated under one name after credential stripping")
-            with open(path, "w", encoding="utf-8") as f:
-                json.dump(corpus, f, indent=2, ensure_ascii=False, default=str)
+            atomic_write_json(path, corpus)
             print(f"\nRe-enriched {enriched}/{attempted} broad-only faculty; "
                   f"purged {dropped} non-person record(s); wrote {path}")
         exit(0)
