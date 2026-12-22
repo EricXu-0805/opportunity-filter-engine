@@ -285,15 +285,15 @@
     },
     "mit": {
       "listing_count": 6,
-      "faculty_contact_count": 1434,
+      "faculty_contact_count": 1435,
       "unreviewed_count": 0,
-      "total_count": 1440
+      "total_count": 1441
     },
     "msu": {
       "listing_count": 6,
-      "faculty_contact_count": 1035,
+      "faculty_contact_count": 1036,
       "unreviewed_count": 0,
-      "total_count": 1041
+      "total_count": 1042
     },
     "ncsu": {
       "listing_count": 5,
@@ -327,9 +327,9 @@
     },
     "nyu": {
       "listing_count": 9,
-      "faculty_contact_count": 2271,
+      "faculty_contact_count": 2281,
       "unreviewed_count": 0,
-      "total_count": 2280
+      "total_count": 2290
     },
     "oregonstate": {
       "listing_count": 4,
@@ -363,9 +363,9 @@
     },
     "psu": {
       "listing_count": 9,
-      "faculty_contact_count": 2712,
+      "faculty_contact_count": 2715,
       "unreviewed_count": 0,
-      "total_count": 2721
+      "total_count": 2724
     },
     "purdue": {
       "listing_count": 60,
@@ -435,9 +435,9 @@
     },
     "tamu": {
       "listing_count": 7,
-      "faculty_contact_count": 3282,
+      "faculty_contact_count": 3297,
       "unreviewed_count": 0,
-      "total_count": 3289
+      "total_count": 3304
     },
     "tufts": {
       "listing_count": 5,
@@ -446,10 +446,10 @@
       "total_count": 2110
     },
     "ucb": {
-      "listing_count": 71,
+      "listing_count": 70,
       "faculty_contact_count": 2158,
       "unreviewed_count": 0,
-      "total_count": 2229
+      "total_count": 2228
     },
     "ucf": {
       "listing_count": 1,
@@ -531,9 +531,9 @@
     },
     "uiuc": {
       "listing_count": 1,
-      "faculty_contact_count": 2960,
+      "faculty_contact_count": 2959,
       "unreviewed_count": 0,
-      "total_count": 2961
+      "total_count": 2960
     },
     "uky": {
       "listing_count": 3,
@@ -561,9 +561,9 @@
     },
     "umn": {
       "listing_count": 7,
-      "faculty_contact_count": 1451,
+      "faculty_contact_count": 1457,
       "unreviewed_count": 0,
-      "total_count": 1458
+      "total_count": 1464
     },
     "unc": {
       "listing_count": 0,
@@ -585,9 +585,9 @@
     },
     "usc": {
       "listing_count": 6,
-      "faculty_contact_count": 1569,
+      "faculty_contact_count": 1595,
       "unreviewed_count": 0,
-      "total_count": 1575
+      "total_count": 1601
     },
     "usf": {
       "listing_count": 5,
@@ -692,5 +692,5 @@
       "total_count": 1244
     }
   },
-  "national_count": 5655
+  "national_count": 5695
 }
