@@ -123,6 +123,18 @@ describe('new composer source checks', () => {
     await waitFor(() => expect(view.window.location.href).toContain(edit === 'untouched' ? 'lab%40example.edu' : 'manual%40example.edu'));
     expect(api.recipient).toHaveBeenCalledTimes(edit === 'untouched' ? 1 : 0);
   });
+  it.each([draft.recipient_email, '  LAB@Example.EDU  '])('rechecks a restored server address after editing back to %s', async value => {
+    const view = await harness();
+    const to = screen.getByLabelText('coldEmail.to');
+    fireEvent.change(to, { target: { value: 'lab@example.ed' } });
+    fireEvent.change(to, { target: { value } });
+    api.recipient.mockRejectedValue(new Error('recipient_changed'));
+    fireEvent.click(button());
+    await waitFor(() => expect(view.window.close).toHaveBeenCalledOnce());
+    expect(api.recipient).toHaveBeenCalledWith(target.id, target.writing_target_version, draft.recipient_email, expect.any(AbortSignal));
+    expect(view.window.location.href).toBe('about:blank');
+    expect(screen.queryByTestId('cold-email-confirm-sent')).toBeNull();
+  });
   it('closes and silently cancels after editing during a pending source read, even if the old response succeeds', async () => {
     const view = await harness(); const held = deferred<TargetActionReceipt>(); view.targetCheck.mockReturnValue(held.promise); fireEvent.click(button());
     await waitFor(() => expect(view.targetCheck).toHaveBeenCalledOnce()); fireEvent.change(screen.getByLabelText('coldEmail.body'), { target: { value: 'New manual draft' } });

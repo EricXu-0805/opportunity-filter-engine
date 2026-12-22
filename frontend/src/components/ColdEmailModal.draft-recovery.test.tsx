@@ -96,6 +96,28 @@ describe('persistent cold-email draft recovery', () => {
     expect(screen.getByTestId('cold-email-draft-status')).toBeVisible();
   });
 
+  it.each([
+    ['  LAB@Example.EDU  ', undefined],
+    ['', ''],
+    ['chosen@example.edu', 'chosen@example.edu'],
+  ] as const)('stores only a manual recipient after editing To back to "%s" and reopening after revocation', async (value, manual) => {
+    const first = mount(); await ready();
+    change('body', edits.body);
+    change('to', 'lab@example.ed');
+    change('to', value);
+    await close(first);
+    const saved = readColdEmailDraft(captureOwnerToken(), target.id);
+    expect(saved.status).toBe('present');
+    if (saved.status === 'present') expect(saved.draft.manualRecipient).toBe(manual);
+    api.variants.mockResolvedValue({ variants: [{ ...draft, recipient_email: '' }], recipient_status: 'unavailable' });
+    mount();
+    await waitFor(() => expect(field('body')).toHaveValue(edits.body));
+    await waitFor(() => expect(button('generateAiDraft')).toBeEnabled());
+    expect(field('to')).toHaveValue(manual ?? '');
+    if (manual) expect(button('openInEmail')).toBeEnabled();
+    else expect(button('openInEmail')).toBeDisabled();
+  });
+
   it('restores on the same mounted component after close and reopen', async () => {
     const view = mount(); await ready(); edit(); fireEvent.click(button('closeAria'));
     await waitFor(() => expect(view.props.onClose).toHaveBeenCalledOnce());
