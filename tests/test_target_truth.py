@@ -1234,8 +1234,8 @@ class TestHistoricalDetailCapabilityBridge:
         assert response.status_code == 409
         assert response.headers["Cache-Control"] == "private, no-store, max-age=0"
         assert response.headers["Pragma"] == "no-cache"
-        # Vary is a token list; CORS may also add Origin.
-        assert "authorization" in {
+        # A shared cache must distinguish both the caller and the CORS origin.
+        assert {"authorization", "origin"} <= {
             token.strip().lower() for token in response.headers["Vary"].split(",")
         }
 

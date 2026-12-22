@@ -1,3 +1,4 @@
+import pytest
 from bs4 import BeautifulSoup
 
 from src.collectors import faculty_graph, ncsu_chass
@@ -146,12 +147,25 @@ def test_funkhousers_former_deanship_retires_only_his_reviewed_post(monkeypatch)
     assert ncsu_chass.current_faculty([target]) == [target]
 
 
-def test_live_chass_rank_is_bound_to_one_named_card_and_survives_only_an_outage(monkeypatch):
-    target = person("cynthia", "Cynthia Hyman", [11847])
+@pytest.fixture(scope="module")
+def _ncsu_id_tails():
+    # The absence hold must still name a real stored ID. The simulated
+    # directory reads all validate against the same, unchanged corpus.
+    return faculty_graph._stored_id_tails(ncsu_faculty.SCHOOL)
+
+
+@pytest.fixture
+def _chass_only(monkeypatch, _ncsu_id_tails):
     dept = next(d for d in ncsu_faculty.SCHOOL["departments"] if d["short"] == "CHASS")
     monkeypatch.setitem(ncsu_faculty.SCHOOL, "departments", [dept])
-    monkeypatch.setattr(faculty_graph, "_wp_get_json", lambda url: [target])
+    monkeypatch.setattr(faculty_graph, "_stored_id_tails", lambda school: _ncsu_id_tails)
     monkeypatch.delenv("OFE_ENRICH_PROFILES", raising=False)
+
+
+@pytest.mark.usefixtures("_chass_only")
+def test_live_chass_rank_is_bound_to_one_named_card_and_survives_only_an_outage(monkeypatch):
+    target = person("cynthia", "Cynthia Hyman", [11847])
+    monkeypatch.setattr(faculty_graph, "_wp_get_json", lambda url: [target])
 
     def fetch(html):
         roster = BeautifulSoup(html, "html.parser") if html is not None else None
@@ -185,6 +199,7 @@ def test_live_chass_rank_is_bound_to_one_named_card_and_survives_only_an_outage(
     assert promoted["metadata"]["faculty_title"] == "Teaching Professor"
 
 
+@pytest.mark.usefixtures("_chass_only")
 def test_a_roster_card_with_a_retired_title_is_stored_in_its_words_and_retired_by_the_title_rule(monkeypatch):
     from datetime import date
 
@@ -194,10 +209,7 @@ def test_a_roster_card_with_a_retired_title_is_stored_in_its_words_and_retired_b
               "Casey Example": "Retiree", "Drew Example": "Professor and Vice Provost Emeritus",
               "Emery Example": "Teaching Professor", "Finley Example": "Professor Emerita"}
     feed = [person(name.split()[0].lower(), name, [11847]) for name in titles]
-    dept = next(d for d in ncsu_faculty.SCHOOL["departments"] if d["short"] == "CHASS")
-    monkeypatch.setitem(ncsu_faculty.SCHOOL, "departments", [dept])
     monkeypatch.setattr(faculty_graph, "_wp_get_json", lambda url: feed)
-    monkeypatch.delenv("OFE_ENRICH_PROFILES", raising=False)
     # The last card carries another person's name, so its title is nobody's.
     html = "".join(card(row, "Another Person" if name == "Finley Example" else name, titles[name])
                    for row, name in zip(feed, titles, strict=True))
@@ -213,16 +225,14 @@ def test_a_roster_card_with_a_retired_title_is_stored_in_its_words_and_retired_b
         "Alex Example", "Blake Example", "Casey Example"}
 
 
+@pytest.mark.usefixtures("_chass_only")
 def test_active_rank_name_variant_requires_the_reviewed_post_profile_and_spelling(monkeypatch):
     post, (slug, canonical_name, alias) = next(
         (k, v) for k, v in ncsu_chass.CURRENT_RANK_NAME_VARIANTS.items() if v[1] == "Victoria J. Gallagher"
     )
     target = person(slug, canonical_name, [11847])
     target["id"] = post
-    dept = next(d for d in ncsu_faculty.SCHOOL["departments"] if d["short"] == "CHASS")
-    monkeypatch.setitem(ncsu_faculty.SCHOOL, "departments", [dept])
     monkeypatch.setattr(faculty_graph, "_wp_get_json", lambda _url: [target])
-    monkeypatch.delenv("OFE_ENRICH_PROFILES", raising=False)
 
     def fetch(display, title):
         roster = BeautifulSoup(card(target, display, title), "html.parser")

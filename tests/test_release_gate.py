@@ -116,6 +116,10 @@ def _stub_repo_gates(monkeypatch, sha: str, *, drill: dict | None = None) -> Non
         cmd, 0, stdout=("" if "status" in cmd else sha) + "\n", stderr=""))
     monkeypatch.setattr(gate, "check_tracking_release_ready",
                         lambda: gate._gate("tracking_release_ready", gate.PASS, "stub"))
+    # TestCorpusFloor runs both real thresholds. Re-reading every committed
+    # shard for each missing external observation cannot change this fixture.
+    monkeypatch.setattr(gate, "check_corpus_floor",
+                        lambda min_records: gate._gate("corpus", gate.PASS, "stub"))
     monkeypatch.setattr(gate, "check_corpus_freshness",
                         lambda: gate._gate("corpus_freshness", gate.PASS, "stub"))
     monkeypatch.setattr(gate, "check_tracking_freshness",
@@ -147,30 +151,36 @@ def _stub_repo_gates(monkeypatch, sha: str, *, drill: dict | None = None) -> Non
 # ---------------------------------------------------------------------------
 
 class TestDefaultNoGo:
+    @pytest.fixture(scope="class")
+    def no_evidence(self):
+        # These assertions inspect the same unmodified ledger. Keep the bare
+        # invocation separate so both a missing SHA and a named SHA are tested.
+        return gate.build_ledger(SHA_A, {}, min_records=1)
+
     def test_bare_invocation_is_no_go(self):
         ledger = gate.build_ledger(None, {}, min_records=1)
         assert ledger["final_decision"] == "NO-GO"
         assert ledger["blocking_reasons"]
 
-    def test_every_external_gate_starts_blocking_not_passing(self):
+    def test_every_external_gate_starts_blocking_not_passing(self, no_evidence):
         """Absent evidence never reads as PASS, whichever blocking flavour it is."""
-        ledger = gate.build_ledger(SHA_A, {}, min_records=1)
+        ledger = no_evidence
         for name in gate._EXTERNAL_GATES:
             got = _find(ledger, name)
             assert got["status"] in gate._BLOCKING, (name, got["status"])
             assert got["status"] != gate.PASS, name
 
-    def test_access_gated_evidence_is_blocked_not_merely_unverified(self):
+    def test_access_gated_evidence_is_blocked_not_merely_unverified(self, no_evidence):
         """"Go and look" and "somebody must grant access" are different asks."""
-        ledger = gate.build_ledger(SHA_A, {}, min_records=1)
+        ledger = no_evidence
         assert _find(ledger, "backup")["status"] == gate.BLOCKED
         assert _find(ledger, "restore")["status"] == gate.BLOCKED
         assert _find(ledger, "render_canary")["status"] == gate.UNVERIFIED
 
-    def test_unverified_is_distinct_from_failed(self):
+    def test_unverified_is_distinct_from_failed(self, no_evidence):
         # Conflating them would hide which gates need infrastructure access
         # versus which are actually broken.
-        ledger = gate.build_ledger(SHA_A, {}, min_records=1)
+        ledger = no_evidence
         assert ledger["summary"]["unverified"] > 0
         assert gate.UNVERIFIED in gate._BLOCKING
 
@@ -278,9 +288,15 @@ class TestCorpusFloor:
     def test_real_corpus_passes_the_floor(self):
         assert gate.check_corpus_floor(1000)["status"] == gate.PASS
 
-    def test_floor_above_reality_blocks(self):
-        # Proves the floor is actually evaluated, not decorative.
-        got = gate.check_corpus_floor(10_000_000)
+    def test_floor_above_reality_blocks(self, monkeypatch):
+        # An otherwise complete release must still fail the real record floor.
+        check_floor = gate.check_corpus_floor
+        _stub_repo_gates(monkeypatch, SHA_A)
+        monkeypatch.setattr(gate, "check_corpus_floor", check_floor)
+        ledger = gate.build_ledger(SHA_A, _all_external_pass(SHA_A), min_records=10_000_000)
+        assert ledger["final_decision"] == "NO-GO"
+        assert [b["check"] for b in ledger["blockers"]] == ["corpus"]
+        got = _find(ledger, "corpus")
         assert got["status"] == gate.FAIL
         assert "vacuously" in got["detail"]
 
@@ -786,6 +802,7 @@ class TestGoRequiresEverything:
     def test_removing_any_single_evidence_returns_to_no_go(self, monkeypatch):
         _stub_repo_gates(monkeypatch, SHA_A)
         full = _all_external_pass(SHA_A)
+        assert gate.build_ledger(SHA_A, full, min_records=1)["final_decision"] == "GO"
         for dropped in list(full):
             partial = {k: v for k, v in full.items() if k != dropped}
             ledger = gate.build_ledger(SHA_A, partial, min_records=1)
@@ -1528,15 +1545,17 @@ class TestFullyStaleSchoolGate:
         assert result["status"] in gate._BLOCKING
 
     def test_the_gate_is_part_of_the_ledger(self, monkeypatch, tmp_path):
-        """A gate nobody evaluates is not a gate."""
-        import subprocess
-        monkeypatch.setattr(gate, "check_release_sha",
-                            lambda sha: gate._gate("release_sha", gate.PASS, "s"))
-        monkeypatch.setattr(subprocess, "run", lambda cmd, **kw: subprocess.CompletedProcess(
-            cmd, 0, stdout=("" if "status" in cmd else SHA_A) + "\n", stderr=""))
+        """Verify the real school gate can block an otherwise complete release."""
+        check_staleness = gate.check_no_fully_stale_school
+        _stub_repo_gates(monkeypatch, SHA_A)
+        monkeypatch.setattr(gate, "check_no_fully_stale_school", check_staleness)
+        path = tmp_path / "source_health.json"
+        path.write_text(json.dumps(_health({"ucb_ling_faculty": _row("ucb", 44, "suspicious_zero")})))
+        monkeypatch.setattr(gate, "_SOURCE_HEALTH_PATH", path)
         ledger = gate.build_ledger(SHA_A, _all_external_pass(SHA_A), min_records=1)
-        names = {g["gate"] for g in ledger["gates"]}
-        assert "no_fully_stale_school" in names
+        assert _find(ledger, "no_fully_stale_school")["status"] == gate.FAIL
+        assert ledger["final_decision"] == "NO-GO"
+        assert [b["check"] for b in ledger["blockers"]] == ["no_fully_stale_school"]
 
 
 # ---------------------------------------------------------------------------

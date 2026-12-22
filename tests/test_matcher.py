@@ -6,7 +6,6 @@ Covers: field matching, eligibility/readiness/upside scoring,
 Run with: pytest tests/test_matcher.py -v
 """
 
-import functools
 import json
 import os
 import sys
@@ -50,22 +49,7 @@ from src.matcher.ranker import (
     score_upside,
     semantic_rerank,
 )
-
-_CORPUS_PATH = os.path.join(os.path.dirname(__file__), "..", "data", "processed", "opportunities.json")
-
-
-@functools.lru_cache(maxsize=1)
-def _load_corpus() -> list[dict]:
-    # Parsed once per session and shared read-only across every test that runs
-    # the ranker over the real corpus. The file is 300 MB+; re-parsing it per
-    # test was pure redundant CI cost. rank_all does not mutate its input, and
-    # these tests only read — do not mutate the returned records.
-    if not os.path.exists(_CORPUS_PATH):
-        pytest.skip("No processed data file")
-    with open(_CORPUS_PATH) as f:
-        data = json.load(f)
-    return data["opportunities"] if isinstance(data, dict) and "opportunities" in data else data
-
+from tests.real_corpus import real_corpus
 
 # ── Fixtures ──────────────────────────────────
 
@@ -870,12 +854,28 @@ class TestHighPriorityBucketing:
     that yields 5 for one student and 80 for another."""
 
     def _opps(self):
-        return _load_corpus()
+        return real_corpus()
 
-    def test_high_priority_quality_gated_and_bounded(self):
+    @pytest.fixture
+    def fitted_corpus(self):
+        # This profile has explicit interests. Without the startup fit,
+        # every eligible pair fits a separate two-document vectorizer and
+        # the scores depend on what earlier tests left in the worker.
+        from backend.data_loader import _opportunity_corpus_text
+        from src.matcher import embeddings
+
+        opps = self._opps()
+        previous = embeddings._tfidf_vectorizer, embeddings._tfidf_fitted
+        try:
+            assert embeddings.fit_tfidf_corpus(_opportunity_corpus_text(o) for o in opps)
+            yield opps
+        finally:
+            embeddings._tfidf_vectorizer, embeddings._tfidf_fitted = previous
+
+    def test_high_priority_quality_gated_and_bounded(self, fitted_corpus):
         from src.matcher.config import BUCKET_THRESHOLDS
         floor_high = float(BUCKET_THRESHOLDS[0][0])
-        opps = self._opps()
+        opps = fitted_corpus
         prof = {
             "year": "sophomore", "major": "CS",
             "research_interests_text": "machine learning, computer vision",
@@ -920,7 +920,7 @@ class TestBucketClassification:
 
 class TestDataIntegrity:
     def test_processed_data_schema(self):
-        data = _load_corpus()
+        data = real_corpus()
 
         assert len(data) > 0, "Processed data is empty"
 
@@ -931,7 +931,7 @@ class TestDataIntegrity:
             assert isinstance(opp.get("eligibility"), dict), f"Bad eligibility in: {opp.get('title')}"
 
     def test_no_duplicate_ids(self):
-        data = _load_corpus()
+        data = real_corpus()
 
         ids = [opp["id"] for opp in data]
         seen: set[str] = set()
@@ -944,7 +944,7 @@ class TestDataIntegrity:
 
     def test_ranker_on_real_data(self, sample_profile):
         """End-to-end test: run ranker on actual processed data."""
-        opps = _load_corpus()
+        opps = real_corpus()
 
         results = rank_all(sample_profile, opps)
         assert len(results) > 0, "Ranker returned no results on real data"
@@ -2212,7 +2212,7 @@ class TestMajorDriveRealCorpus:
     the corpus barely covers)."""
 
     def _opps(self):
-        return _load_corpus()
+        return real_corpus()
 
     def _profile(self, major):
         return {"year": "sophomore", "major": major, "secondary_interests": [],
