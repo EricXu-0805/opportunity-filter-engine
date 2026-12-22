@@ -296,16 +296,17 @@ def test_a_row_a_low_read_keeps_waiting_is_not_proposed(unapplied):
 def test_a_page_read_in_full_under_new_ids_is_a_low_read_of_the_people_held_before():
     """Every name respelt and every link moved: the unit reads as many rows as
     it held, all of them new, and none of the people it held. Weighed against
-    the ids the corpus held before the run, that is nobody read of four."""
+    the rows the corpus held active before the run, that is nobody read of
+    four. Four people retired earlier and read again weigh the same way."""
     rows, ledger = low_read_unit(4, [GRACE_DAYS + 1] * 4)
     held_before = {r["id"] for r in rows[4:]}
-    out = deactivate_stale_faculty(rows, ledger, today=TODAY, run_start_ids=held_before)
+    out = deactivate_stale_faculty(rows, ledger, today=TODAY, run_start_active_ids=held_before)
     assert all(o["metadata"]["is_active"] for o in rows)
     assert out["low_reads"] == [{"unit": "testu_faculty/bio", "observed_count": 4,
                                  "stored_count": 4, "absent_count": 4, "records_waiting": 4}]
 
 
-def test_without_the_ids_held_before_the_run_every_row_counts_as_held_before_it():
+def test_without_the_ids_active_before_the_run_every_row_counts_as_held_before_it():
     rows, ledger = low_read_unit(4, [GRACE_DAYS + 1] * 4)
     out = deactivate_stale_faculty(rows, ledger, today=TODAY)
     assert [o["metadata"]["is_active"] for o in rows] == [True] * 4 + [False] * 4

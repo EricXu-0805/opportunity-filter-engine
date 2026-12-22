@@ -286,9 +286,11 @@ MIN_SCRAPE_RATIO = 0.95
 # than half of the people it held active before the run, waits this long
 # before an absent row retires. Accounted for: read here or by another unit
 # this run, still shown by the page, or under a reviewed hold. A row that can
-# never retire (no identity, no last-seen date) is weighed on neither side,
-# and a row minted this run is not among the people held before it, so a page
-# that respells every name and reads "in full" under new ids is a low read. A
+# never retire (no identity, no last-seen date) is weighed on neither side.
+# A row minted this run, or retired earlier and read again this run, is not
+# among the people held before it, so a page that respells every name and
+# reads "in full" under new ids is a low read, and so is a first page that
+# now shows other people than it did. A
 # read that low has been a page that changed under the reader as often as a
 # roster that shrank: Penn State IST began paging its directory (6 of 84 read,
 # 78 retired a week later) and Case Western's rosters moved to a template
@@ -1074,7 +1076,7 @@ def deactivate_stale_faculty(
     held_sources: set[str] | frozenset[str] | None = None,
     *,
     dry_run: bool = False,
-    run_start_ids: set[str] | frozenset[str] | None = None,
+    run_start_active_ids: set[str] | frozenset[str] | None = None,
 ) -> dict:
     """Mark faculty absent from their directory re-scrape as inactive (in place).
 
@@ -1099,8 +1101,8 @@ def deactivate_stale_faculty(
     Sources that did not run (or errored) must be omitted and are never
     touched. ``held_sources`` are computed and reported but never written.
     ``dry_run`` computes and reports everything and mutates nothing.
-    ``run_start_ids`` are the ids the corpus held before this run; without
-    them every row counts as held before it (``LOW_READ_RATIO``).
+    ``run_start_active_ids`` are the ids of the rows the corpus held active
+    before this run; without them every row counts as one (``LOW_READ_RATIO``).
 
     Returns counts for newly deactivated/kept/inactive records, the
     preservation buckets, and — for every proposed retirement — the evidence
@@ -1150,8 +1152,10 @@ def deactivate_stale_faculty(
         "units_authorized": [],
         "units_withheld": [],
         # Authorized units whose read accounts for fewer than half of the
-        # people they held before the run (``LOW_READ_RATIO``), and the rows
-        # each keeps for now.
+        # people they held active before the run (``LOW_READ_RATIO``), and the
+        # rows each keeps for now. ``stored_count`` is those people (rows that
+        # can never retire left out), ``observed_count`` everything the unit
+        # read, new rows included, so the two do not add up.
         "low_reads": [],
     }
 
@@ -1285,7 +1289,8 @@ def deactivate_stale_faculty(
                 if entry.get("shared_roster") is None:
                     held_before = [
                         (opp, who) for opp in unit_records
-                        if (run_start_ids is None or opp.get("id") in run_start_ids)
+                        if (run_start_active_ids is None
+                            or opp.get("id") in run_start_active_ids)
                         and (who := identity_key(opp, listing)) is not None
                         and _seen_date(opp) is not None]
                     # The people no unit read this run, then (seldom reached)

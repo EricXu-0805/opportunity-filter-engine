@@ -449,17 +449,20 @@ _RUN_NUMBER_RE = re.compile(r"[1-9][0-9]*")
 
 def _run_start_corpus(
     path: Path,
-) -> tuple[frozenset[str], dict[str, dict], dict[tuple[str | None, str], frozenset[str]]]:
+) -> tuple[frozenset[str], dict[str, dict], dict[tuple[str | None, str], frozenset[str]],
+           frozenset[str]]:
     """Every record id in the corpus file at ``path``, the archive stamps of the
-    duplicates the same-person collapse keeps there, and the profile pages it
+    duplicates the same-person collapse keeps there, the profile pages it
     holds a capture of that is not marked failed, with the fields their rows
-    hold; none when it is absent."""
+    hold, and the ids of its active rows; none when it is absent."""
     if not path.exists():
-        return frozenset(), {}, {}
+        return frozenset(), {}, {}, frozenset()
     with open(path, encoding="utf-8") as f:
         rows = [o for o in json.load(f) if isinstance(o, dict) and o.get("id")]
     return (frozenset(o["id"] for o in rows), faculty_graph.duplicate_archive_stamps(rows),
-            faculty_graph.captured_profile_pages(rows))
+            faculty_graph.captured_profile_pages(rows),
+            frozenset(o["id"] for o in rows
+                      if (o.get("metadata") or {}).get("is_active") is not False))
 
 
 def _stored_active_rows(path: Path, source: str) -> list[dict]:
@@ -692,8 +695,10 @@ def refresh_all(
     # any collector merges into it. The uiuc merge's dedups and the same-person
     # collapse archive these, and need the stamps of the rows archived before: a
     # merge replaces them. The monthly profile pass skips the people whose
-    # page was captured and whose row holds the fields it reads.
-    published_ids, archive_stamps, captured_pages = _run_start_corpus(PROCESSED_FILE)
+    # page was captured and whose row holds the fields it reads. The retirement
+    # pass weighs a unit's read against the rows that were active then.
+    published_ids, archive_stamps, captured_pages, active_at_start = _run_start_corpus(
+        PROCESSED_FILE)
 
     def selected(school: str | None) -> bool:
         if not sharded:
@@ -1928,7 +1933,7 @@ def refresh_all(
         )
         stale_faculty = deactivate_stale_faculty(
             all_opps, faculty_fetched, held_sources=held_sources,
-            run_start_ids=published_ids,
+            run_start_active_ids=active_at_start,
         )
         # The hold leaves a UIUC row one way out: no roster has listed it for
         # more than 14 days and its own profile page answers 404 or 410. A
