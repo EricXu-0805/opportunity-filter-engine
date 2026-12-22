@@ -19,6 +19,7 @@ import yaml
 from src.normalizers.deactivate_stale_faculty import (
     DECEASED_REASON,
     GRACE_DAYS,
+    LOW_READ_GRACE_DAYS,
     RETIRED_TITLE_REASON,
     TRAINEE_REASON,
     deactivate_deceased_faculty,
@@ -33,6 +34,8 @@ from src.normalizers.deactivate_stale_faculty import (
 TODAY = date(2026, 9, 11)
 LONG_AGO = (TODAY - timedelta(days=GRACE_DAYS + 10)).isoformat()
 RECENT = (TODAY - timedelta(days=1)).isoformat()
+# Absent for longer than a unit waits whose read accounts for under half of its people.
+LONGER_AGO = (TODAY - timedelta(days=LOW_READ_GRACE_DAYS + 10)).isoformat()
 
 
 def profile_url(rid):
@@ -176,8 +179,8 @@ def test_known_partial_department_never_authorizes_departure():
 
 def held_unit(hold):
     kept = rec("faculty-tu-bio-00000001", seen=RECENT)
-    held = rec("faculty-tu-bio-00000002")
-    gone = rec("faculty-tu-bio-00000003")
+    held = rec("faculty-tu-bio-00000002", seen=LONGER_AGO)
+    gone = rec("faculty-tu-bio-00000003", seen=LONGER_AGO)
     entry = observation(observed_ids=[kept["id"]], baseline=3)
     entry["absence_holds"] = {held["id"]: hold}
     return [kept, held, gone], {"testu_faculty": {"bio": entry}}
@@ -232,6 +235,137 @@ def test_a_list_where_the_holds_should_be_holds_nobody_and_does_not_stop_the_pas
     out = deactivate_stale_faculty(opps, ledger, today=TODAY)
     assert [o["metadata"]["is_active"] for o in opps] == [True, False, False]
     assert (out["reviewed_holds"], out["lapsed_holds"], out["holds_lapsing_soon"]) == ([], [], [])
+
+
+def low_read_unit(present, absences):
+    """A unit that read ``present`` people and holds others last seen
+    ``absences`` days ago."""
+    rows = [rec(f"faculty-tu-bio-1000000{n}", seen=RECENT) for n in range(present)]
+    rows += [rec(f"faculty-tu-bio-2000000{n}", seen=(TODAY - timedelta(days=days)).isoformat())
+             for n, days in enumerate(absences)]
+    entry = observation(observed_ids=[r["id"] for r in rows[:present]], baseline=len(rows))
+    return rows, {"testu_faculty": {"bio": entry}}
+
+
+def test_a_unit_that_read_under_half_of_its_people_keeps_the_absent_for_eight_weeks():
+    """One person read of five, every row resolved: a page that changed under
+    the reader looks the same as a roster that shrank. The absent wait eight
+    weeks, not two, and the pass names the unit."""
+    rows, ledger = low_read_unit(1, [GRACE_DAYS + 1, LOW_READ_GRACE_DAYS - 1,
+                                     LOW_READ_GRACE_DAYS, LOW_READ_GRACE_DAYS + 1])
+    out = deactivate_stale_faculty(rows, ledger, today=TODAY)
+    assert [o["metadata"]["is_active"] for o in rows] == [True, True, True, True, False]
+    assert out["newly_deactivated"] == 1
+    assert out["low_reads"] == [{"unit": "testu_faculty/bio", "observed_count": 1,
+                                 "stored_count": 5, "absent_count": 4,
+                                 "records_waiting": 3}]
+
+
+@pytest.mark.parametrize(("present", "absent", "waits"), [
+    (1, 2, True), (2, 3, True), (2, 2, False), (3, 3, False), (3, 1, False)])
+def test_only_a_read_under_half_lengthens_the_wait(present, absent, waits):
+    rows, ledger = low_read_unit(present, [GRACE_DAYS + 1] * absent)
+    out = deactivate_stale_faculty(rows, ledger, today=TODAY)
+    assert [o["metadata"]["is_active"] for o in rows[present:]] == [waits] * absent
+    assert [low["records_waiting"] for low in out["low_reads"]] == ([absent] if waits else [])
+
+
+def test_a_unit_on_a_shared_roster_is_weighed_with_its_group_not_alone():
+    """Units reading one page are held to a share of it together
+    (``SHARED_ROSTER_MIN_RATIO``); one of them reading few of its own is the
+    page's split, not a short read."""
+    rows, ledger = low_read_unit(1, [GRACE_DAYS + 1, GRACE_DAYS + 1])
+    ledger["testu_faculty"]["bio"].update(
+        shared_roster="https://testu.edu/people/", shared_roster_check={"withheld": None})
+    out = deactivate_stale_faculty(rows, ledger, today=TODAY)
+    assert [o["metadata"]["is_active"] for o in rows] == [True, False, False]
+    assert out["low_reads"] == []
+
+
+@pytest.mark.parametrize("unapplied", [{"dry_run": True}, {"held_sources": {"testu_faculty"}}])
+def test_a_row_a_low_read_keeps_waiting_is_not_proposed(unapplied):
+    """Neither a dry run nor a run that holds the source names it."""
+    rows, ledger = low_read_unit(1, [GRACE_DAYS + 1, LOW_READ_GRACE_DAYS + 1])
+    out = deactivate_stale_faculty(rows, ledger, today=TODAY, **unapplied)
+    assert [p["entity_id"] for p in out["proposals"]] == [rows[2]["id"]]
+    assert out["would_deactivate"] == [rows[2]["id"]]
+    assert out["low_reads"][0]["records_waiting"] == 1
+    assert all(o["metadata"]["is_active"] for o in rows)
+
+
+def test_a_page_read_in_full_under_new_ids_is_a_low_read_of_the_people_held_before():
+    """Every name respelt and every link moved: the unit reads as many rows as
+    it held, all of them new, and none of the people it held. Weighed against
+    the rows the corpus held active before the run, that is nobody read of
+    four. Four people retired earlier and read again weigh the same way."""
+    rows, ledger = low_read_unit(4, [GRACE_DAYS + 1] * 4)
+    held_before = {r["id"] for r in rows[4:]}
+    out = deactivate_stale_faculty(rows, ledger, today=TODAY, run_start_active_ids=held_before)
+    assert all(o["metadata"]["is_active"] for o in rows)
+    assert out["low_reads"] == [{"unit": "testu_faculty/bio", "observed_count": 4,
+                                 "stored_count": 4, "absent_count": 4, "records_waiting": 4}]
+
+
+def test_without_the_ids_active_before_the_run_every_row_counts_as_held_before_it():
+    rows, ledger = low_read_unit(4, [GRACE_DAYS + 1] * 4)
+    out = deactivate_stale_faculty(rows, ledger, today=TODAY)
+    assert [o["metadata"]["is_active"] for o in rows] == [True] * 4 + [False] * 4
+    assert out["low_reads"] == []
+
+
+@pytest.mark.parametrize(("absent", "low"), [(2, False), (3, False), (4, True)])
+def test_a_person_under_a_reviewed_hold_is_accounted_for(absent, low):
+    """One read and one held of three or four is not a low read; one read and
+    one held of five is, and the held row is still named as the hold."""
+    hold = {"evidence_url": "https://testu.example.edu/history/faculty/",
+            "reviewed_on": TODAY.isoformat(), "lapses_on": (TODAY + timedelta(days=90)).isoformat()}
+    rows, ledger = low_read_unit(1, [GRACE_DAYS + 1] * absent)
+    ledger["testu_faculty"]["bio"]["absence_holds"] = {rows[1]["id"]: hold}
+    out = deactivate_stale_faculty(rows, ledger, today=TODAY)
+    assert out["reviewed_holds"] == [{"entity_id": rows[1]["id"], **hold}]
+    assert [o["metadata"]["is_active"] for o in rows[2:]] == [low] * (absent - 1)
+    assert [(u["absent_count"], u["records_waiting"]) for u in out["low_reads"]] == (
+        [(3, 3)] if low else [])
+
+
+def test_a_person_another_unit_read_is_accounted_for():
+    """A unit most of whose people another unit read this run lost nobody."""
+    rows, ledger = low_read_unit(1, [GRACE_DAYS + 1] * 3)
+    moved = rows[1:3]
+    ledger["testu_faculty"]["chem"] = observation(
+        "chem", name="Department of Chemistry", identities=[list(ident(r["id"])) for r in moved])
+    out = deactivate_stale_faculty(rows, ledger, today=TODAY)
+    assert [o["metadata"]["is_active"] for o in rows] == [True, True, True, False]
+    assert out["records_preserved_moved_unit"] == 2
+    assert out["low_reads"] == []
+
+
+def never_retires(row, why):
+    if why == "no identity":
+        row["url"] = ""
+    else:
+        row["metadata"]["last_seen_at"] = None
+
+
+@pytest.mark.parametrize("why", ["no identity", "no last-seen date"])
+@pytest.mark.parametrize(("absent", "low"), [(2, False), (3, True)])
+def test_a_row_that_can_never_retire_is_weighed_on_neither_side(why, absent, low):
+    """It says nothing about what the read missed. One read and one absent
+    beside it is half; one read and two absent beside it is a third."""
+    rows, ledger = low_read_unit(1, [GRACE_DAYS + 1] * absent)
+    never_retires(rows[1], why)
+    out = deactivate_stale_faculty(rows, ledger, today=TODAY)
+    assert [o["metadata"]["is_active"] for o in rows] == [True, True] + [low] * (absent - 1)
+    assert [(u["stored_count"], u["absent_count"]) for u in out["low_reads"]] == (
+        [(3, 2)] if low else [])
+
+
+def test_a_unit_withheld_for_another_reason_is_not_reported_as_a_low_read():
+    rows, ledger = low_read_unit(1, [GRACE_DAYS + 1, GRACE_DAYS + 1])
+    ledger["testu_faculty"]["bio"]["coverage"] = coverage(1, unparsed=2)
+    out = deactivate_stale_faculty(rows, ledger, today=TODAY)
+    assert [u["unit"] for u in out["units_withheld"]] == ["testu_faculty/bio"]
+    assert out["low_reads"] == []
 
 
 def test_every_configured_hold_names_its_unit_its_evidence_and_a_lapse_within_six_months():
