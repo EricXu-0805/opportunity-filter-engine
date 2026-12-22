@@ -99,6 +99,26 @@ jobs:
             -d '{"name":"ops_scan","detail":{"run_id":"${{ github.run_id }}"}}' \
             "${{ secrets.BACKEND_URL }}/api/cron/heartbeat"
 
+      # GitHub refuses a push that holds a file over 100 MiB (104,857,600
+      # bytes), and refresh-data commits its artifacts every day.
+      # professor_tracking.json was 78,672,414 bytes on 2026-12-21, up from
+      # 50.8 MB in mid-September, and nothing measured it. Red here from 85 MB
+      # leaves room to split the file while refreshes still publish. After the
+      # check-in: the scan has done its work by now.
+      - name: Check committed file sizes
+        id: sizes
+        env:
+          LIMIT_BYTES: '85000000'
+        run: |
+          set -o pipefail  # a git that cannot list the files is not "none over"
+          OVER=$(git ls-tree -r --format='%(objectsize) %(path)' HEAD | awk -v limit="$LIMIT_BYTES" '$1 >= limit')
+          if [ -n "$OVER" ]; then
+            echo "$OVER"
+            echo "::error::committed file(s) at or over $LIMIT_BYTES bytes, listed above. GitHub refuses a push holding a file over 100 MiB, and the data refresh stops publishing then. Split the file before that."
+            exit 1
+          fi
+          echo "no committed file has reached $LIMIT_BYTES bytes"
+
       # This job had NO alert step at all: the one workflow whose entire purpose
       # is to notice trouble (it creates the collector_failure and data_drift
       # incidents) told nobody when it died — and its silence looks exactly like
@@ -132,5 +152,5 @@ jobs:
               \"from\": \"${{ vars.RESEND_FROM_EMAIL || 'JoinALab <onboarding@resend.dev>' }}\",
               \"to\": [\"$OPERATOR_EMAIL\"],
               \"subject\": \"JoinALab: ops-scan cron FAILED\",
-              \"text\": \"The daily ops scan failed.\n\nRun: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\n\nNo collector_failure or data_drift incidents were created from the last refresh's artifacts, so the admin operations queue is showing an all-clear it has not earned.\"
+              \"text\": \"${{ steps.sizes.outcome == 'failure' && 'The daily ops scan ran, but a committed file is close to the size GitHub refuses. The run lists it.' || 'The daily ops scan failed.' }}\n\nRun: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\n\n${{ steps.sizes.outcome == 'failure' && 'Split that file before it reaches 100 MiB, or the data refresh can no longer publish.' || 'No collector_failure or data_drift incidents were created from the last refresh artifacts, so the admin operations queue is showing an all-clear it has not earned.' }}\"
             }" || true

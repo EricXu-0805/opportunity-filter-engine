@@ -65,6 +65,7 @@ jobs:
           echo "required secrets present"
 
       - name: Fire reminder cron
+        id: reminders
         run: |
           # W15: a 200 with failures inside is still a failure — the body
           # carries the W14 bookkeeping counters and the digest's partial
@@ -81,16 +82,20 @@ jobs:
         # above already failed the job if it was unset, so a skip here could
         # only ever have been a lie about having run.
         #
-        # Residual (pre-existing, out of scope for this pass): the `|| exit 0`
-        # on the curls below still swallows a live 4xx/5xx from the admin
-        # endpoint — a present-but-revoked ADMIN_TOKEN passes quietly.
+        # The three admin reads below used to end in `|| exit 0`, so a
+        # present-but-revoked ADMIN_TOKEN passed quietly. A refused read now
+        # fails its step. --retry repeats only a timeout or a 408, 429, 500,
+        # 502, 503 or 504, so a blip does not page and a 401 does at once.
         env:
           ADMIN_TOKEN: ${{ secrets.ADMIN_TOKEN }}
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
           OPERATOR_EMAIL: ${{ secrets.OPERATOR_EMAIL }}
         run: |
-          BODY=$(curl -sf -H "X-Admin-Token: $ADMIN_TOKEN" \
-                 "${{ secrets.BACKEND_URL }}/api/admin/health-check") || exit 0
+          BODY=$(curl -sSf --retry 3 -H "X-Admin-Token: $ADMIN_TOKEN" \
+                 "${{ secrets.BACKEND_URL }}/api/admin/health-check") || {
+            echo "::error::could not read the data-quality health check; the line above has the HTTP status. A 401 means ADMIN_TOKEN no longer matches the backend's."
+            exit 1
+          }
           OK=$(echo "$BODY" | python3 -c "import sys,json; print(json.load(sys.stdin).get('ok', True))")
           if [ "$OK" = "True" ]; then
             echo "Health check ok — no alerts"
@@ -118,6 +123,8 @@ jobs:
             }" || true
 
       - name: New-feedback digest
+        # A failed health check must not cost the operator the digests.
+        if: ${{ !cancelled() && steps.reminders.outcome == 'success' }}
         # The feedback table is INSERT-only under RLS (operators read it via
         # the admin endpoint) — without this, feedback lands invisibly.
         # Both digests look back 31h, not 24: GitHub starts this cron hours
@@ -136,8 +143,11 @@ jobs:
             echo "OPERATOR_EMAIL not set — no digest recipient, nothing to send"
             exit 0
           fi
-          BODY=$(curl -sf -H "X-Admin-Token: $ADMIN_TOKEN" \
-                 "${{ secrets.BACKEND_URL }}/api/admin/feedback?since_hours=31&limit=50") || exit 0
+          BODY=$(curl -sSf --retry 3 -H "X-Admin-Token: $ADMIN_TOKEN" \
+                 "${{ secrets.BACKEND_URL }}/api/admin/feedback?since_hours=31&limit=50") || {
+            echo "::error::could not read the feedback inbox; the line above has the HTTP status. A 401 means ADMIN_TOKEN no longer matches the backend's."
+            exit 1
+          }
           COUNT=$(echo "$BODY" | python3 -c "import sys,json; print(json.load(sys.stdin).get('count', 0))")
           if [ "$COUNT" = "0" ]; then
             echo "No new feedback in the last 31h"
@@ -168,6 +178,7 @@ jobs:
             -d "$PAYLOAD" || true
 
       - name: New-orders digest
+        if: ${{ !cancelled() && steps.reminders.outcome == 'success' }}
         # Orders a user claimed as paid sit in awaiting_confirm until the
         # operator confirms on /admin — without this, claims land invisibly.
         env:
@@ -181,8 +192,11 @@ jobs:
             echo "OPERATOR_EMAIL not set — no digest recipient, nothing to send"
             exit 0
           fi
-          BODY=$(curl -sf -H "X-Admin-Token: $ADMIN_TOKEN" \
-                 "${{ secrets.BACKEND_URL }}/api/admin/orders?status=awaiting_confirm&since_hours=31&limit=50") || exit 0
+          BODY=$(curl -sSf --retry 3 -H "X-Admin-Token: $ADMIN_TOKEN" \
+                 "${{ secrets.BACKEND_URL }}/api/admin/orders?status=awaiting_confirm&since_hours=31&limit=50") || {
+            echo "::error::could not read the claimed orders; the line above has the HTTP status. A 401 means ADMIN_TOKEN no longer matches the backend's."
+            exit 1
+          }
           COUNT=$(echo "$BODY" | python3 -c "import sys,json; print(json.load(sys.stdin).get('count', 0))")
           if [ "$COUNT" = "0" ]; then
             echo "No new claimed orders in the last 31h"
@@ -243,5 +257,5 @@ jobs:
               \"from\": \"${{ vars.RESEND_FROM_EMAIL || 'JoinALab <onboarding@resend.dev>' }}\",
               \"to\": [\"$OPERATOR_EMAIL\"],
               \"subject\": \"JoinALab: daily reminders cron FAILED\",
-              \"text\": \"The daily reminders workflow failed.\n\nRun: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\n\nReminder emails, the health check, and the feedback/orders digests did not run this cycle.\"
+              \"text\": \"The daily reminders workflow failed.\n\nRun: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\n\nThe run page shows which step failed: the reminders, the data-quality check, or the feedback or orders digest. A failed step did not do its work this cycle; if the reminders step failed, none of the others ran.\"
             }" || true

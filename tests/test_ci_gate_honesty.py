@@ -19,10 +19,13 @@ tests/test_ops_plumbing.py.
 
 from __future__ import annotations
 
+import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 
+import pytest
 import yaml
 
 _REPO = Path(__file__).resolve().parents[1]
@@ -457,3 +460,89 @@ def test_alert_config_stays_optional():
         # `|| true` on the send: an alerting failure must not overwrite the
         # real failure. The honest cost is that delivery is unverified.
         assert "|| true" in run, name
+
+
+# ------------------------------------------------------------ silent curls
+ADMIN_READS = {
+    "Data-quality health check": '{"ok": true, "alerts": []}',
+    "New-feedback digest": '{"count": 0}',
+    "New-orders digest": '{"count": 0}',
+}
+
+
+def _run_step(step: dict, tmp_path: Path, curl: str) -> subprocess.CompletedProcess:
+    """Run a step's script the way Actions does (`bash -e`), with ``curl`` faked."""
+    fake = tmp_path / "bin" / "curl"
+    fake.parent.mkdir(exist_ok=True)
+    fake.write_text(f"#!/bin/sh\n{curl}\n", encoding="utf-8")
+    fake.chmod(0o755)
+    script = re.sub(r"\$\{\{.*?\}\}", "https://backend.example", str(step["run"]))
+    env = {"PATH": f"{fake.parent}:{os.environ['PATH']}", "ADMIN_TOKEN": "admin-token-value",
+           "RESEND_API_KEY": "resend-key-value", "OPERATOR_EMAIL": "op@example.com"}
+    return subprocess.run(["bash", "-e", "-c", script], env=env, capture_output=True,
+                          text=True, timeout=30, check=False)
+
+
+@pytest.mark.parametrize("name", ADMIN_READS)
+def test_a_refused_admin_read_fails_the_reminders_run(name, tmp_path):
+    """`|| exit 0` on these reads turned a revoked ADMIN_TOKEN, or one broken
+    endpoint, into a green run that had checked and delivered nothing."""
+    step = _named_step("daily-reminders.yml", name)
+    refused = _run_step(
+        step, tmp_path, 'echo "curl: (22) The requested URL returned error: 401" >&2; exit 22')
+    output = refused.stdout + refused.stderr
+    assert refused.returncode != 0, output
+    assert "::error::" in output
+    assert "admin-token-value" not in output
+
+    healthy = _run_step(step, tmp_path, f"echo '{ADMIN_READS[name]}'")
+    assert healthy.returncode == 0, healthy.stdout + healthy.stderr
+
+
+def test_one_failed_admin_read_does_not_stop_the_digests():
+    """The digests used to run whatever the health check met. Now that it can
+    fail the job, they still run whenever the reminders step succeeded."""
+    assert _named_step("daily-reminders.yml", "Fire reminder cron")["id"] == "reminders"
+    for name in ("New-feedback digest", "New-orders digest"):
+        condition = str(_named_step("daily-reminders.yml", name).get("if", ""))
+        assert "!cancelled()" in condition, name
+        assert "steps.reminders.outcome == 'success'" in condition, name
+
+
+# ------------------------------------------------------- committed file sizes
+def test_the_daily_scan_fails_before_a_committed_file_reaches_githubs_limit(tmp_path):
+    """GitHub refuses a push holding a file over 100 MiB. professor_tracking.json
+    was 78.7 MB on 2026-12-21 and nothing measured it, so the first sign would
+    have been a refresh that could no longer publish."""
+    step = _named_step("ops-scan.yml", "file sizes")
+    assert int(step["env"]["LIMIT_BYTES"]) == 85_000_000
+
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.com"]
+    subprocess.run([*git, "init", "-q"], cwd=tmp_path, check=True)
+    (tmp_path / "small.json").write_bytes(b"x" * 99)
+    (tmp_path / "big file.json").write_bytes(b"x" * 100)
+
+    def commit_and_check() -> subprocess.CompletedProcess:
+        subprocess.run([*git, "add", "-A"], cwd=tmp_path, check=True)
+        subprocess.run([*git, "commit", "-qm", "c"], cwd=tmp_path, check=True)
+        return subprocess.run(["bash", "-e", "-c", step["run"]], cwd=tmp_path, text=True,
+                              env={**os.environ, "LIMIT_BYTES": "100"},
+                              capture_output=True, timeout=30, check=False)
+
+    over = commit_and_check()
+    assert over.returncode != 0
+    assert "big file.json" in over.stdout and "small.json" not in over.stdout
+    (tmp_path / "big file.json").unlink()
+    assert commit_and_check().returncode == 0
+
+    (tmp_path / ".git" / "HEAD").write_text("ref: refs/heads/absent\n")
+    unlisted = subprocess.run(["bash", "-e", "-c", step["run"]], cwd=tmp_path, capture_output=True,
+                              env={**os.environ, "LIMIT_BYTES": "100"}, timeout=30, check=False)
+    assert unlisted.returncode != 0
+
+
+def test_the_size_check_cannot_cost_the_scan_its_check_in():
+    names = [str(s.get("name", "")) for s in _steps("ops-scan.yml")]
+    order = [next(i for i, n in enumerate(names) if fragment in n)
+             for fragment in ("dead man", "file sizes", "Alert operator")]
+    assert order == sorted(order), names
