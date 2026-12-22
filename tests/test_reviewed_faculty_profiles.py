@@ -27,7 +27,17 @@ VT_APPOINTMENTS = {
 }
 NANO_ADJUNCTS = {"faculty-ucsd-nano-2aa92754", "faculty-ucsd-nano-04ac1d79", "faculty-ucsd-nano-27240933"}
 NANO_EMERITI = {"faculty-ucsd-nano-25a6d469", "faculty-ucsd-nano-dc9e3de3"}
+VANDERBILT_ARCHIVED = {
+    "faculty-vanderbilt-frit-b2e8b891": ("Emeriti", "retired_title"),
+    "faculty-vanderbilt-frit-4388a977": ("Emeriti", "retired_title"),
+    "faculty-vanderbilt-frit-ba7fb994": ("Emeriti", "retired_title"),
+    "faculty-vanderbilt-frit-54451e4e": ("Retired", "retired_title"),
+    "faculty-vanderbilt-thtr-048c15c8": ("Emeritus Faculty", "retired_title"),
+    "faculty-vanderbilt-thtr-2c73a060": ("Emeritus Faculty", "retired_title"),
+    "faculty-vanderbilt-thtr-0385137a": ("Emeritus Faculty", "retired_title"),
+}
 PREVIOUS_TITLES = {
+    **dict.fromkeys(VANDERBILT_ARCHIVED, ""),
     "faculty-law-be3dcbed": "Research Professor; Swanlund Chair Emeritus",
     "faculty-cmu-lti-91ee2cae": "",
     "faculty-msu-mgi-6af109e0": "Executive Assistant to the Chair",
@@ -53,6 +63,7 @@ PREVIOUS_TITLES = {
     "faculty-ucsc-lit-f8043691": "Professor of Literature",
 }
 ARCHIVED = {
+    **VANDERBILT_ARCHIVED,
     "faculty-law-be3dcbed": ("In Memoriam — Research Professor", "listed_as_deceased"),
     "faculty-cmu-lti-91ee2cae": ("In Memoriam — Research Professor", "listed_as_deceased"),
     "faculty-udel-me-4b7217c7": ("Professor Emeritus", "retired_title"),
@@ -676,3 +687,54 @@ def test_lti_memorial_requires_the_same_record_and_biography(change, lti_profile
     assert not reviewed_memorial(other)
     assert not apply_reviewed_faculty_profiles([other], today=ALL_REVIEWS_AS_OF)
     assert other == before
+
+
+@pytest.mark.parametrize("oid", VANDERBILT_ARCHIVED)
+def test_merged_vanderbilt_directories_archive_only_the_reviewed_appointment(oid):
+    from backend.lib.contact_visibility import contact_email_status, verified_send_target
+    from backend.lib.school_coverage import browse_opportunities
+    from backend.routes.opportunities import _redact
+
+    row = _old(oid)
+    row.update(contact_email="sample.person@vanderbilt.edu", organization="Vanderbilt University",
+               title=f"Research with {row['pi_name']}", eligibility={})
+    row["application"]["contact_method"] = "email"
+    assert verified_send_target(row)
+    for updated in [dict(pi_name="Another Person"), dict(department="Department of English"),
+                    dict(url="https://as.vanderbilt.edu/new-appointment/")]:
+        candidate = {**deepcopy(row), **updated}
+        before = deepcopy(candidate)
+        assert apply_reviewed_faculty_profiles([candidate], today=ALL_REVIEWS_AS_OF) == 0
+        assert candidate == before
+    promoted = deepcopy(row)
+    promoted["metadata"]["faculty_title"] = "Visiting Professor"
+    assert apply_reviewed_faculty_profiles([promoted], today=ALL_REVIEWS_AS_OF) == 0
+    assert promoted["metadata"]["is_active"]
+    assert not apply_reviewed_faculty_profiles([row], lambda s: s != "vanderbilt", today=ALL_REVIEWS_AS_OF)
+    assert not apply_reviewed_faculty_profiles([row], today=date(2026, 12, 21))
+    saved = _sanitize_opportunity(row)
+    assert not verified_send_target(saved)
+    assert contact_email_status(saved, authenticated=True)[0] == "unavailable"
+    assert not browse_opportunities([saved])
+    detail = _redact(saved)
+    assert detail["id"] == oid and detail["department"] == REVIEWS[oid].department
+    assert detail["metadata"]["deactivation_reason"] == "retired_title"
+    assert not detail["target_truth"]["actionable"]
+    assert "Contact this faculty member" not in detail["description_clean"]
+    assert detail["url"] == detail["source_url"] == REVIEWS[oid].profile_url
+    assert detail["metadata"]["faculty_profile_review"]["source_url"].endswith("/people/faculty/")
+
+
+def test_vanderbilt_primary_profile_moves_do_not_assert_a_new_email_read():
+    from src.normalizers.vanderbilt_profiles import MERGED_DIRECTORY_PROFILES
+
+    assert len(MERGED_DIRECTORY_PROFILES) == 24
+    for oid, profile in MERGED_DIRECTORY_PROFILES.items():
+        row = _old(oid)
+        row["contact_email"] = None
+        assert apply_reviewed_faculty_profiles([row], today=ALL_REVIEWS_AS_OF) == 1
+        assert row["url"] == row["source_url"] == row["application"]["application_url"] == profile.url
+        assert row["metadata"]["is_active"] and row["department"] == profile.department
+        assert row["contact_email"] is None and "contact_verified_at" not in row["metadata"]
+        assert row["metadata"]["last_verified"] == "2026-07-25"
+        assert not apply_reviewed_faculty_profiles([row], today=ALL_REVIEWS_AS_OF)

@@ -1,6 +1,6 @@
 """Vanderbilt University faculty config (via the faculty_graph engine).
 
-The College of Arts & Science runs on one shared WordPress multisite
+Most College of Arts & Science rosters use a shared WordPress multisite
 (``as.vanderbilt.edu/<dept>/``, the older AnchorDown-CAS child theme) that
 server-renders each department's faculty into a striped HTML table. ONE
 selector set covers all of them — rows are ``table.table-striped tr``, the name
@@ -10,7 +10,9 @@ public email is the row's ``mailto:`` — only the listing path differs per dept
 sits as bare ``<br>``-separated text in the same cell (no stable element), so
 records ship without a title and are recovered by the profile-enrichment pass;
 email is present inline for essentially every row. Mathematics exposes the full
-appointment in paragraphs beneath each name.
+appointment in paragraphs beneath each name. The former French & Italian
+and Theatre rosters now share rendered directories with other programs.
+Only reviewed active appointments in those directories retain these unit IDs.
 
 Single source ("vanderbilt_faculty"); department rides each record's
 ``department``, ids namespaced by short-code. Audience "unknown".
@@ -32,8 +34,10 @@ from copy import copy
 
 from bs4 import Tag
 
+from ...contact_instructions import CAPTURE_KEY
 from ...evidence import is_trainee_title
-from .. import faculty_graph
+from ...normalizers.vanderbilt_profiles import MERGED_DIRECTORY_PROFILES, MERGED_UNITS
+from .. import faculty_graph, ucb_common
 
 # Shared College of Arts & Science striped-table selector (static HTML).
 _CAS_SELECTORS = {
@@ -83,6 +87,55 @@ _CHEMISTRY_DIRECTORIES = {
     "faculty-vanderbilt-chem-b0f20085": ("Primary Faculty Directory", "primary-faculty"),
     "faculty-vanderbilt-chem-6968c3d1": ("Teaching Faculty Directory", "teaching-faculty"),
 }
+
+
+def _merged_department(short: str, majors: list[str]) -> dict:
+    unit = MERGED_UNITS[short]
+    profiles = {p.url: p for p in MERGED_DIRECTORY_PROFILES.values() if p.directory_url == unit.directory_url}
+    approved_urls = r"\A(?:" + "|".join(map(re.escape, profiles)) + r")\Z"
+    name_link = "h4.people-list__name a[href]"
+
+    def reviewed_rank(card: Tag) -> str | None:
+        # The larger department also lists people from other programs. A
+        # reviewed link on its own cannot identify the person in this row.
+        links = card.select(name_link)
+        titles = card.select("p.people-list__primary-title")
+        if len(links) != 1 or len(titles) != 1:
+            return None
+        profile = profiles.get(links[0]["href"])
+        if not profile or links[0].get_text(" ", strip=True).split() != profile.name.split():
+            return None
+        return " ".join(titles[0].get_text(" ", strip=True).split())
+
+    return {
+        "short": short, "name": unit.department, "majors": majors, "directory_url": unit.directory_url,
+        # The reviewed subset cannot establish that anyone else has left.
+        "roster_is_partial": True,
+        "profile_id_names": {p.url: (p.name, p.old_name) for p in profiles.values() if p.name != p.old_name},
+        "scrape": {
+            "url": unit.directory_url, "render": True,
+            "selectors": {
+                "card": f'.people-directory[data-container="{unit.container}"] li.people-list__list-item',
+                "name": name_link, "link": name_link, "directory_rank": reviewed_rank,
+            },
+            "section_filter": {"heading": "h2", "include": f"^{unit.heading}$"},
+            "link_filter": approved_urls,
+            "ladder_filter": {
+                # Christin Essin's directory card can lead with her chair
+                # appointment. Do not turn that title into a professorship.
+                "require_present": True,
+                "require": (r"\b(?:professor|lecturer|writer in residence)\b"
+                            r"|^Chair of the Department of Gender and Sexuality Studies$"),
+                "drop": r"\bemerit|\bretired\b",
+            },
+            "profile_enrich": {
+                # The directory has no mailboxes. Only these reviewed pages
+                # supply that core field, subject to the shared source budget.
+                **_CAS_ENRICH, "render": True, "always": True, "profile_url_re": approved_urls,
+                "identity_selector": ".topper-profile__text > h1.topper-profile__name",
+            },
+        },
+    }
 
 
 def _mathematics_rank(card: Tag) -> str:
@@ -196,8 +249,7 @@ SCHOOL: dict = {
         _chemistry_department(),
         _cas("ECON", "Department of Economics", ["Economics"], "economics", "people/"),
         _english_department(),
-        _cas("FRIT", "Department of French & Italian", ["French", "Italian"],
-             "french-italian", "faculty/"),
+        _merged_department("FRIT", ["French", "Italian"]),
         _cas("HIST", "Department of History", ["History"], "history", "people/"),
         _cas("MHS", "Medicine, Health & Society", ["Medicine, Health & Society"],
              "medicine-health-society", "faculty/"),
@@ -213,7 +265,7 @@ SCHOOL: dict = {
         _cas("SOC", "Department of Sociology", ["Sociology"], "sociology", "people/"),
         _cas("SPAN", "Department of Spanish & Portuguese", ["Spanish", "Portuguese"],
              "spanish-portuguese", "people/"),
-        _cas("THTR", "Department of Theatre", ["Theatre"], "theatre", "people/"),
+        _merged_department("THTR", ["Theatre"]),
         _cas("JS", "Program in Jewish Studies", ["Jewish Studies"], "jewish-studies", "faculty/"),
         _cas("ART", "Department of Art", ["Art", "Studio Art", "History of Art"], "art", "faculty/"),
         _cas("PPS", "Public Policy Studies", ["Public Policy"], "public-policy-studies", "people/"),
@@ -250,10 +302,66 @@ SCHOOL: dict = {
 
 def fetch_and_normalize(deep: bool = True,
                         unit_ledger: dict | None = None) -> list[dict]:
-    """Wrapper bound to SCHOOL so refresh_all can call it like a collector."""
-    return faculty_graph.fetch_and_normalize(SCHOOL, deep=deep,
-                                            unit_ledger=unit_ledger)
+    """Use only this run's observed individual pages for merged-unit addresses."""
+    claims = {}
+
+    def observe_profile(soup, url, expected_name):
+        person = {"name": expected_name, "url": url}
+        if ucb_common.stamp_bound_profile_contact(
+            person, {"allowed_email_domains": ["vanderbilt.edu"]},
+            source_soup=soup, requested_url=url, container_selector=".topper-profile__text",
+            identity_selector="h1.topper-profile__name", contact_selector=".topper-profile__contact",
+            nested_person_selector=".topper-profile__text, .people-list__list-item",
+        ):
+            claims[url] = person["_contact_claim"]
+
+    departments = []
+    for dept in SCHOOL["departments"]:
+        if dept["short"] in MERGED_UNITS:
+            scrape = dept["scrape"]
+            enrich = {**scrape["profile_enrich"], "observe_profile": observe_profile}
+            dept = {**dept, "scrape": {**scrape, "profile_enrich": enrich}}
+        departments.append(dept)
+    rows = faculty_graph.fetch_and_normalize({**SCHOOL, "departments": departments},
+                                            deep=deep, unit_ledger=unit_ledger)
+    for row in rows:
+        profile = MERGED_DIRECTORY_PROFILES.get(row["id"])
+        if profile and (row["pi_name"], row["url"]) == (profile.name, profile.url):
+            metadata = row["metadata"]
+            # A matching heading on a redirected or unattributed page does
+            # not establish that the reviewed URL still belongs to this person.
+            if metadata.get(CAPTURE_KEY, {}).get("reason") in {"redirect_mismatch", "fetch_metadata_missing"}:
+                metadata["verification_scope"] = "directory"
+            claim = claims.get(profile.url)
+            if claim and metadata["verification_scope"] == "profile":
+                ucb_common.apply_record_contact_claim(row, claim)
+            if not row["contact_email"]:
+                row["application"]["contact_method"] = "website"
+    return rows
+
+
+def _prepare_update(old: dict, new: dict) -> None:
+    # The shared merge otherwise restores a legacy table address even when
+    # the rendered directory and the profile pass returned none.
+    profile = MERGED_DIRECTORY_PROFILES.get(new["id"])
+    if (not profile or old.get("source") != SCHOOL["source"] or new.get("source") != SCHOOL["source"]
+            or new.get("url") != profile.url or new.get("pi_name") != profile.name or new.get("contact_email")):
+        return
+    claim = ucb_common.record_contact_claim(old)
+    if (claim and old.get("pi_name") == profile.name and old.get("url") == old.get("source_url") == profile.url
+            and claim["metadata"]["email_source"] == "bound_profile_container"
+            and claim["metadata"]["contact_source_url"] == profile.url
+            and claim["contact_email"].endswith("@vanderbilt.edu")
+            and new["metadata"].get("verification_scope") == "directory"
+            and new["metadata"].get(CAPTURE_KEY, {}).get("reason") not in {"identity_mismatch", "redirect_mismatch"}
+            and ucb_common.apply_record_contact_claim(new, claim)):
+        # A listing-only observation cannot advance the profile evidence date.
+        new["application"]["contact_method"] = "email"
+    else:
+        ucb_common.clear_contact_claim(old)
 
 
 def merge_into_processed(opps: list[dict]):
-    return faculty_graph.merge_into_processed(opps, reconcile_snapshot=_restore_directory_links)
+    return faculty_graph.merge_into_processed(
+        opps, prepare_update=_prepare_update, reconcile_snapshot=_restore_directory_links,
+    )

@@ -17,6 +17,7 @@ from .deactivate_stale_faculty import (
     deactivate_retired_title_faculty,
     deactivate_trainee_faculty,
 )
+from .vanderbilt_profiles import MERGED_DIRECTORY_PROFILES, MERGED_UNITS
 
 
 @dataclass(frozen=True)
@@ -126,7 +127,49 @@ def _ucsd_nano_adjunct(name: str, old_url: str, jacobs_id: int, *, previous_name
     )
 
 
+# These are directory observations, not new mailbox or research checks.
+# Keep each legacy appointment on the department that issued its ID.
+_VANDERBILT_READ = datetime(2026, 12, 22, 5, 18, tzinfo=UTC)
+
+
+def _vanderbilt_archived(short: str, name: str, old_slug: str, slug: str, heading: str,
+                         *, listed_name: str = "") -> ProfileReview:
+    unit = MERGED_UNITS[short]
+    return ProfileReview(
+        "vanderbilt", unit.old_department, name,
+        f"https://as.vanderbilt.edu/{unit.previous}/bio/{old_slug}",
+        f"https://as.vanderbilt.edu/{unit.current}/bio/{slug}/",
+        unit.directory_url, _VANDERBILT_READ, title=heading, previous_title="",
+        other_verified_names=(listed_name,) if listed_name else (),
+        title_quote=PageQuote(heading, unit.directory_url, _VANDERBILT_READ.date()),
+    )
+
+
 REVIEWS = {
+    **{
+        oid: ProfileReview(
+            "vanderbilt", profile.old_department, profile.old_name,
+            profile.old_url, profile.url, profile.directory_url, _VANDERBILT_READ,
+            other_verified_names=(profile.name,) if profile.name != profile.old_name else (),
+        )
+        for oid, profile in MERGED_DIRECTORY_PROFILES.items()
+    },
+    "faculty-vanderbilt-frit-b2e8b891": _vanderbilt_archived(
+        "FRIT", "Tracy Barrett", "tracy-barrett", "tracy-barrett", "Emeriti"),
+    "faculty-vanderbilt-frit-4388a977": _vanderbilt_archived(
+        "FRIT", "Virginia Scott", "virginia-scott-emeriti", "virginia-scott", "Emeriti"),
+    "faculty-vanderbilt-frit-ba7fb994": _vanderbilt_archived(
+        "FRIT", "Patricia A. Ward", "patricia-ward", "patricia-ward", "Emeriti", listed_name="Patricia Ward"),
+    "faculty-vanderbilt-frit-54451e4e": _vanderbilt_archived(
+        "FRIT", "Elsa Filosa", "filosa-elsa", "elsa-filosa", "Retired"),
+    "faculty-vanderbilt-thtr-048c15c8": _vanderbilt_archived(
+        "THTR", "Phillip Franck", "phillipv-franck", "phillip-franck", "Emeritus Faculty"),
+    "faculty-vanderbilt-thtr-2c73a060": _vanderbilt_archived(
+        "THTR", "Jon W. Hallquist", "jon-hallquist-theatre", "jon-hallquist", "Emeritus Faculty",
+        listed_name="Jon Hallquist"),
+    "faculty-vanderbilt-thtr-0385137a": _vanderbilt_archived(
+        "THTR", "Terryl W. Hallquist", "terryl-hallquist-theatre", "terryl-hallquist", "Emeritus Faculty",
+        listed_name="Terryl Hallquist"),
     "faculty-law-be3dcbed": ProfileReview(
         "uiuc", "College of Law", "Thomas S. Ulen",
         "https://law.illinois.edu/faculty-research/faculty-profiles/thomas-s-ulen/",
@@ -647,6 +690,11 @@ def apply_reviewed_faculty_profile(row: dict, selected=None, *, today: date | No
     if not update_url and not update_title:
         return False
     if update_url:
+        # The current department is known only for the roster's primary
+        # members. Keep an archived appointment under its original unit.
+        moved = MERGED_DIRECTORY_PROFILES.get(row["id"])
+        if moved and destination == moved.url:
+            row["department"] = moved.department
         row["url"] = destination
         if row.get("source_url") in (original_url, review.previous_url):
             row["source_url"] = destination
