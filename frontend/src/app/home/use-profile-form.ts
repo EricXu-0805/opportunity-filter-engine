@@ -4088,7 +4088,7 @@ export function useProfileForm(t: TFunc): UseProfileFormResult {
       if (activeResolveRef.current === resolveId) activeResolveRef.current = null;
     });
   }, [
-    conflicts, advanceAcceptedBase, applyConflictRefresh, applySaveResult, epochsNow, unrepresentedNow,
+    advanceAcceptedBase, applyConflictRefresh, applySaveResult, epochsNow, unrepresentedNow,
     recordOutstandingIntents, republishRendered, retireConflictKeys,
     setSaveStatus,
   ]);
