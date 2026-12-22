@@ -342,6 +342,88 @@ class TestReadableExcerptChrome:
         assert _readable_excerpt(soup) == ""
 
 
+# --- A host's stated crawl delay ----------------------------------------------
+
+class TestStatedCrawlDelay:
+    """fetch_soup leaves the delay a host's robots.txt states between its
+    requests, retries included; a host that states none is not slowed."""
+
+    import pytest as _pytest
+
+    @_pytest.fixture(autouse=True)
+    def _site(self, monkeypatch):
+        import time
+
+        import requests
+
+        from src.collectors import ucb_common
+
+        test = self
+        test.now, test.asked, test.status = 1000.0, [], {}
+
+        class Clock:
+            monotonic = staticmethod(lambda: test.now)
+
+            @staticmethod
+            def sleep(seconds):
+                test.now += seconds
+
+            def __getattr__(self, name):
+                return getattr(time, name)
+
+        class FakeSession:
+            def __init__(self):
+                self.headers = {}
+                self.verify = True
+
+            def get(self, url, timeout=None):
+                host = url.split("/")[2]
+                test.asked.append((host, test.now))
+                test.now += 0.5  # the answer takes half a second
+                resp = requests.Response()
+                resp.status_code = test.status.get(host, 200)
+                resp.url = url
+                resp._content = b"<html><body>ok</body></html>"
+                return resp
+
+        ucb_common._reset_rate_limit_circuit()
+        monkeypatch.setattr(ucb_common, "time", Clock())
+        monkeypatch.setattr(ucb_common.requests, "Session", FakeSession)
+        monkeypatch.setattr(ucb_common, "_host_last_answer", {})
+        monkeypatch.setitem(ucb_common.HOST_CRAWL_DELAY, "slow.example.edu", 10.0)
+        yield
+        ucb_common._reset_rate_limit_circuit()
+
+    def test_each_request_waits_the_delay_out_after_the_last_answer(self):
+        from src.collectors import ucb_common
+        for page in "abc":
+            assert ucb_common.fetch_soup(f"https://slow.example.edu/{page}") is not None
+        assert self.asked == [("slow.example.edu", 1000.0), ("slow.example.edu", 1010.5), ("slow.example.edu", 1021.0)]
+
+    def test_a_host_that_states_no_delay_is_not_slowed(self):
+        from src.collectors import ucb_common
+        ucb_common.fetch_soup("https://slow.example.edu/a")
+        ucb_common.fetch_soup("https://quick.example.edu/a")
+        ucb_common.fetch_soup("https://quick.example.edu/b")
+        assert self.asked[1:] == [("quick.example.edu", 1000.5), ("quick.example.edu", 1001.0)]
+
+    def test_a_retry_waits_too(self):
+        from src.collectors import ucb_common
+        self.status["slow.example.edu"] = 429
+        assert ucb_common.fetch_soup("https://slow.example.edu/a", max_retries=3) is None
+        # The two-second and four-second backoffs alone would ask again at 1002.5 and 1007.
+        assert [at for _host, at in self.asked] == [1000.0, 1010.5, 1021.0]
+
+    def test_the_tamu_card_hosts_state_ten_seconds(self):
+        from src.collectors import ucb_common
+        from src.collectors.schools.tamu_faculty import SCHOOL
+        carded = [d["scrape"]["url"] for d in SCHOOL["departments"]
+                  if ((d.get("scrape") or {}).get("profile_enrich") or {}).get("rank_from_card")]
+        assert len(carded) == 5
+        assert {ucb_common.stated_crawl_delay(url) for url in carded} == {10.0}
+        assert ucb_common.stated_crawl_delay("https://bush.tamu.edu/directory/") == 0.0
+
+
 # --- 429 rate-limit circuit (W7a) -------------------------------------------
 
 class Test429Circuit:

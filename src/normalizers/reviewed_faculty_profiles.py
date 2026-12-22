@@ -511,11 +511,20 @@ def _old_page_restored(row: dict, review: ProfileReview) -> bool:
 
 
 def _matches_review(row: dict, review: ProfileReview, *, also_urls: tuple[str, ...] = ()) -> bool:
-    return (
-        row.get("school") == review.school and row.get("department") == review.department
+    same_person = (
+        row.get("school") == review.school
         and row.get("source") == f"{review.school}_faculty" and row.get("source_type") == "faculty_research"
         and (row.get("pi_name") in (review.name, *review.other_verified_names)
              or (review.previous_name is not None and row.get("pi_name") == review.previous_name))
+    )
+    if review.memorial_notice:
+        # The id the review is filed under and the name are the person. A
+        # roster that lists them again at another address, or under a renamed
+        # unit, would otherwise bring the row back active with the card's
+        # address, and every later pass would stop matching it too.
+        return same_person and isinstance(row.get("url"), str)
+    return (
+        same_person and row.get("department") == review.department
         and isinstance(row.get("url"), str) and row["url"].strip(" \t\r\n\f") in (review.previous_url, review.profile_url, *also_urls)
     )
 

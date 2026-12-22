@@ -639,6 +639,41 @@ def rate_limit_circuit_open(url: str) -> bool:
 def _reset_rate_limit_circuit() -> None:
     _consecutive_429.clear()
     _rate_limited_hosts.clear()
+    _host_last_answer.clear()
+
+
+# The crawl delay a host's robots.txt states, in seconds. fetch_soup starts no
+# request to such a host sooner than that after its last one came back,
+# retries included. The PI pass and the condition refresh fetch on their own,
+# with no such wait, and leave these hosts to the units that read them.
+# Texas A&M's three WP Engine sites state "Crawl-delay: 10" (read 2026-12-22):
+# asked for about 75 pages a minute in that day's refresh, each answered 429
+# inside the first minute and its unit's read was lost.
+HOST_CRAWL_DELAY: dict[str, float] = {
+    "mays.tamu.edu": 10.0,
+    "pvfa.tamu.edu": 10.0,
+    "www.arch.tamu.edu": 10.0,
+}
+_host_last_answer: dict[str, float] = {}
+
+
+def stated_crawl_delay(url: str) -> float:
+    return HOST_CRAWL_DELAY.get((urlsplit(url).hostname or "").lower(), 0.0)
+
+
+@contextmanager
+def _crawl_turn(host: str):
+    """Wait out the host's stated crawl delay, then time the request made inside."""
+    delay = HOST_CRAWL_DELAY.get(host)
+    if delay and host in _host_last_answer:
+        wait = _host_last_answer[host] + delay - time.monotonic()
+        if wait > 0:
+            time.sleep(wait)
+    try:
+        yield
+    finally:
+        if delay:
+            _host_last_answer[host] = time.monotonic()
 
 
 # Per-endpoint certificate circuit. A certificate the trust store rejects is
@@ -829,7 +864,8 @@ def fetch_soup(url: str, ua: str | None = None, insecure: bool = False,
     for attempt in range(1, eff_retries + 1):
         retry_after = None
         try:
-            resp = session.get(url, timeout=eff_timeout)
+            with _crawl_turn(host):
+                resp = session.get(url, timeout=eff_timeout)
             resp.raise_for_status()
             _consecutive_429.pop(host, None)
             # Parse bytes, not resp.text: the EECS server omits a charset

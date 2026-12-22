@@ -59,15 +59,24 @@ anywhere at a polite throttle; two UA regimes — see the VMBS note):
   School, School of Architecture, School of Performance/Visualization/Fine
   Arts; their WordPress REST feeds list nobody any more): the Bush School's
   ``div.linked-card--directory`` cards behind the same ``/page/N/`` pager. A
-  card prints one line of the person's title and no address, so records are
-  completed by an always-on per-profile pass (full title, mailto, the
-  person's own interest lists) and the rank is judged after it; a card left
-  with no title is dropped. Mays's faculty view lists 35 people, so its whole
-  directory is read (577 cards on 2026-12-17: faculty, staff and doctoral
-  students) and the rank gate sorts it; Architecture is read as its three
-  departments' faculty views; PVFA as its faculty view. One throttled fetch
-  per card on every read, about 840 in all. Architecture's profiles print
-  the address through Cloudflare's email protection, which is not decoded.
+  card prints one line of the person's title and no address; the profile
+  prints the full title, a mailto and the person's own interest lists. Mays's
+  faculty view lists 35 people, so its whole directory is read (577 cards on
+  2026-12-17: faculty, staff and doctoral students) and the rank gate sorts
+  it; Architecture is read as its three departments' faculty views; PVFA as
+  its faculty view. The three hosts' robots.txt state ``Crawl-delay: 10``
+  (``ucb_common.HOST_CRAWL_DELAY``), and at that pace a fetch per card would
+  take two and a half hours: the 2026-12-22 refresh asked for a profile per
+  card at about 75 requests a minute, and each host answered 429 within the
+  minute. So a card's own line settles rank wherever it states one (384 of
+  the 844 cards on 2026-12-17; 89 more carry a word the gate drops). A
+  profile is read for rank only where the card prints an office alone, 45 a
+  week, Mays's only for a person the corpus holds. A ranked card's profile
+  is read once, for the address and interests, six people a unit each week
+  (``rank_from_card``). About 100 requests a week, 18 minutes at the hosts'
+  pace, and up to 30 more while profiles are still unread. Architecture's
+  profiles print the address through Cloudflare's email protection, which
+  is not decoded.
   The school lists its dean and two center directors outside those views;
   absence holds keep their rows.
 
@@ -330,13 +339,19 @@ _MAYS_INTERESTS = (f"{_NO_OWN_INTERESTS} {_EXPERTISE} + {_MAYS_SPECIALTY}, "
 
 
 def _carded(short: str, name: str, majors: list[str], url: str, pages: int,
-            ladder: dict = _LADDER_STRICT, interests: str = _CARD_INTERESTS) -> dict:
-    """A directory of linked cards completed by an always-on per-profile pass.
+            ladder: dict = _LADDER_STRICT, interests: str = _CARD_INTERESTS,
+            known_only: bool = False) -> dict:
+    """A directory of linked cards on a host that asks for ten seconds between
+    requests (``ucb_common.HOST_CRAWL_DELAY``).
 
     A card prints one line of the person's title, for an office holder the
     office alone; the profile prints all of it, and the address and interests
-    the card leaves out. So rank is judged after the profile is read, and a
-    card left without one (no title on either page) is not a faculty row.
+    the card leaves out. A card that states a rank is judged by it. One that
+    prints an office alone is judged by the profile's title, read each week
+    (under ``known_only`` for a person the corpus holds, and no one else); a
+    card left without a rank on either page is not a faculty row. The address
+    and interests wait for the one read of the profile that ``rank_from_card``
+    allows, six people a unit each week.
     """
     return {"short": short, "name": name, "majors": majors,
             "directory_url": url,
@@ -344,10 +359,11 @@ def _carded(short: str, name: str, majors: list[str], url: str, pages: int,
                        "paginate": {"mode": "path", "param": "page", "start": 2, "max": pages},
                        "profile_enrich": {
                            "always": True,
+                           "rank_from_card": 6,
+                           "known_only": known_only,
                            "title_selector": "span.info__title",
                            "email_selector": "ul.info__contact li.email a[href^='mailto:']",
                            "research_items_selector": interests,
-                           "throttle": 0.2,
                            "ladder_recheck": {**ladder, "require_present": True},
                        }}}
 
@@ -554,12 +570,13 @@ SCHOOL: dict = {
         },
         # ---- Mays Business School --------------------------------------------
         # The school's whole directory, staff and doctoral students included:
-        # its faculty view lists 35 people. The profile's rank sorts them.
+        # its faculty view lists 35 people. A card's rank sorts them, and of
+        # the 351 cards without one only a stored person's profile is read.
         {
             **_carded("MAYS", "Mays Business School",
                       ["Accounting", "Finance", "Marketing", "Management",
                        "Management Information Systems", "Supply Chain Management"],
-                      "https://mays.tamu.edu/directory/", 30, interests=_MAYS_INTERESTS),
+                      "https://mays.tamu.edu/directory/", 30, interests=_MAYS_INTERESTS, known_only=True),
             "id_names": {
                 "Alina Andrei": "Alina Georgiana Andrei",
                 "Brad Hepfer": "Bradford Hepfer",
