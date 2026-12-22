@@ -17,7 +17,7 @@ vi.mock('@/i18n/client', () => ({
 const mockList = vi.fn<(oppId: string) => Promise<Attachment[]>>();
 const mockUpload = vi.fn<(oppId: string, file: File) => Promise<AttachmentUploadResult>>();
 const mockReplace = vi.fn();
-const mockDelete = vi.fn<(oppId: string, name: string) => Promise<boolean>>();
+const mockDelete = vi.fn<(oppId: string, target: Attachment) => Promise<boolean>>();
 const mockSigned = vi.fn<(oppId: string, name: string) => Promise<string | null>>();
 
 // The auth state a subscriber is told on subscription. null says nothing, which
@@ -41,7 +41,7 @@ vi.mock('@/lib/supabase', () => ({
   listAttachments: (oppId: string) => mockList(oppId),
   uploadAttachment: (oppId: string, file: File) => mockUpload(oppId, file),
   replaceAttachment: (...args: unknown[]) => mockReplace(...args),
-  deleteAttachment: (oppId: string, name: string) => mockDelete(oppId, name),
+  deleteAttachment: (oppId: string, target: Attachment) => mockDelete(oppId, target),
   getAttachmentSignedUrl: (oppId: string, name: string) => mockSigned(oppId, name),
 }));
 
@@ -350,12 +350,9 @@ describe('AttachmentsPanel — open / signed URL', () => {
 
 describe('AttachmentsPanel — delete', () => {
   it('confirmed delete removes the row and refreshes its list', async () => {
-    mockList.mockResolvedValue([
-      makeAttachment({ name: 'gone.pdf' }),
-      makeAttachment({ name: 'stays.pdf' }),
-    ]);
+    const displayed = makeAttachment({ name: 'gone.pdf', revision: { id: 'file-1', etag: 'v1', updatedAt: null } });
     mockDelete.mockResolvedValue(true);
-    mockList.mockResolvedValueOnce([makeAttachment({ name: 'gone.pdf' }), makeAttachment({ name: 'stays.pdf' })]).mockResolvedValue([makeAttachment({ name: 'stays.pdf' })]);
+    mockList.mockResolvedValueOnce([displayed, makeAttachment({ name: 'stays.pdf' })]).mockResolvedValue([makeAttachment({ name: 'stays.pdf' })]);
 
     render(<AttachmentsPanel opportunityId={OPP_ID} />);
     await waitFor(() => expect(screen.getByText('gone.pdf')).toBeInTheDocument());
@@ -364,7 +361,7 @@ describe('AttachmentsPanel — delete', () => {
       screen.getByRole('button', { name: /detail.attachments.deleteAria\{name=gone.pdf\}/ }),
     );
 
-    await waitFor(() => expect(mockDelete).toHaveBeenCalledWith(OPP_ID, 'gone.pdf'));
+    await waitFor(() => expect(mockDelete).toHaveBeenCalledWith(OPP_ID, displayed));
     await waitFor(() => expect(screen.queryByText('gone.pdf')).toBeNull());
     expect(screen.getByText('stays.pdf')).toBeInTheDocument();
   });

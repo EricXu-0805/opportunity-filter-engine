@@ -124,8 +124,8 @@ function AttachmentFiles({ opportunityId }: Props) {
         }
         setNotice({ key: kind === 'replace' ? 'replaced' : 'uploaded', vars: { name: result.name } });
         await refresh();
-      } else if (kind === 'delete') {
-        const ok = await deleteAttachment(opportunityId, name, token, { signal: controller.signal });
+      } else if (kind === 'delete' && target) {
+        const ok = await deleteAttachment(opportunityId, target, token, { signal: controller.signal });
         if (!current(controller, token)) return;
         if (!ok) throw new Error('No deletion receipt');
         setFiles(previous => previous.filter(item => item.name !== name));
@@ -136,7 +136,8 @@ function AttachmentFiles({ opportunityId }: Props) {
       if (!current(controller, token)) return;
       const unauthenticated = cause instanceof AttachmentRequestError && cause.code === 'unauthenticated';
       const failureKey = { open: 'errOpen', upload: 'uploadUnknown', replace: 'replaceUnknown', delete: 'deleteUnknown' }[kind];
-      setError({ key: unauthenticated ? 'errUnauth' : failureKey, vars: { name } });
+      const changed = cause instanceof AttachmentRequestError && cause.code === 'changed';
+      setError({ key: unauthenticated ? 'errUnauth' : changed ? 'replaceChanged' : failureKey, vars: { name } });
       if (unauthenticated) { setFiles([]); setStatus('signed-out'); }
       else if (kind !== 'open') setStatus('error');
     } finally {
@@ -210,7 +211,7 @@ function AttachmentFiles({ opportunityId }: Props) {
               : <Replace className="w-3 h-3" aria-hidden="true" />}
             {t('detail.attachments.replaceButton')}
           </button>}
-          <button type="button" onClick={() => void runAction('delete', file.name)} disabled={disabled}
+          <button type="button" onClick={() => void runAction('delete', file.name, undefined, file)} disabled={disabled}
             className="text-gray-500 hover:text-red-500 p-2 min-h-9 rounded disabled:opacity-50" aria-label={t('detail.attachments.deleteAria', { name: file.name })}>
             {action?.kind === 'delete' && action.name === file.name ? <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" /> : <Trash2 className="w-3 h-3" aria-hidden="true" />}
           </button>

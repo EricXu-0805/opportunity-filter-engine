@@ -2,7 +2,7 @@ import { isOwnerTokenValid, isTokenOwnerStillCurrent, OwnerMismatchError, type O
 
 export const ATTACHMENT_REQUEST_TIMEOUT_MS = 30_000;
 export class AttachmentRequestError extends Error {
-  constructor(public readonly code: 'unavailable' | 'unauthenticated' | 'timeout') {
+  constructor(public readonly code: 'unavailable' | 'unauthenticated' | 'timeout' | 'changed') {
     super('Attachment request could not be completed');
     this.name = 'AttachmentRequestError';
   }

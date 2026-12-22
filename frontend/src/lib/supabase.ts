@@ -2793,6 +2793,8 @@ export interface Attachment {
   sizeBytes: number;
   mimeType: string;
   createdAt: string;
+  /** Identity for older objects without a replacement revision. */
+  storageId?: string;
   revision?: { id: string; etag: string | null; updatedAt: string | null };
 }
 
@@ -2902,59 +2904,82 @@ export async function listAttachments(opportunityId: string, token = captureOwne
   options: AttachmentRequestOptions = {}): Promise<Attachment[]> {
   return runAttachmentRequest(token, options, async request => {
     const deviceId = await attachmentOwner(token, request);
-    const bucket = supabase.storage.from(ATTACHMENTS_BUCKET);
-    const files: Attachment[] = [];
-    let boundary: { name: string; id: string | null } | undefined;
-    // Storage's offset can move during a concurrent write. Re-read the last
-    // raw entry of each full page so that a shifted result goes through retry.
-    for (let offset = 0; ; offset += ATTACHMENT_LIST_PAGE_SIZE - 1) {
-      request.check();
-      const { data, error } = await request.wait(bucket.list(`${deviceId}/${opportunityId}`,
-        { limit: ATTACHMENT_LIST_PAGE_SIZE, offset, sortBy: { column: 'name', order: 'asc' } },
-        { signal: request.signal }));
-      assertAttachmentOwner(token, deviceId);
-      checkAttachmentError(error);
-      if (!Array.isArray(data) || (boundary && (boundary.name !== data[0]?.name || boundary.id !== data[0]?.id))) {
-        throw new AttachmentRequestError('unavailable');
-      }
-      for (const item of data.slice(boundary ? 1 : 0)) {
-        if (!item || typeof item.name !== 'string') throw new AttachmentRequestError('unavailable');
-        // Storage lists virtual directories too; they have neither id nor metadata.
-        if (!item.name || item.name.endsWith('/') || item.name === '.emptyFolderPlaceholder'
-          || (item.id === null && item.metadata === null)) continue;
-        const meta = (item.metadata ?? {}) as { size?: number; mimetype?: string; eTag?: string };
-        if (item.name.includes('/') || item.name.includes('\\')
-          || (meta.size !== undefined && (!Number.isFinite(meta.size) || meta.size < 0))) {
-          throw new AttachmentRequestError('unavailable');
-        }
-        const etag = typeof meta.eTag === 'string' && meta.eTag ? meta.eTag : null;
-        const updatedAt = item.updated_at && Number.isFinite(Date.parse(item.updated_at)) ? item.updated_at : null;
-        const revision = item.id && (etag || updatedAt) ? { id: item.id, etag, updatedAt } : undefined;
-        files.push({ name: item.name, sizeBytes: meta.size ?? 0, ...(revision && { revision }),
-          mimeType: typeof meta.mimetype === 'string' ? meta.mimetype : 'application/octet-stream',
-          createdAt: item.created_at ?? item.updated_at ?? '' });
-      }
-      if (data.length < ATTACHMENT_LIST_PAGE_SIZE) break;
-      boundary = data[data.length - 1];
-    }
-    // The panel shows newest first. Name order makes paging deterministic even
-    // for legacy files with identical or missing timestamps.
-    const timestamp = (file: Attachment) => Date.parse(file.createdAt) || 0;
-    return files.sort((a, b) => timestamp(b) - timestamp(a));
+    return readAttachmentList(deviceId, opportunityId, token, request);
   });
 }
 
-export async function deleteAttachment(opportunityId: string, filename: string, token: OwnerToken,
+async function readAttachmentList(deviceId: string, opportunityId: string, token: OwnerToken,
+  request: AttachmentRequestContext): Promise<Attachment[]> {
+  const bucket = supabase.storage.from(ATTACHMENTS_BUCKET);
+  const files: Attachment[] = [];
+  let boundary: { name: string; id: string | null } | undefined;
+  // Storage's offset can move during a concurrent write. Re-read the last
+  // raw entry of each full page so that a shifted result goes through retry.
+  for (let offset = 0; ; offset += ATTACHMENT_LIST_PAGE_SIZE - 1) {
+    request.check();
+    const { data, error } = await request.wait(bucket.list(`${deviceId}/${opportunityId}`,
+      { limit: ATTACHMENT_LIST_PAGE_SIZE, offset, sortBy: { column: 'name', order: 'asc' } },
+      { signal: request.signal }));
+    assertAttachmentOwner(token, deviceId);
+    checkAttachmentError(error);
+    if (!Array.isArray(data) || (boundary && (boundary.name !== data[0]?.name || boundary.id !== data[0]?.id))) {
+      throw new AttachmentRequestError('unavailable');
+    }
+    for (const item of data.slice(boundary ? 1 : 0)) {
+      if (!item || typeof item.name !== 'string') throw new AttachmentRequestError('unavailable');
+      // Storage lists virtual directories too; they have neither id nor metadata.
+      if (!item.name || item.name.endsWith('/') || item.name === '.emptyFolderPlaceholder'
+        || (item.id === null && item.metadata === null)) continue;
+      const meta = (item.metadata ?? {}) as { size?: number; mimetype?: string; eTag?: string };
+      if (item.name.includes('/') || item.name.includes('\\')
+        || (meta.size !== undefined && (!Number.isFinite(meta.size) || meta.size < 0))) {
+        throw new AttachmentRequestError('unavailable');
+      }
+      const etag = typeof meta.eTag === 'string' && meta.eTag ? meta.eTag : null;
+      const updatedAt = item.updated_at && Number.isFinite(Date.parse(item.updated_at)) ? item.updated_at : null;
+      const id = typeof item.id === 'string' && item.id.trim() ? item.id : undefined;
+      const revision = id && (etag || updatedAt) ? { id, etag, updatedAt } : undefined;
+      files.push({ name: item.name, sizeBytes: meta.size ?? 0, ...(revision ? { revision } : id && { storageId: id }),
+        mimeType: typeof meta.mimetype === 'string' ? meta.mimetype : 'application/octet-stream',
+        createdAt: item.created_at ?? item.updated_at ?? '' });
+    }
+    if (data.length < ATTACHMENT_LIST_PAGE_SIZE) break;
+    boundary = data[data.length - 1];
+  }
+  // The panel shows newest first. Name order makes paging deterministic even
+  // for legacy files with identical or missing timestamps.
+  const timestamp = (file: Attachment) => Date.parse(file.createdAt) || 0;
+  return files.sort((a, b) => timestamp(b) - timestamp(a));
+}
+
+function matchesDisplayedAttachment(target: Attachment, current: Attachment): boolean {
+  const id = target.revision?.id ?? target.storageId;
+  return !!id && id === (current.revision?.id ?? current.storageId)
+    && target.revision?.etag === current.revision?.etag
+    && target.revision?.updatedAt === current.revision?.updatedAt
+    && target.sizeBytes === current.sizeBytes && target.mimeType === current.mimeType
+    && target.createdAt === current.createdAt;
+}
+
+export async function deleteAttachment(opportunityId: string, target: Attachment, token: OwnerToken,
   options: AttachmentRequestOptions = {}): Promise<boolean> {
   return runAttachmentRequest(token, options, async request => {
     const deviceId = await attachmentOwner(token, request);
+    // Storage removes by path. Reject stale panels before writing, including
+    // a delete and re-upload with identical bytes. This is not an atomic CAS.
+    const files = await readAttachmentList(deviceId, opportunityId, token, request);
+    const matches = files.filter(file => file.name === target.name);
+    if (matches.length !== 1 || !matchesDisplayedAttachment(target, matches[0])) {
+      throw new AttachmentRequestError('changed');
+    }
     request.check();
-    const path = attachmentPath(deviceId, opportunityId, filename);
+    const path = attachmentPath(deviceId, opportunityId, target.name);
     const { data, error } = await request.wait(supabase.storage.from(ATTACHMENTS_BUCKET).remove([path]));
     assertAttachmentOwner(token, deviceId);
     checkAttachmentError(error);
     // An empty response can be an RLS refusal. It is not a deletion receipt.
-    if (!Array.isArray(data) || !data.some(item => item.name === path)) throw new AttachmentRequestError('unavailable');
+    if (!Array.isArray(data) || !data.some(item => item.name === path
+      && (item.id == null || item.id === (target.revision?.id ?? target.storageId)))) throw new AttachmentRequestError('unavailable');
     return true;
   });
 }

@@ -20,7 +20,7 @@ async function setup(page: Page, owner: Owner, options: { failure?: number; hold
   page.on('console', message => { if (['warning', 'error'].includes(message.type())) audit.console.push({ type: message.type(), text: message.text() }); });
   page.on('response', response => { if (response.status() >= 400) audit.responses.push({ path: new URL(response.url()).pathname, status: response.status(), injected: injected.get(response.request()) ?? null }); });
   await page.context().route('**/*', route => { const url = new URL(route.request().url()); if (!['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)) { audit.external.push(url.origin); return route.abort('blockedbyclient'); } return route.continue(); });
-  const state = { owner, reads: [] as string[], uploads: 0, deletes: 0, signings: 0, failure: options.failure ?? 0, failAfterWrite: false, unknownWrite: false, emptyDeleteReceipt: false, files: new Map<string, string[]>([[owner.session.user.id + '/' + TARGET, options.files ?? ['original.pdf']]]) };
+  const state = { owner, reads: [] as string[], uploads: 0, deletes: 0, signings: 0, failure: options.failure ?? 0, failAfterWrite: false, unknownWrite: false, emptyDeleteReceipt: false, replacementId: '', files: new Map<string, string[]>([[owner.session.user.id + '/' + TARGET, options.files ?? ['original.pdf']]]) };
   const fault = (route: Route, code: number, label: string) => { injected.set(route.request(), label); return route.fulfill({ status: code, json: { statusCode: String(code), error: 'controlled fixture', message: label } }); };
   await page.route('**/auth/v1/user', route => route.fulfill({ json: state.owner.session.user }));
   await page.route('**/rest/v1/interactions**', route => {
@@ -36,7 +36,7 @@ async function setup(page: Page, owner: Owner, options: { failure?: number; hold
     const snapshot = [...(state.files.get(prefix) ?? [])];
     if (options.holdFirst && state.reads.length === 1) await options.holdFirst.promise;
     if (state.failure) { await fault(route, state.failure, 'injected attachment list failure'); return; }
-    const entries = [{ name: 'folder', id: null, metadata: null }, ...snapshot.sort().map(row)];
+    const entries = [{ name: 'folder', id: null, metadata: null }, ...snapshot.sort().map(name => state.replacementId ? { ...row(name), id: state.replacementId } : row(name))];
     try { await route.fulfill({ json: entries.slice(offset, offset + limit) }); }
     catch (error) { if (!/abort|cancel/i.test(route.request().failure()?.errorText ?? '')) throw error; }
   });
@@ -152,6 +152,25 @@ test.describe('Legacy Tracker attachment recovery', () => {
       await expect(panel(page).getByLabel(dict().chooseReplacement)).toHaveCount(0);
       expect(state.uploads).toBe(0);
       expect(state.deletes).toBe(0);
+    } finally { await owner.http.dispose(); }
+  });
+
+  test('a stale tab cannot remove a different file with the same name', async ({ page }) => {
+    const owner = await account();
+    try {
+      const state = await setup(page, owner);
+      await expect(openFile(page)).toBeEnabled();
+      state.replacementId = 'new-object-with-identical-metadata';
+      await deleteFile(page).click();
+      await expect(panel(page)).toContainText(dict().replaceChanged.replace('{name}', 'original.pdf'));
+      await expect(deleteFile(page)).toBeDisabled();
+      expect(state.deletes).toBe(0);
+      await retry(page).click();
+      await expect(deleteFile(page)).toBeEnabled();
+      expect(state.deletes).toBe(0);
+      await deleteFile(page).click();
+      await expect(page.getByTestId('tracker-attachments-empty')).toBeVisible();
+      expect(state.deletes).toBe(1);
     } finally { await owner.http.dispose(); }
   });
 

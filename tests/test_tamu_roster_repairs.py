@@ -301,13 +301,29 @@ def _carded_site(short):
     return view, fetch, asked
 
 
+@pytest.fixture(scope="module")
+def _tamu_id_tails():
+    # Reuse the real stored IDs when validating ARCH and LAUP absence holds.
+    return faculty_graph._stored_id_tails(SCHOOL)
+
+
+@pytest.fixture
+def carded_dept(short, monkeypatch, request):
+    dept = next(d for d in SCHOOL["departments"] if d["short"] == short)
+    if dept.get("absence_holds"):
+        tails = request.getfixturevalue("_tamu_id_tails")
+        monkeypatch.setattr(faculty_graph, "_stored_id_tails", lambda school: tails)
+    # All profile requests in these tests are served by _carded_site.
+    monkeypatch.setitem(dept["scrape"]["profile_enrich"], "throttle", 0)
+    return dept
+
+
 @pytest.mark.parametrize("short", sorted(_CARD_VIEWS))
-def test_a_carded_unit_takes_rank_address_and_interests_from_each_profile(monkeypatch, short):
+def test_a_carded_unit_takes_rank_address_and_interests_from_each_profile(monkeypatch, short, carded_dept):
     view, fetch, asked = _carded_site(short)
     monkeypatch.setattr(ucb_common, "fetch_soup", fetch)
     monkeypatch.setattr("requests.get", lambda *_args, **_kwargs: pytest.fail("the old feed was asked"))
-    dept = next(d for d in SCHOOL["departments"] if d["short"] == short)
-    rows = faculty_graph.fetch_and_normalize({**SCHOOL, "departments": [dept]}, deep=True)
+    rows = faculty_graph.fetch_and_normalize({**SCHOOL, "departments": [carded_dept]}, deep=True)
     read = {r["pi_name"]: (r["metadata"]["faculty_title"], r["contact_email"], r["keywords"], r["url"]) for r in rows}
     director = {"Harper Bureau": (
         "Academic Program Director for the Ph.D. in Example Studies; Head of Research for the Example Lab",
@@ -337,7 +353,7 @@ def test_a_carded_unit_takes_rank_address_and_interests_from_each_profile(monkey
 
 
 @pytest.mark.parametrize("short", ["ARCH", "COSC", "LAUP", "PVFA"])
-def test_the_page_after_a_carded_views_last_one_is_the_whole_directory_and_is_not_read(monkeypatch, short):
+def test_the_page_after_a_carded_views_last_one_is_the_whole_directory_and_is_not_read(monkeypatch, short, carded_dept):
     view, fetch, _asked = _carded_site(short)
     site = view.split("/directory/")[0]
     whole = _card_page(view, 1, 1, [("Morgan Desk", "Professor, Another Department")]) + "".join(
@@ -351,9 +367,8 @@ def test_the_page_after_a_carded_views_last_one_is_the_whole_directory_and_is_no
         return fetch(url, **kwargs)
 
     monkeypatch.setattr(ucb_common, "fetch_soup", fetch_past_the_end)
-    dept = next(d for d in SCHOOL["departments"] if d["short"] == short)
     ledger: dict = {}
-    rows = faculty_graph.fetch_and_normalize({**SCHOOL, "departments": [dept]}, deep=True, unit_ledger=ledger)
+    rows = faculty_graph.fetch_and_normalize({**SCHOOL, "departments": [carded_dept]}, deep=True, unit_ledger=ledger)
     assert "Morgan Desk" not in [r["pi_name"] for r in rows]
     assert {"Avery Sample", "Blake Example"} <= {r["pi_name"] for r in rows}
     assert ledger[short.lower()]["coverage"]["partial_render_rows"] == 0
@@ -374,13 +389,12 @@ def test_carded_people_keep_the_ids_stored_under_their_older_spelling(short, sto
 
 
 @pytest.mark.parametrize("short", ["LAUP", "MAYS", "PVFA"])
-def test_a_carded_unit_retires_nobody_on_a_read_that_could_not_judge_a_stored_person(monkeypatch, short):
+def test_a_carded_unit_retires_nobody_on_a_read_that_could_not_judge_a_stored_person(monkeypatch, short, carded_dept):
     from datetime import date
 
     from src.normalizers import deactivate_stale_faculty as stale
 
     view, fetch, _asked = _carded_site(short)
-    dept = next(d for d in SCHOOL["departments"] if d["short"] == short)
     office, emeritus, staff = (f"faculty-tamu-{faculty_graph._id_tail(short, name)}"
                                for name in ("Gray Office", "Casey Retired", "Jules Bench"))
     left = f"faculty-tamu-{short.lower()}-00000000"
@@ -389,7 +403,7 @@ def test_a_carded_unit_retires_nobody_on_a_read_that_could_not_judge_a_stored_pe
     def stored(rid):
         # A row last read on the directory as it was: nothing on the page ties it to a card.
         return {"id": rid, "source": SCHOOL["source"], "source_type": "faculty_research", "school": "tamu",
-                "department": dept["name"], "pi_name": names[rid],
+                "department": carded_dept["name"], "pi_name": names[rid],
                 "url": f"https://old.example.edu/people/{names[rid].lower().replace(' ', '-')}/",
                 "metadata": {"is_active": True, "last_seen_at": "2026-07-21"}}
 
@@ -398,7 +412,7 @@ def test_a_carded_unit_retires_nobody_on_a_read_that_could_not_judge_a_stored_pe
         monkeypatch.setattr(ucb_common, "fetch_soup", lambda url, **kw: None if url in unread else fetch(url, **kw))
         ledger: dict = {}
         with faculty_graph.run_start_ids(frozenset(known)):
-            rows = faculty_graph.fetch_and_normalize({**SCHOOL, "departments": [dept]}, deep=True, unit_ledger=ledger)
+            rows = faculty_graph.fetch_and_normalize({**SCHOOL, "departments": [carded_dept]}, deep=True, unit_ledger=ledger)
         read = {r["id"] for r in rows}
         assert (office in read) is ("Gray Office" not in down)
         corpus = [*(stored(rid) for rid in known if rid not in read), *rows]

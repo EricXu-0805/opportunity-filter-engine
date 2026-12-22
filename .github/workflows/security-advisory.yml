@@ -55,6 +55,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
+        id: checkout
 
       - uses: actions/setup-python@v6
         with:
@@ -75,18 +76,25 @@ jobs:
         # confirm the advisory still applies and write down why it is accepted.
         run: pip-audit --requirement requirements.txt --strict --ignore-vuln GHSA-4xh5-x5gv-qwph
 
+      # A pip finding must not hide the npm result. Preserve the job failure
+      # and run each npm step only if its own prerequisite succeeded.
       - uses: actions/setup-node@v6
+        id: node
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         with:
           node-version: '24'
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
       - name: Install frontend dependencies
+        id: install
+        if: ${{ !cancelled() && steps.node.outcome == 'success' }}
         # `npm audit` resolves against the installed tree; --ignore-scripts
         # keeps an audit job from running package lifecycle scripts.
         run: npm ci --ignore-scripts
         working-directory: frontend
 
       - name: Dependency audit (npm)
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm audit --omit=dev --audit-level=high
         working-directory: frontend

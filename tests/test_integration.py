@@ -7,8 +7,6 @@ Run with: pytest tests/test_integration.py -v
 """
 
 import copy
-import functools
-import json
 import os
 import sys
 from datetime import date, timedelta
@@ -26,20 +24,7 @@ from src.recommender.cold_email import (
     generate_variants,
 )
 from src.recommender.resume_advisor import analyze_gaps
-
-DATA_PATH = os.path.join(os.path.dirname(__file__), "..", "data", "processed", "opportunities.json")
-
-
-@functools.lru_cache(maxsize=1)
-def _load_real_data():
-    # Parsed once per session and shared read-only across every test that reads
-    # the real corpus. The file is 300 MB+; re-parsing it per test was pure
-    # redundant CI cost. Do not mutate the returned records.
-    if not os.path.exists(DATA_PATH):
-        pytest.skip("No processed data file")
-    with open(DATA_PATH) as f:
-        return json.load(f)
-
+from tests.real_corpus import real_corpus
 
 _SAMPLE_PROFILE = {
     "name": "Test Student",
@@ -76,7 +61,7 @@ def sanity_ranked_results():
     # corpus is ~25s, so compute it once and share it read-only rather than
     # re-ranking per assertion. rank_all mutates neither its profile nor the
     # corpus, so the shared result is safe.
-    return rank_all(copy.deepcopy(_SAMPLE_PROFILE), _load_real_data())
+    return rank_all(copy.deepcopy(_SAMPLE_PROFILE), real_corpus())
 
 
 @pytest.fixture
@@ -246,7 +231,7 @@ class TestTaggerUpdates:
         deterministic positive path lives in the fixtures above and in
         tests/test_refresh_auto_tag.py.
         """
-        data = _load_real_data()
+        data = real_corpus()
         faculty = [o for o in data if o.get("source_type") == "faculty_research"]
         assert faculty, "Real corpus should contain faculty_research records"
 
@@ -336,7 +321,7 @@ class TestColdEmailGenerator:
         assert len(email) > 0
 
     def test_on_real_data(self, sample_profile):
-        data = _load_real_data()
+        data = real_corpus()
         for opp in data[:5]:
             email = generate_cold_email(sample_profile, opp)
             assert len(email) > 50, f"Email too short for {opp.get('title')}"
@@ -903,7 +888,7 @@ class TestResumeAdvisor:
         assert len(gaps["preparation_timeline"]) == 0
 
     def test_on_real_data(self, sample_profile):
-        data = _load_real_data()
+        data = real_corpus()
         for opp in data[:5]:
             gaps = analyze_gaps(sample_profile, opp)
             assert isinstance(gaps, dict)
@@ -916,7 +901,7 @@ class TestResumeAdvisor:
 
 class TestAllRecordsIntegrity:
     def test_all_records_have_required_fields(self):
-        data = _load_real_data()
+        data = real_corpus()
         required_fields = ["id", "title", "url", "eligibility"]
         for opp in data:
             for field in required_fields:
@@ -924,7 +909,7 @@ class TestAllRecordsIntegrity:
                     f"Record '{opp.get('title', 'UNKNOWN')}' missing required field '{field}'"
 
     def test_all_eligibility_dicts_have_structure(self):
-        data = _load_real_data()
+        data = real_corpus()
         for opp in data:
             elig = opp.get("eligibility", {})
             assert isinstance(elig, dict), f"Bad eligibility in: {opp.get('title')}"
@@ -932,19 +917,19 @@ class TestAllRecordsIntegrity:
             assert isinstance(elig["preferred_year"], list)
 
     def test_no_duplicate_ids(self):
-        data = _load_real_data()
+        data = real_corpus()
         ids = [o["id"] for o in data]
         assert len(ids) == len(set(ids)), "Duplicate IDs found"
 
     def test_all_paid_values_valid(self):
-        data = _load_real_data()
+        data = real_corpus()
         valid_paid = {"yes", "no", "stipend", "unknown"}
         for opp in data:
             assert opp.get("paid", "unknown") in valid_paid, \
                 f"Invalid paid value in: {opp.get('title')}"
 
     def test_all_intl_values_valid(self):
-        data = _load_real_data()
+        data = real_corpus()
         valid_intl = {"yes", "no", "unknown"}
         for opp in data:
             intl = opp.get("eligibility", {}).get("international_friendly", "unknown")
