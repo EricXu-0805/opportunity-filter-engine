@@ -522,7 +522,7 @@ def _matches_review(row: dict, review: ProfileReview, *, also_urls: tuple[str, .
         # roster that lists them again at another address, or under a renamed
         # unit, would otherwise bring the row back active with the card's
         # address, and every later pass would stop matching it too.
-        return same_person
+        return same_person and isinstance(row.get("url"), str)
     return (
         same_person and row.get("department") == review.department
         and isinstance(row.get("url"), str) and row["url"].strip(" \t\r\n\f") in (review.previous_url, review.profile_url, *also_urls)

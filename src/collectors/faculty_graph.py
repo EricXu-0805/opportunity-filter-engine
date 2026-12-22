@@ -2813,9 +2813,9 @@ def _apply_profile_enrich(people: list[dict], enr: dict | None) -> list[dict]:
     and ``ladder_recheck``) is for a host that allows few requests: a profile
     is read for rank only where the card cannot settle it. A card whose own
     title passes the gate keeps that title, and its profile is read for the
-    address and interests alone, once (not while the run-start corpus holds a
-    capture of the page) and for at most N people a pass, the pass giving up
-    after N that did not load. A card whose title carries a word the gate
+    address and interests alone, at most once (never while the run-start
+    corpus holds a capture of the page); a pass stops asking for these once N
+    have loaded or N have failed to. A card whose title carries a word the gate
     drops is not read. A card with no rank on it is read; under
     ``known_only`` (a directory that lists staff and students too) only when
     the corpus holds the person's id (``_stored``, set by

@@ -25,6 +25,8 @@ from src.contact_instructions import (
 )
 from src.normalizers.school_audience import SOURCE_DEFAULTS
 
+from .ucb_common import stated_crawl_delay
+
 
 def _timestamp(value: object) -> datetime | None:
     if not isinstance(value, str):
@@ -79,6 +81,10 @@ def _candidate_pages(records: list[dict], now: datetime, freshness: timedelta, r
         for page in pages:
             target = page.get("requested_source_url") or page.get("source_url")
             if not _url(target) or _identity(page.get("identity_name")) != _identity(record["pi_name"]):
+                continue
+            if stated_crawl_delay(target):
+                # This pass keeps no pace of its own between pages, so the unit
+                # that reads the host at its stated delay is the only reader.
                 continue
             receipt = page.get("receipt") or {}
             success = _timestamp(page.get("last_success_at"))

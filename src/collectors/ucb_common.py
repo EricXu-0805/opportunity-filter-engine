@@ -639,12 +639,13 @@ def rate_limit_circuit_open(url: str) -> bool:
 def _reset_rate_limit_circuit() -> None:
     _consecutive_429.clear()
     _rate_limited_hosts.clear()
+    _host_last_answer.clear()
 
 
 # The crawl delay a host's robots.txt states, in seconds. fetch_soup starts no
 # request to such a host sooner than that after its last one came back,
-# whichever pass asks and retries included. The PI pass fetches at its own
-# two-second pace and leaves these hosts to the units that read them.
+# retries included. The PI pass and the condition refresh fetch on their own,
+# with no such wait, and leave these hosts to the units that read them.
 # Texas A&M's three WP Engine sites state "Crawl-delay: 10" (read 2026-12-22):
 # asked for about 75 pages a minute in that day's refresh, each answered 429
 # inside the first minute and its unit's read was lost.

@@ -89,6 +89,23 @@ def test_complete_normalized_profile_gets_missing_source_and_checkpoint_roundtri
     assert saved['metadata']['last_verified'] == before['metadata']['last_verified']
 
 
+def test_a_host_with_a_stated_crawl_delay_is_left_to_the_unit_that_reads_it(transport, monkeypatch):
+    """This pass waits for nothing between pages, so a page on such a host is
+    not its page: not asked for, and not counted as owed."""
+    from src.collectors import ucb_common
+
+    rows = records(2)
+    slow = rows[1]['url'] = rows[1]['source_url'] = 'https://slow.example.edu/profile-1'
+    monkeypatch.setitem(ucb_common.HOST_CRAWL_DELAY, 'slow.example.edu', 10.0)
+    before = deepcopy(rows[1])
+    calls = transport(lambda url: Response(url, html(rows[0]['pi_name'])))
+    stats = refresh_faculty_condition_sources(rows, max_requests=10)
+    assert calls == [rows[0]['url']] and slow not in calls
+    assert stats['due'] == stats['attempted'] == stats['requests'] == 1
+    assert stats['backlog'] == 0 and stats['stop_reason'] is None
+    assert rows[1] == before
+
+
 @pytest.mark.parametrize('age, expected', [(0,0),(13,0),(14,1),(61,1)])
 def test_success_ttl_uses_source_checked_time_not_general_profile_date(transport, age, expected):
     rows=records(); source(rows[0], days=age)

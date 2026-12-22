@@ -676,7 +676,7 @@ def test_lti_memorial_sanitizes_old_contacts_on_load_without_waiting_for_a_refre
 
 @pytest.mark.parametrize("change", [
     {"id": "faculty-cmu-lti-00000000"}, {"school": "other"}, {"pi_name": "Another Person"},
-    {"source": "manual"}, {"source_type": "internship"},
+    {"source": "manual"}, {"source_type": "internship"}, {"url": None},
 ])
 def test_lti_memorial_requires_the_same_record_and_person(change, lti_profile):
     from src.normalizers.reviewed_faculty_profiles import reviewed_memorial
