@@ -1,3 +1,4 @@
+import { headers } from 'next/headers';
 import { cache } from 'react';
 import { PUBLIC_RELEASE_CACHE_VERSION } from './release-scope';
 import type { Opportunity } from './types';
@@ -38,13 +39,27 @@ function releaseScopedUrl(url: string): string {
  */
 const TRUTH_BEARING_FETCH = { cache: 'no-store' } as const;
 
+/**
+ * Names the visitor on a read this server makes for them. Without it every
+ * server-rendered page reaches the backend from this server's own address and
+ * all visitors share one rate limit. The backend believes the address only
+ * beside the secret (`_visitor_address` in backend/main.py).
+ */
+async function visitorHeaders(): Promise<{ headers?: Record<string, string> }> {
+  const secret = process.env.OFE_PROXY_SECRET;
+  if (!secret) return {};
+  const visitor = (await headers()).get('x-forwarded-for');
+  if (!visitor) return {};
+  return { headers: { 'x-ofe-proxy-secret': secret, 'x-forwarded-for': visitor } };
+}
+
 export async function fetchOpportunityServer(id: string): Promise<Opportunity | null> {
   const base = serverApiBase();
   const url = releaseScopedUrl(
     `${base.replace(/\/$/, '')}/api/opportunities/${encodeURIComponent(id)}`,
   );
   try {
-    const res = await fetch(url, TRUTH_BEARING_FETCH);
+    const res = await fetch(url, { ...TRUTH_BEARING_FETCH, ...(await visitorHeaders()) });
     if (!res.ok) return null;
     return (await res.json()) as Opportunity;
   } catch {
@@ -99,6 +114,7 @@ export const fetchOpportunityDetail = cache(async (id: string): Promise<Opportun
   try {
     const res = await fetch(url, {
       ...TRUTH_BEARING_FETCH,
+      ...(await visitorHeaders()),
       signal: controller.signal,
     });
     if (res.status === 400 || res.status === 404) return { status: 'not-found' };
@@ -134,7 +150,11 @@ export async function fetchSimilarServer(id: string, limit = 5): Promise<Similar
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), SIMILAR_TIMEOUT_MS);
   try {
-    const res = await fetch(url, { ...TRUTH_BEARING_FETCH, signal: controller.signal });
+    const res = await fetch(url, {
+      ...TRUTH_BEARING_FETCH,
+      ...(await visitorHeaders()),
+      signal: controller.signal,
+    });
     if (!res.ok) return [];
     const body: unknown = await res.json();
     if (!body || typeof body !== 'object' || !('opportunities' in body)

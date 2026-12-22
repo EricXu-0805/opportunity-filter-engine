@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import hmac
+import ipaddress
 import logging
 import os
 import sys
@@ -73,6 +75,7 @@ API_VERSION = BUILD_VERSION
 _rate_buckets: dict[str, list[float]] = defaultdict(list)
 
 CHAT_RATE_KEY = "/api/opportunities/*/chat"
+SIMILAR_RATE_KEY = "/api/opportunities/*/similar"
 
 RATE_LIMITS: dict[str, tuple[int, int]] = {
     # Search, filters, favorites and cursor pages are cheap reads over one
@@ -95,14 +98,22 @@ RATE_LIMITS: dict[str, tuple[int, int]] = {
     "/api/resume/github": (10, 60),
     # Local font parsing/layout is bounded work, although it is not an AI call.
     "/api/resume/full-target/export": (10, 60),
-    "/api/email/send-matches": (3, 3600),
-    "/api/email/send-favorites": (3, 3600),
+    # Each mailbox has its own cap of three an hour (routes/email.py). This one
+    # is per address, which a whole campus can share: a third of
+    # GLOBAL_EMAIL_PER_HOUR, so no single address can use up the service's mail.
+    "/api/email/send-matches": (20, 3600),
+    "/api/email/send-favorites": (20, 3600),
     "/api/import-url": (5, 60),
     "/api/import-text": (5, 60),
     # SEC-2: detail sub-routes under /api/opportunities/{id} used to inherit the
     # loose 60/60 default. The trailing slash scopes this bucket to them while
     # leaving the bare /api/opportunities list/stats on the default.
-    "/api/opportunities/": (20, 60),
+    # A signed-in detail page reads its record here twice (the page, then the
+    # contact section), so 60 is 30 pages.
+    "/api/opportunities/": (60, 60),
+    # Scores the whole corpus on every call, unlike the record read, and the
+    # page renders without it.
+    SIMILAR_RATE_KEY: (20, 60),
     # The paid chat endpoint gets its OWN per-IP bucket (synthetic key, resolved
     # in _rate_limit_key — no real path starts with it): sharing the
     # /api/opportunities/ bucket let one chatty user exhaust the quota that
@@ -152,6 +163,8 @@ def _rate_limit_key(path: str) -> str:
     """
     if path.startswith("/api/opportunities/") and path.endswith("/chat"):
         return CHAT_RATE_KEY
+    if path.startswith("/api/opportunities/") and path.endswith("/similar"):
+        return SIMILAR_RATE_KEY
     for prefix in _RATE_LIMIT_PREFIXES_BY_LEN:
         if path.startswith(prefix):
             return prefix
@@ -160,6 +173,7 @@ def _rate_limit_key(path: str) -> str:
 
 _last_purge = 0.0
 
+# Used only when _visitor_address below has no answer.
 # Number of trusted reverse-proxy hops in front of the app. On Render exactly one
 # trusted edge proxy sits in front and APPENDS the real client IP to the right of
 # any client-supplied X-Forwarded-For, so the trustworthy address is the value
@@ -170,7 +184,40 @@ _last_purge = 0.0
 _TRUSTED_PROXY_HOPS = max(1, int(os.environ.get("OFE_TRUSTED_PROXY_HOPS", "1")))
 
 
+# Our frontend reaches this service through Vercel, so on that path the last
+# hops are proxies shared by every visitor and the visitor is the FIRST entry,
+# which Vercel writes itself. A direct caller can write any first entry, so it
+# is believed only beside this secret: frontend/vercel.json adds it to browser
+# calls and frontend/src/lib/api-server.ts to server-rendered reads. Set it on
+# Vercel first (docs/RELEASE.md §6). Shorter than 32 characters counts as unset.
+PROXY_SECRET = os.environ.get("OFE_PROXY_SECRET", "").strip()
+
+
+def _visitor_address(request: Request) -> str | None:
+    """The visitor's address from a source the visitor cannot write, or None."""
+    if len(PROXY_SECRET) < 32:
+        return None
+    proof = request.headers.get("x-ofe-proxy-secret", "")
+    if hmac.compare_digest(proof.encode(), PROXY_SECRET.encode()):
+        claimed = request.headers.get("x-forwarded-for", "").split(",")[0]
+    else:
+        # Written by Cloudflare, in front of Render; a caller cannot set it.
+        claimed = request.headers.get("cf-connecting-ip", "")
+    try:
+        address = ipaddress.ip_address(claimed.strip())
+    except ValueError:
+        return None
+    address = getattr(address, "ipv4_mapped", None) or address
+    if address.version == 6:
+        # One connection usually holds a whole /64.
+        return str(ipaddress.ip_network((address, 64), strict=False))
+    return str(address)
+
+
 def _client_ip(request: Request) -> str:
+    visitor = _visitor_address(request)
+    if visitor:
+        return visitor
     forwarded = request.headers.get("x-forwarded-for", "")
     if forwarded:
         parts = [p.strip() for p in forwarded.split(",") if p.strip()]

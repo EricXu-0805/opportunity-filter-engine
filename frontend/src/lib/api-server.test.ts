@@ -9,6 +9,8 @@ import {
 } from './api-server';
 
 const fetchMock = vi.fn();
+const requestHeaders = vi.hoisted(() => vi.fn());
+vi.mock('next/headers', () => ({ headers: requestHeaders }));
 
 beforeEach(() => {
   fetchMock.mockReset();
@@ -538,5 +540,41 @@ describe('a target truth is never served from a stored copy', () => {
 
     expect(optionsFor(0).next).toEqual({ revalidate: 3600 });
     expect(optionsFor(0).cache).toBeUndefined();
+  });
+});
+
+describe('visitor address on server-side reads', () => {
+  const reads: Array<[string, () => Promise<unknown>]> = [
+    ['detail', () => fetchOpportunityDetail('x')],
+    ['compare', () => fetchOpportunityServer('x')],
+    ['similar', () => fetchSimilarServer('x')],
+  ];
+
+  beforeEach(() => {
+    requestHeaders.mockReset().mockResolvedValue(new Headers({ 'x-forwarded-for': '203.0.113.7' }));
+    fetchMock.mockImplementation(async () => okJson({ id: 'x', opportunities: [] }));
+  });
+
+  it.each(reads)('sends the visitor and the proxy secret on the %s read', async (_name, read) => {
+    vi.stubEnv('OFE_PROXY_SECRET', 'proxy-secret');
+    await read();
+    expect(fetchMock.mock.calls[0][1]).toMatchObject({
+      cache: 'no-store',
+      headers: { 'x-ofe-proxy-secret': 'proxy-secret', 'x-forwarded-for': '203.0.113.7' },
+    });
+  });
+
+  it.each(reads)('sends neither on the %s read while no secret is configured', async (_name, read) => {
+    vi.stubEnv('OFE_PROXY_SECRET', '');
+    await read();
+    expect(fetchMock.mock.calls[0][1]).not.toHaveProperty('headers');
+    expect(requestHeaders).not.toHaveBeenCalled();
+  });
+
+  it('does not vouch for a request that names no visitor', async () => {
+    vi.stubEnv('OFE_PROXY_SECRET', 'proxy-secret');
+    requestHeaders.mockResolvedValue(new Headers());
+    await fetchOpportunityServer('x');
+    expect(fetchMock.mock.calls[0][1]).not.toHaveProperty('headers');
   });
 });

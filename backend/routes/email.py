@@ -6,7 +6,7 @@ Resend is the delivery backend (100 emails/day free tier). Set
 RESEND_API_KEY + RESEND_FROM_EMAIL env vars to enable. When keys are
 unset every endpoint returns 503 so the frontend degrades gracefully.
 
-Rate-limit: 3 emails per IP per hour (enforced in backend/main.py).
+Rate-limit: 3 emails per mailbox per hour (below), 20 per IP (backend/main.py).
 """
 
 from __future__ import annotations
@@ -115,7 +115,7 @@ def _require_usable_identity(item: BaseModel) -> BaseModel:
         raise ValueError("an item without opportunity_id must supply a url")
     return item
 
-# SEC-3: the IP rate limit (3/hr, keyed on client IP in main.py) does not stop an
+# SEC-3: the IP rate limit (20/hr, keyed on client IP in main.py) does not stop an
 # attacker rotating or spoofing IPs from bombing ONE victim address with mail from
 # our verified sending domain. Cap sends per normalized recipient too, so a single
 # mailbox can't be flooded regardless of source IP. In-memory + time-windowed,

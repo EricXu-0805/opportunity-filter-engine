@@ -12,6 +12,7 @@ import json
 import math
 import os
 import re
+import subprocess
 import sys
 import time
 import types
@@ -4075,6 +4076,11 @@ class TestSentryInit:
         # or matches would ship resumes/profiles to Sentry without these.
         assert captured["max_request_body_size"] == "never"
         assert captured["include_local_variables"] is False
+        # Nor does it mask a header the SDK does not know: this one would let a
+        # reader of an error report choose its own rate-limit address.
+        event = {"request": {"headers": {"x-ofe-proxy-secret": "the-secret", "authorization": "a"}}}
+        captured["event_scrubber"].scrub_event(event)
+        assert "the-secret" not in str(event) and event["request"]["headers"]["authorization"] != "a"
 
     def test_clamps_invalid_sample_rate(self, monkeypatch):
         monkeypatch.setenv("SENTRY_DSN", "https://x@o0.ingest.sentry.io/1")
@@ -5391,6 +5397,13 @@ class TestRateLimitResolution:
         from backend.main import RATE_LIMITS, _rate_limit_key
         key = _rate_limit_key("/api/opportunities/abc123")
         assert key == "/api/opportunities/"
+        assert RATE_LIMITS[key] == (60, 60)
+
+    def test_similar_listings_get_their_own_smaller_bucket(self):
+        from backend.main import RATE_LIMITS, SIMILAR_RATE_KEY, _rate_limit_key
+        # It scores the whole corpus on each call, and a page can do without it.
+        key = _rate_limit_key("/api/opportunities/abc123/similar")
+        assert key == SIMILAR_RATE_KEY
         assert RATE_LIMITS[key] == (20, 60)
 
     def test_opportunities_list_keeps_default(self):
@@ -5437,7 +5450,8 @@ class TestRateLimitHardening:
         now = time.time()
         key = "9.9.9.9:/api/email/send-matches"
         main_mod._rate_buckets.clear()
-        main_mod._rate_buckets[key] = [now - 300, now - 299, now - 298]
+        limit = main_mod.RATE_LIMITS["/api/email/send-matches"][0]
+        main_mod._rate_buckets[key] = [now - 300] * limit
         main_mod._last_purge = 0.0
 
         try:
@@ -5633,6 +5647,99 @@ class TestClientIpTrustAndGlobalCeiling:
         assert main_mod._client_ip(_req(None, "8.8.8.8")) == "8.8.8.8"
         assert main_mod._client_ip(_req(None, None, "5.5.5.5")) == "5.5.5.5"
 
+    SECRET = "test-only-proxy-secret-0123456789abcdef"
+
+    def _statuses(self, monkeypatch, requests, secret=SECRET):
+        """GET /api/import-url (5 a minute; 405, so no work is done) once per header set."""
+        main_mod = self._arm_rate_limiting(monkeypatch)
+        monkeypatch.setattr(main_mod, "PROXY_SECRET", secret)
+        return [client.get("/api/import-url", headers=headers).status_code for headers in requests]
+
+    def test_a_visitor_behind_our_frontend_has_one_bucket(self, monkeypatch):
+        # Vercel puts the visitor first; the hops after it change per request.
+        assert self._statuses(monkeypatch, [
+            {"x-ofe-proxy-secret": self.SECRET, "x-forwarded-for": f"203.0.113.7, 198.51.100.{i}, 10.0.0.{i}"}
+            for i in range(6)
+        ]) == [405] * 5 + [429]
+
+    def test_visitors_behind_one_frontend_address_do_not_share_a_bucket(self, monkeypatch):
+        assert self._statuses(monkeypatch, [
+            {"x-ofe-proxy-secret": self.SECRET, "x-forwarded-for": f"203.0.113.{i}, 198.51.100.1",
+             "cf-connecting-ip": "198.51.100.1"}
+            for i in range(8)
+        ]) == [405] * 8
+
+    @pytest.mark.parametrize("claimed", [None, "", "wrong", "$OFE_PROXY_SECRET", "\u00e9"])
+    def test_a_direct_caller_cannot_choose_its_bucket(self, monkeypatch, claimed):
+        # Without the secret the forwarded list is the caller's own claim, so
+        # Cloudflare's reading of the connection decides.
+        proof = {} if claimed is None else {"x-ofe-proxy-secret": claimed.encode()}
+        assert self._statuses(monkeypatch, [
+            {**proof, "x-forwarded-for": f"203.0.113.{i}, 10.0.0.{i}", "cf-connecting-ip": "192.0.2.9"}
+            for i in range(6)
+        ]) == [405] * 5 + [429]
+
+    def test_one_ipv6_network_is_one_visitor(self, monkeypatch):
+        # A home connection holds a whole /64 and can use a new address each time.
+        assert self._statuses(monkeypatch, [
+            {"x-forwarded-for": f"10.0.0.{i}", "cf-connecting-ip": f"2001:db8:1:2::{i}"}
+            for i in range(6)
+        ]) == [405] * 5 + [429]
+
+    def test_ipv4_written_as_ipv6_stays_separate_visitors(self, monkeypatch):
+        assert self._statuses(monkeypatch, [
+            {"x-forwarded-for": "10.0.0.1", "cf-connecting-ip": f"::ffff:192.0.2.{i}"}
+            for i in range(8)
+        ]) == [405] * 8
+
+    @pytest.mark.parametrize("secret", ["", "short"])
+    def test_without_a_usable_secret_nothing_new_is_trusted(self, monkeypatch, secret):
+        assert self._statuses(monkeypatch, [
+            {"x-ofe-proxy-secret": secret, "cf-connecting-ip": f"192.0.2.{i}",
+             "x-forwarded-for": f"203.0.113.{i}, 198.51.100.1"}
+            for i in range(6)
+        ], secret=secret) == [405] * 5 + [429]
+
+    def test_neighbouring_ipv6_networks_are_separate_visitors(self, monkeypatch):
+        assert self._statuses(monkeypatch, [
+            {"x-forwarded-for": "10.0.0.1", "cf-connecting-ip": f"2001:db8:1:{i:x}::1"}
+            for i in range(8)
+        ]) == [405] * 8
+
+    @pytest.mark.parametrize("proof", [{}, {"x-ofe-proxy-secret": SECRET}])
+    def test_an_unreadable_address_falls_back_to_the_trusted_hop(self, monkeypatch, proof):
+        assert self._statuses(monkeypatch, [
+            {**proof, "x-forwarded-for": f"unknown, 198.51.100.{i}"} for i in range(8)
+        ]) == [405] * 8
+
+    def test_a_secret_of_exactly_32_characters_counts(self, monkeypatch):
+        secret = "0123456789abcdef" * 2
+        assert self._statuses(monkeypatch, [
+            {"x-ofe-proxy-secret": secret, "x-forwarded-for": f"203.0.113.{i}, 198.51.100.1"}
+            for i in range(8)
+        ], secret=secret) == [405] * 8
+
+    def test_whitespace_pasted_around_the_secret_is_ignored(self):
+        env = {**os.environ, "OFE_PROXY_SECRET": f" {self.SECRET}\n"}
+        out = subprocess.run(
+            [sys.executable, "-c", "from backend.main import PROXY_SECRET as s; print(repr(s))"],
+            cwd=os.path.join(os.path.dirname(__file__), ".."), env=env,
+            capture_output=True, text=True, check=True).stdout
+        assert out.strip().splitlines()[-1] == repr(self.SECRET)
+
+    def test_classmates_on_one_address_can_each_email_themselves(self, monkeypatch):
+        # Three an hour is each mailbox's own cap (routes/email.py).
+        self._arm_rate_limiting(monkeypatch)
+        reader = _sign_in(monkeypatch, "c0@example.com")
+        for i in range(8):
+            reader.address = f"c{i}@example.com"
+            r = client.post(
+                "/api/email/send-matches",
+                json={"items": [{"opportunity_id": EMAIL_TARGET_ID}]},
+                headers={"x-forwarded-for": "9.9.9.9"},
+            )
+            assert r.status_code == 200, r.text
+
     @staticmethod
     def _arm_rate_limiting(monkeypatch):
         from backend import main as main_mod
@@ -5655,7 +5762,7 @@ class TestClientIpTrustAndGlobalCeiling:
     def test_rotating_leftmost_xff_no_longer_evades_per_ip(self, monkeypatch):
         # Distinct SESSIONS (per-recipient cap never fires) + a rotating spoofed
         # leftmost XFF but a FIXED trusted rightmost hop. The per-IP bucket keys on
-        # the rightmost now, so the 3/hr limit binds at the 4th request.
+        # the rightmost now, so the hourly limit still binds.
         #
         # Distinct sessions, not distinct payload addresses: the recipient comes
         # from the session, so reusing one session would trip the per-recipient

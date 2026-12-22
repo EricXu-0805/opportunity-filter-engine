@@ -363,7 +363,9 @@ from the dashboard (the blueprint pins no version, so the previous image is
 the rollback target). Vercel — promote the previous production deployment.
 Both are SHA-identifiable via `/api/health`, so a rollback can be *verified*
 rather than assumed: re-read `release_sha` after the rollback and confirm it
-matches the intended previous SHA.
+matches the intended previous SHA. If the Vercel deployment being promoted was
+built without the current `OFE_PROXY_SECRET`, remove that variable from Render
+first (§6).
 
 **Course-status build (checklist M13): roll back with the switch, never by
 redeploying.** To withdraw the course list, set `courseStatus` to `false` in
@@ -476,7 +478,8 @@ Blueprint.
 | `OFE_GLOBAL_LLM_PER_MIN`, `OFE_GLOBAL_LLM_PER_DAY`, `OFE_GLOBAL_EMAIL_PER_HOUR`, `OFE_COLD_EMAIL_CRITIQUE`, `OFE_COLD_EMAIL_NDRAFT` | optional | Built-in budgets and draft settings apply. |
 | `OFE_BLOCKING_AI_MAX_WORKERS`, `OFE_BLOCKING_AI_MAX_PENDING`, `OFE_SINGLE_LLM_TIMEOUT_SECONDS`, `OFE_MULTI_LLM_TIMEOUT_SECONDS`, `OFE_LOCAL_WORK_TIMEOUT_SECONDS`, `OFE_MATCH_TIMEOUT_SECONDS`, `OFE_MATCH_SNAPSHOT_MAX`, `OFE_MATCH_SNAPSHOT_TTL` | optional | Bounded defaults in `backend/lib/blocking.py` and `backend/routes/matches.py` apply. An unparseable value falls back to the default. |
 | `OFE_MAX_REQUEST_BODY_BYTES` | optional | The default body limit, 1 MiB (`DEFAULT_MAX_REQUEST_BODY_BYTES` in `backend/lib/request_body.py`), applies. Set, it replaces the default and caps the larger limits of the full-target, export, material and private-import routes. An unparseable value, or one outside 1 KiB to 16 MiB, falls back to the default. Keep it at or below the default: the routes without a larger limit of their own are sized and measured for bodies of up to the default (`backend/lib/request_body.py`). Whatever the body limits, the request lane (`backend/lib/blocking.py`; the full-target, selection-plan, export, private-import save and cold-email routes work on it, and so does the count of any body past the default limit) has a capacity of `REQUEST_LANE_CAPACITY` pieces of work, 16, waiting for it or running on it, and no variable changes it. A request whose first work on the lane finds 16 pieces of work there is answered at once with a 503, `{"detail": {"code": "request_lane_full"}}` and `Retry-After: 5`; that work does not run, nor anything after it. By then the request's body has been read, and a private-import route has verified its caller with Supabase. Only work on the lane counts: a request counts for nothing while its body arrives or while it waits on Supabase or a model provider. The later work of a request already admitted is never refused, so the lane can hold more than 16 pieces of work; while it does, every new request is refused. |
-| `OFE_TRUSTED_PROXY_HOPS` | optional | One proxy hop (Render's) is trusted for the client IP. |
+| `OFE_PROXY_SECRET` | optional | Per-visitor rate limits fall back to `OFE_TRUSTED_PROXY_HOPS`. At least 32 characters, the same value as on Vercel; a shorter one counts as unset. Set it on Vercel and redeploy the frontend first: with it only here, all visitors of the site share the frontend's address and one rate limit. Before turning it off, changing it, or promoting a frontend built without the current value, remove it here; set it again once the live frontend sends the same one. Check after setting it: of six quick `curl -4` GETs to `https://joinalab.com/api/import-url` the sixth answers 429, and a seventh sent straight to the Render URL answers 429 too. If that one answers 405, the frontend is not sending the secret: remove it here. |
+| `OFE_TRUSTED_PROXY_HOPS` | optional | Used only without `OFE_PROXY_SECRET`. One proxy hop (Render's) is trusted for the client IP. |
 | `OFE_DISABLE_RATE_LIMIT` | optional | Rate limits apply. Set it only in local test runs, never in production. |
 | `OFE_MATERIAL_ARCHIVE_ENABLED` | optional | Defaults to on (`1`). The archive still needs the Supabase pair. |
 | `OFE_METERING_ENABLED` | optional | Usage metering stays off. |
@@ -507,6 +510,7 @@ Blueprint.
 | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` | required | The app runs local-only: no sign-in, no cloud save. It logs one console warning and the build does not fail. A production build that fails fast is not implemented yet. |
 | `NEXT_PUBLIC_AUTH_PROVIDERS` | required | No OAuth buttons render, so Google sign-in disappears. |
 | `NEXT_PUBLIC_SITE_URL` | required | Canonical, Open Graph and sitemap URLs name `opportunity-filter-engine.vercel.app`. On 10-08 production's canonical was `joinalab.com`. |
+| `OFE_PROXY_SECRET` | optional | The backend cannot tell this site's visitors apart and, once it has the value itself, gives them all one rate limit. `vercel.json` adds it to `/api` requests and `api-server.ts` to server-rendered reads. Production only, never `NEXT_PUBLIC_`; a new value needs a redeploy. |
 | `NEXT_PUBLIC_AUTH_EMAIL_MODE` | optional | `dev-echo`: the magic-link form shows the test-sender warning. Set it to `live` to hide the warning. |
 | `NEXT_PUBLIC_API_URL`, `BACKEND_URL` | optional | Browser calls use `/api`, which the Next rewrite sends to the production Render URL (`127.0.0.1:8000` outside production). |
 | `VERCEL_GIT_COMMIT_SHA`, `OFE_RELEASE_SHA`, `VERCEL_ENV`, `OFE_ENVIRONMENT`, `NEXT_PUBLIC_RELEASE_SHA`, `NEXT_PUBLIC_RELEASE_ENV`, `NODE_ENV` | optional | The page says `data-release-sha="unknown"`, so the release record cannot bind the frontend. Vercel sets the first and third itself. |

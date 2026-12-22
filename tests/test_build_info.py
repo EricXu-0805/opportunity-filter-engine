@@ -440,3 +440,15 @@ class TestFrontendBuildPlumbing:
     def test_root_layout_publishes_the_sha(self):
         source = (_REPO / "frontend" / "src" / "app" / "layout.tsx").read_text(encoding="utf-8")
         assert "data-release-sha" in source
+
+
+def test_vercel_marks_api_requests_as_ours_without_taking_over_the_route():
+    """The backend believes the visitor address only beside this secret. `set`
+    replaces a value the visitor sent, and `continue` leaves /api/og and the
+    Next rewrite to answer the request as before."""
+    [route] = json.loads(_VERCEL_JSON.read_text(encoding="utf-8"))["routes"]
+    assert route["src"] == "/api/(.*)" and route["continue"] is True and "dest" not in route
+    assert route["transforms"] == [{
+        "type": "request.headers", "op": "set", "target": {"key": "x-ofe-proxy-secret"},
+        "args": "$OFE_PROXY_SECRET", "env": ["OFE_PROXY_SECRET"],
+    }]
