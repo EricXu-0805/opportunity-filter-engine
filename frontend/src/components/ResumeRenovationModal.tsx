@@ -434,7 +434,7 @@ export default function ResumeRenovationModal({
     const scope: RenovationScope = { active: true, owner: captureOwnerToken(), saveRevision: 0, workRevision: 0, profileFingerprint, material: { base_snapshot: {}, method: null, warnings: [] } };
     scopeRef.current = scope;
     exitRequestedRef.current = false;
-    /* eslint-disable react-hooks/set-state-in-effect --
+    /*
        Modal-lifecycle reset mirroring TailorModal: every slice returns to a
        known state on open before the async restore resolves. */
     setPhase('restoring');
@@ -459,7 +459,6 @@ export default function ResumeRenovationModal({
     setEditDraft('');
     setOptimizingId(null);
     setBulletNotices({});
-    /* eslint-enable react-hooks/set-state-in-effect */
     const unsubscribe = onLocalOwnerStateChange(() => {
       if (!scope.active) return;
       if (isTokenOwnerStillCurrent(scope.owner)) {

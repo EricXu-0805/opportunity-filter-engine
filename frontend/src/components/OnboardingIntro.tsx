@@ -279,7 +279,6 @@ function SchoolPicker({ t, locale, selected, onSelect }: {
     selectedRef.current?.scrollIntoView({ block: 'center' });
     // Runs once per mount of the gate: re-running on every pick would yank the
     // list under the finger of someone browsing it.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   return (
