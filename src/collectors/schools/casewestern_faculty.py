@@ -24,17 +24,21 @@ Neuroscience major. Seven markup families, all majority-emailed:
   seventh entry sweeps up the deans'-office and Doctor-of-Management adjuncts
   whose line carries no department, excluding the six matched above.
 
+* **Arts & Sciences "bios" list** (``_BIOS_SEL``) — since December 2026 the
+  College's department sites list their own faculty and staff as
+  ``li.cwru-bios__person`` cards (name ``h3``, a positions line, a ``mailto:``)
+  that link to the College directory on case.edu. Fourteen departments had
+  moved by 2026-12-22; each kept its older markup for the sections it did not
+  move (emeriti, secondary, adjunct), so every roster below reads both. The
+  move rewrote names, and ``_STORED_NAMES`` keeps each person's record.
+  Mathematics and Chemistry carry nothing else now: Chemistry's unclosed
+  ``<p>`` grid, which needed a headless render, is gone.
+
 * **Arts & Sciences directory grid** (``_grid``) — the WordPress theme shared by
   most A&S department sites: one ``div.directory-row`` per person with four
   positional ``.directory-data`` cells (Name link / Title / Email text / Phone).
   ``:not(.directory-header)`` drops each section's column-label row; emails are
   plain text (``_clean_email`` extracts them). Carries twelve departments.
-
-* **Mathematics, Applied Mathematics & Statistics** (``_MATH_SEL``) — an older
-  WordPress grid: ``div.row.directory-space`` per person, with the rank / email
-  / phone as ``<br>``-separated bare text inside ``div.col-xs-7``. ``title_re``
-  lifts the rank (plain Instructors then fail the ladder gate) and the email is
-  regex-extracted from the whole info cell.
 
 * **WPBakery column pseudo-table** (``_col``) — Political Science and Classics
   render each person as a row of ``div.wpb_column`` cells (Name link / Title /
@@ -49,13 +53,8 @@ Neuroscience major. Seven markup families, all majority-emailed:
   several tables — staff and emeriti included — which the ladder gate and the
   engine's retired-title guard drop.
 
-* **Headless render** — Chemistry only. ``chemistry.case.edu/people/faculty/``
-  is served with unclosed ``<p>`` markup that html.parser collapses into a
-  single row (this is why Chemistry was dropped in the previous build); a
-  browser's error-recovering parser rebuilds the real grid, so
-  ``scrape["render"] = True`` recovers 24 faculty at 83% email. Biology's
-  WPBakery page needs no render but does need a ``field_filter`` requiring a
-  ``mailto:``, since its person rows share a class with the layout wrappers.
+* **Biology** — a WPBakery page whose person rows share a class with the
+  layout wrappers, hence a ``field_filter`` requiring a ``mailto:``.
 
 Every roster is gated to ladder + research + teaching faculty by the shared
 ``require: professor|lecturer`` filter, which drops the staff sections
@@ -87,9 +86,13 @@ from .. import faculty_graph
 # Instructors, whose titles carry neither word. Emeriti are dropped downstream
 # by the engine's retired-title guard.
 _LADDER = {"require": r"professor|lecturer"}
+# The College's new cards (``_BIOS_SEL``) give some faculty only the office
+# they hold ("Faculty Director, …"), and a staff card can state no position at
+# all, which the plain gate would pass as a rank-less professor.
+_BIOS_LADDER = {"require": r"professor|lecturer|faculty director", "require_present": True}
 
-# A rank with no element of its own, lifted out of the card's running text.
-# Shared by the two families whose markup keeps the rank as bare prose.
+# A rank with no element of its own, lifted out of the card's running text
+# (Biology, whose markup keeps the rank as bare prose).
 _RANK_RE = (
     r"((?:Adjunct |Visiting |Assistant |Associate |Research |Senior "
     r"|Full[- ]?[Tt]ime |Part[- ]?[Tt]ime |Clinical |Teaching |Distinguished "
@@ -148,60 +151,172 @@ def _wsom(short: str, name: str, majors: list[str], dept_re: str) -> dict:
                               "include": rf"Department of (?:{dept_re})"})
 
 
+# ---- Arts & Sciences "bios" list --------------------------------------------
+# In December 2026 the College's department sites began listing their own
+# faculty and staff as li.cwru-bios__person cards that link to the College
+# directory on case.edu. Each site kept its older markup for the sections it
+# did not move (emeriti, secondary, adjunct), so a page carries both and every
+# roster below reads both.
+_BIOS_SEL = {
+    "card": "li.cwru-bios__person",
+    "name": "h3.cwru-bios__name",
+    "link": "h3.cwru-bios__name a",
+    "title": "p.cwru-bios__positions",
+    "email": "a[href^='mailto:']",
+}
+
+# The move also rewrote names: middle initials came and went, and Mathematics
+# lost the specialty its old name links carried ("… – Applied Mathematics").
+# Each entry maps a name as the page writes it today to the name the stored
+# record's id was made from, so the person keeps their record.
+_STORED_NAMES: dict[str, dict[str, str]] = {
+    "ANTH": {
+        "Bridget Haas": "Bridget M. Haas",
+        "Vaia Sigounas": "Vaia Yioula Sigounas",
+    },
+    "ARTH": {
+        "Benjamin Murphy": "Benjamin O. Murphy",
+        "Steven Ciampaglia": "Steve Ciampaglia",
+    },
+    "CHEM": {
+        "Carlos Crespo": "Carlos E. Crespo-Hernández",
+        "Daniel Scherson": "Daniel A. Scherson",
+        "Drew Meyer": "Drew A. Meyer",
+        "Genevieve Sauve": "Geneviève Sauvé",
+        "John Protasiewicz": "John D. Protasiewicz",
+        "Mikhail Linetsky": "Mikhail D. Linetsky",
+        "Shane Parker": "Shane M. Parker",
+    },
+    "CLSC": {
+        "Mark D. Hammond": "Mark Hammond",
+    },
+    "EEPS": {
+        "Beverly Saylor": "Beverly Z. Saylor",
+        "James Van Orman": "James A. Van Orman",
+        "Peter Whiting": "Peter J. Whiting",
+        "Ralph Harvey": "Ralph P. Harvey",
+        "Steven Hauck": "Steven A. Hauck",
+    },
+    "ENGL": {
+        "Annie Pecastaings": "Annie Pécastaings",
+        "Helen Lyons-McFarland": "Michelle Lyons-Mcfarland",
+        "Michele Tracy Berger": "Michele Berger",
+        "Robin Schaer": "Robin Beth Schaer",
+        "Steve PInkerton": "Steve Pinkerton",
+        "Steven V. Justice": "Steven Justice",
+    },
+    "MATH": {
+        "Abdul-Nasah Soale": "Abdul-Nasah Soale – Statistics",
+        "Adam Krause": "Adam Krause – Mathematics",
+        "Anirban Mondal": "Anirban Mondal – Statistics",
+        "Anuj Abhishek": "Anuj Abhishek – Applied Mathematics",
+        "Bartlomiej Zawalski": "Bartłomiej Zawalski – Pure Mathematics",
+        "Bertrand Ottino-Loffler": "Bertrand Ottino-Loffler – Applied Mathematics",
+        "Daniela Calvetti": "Daniela Calvetti – Applied Mathematics",
+        "David Gurarie": "David Gurarie – Applied Mathematics",
+        "David Singer": "David Singer – Pure Mathematics",
+        "Doosung Choi": "Doosung Choi – Applied Mathematics",
+        "Elisabeth Werner": "Elisabeth Werner – Pure Mathematics",
+        "Erkki Somersalo": "Erkki Somersalo – Applied Mathematics",
+        "Eva Belmont": "Eva Belmont – Pure Mathematics",
+        "Fatma Sevinç Kurnaz": "Fatma Sevinç Kurnaz – Statistics",
+        "Gabriel Angelini-Knoll": "Gabriel Angelini-Knoll – Pure Mathematics",
+        "Julia Dobrosotskaya": "Julia Dobrosotskaya – Applied Mathematics",
+        "Longhua Zhao": "Longhua Zhao – Applied Mathematics",
+        "Mark Meckes": "Mark Meckes – Pure Mathematics",
+        "Matthew Wascher": "Matthew Wascher – Statistics",
+        "Md Mutasim Billah": "Md Mutasim Billah – Statistics",
+        "Mykhailo Kuian": "Mykhailo Kuian – Mathematics and Statistics",
+        "Nick Gurski": "Nick Gurski – Pure Mathematcis",
+        "Paula FitzGibbon": "Paula Fitzgibbon – Statistics",
+        "Peter Thomas": "Peter Thomas – Applied Mathematics",
+        "Ryan Matzke": "Ryan Matzke – Pure Mathematics",
+        "Sakshi Arya": "Sakshi Arya – Statistics",
+        "Stanislaw Szarek": "Stanislaw Szarek – Pure Mathematics",
+        "Tracy Gantz": "Tracy Gantz – Actuarial Science",
+        "Wanda Strychalski": "Wanda Strychalski – Applied Mathematics",
+        "Weihong Guo": "Weihong Guo – Applied Mathematics",
+        "Ying Liang": "Ying Liang – Applied Mathematics",
+    },
+    "MLL": {
+        "Barbara Mann": "Barbara E. Mann",
+        "Beth Carter": "Beth M. Carter",
+        "Clara Lipszyc": "Clara Gordon Lipszyc",
+        "Cristian Gómez Olivares": "Cristian Gomez Olivares",
+        "Jane Battisson": "Jane M. Battisson",
+        "Yukiko Onitsuka": "Yukiko Nishida Onitsuka",
+    },
+    "PHIL": {
+        "Anthony (Tony) Ian Jack": "Anthony Jack",
+        "Christopher Haufe": "Chris Haufe",
+        "Shannon E. French": "Shannon French",
+    },
+    "PHYS": {
+        "Krista Freeman": "Krista G. Freeman",
+        "Walter R. L. Lambrecht": "Walter Lambrecht",
+    },
+    "POLI": {
+        "Kathryn Lavelle": "Kathryn C. Lavelle",
+        "Kelly McMann": "Kelly M. McMann",
+        "Pete Moore": "Pete W. Moore",
+    },
+    "RLGN": {
+        "Alanna Cooper": "Alanna E. Cooper",
+        "Joy R. Bostic": "Joy Bostic",
+    },
+    "SOC": {
+        "Brian K. Gran": "Brian Gran",
+        "Jessica Kelley": "Jessica A. Kelley",
+        "Michael Slone": "Michael R. Slone",
+        "Sue Hinze": "Susan Hinze",
+        "William Dannefer": "Dale Dannefer",
+    },
+}
+
 # ---- Arts & Sciences directory grid ----------------------------------------
 # Each person is a div.directory-row with four positional .directory-data cells
 # (Name link / Title / Email text / Phone text). The column-label row of each
 # section carries .directory-header and is excluded.
 _GRID_SEL = {
-    "card": "div.directory-row:not(.directory-header)",
-    "name": "div.directory-data:nth-of-type(1)",
-    "link": "div.directory-data:nth-of-type(1) a",
-    "title": "div.directory-data:nth-of-type(2)",
-    "email": "div.directory-data:nth-of-type(3)",
+    "card": f"{_BIOS_SEL['card']}, div.directory-row:not(.directory-header)",
+    "name": f"{_BIOS_SEL['name']}, div.directory-data:nth-of-type(1)",
+    "link": f"{_BIOS_SEL['link']}, div.directory-data:nth-of-type(1) a",
+    "title": f"{_BIOS_SEL['title']}, div.directory-data:nth-of-type(2)",
+    "email": f"{_BIOS_SEL['email']}, div.directory-data:nth-of-type(3)",
 }
 
 
 def _grid(short: str, name: str, majors: list[str], url: str, *,
           section_filter: dict | None = None) -> dict:
     """An A&S department on the shared WordPress directory-grid template."""
-    scrape = {"url": url, "selectors": _GRID_SEL, "ladder_filter": _LADDER}
+    scrape = {"url": url, "selectors": _GRID_SEL, "ladder_filter": _BIOS_LADDER}
     if section_filter:
         scrape["section_filter"] = section_filter
     return {"short": short, "name": name, "majors": majors,
-            "directory_url": url, "scrape": scrape}
+            "directory_url": url, "scrape": scrape,
+            "id_names": _STORED_NAMES.get(short, {})}
 
 
 # ---- WPBakery column pseudo-table ------------------------------------------
 # Name link / Title / Email / Phone, one wpb_column per field, no per-person
 # class — the row element differs per site, so the caller passes the card.
 _COL_SEL = {
-    "name": "div.wpb_column:nth-of-type(1)",
-    "link": "div.wpb_column:nth-of-type(1) a",
-    "title": "div.wpb_column:nth-of-type(2)",
-    "email": "div.wpb_column:nth-of-type(3)",
+    "name": f"{_BIOS_SEL['name']}, div.wpb_column:nth-of-type(1)",
+    "link": f"{_BIOS_SEL['link']}, div.wpb_column:nth-of-type(1) a",
+    "title": f"{_BIOS_SEL['title']}, div.wpb_column:nth-of-type(2)",
+    "email": f"{_BIOS_SEL['email']}, div.wpb_column:nth-of-type(3)",
 }
 
 
 def _col(short: str, name: str, majors: list[str], url: str, card: str) -> dict:
     """A department whose roster is a WPBakery row-of-columns pseudo-table."""
     return {"short": short, "name": name, "majors": majors,
-            "directory_url": url,
-            "scrape": {"url": url, "selectors": {"card": card, **_COL_SEL},
-                       "ladder_filter": _LADDER}}
-
-
-# ---- Mathematics: older WordPress directory grid ----------------------------
-# Each person is a div.row.directory-space; the info column (div.col-xs-7) holds
-# the name link then rank / email / phone as <br>-separated bare text with no
-# wrapping elements, so title_re lifts the rank and _clean_email regex-extracts
-# the address from the whole cell.
-_MATH_SEL = {
-    "card": "div.row.directory-space",
-    "name": "div.col-xs-7 a",
-    "link": "div.col-xs-7 a",
-    "email": "div.col-xs-7",
-    "title_re": _RANK_RE,
-}
+            "directory_url": url, "id_names": _STORED_NAMES.get(short, {}),
+            "scrape": {"url": url,
+                       # The new list sits inside one of the page's own rows.
+                       "selectors": {"card": f"{_BIOS_SEL['card']}, {card}:not(:has({_BIOS_SEL['card']}))",
+                                     **_COL_SEL},
+                       "ladder_filter": _BIOS_LADDER}}
 
 
 SCHOOL: dict = {
@@ -279,10 +394,11 @@ SCHOOL: dict = {
             "name": "Department of Mathematics, Applied Mathematics and Statistics",
             "majors": ["Mathematics", "Applied Mathematics", "Statistics"],
             "directory_url": "https://mathstats.case.edu/faculty-staff/",
+            "id_names": _STORED_NAMES["MATH"],
             "scrape": {
                 "url": "https://mathstats.case.edu/faculty-staff/",
-                "selectors": _MATH_SEL,
-                "ladder_filter": _LADDER,
+                "selectors": _BIOS_SEL,
+                "ladder_filter": _BIOS_LADDER,
             },
         },
         _col("POLI", "Department of Political Science", ["Political Science"],
@@ -334,23 +450,13 @@ SCHOOL: dict = {
             },
         },
         {
-            # Unclosed <p> markup — only a browser's error-recovering parser
-            # rebuilds the grid, so this one department renders headless.
             "short": "CHEM", "name": "Department of Chemistry", "majors": ["Chemistry"],
             "directory_url": "https://chemistry.case.edu/people/faculty/",
+            "id_names": _STORED_NAMES["CHEM"],
             "scrape": {
                 "url": "https://chemistry.case.edu/people/faculty/",
-                "render": True,
-                "render_settle": 5000,
-                "ladder_filter": _LADDER,
-                "selectors": {
-                    "card": "div.entry-content div.row",
-                    "name": "a[href*='/faculty/']",
-                    "link": "a[href*='/faculty/']",
-                    "title": "div[class*='col-md-3'] p:nth-of-type(3)",
-                    "research": "div[class*='col-md-3']:nth-of-type(4)",
-                    "email": "div:nth-of-type(3)",
-                },
+                "selectors": _BIOS_SEL,
+                "ladder_filter": _BIOS_LADDER,
             },
         },
         _eng("COGS", "Department of Cognitive Science", ["Cognitive Science"],
