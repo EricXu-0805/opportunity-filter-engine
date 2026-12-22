@@ -17,6 +17,7 @@ from .deactivate_stale_faculty import (
     deactivate_retired_title_faculty,
     deactivate_trainee_faculty,
 )
+from .vanderbilt_profiles import MERGED_DIRECTORY_PROFILES, MERGED_UNITS
 
 
 @dataclass(frozen=True)
@@ -126,7 +127,78 @@ def _ucsd_nano_adjunct(name: str, old_url: str, jacobs_id: int, *, previous_name
     )
 
 
+# These are directory observations, not new mailbox or research checks.
+# Keep each legacy appointment on the department that issued its ID.
+_VANDERBILT_READ = datetime(2026, 12, 22, 5, 18, tzinfo=UTC)
+
+
+def _vanderbilt_archived(short: str, name: str, old_slug: str, slug: str, heading: str,
+                         *, listed_name: str = "") -> ProfileReview:
+    unit = MERGED_UNITS[short]
+    return ProfileReview(
+        "vanderbilt", unit.old_department, name,
+        f"https://as.vanderbilt.edu/{unit.previous}/bio/{old_slug}",
+        f"https://as.vanderbilt.edu/{unit.current}/bio/{slug}/",
+        unit.directory_url, _VANDERBILT_READ, title=heading, previous_title="",
+        other_verified_names=(listed_name,) if listed_name else (),
+        title_quote=PageQuote(heading, unit.directory_url, _VANDERBILT_READ.date()),
+    )
+
+
+_MIT_LITERATURE_DIRECTORY = "https://lit.mit.edu/our-people/faculty/"
+
+
+def _mit_literature(name: str, previous: str, current: str) -> ProfileReview:
+    return ProfileReview(
+        "mit", "Literature Section", name,
+        f"https://lit.mit.edu/{previous}/", f"https://lit.mit.edu/people/{current}/",
+        _MIT_LITERATURE_DIRECTORY, datetime(2026, 12, 22, 5, 29, tzinfo=UTC),
+    )
+
+
 REVIEWS = {
+    "faculty-mit-lit-598c64f9": _mit_literature("Sandy Alexandre", "salexandre", "sandy-alexandre"),
+    "faculty-mit-lit-8c8e9d61": _mit_literature("Arthur Bahr", "abahr", "arthur-bahr"),
+    "faculty-mit-lit-b4220b5a": _mit_literature("Joshua Bennett", "joshua-bennett", "joshua-bennett"),
+    "faculty-mit-lit-ef25430c": _mit_literature("Eugenie Brinkema", "ebrinkema", "eugenie-brinkema"),
+    "faculty-mit-lit-8d6dbcbd": _mit_literature("Wiebke Denecke", "denecke", "wiebke-denecke"),
+    "faculty-mit-lit-27fda007": _mit_literature("Caitlyn Doyle", "doylec", "caitlyn-doyle"),
+    "faculty-mit-lit-bcd304d6": _mit_literature("Eric Driscoll", "eric-driscoll", "eric-driscoll"),
+    "faculty-mit-lit-138296cd": _mit_literature("Mary C. Fuller", "mfuller", "mary-c-fuller"),
+    "faculty-mit-lit-0cfc8353": _mit_literature("Diana Henderson", "dhenderson", "diana-henderson"),
+    "faculty-mit-lit-51b3bb2b": _mit_literature("Noel Jackson", "njackson", "noel-jackson"),
+    "faculty-mit-lit-8a45447b": _mit_literature("Benjamin Mangrum", "bmangrum", "benjamin-mangrum"),
+    "faculty-mit-lit-96873ac7": _mit_literature("Bruno Perreau", "bruno-perreau", "bruno-perreau"),
+    "faculty-mit-lit-2f75890b": _mit_literature("Shankar Raman", "sraman", "shankar-raman"),
+    "faculty-mit-lit-1c1e6c2d": _mit_literature("Margery Resnick", "mresnick", "margery-resnick"),
+    "faculty-mit-lit-43a90093": _mit_literature("Jessica Ruffin", "jessica-ruffin", "jessica-ruffin"),
+    "faculty-mit-lit-7dd299cd": _mit_literature("Stephanie Seed", "sseed", "stephanie-seed"),
+    "faculty-mit-lit-2376027a": _mit_literature("Stephen Tapscott", "stapscott", "stephen-tapscott"),
+    "faculty-mit-lit-1243ae30": _mit_literature("Joaquín Terrones", "jterrones", "joaquin-terrones"),
+    **{
+        oid: ProfileReview(
+            "vanderbilt", profile.old_department, profile.old_name,
+            profile.old_url, profile.url, profile.directory_url, _VANDERBILT_READ,
+            other_verified_names=(profile.name,) if profile.name != profile.old_name else (),
+        )
+        for oid, profile in MERGED_DIRECTORY_PROFILES.items()
+    },
+    "faculty-vanderbilt-frit-b2e8b891": _vanderbilt_archived(
+        "FRIT", "Tracy Barrett", "tracy-barrett", "tracy-barrett", "Emeriti"),
+    "faculty-vanderbilt-frit-4388a977": _vanderbilt_archived(
+        "FRIT", "Virginia Scott", "virginia-scott-emeriti", "virginia-scott", "Emeriti"),
+    "faculty-vanderbilt-frit-ba7fb994": _vanderbilt_archived(
+        "FRIT", "Patricia A. Ward", "patricia-ward", "patricia-ward", "Emeriti", listed_name="Patricia Ward"),
+    "faculty-vanderbilt-frit-54451e4e": _vanderbilt_archived(
+        "FRIT", "Elsa Filosa", "filosa-elsa", "elsa-filosa", "Retired"),
+    "faculty-vanderbilt-thtr-048c15c8": _vanderbilt_archived(
+        "THTR", "Phillip Franck", "phillipv-franck", "phillip-franck", "Emeritus Faculty"),
+    "faculty-vanderbilt-thtr-2c73a060": _vanderbilt_archived(
+        "THTR", "Jon W. Hallquist", "jon-hallquist-theatre", "jon-hallquist", "Emeritus Faculty",
+        listed_name="Jon Hallquist"),
+    "faculty-vanderbilt-thtr-0385137a": _vanderbilt_archived(
+        "THTR", "Terryl W. Hallquist", "terryl-hallquist-theatre", "terryl-hallquist", "Emeritus Faculty",
+        listed_name="Terryl Hallquist"),
     "faculty-law-be3dcbed": ProfileReview(
         "uiuc", "College of Law", "Thomas S. Ulen",
         "https://law.illinois.edu/faculty-research/faculty-profiles/thomas-s-ulen/",
@@ -608,9 +680,35 @@ def _reject_directory_contact(row: dict, selected, today: date | None) -> bool:
     return True
 
 
+def _withdraw_legacy_literature_scan(row: dict, selected, today: date | None) -> bool:
+    """The old biography still exists, but no longer lists a contact.
+
+    The December directory does not list the lecturer. Neither observation
+    proves departure. Withdraw only the unbound page scan on that old page.
+    """
+    from src.collectors.ucb_common import clear_contact_claim
+
+    meta = row.get("metadata")
+    if (not isinstance(meta, dict) or row.get("source_type") != "faculty_research"
+            or row.get("school") != "mit" or row.get("source") != "mit_faculty"
+            or row.get("department") != "Literature Section" or row.get("pi_name") != "Janet Sylvester"
+            or row.get("url") != "https://lit.mit.edu/jsylvester/" or row.get("source_url") != row["url"]
+            or meta.get("manually_reviewed") or meta.get("email_source") != "page_scan"
+            or meta.get("identity_bound") is True or meta.get("contact_verified_at") or not row.get("contact_email")
+            or (selected is not None and not selected("mit")) or (today or date.today()) < date(2026, 12, 22)):
+        return False
+    clear_contact_claim(row)
+    application = row.get("application")
+    if isinstance(application, dict) and application.get("contact_method") == "email":
+        application["contact_method"] = "website"
+    return True
+
+
 def apply_reviewed_faculty_profile(row: dict, selected=None, *, today: date | None = None,
                                  classify_title: bool = True) -> bool:
     """Correct a known URL or appointment while a reset record still claims it."""
+    if row.get("id") == "faculty-mit-lit-c9804bdd":
+        return _withdraw_legacy_literature_scan(row, selected, today)
     if row.get("id") in _DIRECTORY_CONTACTS:
         return _reject_directory_contact(row, selected, today)
     review = REVIEWS.get(row.get("id"))
@@ -647,6 +745,11 @@ def apply_reviewed_faculty_profile(row: dict, selected=None, *, today: date | No
     if not update_url and not update_title:
         return False
     if update_url:
+        # The current department is known only for the roster's primary
+        # members. Keep an archived appointment under its original unit.
+        moved = MERGED_DIRECTORY_PROFILES.get(row["id"])
+        if moved and destination == moved.url:
+            row["department"] = moved.department
         row["url"] = destination
         if row.get("source_url") in (original_url, review.previous_url):
             row["source_url"] = destination

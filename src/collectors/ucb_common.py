@@ -1097,6 +1097,16 @@ def _department_contact_markers(config: dict) -> set[str]:
     }
 
 
+def _reviewed_hr_suffix(email: str, config: dict) -> bool:
+    # The last two letters of Bahr are part of the surname. The profile
+    # and the Literature card listed the same address on 2026-12-22.
+    # No suffix inference or address construction for other names or pages.
+    directory = "https://lit.mit.edu/our-people/faculty/"
+    return email == "awbahr@mit.edu" and config.get("_directory_identity") == (
+        "Arthur Bahr", "https://lit.mit.edu/people/arthur-bahr/", directory, directory,
+    )
+
+
 def _clean_bound_contact(email: object, config: dict) -> str | None:
     if not isinstance(email, str):
         return None
@@ -1111,7 +1121,7 @@ def _clean_bound_contact(email: object, config: dict) -> str | None:
         local_part in _UNIT_MAILBOX_LOCALPARTS
         or local_part in department_markers
         or (short_marker and local_part == short_marker)
-        or _BOUND_ROLE_LOCALPART_RE.search(local_part) is not None
+        or (_BOUND_ROLE_LOCALPART_RE.search(local_part) is not None and not _reviewed_hr_suffix(cleaned, config))
     ):
         return None
     domain = cleaned.partition("@")[2]

@@ -1673,6 +1673,11 @@ def _parse_cards(soup, sel: dict, base_url: str, ladder_filter: dict | None = No
                 # in this card; a page-level or neighbouring address cannot bind.
                 person["email"] = None
                 if len(card.select(sel["name"])) == 1:
+                    # Keep the reviewed directory identity local to one card.
+                    # It must not carry into the next iteration or a profile scan.
+                    contact_config = {**contact_config, "_directory_identity": (
+                        name, href, contact_page_url or base_url, getattr(soup, "_ofe_final_url", None),
+                    )}
                     address = unique_bound_container_contact(card, contact_config, nested_record_selector=sel["card"])
                     if stamp_bound_directory_contact(person, address, contact_config,
                                                      source_soup=soup, requested_url=contact_page_url or base_url):
