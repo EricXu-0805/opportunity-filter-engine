@@ -610,9 +610,10 @@ def test_the_run_summary_names_the_holds_applied_lapsed_and_about_to_lapse(monke
 
 def test_the_run_summary_names_a_unit_that_read_under_half_of_its_people(
         monkeypatch, tmp_path, caplog):
-    """A unit that resolved every row it read and read one person of three
-    keeps the two it missed for eight weeks, not two. The run summary and a
-    warning name the unit, what it read against what it holds, and how many
+    """A unit that resolved every row it read and read one of the three
+    people it held keeps the two it missed for eight weeks, not two. A person
+    it read for the first time is not one of the three. The run summary and a
+    warning name the unit, what it read against what it held, and how many
     rows are waiting."""
     def row(rid, days_ago):
         seeded = _seed_faculty("umich_faculty", rid, days_ago)
@@ -621,33 +622,42 @@ def test_the_run_summary_names_a_unit_that_read_under_half_of_its_people(
 
     colleague = row("faculty-umich-cse-0000aaaa", 0)
     missed = [row("faculty-umich-cse-0000bbbb", 30), row("faculty-umich-cse-0000cccc", 30)]
+    newcomer = row("faculty-umich-cse-0000dddd", 0)
     processed = _stub_with_processed_file(monkeypatch, tmp_path, [colleague, *missed])
 
     def fetch_umich(unit_ledger):
         coverage = dict.fromkeys(
             ("classified_nonfaculty_rows", "unparsed_rows", "ambiguous_rows", "duplicate_rows",
              "identity_match_failures", "parser_errors", "partial_render_rows"), 0)
-        coverage.update(raw_roster_rows=1, parsed_faculty_rows=1)
+        coverage.update(raw_roster_rows=2, parsed_faculty_rows=2)
         unit_ledger["cse"] = {
             "unit_id": "cse", "unit_url": "https://cse.testu.edu/people/", "fetch_status": "ok",
             "parse_status": "ok", "validation_status": "ok", "roster_source_confirmed": True,
-            "observed_count": 1, "observed_entity_ids": [colleague["id"]],
-            "observed_identities": [["url", "testu.edu/people/aaaa"]], "coverage": coverage}
-        return [dict(colleague)]
+            "observed_count": 2, "observed_entity_ids": [colleague["id"], newcomer["id"]],
+            "observed_identities": [["url", "testu.edu/people/aaaa"], ["url", "testu.edu/people/dddd"]],
+            "coverage": coverage}
+        return [dict(colleague), dict(newcomer)]
+
+    def merge(opps):
+        corpus = json.loads(processed.read_text(encoding="utf-8"))
+        processed.write_text(json.dumps([*corpus, newcomer]), encoding="utf-8")
+        return (1, 1)
 
     monkeypatch.setattr(refresh_all, "fetch_umich_faculty", fetch_umich)
+    monkeypatch.setattr(refresh_all, "merge_umich_faculty", merge)
     with caplog.at_level(logging.WARNING, logger=refresh_all.logger.name):
         summary = refresh_all.refresh_all(deep=True, schools={"umich"})
 
     pass_info = summary["sources"]["deactivate_stale_faculty"]
     assert pass_info["newly_deactivated"] == 0
-    assert pass_info["low_reads"] == [{"unit": "umich_faculty/cse", "observed_count": 1,
-                                      "baseline_active_count": 3, "absent_count": 2,
+    assert pass_info["low_reads"] == [{"unit": "umich_faculty/cse", "observed_count": 2,
+                                      "stored_count": 3, "absent_count": 2,
                                       "records_waiting": 2}]
     assert "1 unit(s) read fewer than half" in caplog.text
     assert "('umich_faculty/cse', 2, 3)" in caplog.text
     saved = {r["id"]: r["metadata"]["is_active"] for r in json.loads(processed.read_text(encoding="utf-8"))}
-    assert saved == {colleague["id"]: True, missed[0]["id"]: True, missed[1]["id"]: True}
+    assert saved == {colleague["id"]: True, missed[0]["id"]: True, missed[1]["id"]: True,
+                     newcomer["id"]: True}
 
 
 @pytest.mark.parametrize("moved_rows", [0, 1, 201])
@@ -684,12 +694,15 @@ def test_the_run_summary_counts_and_names_the_rows_kept_as_moved(
     still_listed = row("faculty-umich-cse-0000cccc", "https://www.testu.edu/people/listed", 30)
     held = row("faculty-uw-cse-0000dddd", "https://www.testu.edu/people/held", 30,
                school="uw")
+    # uw reads one of the two people it held: half, so not a low read.
+    uw_colleague = row("faculty-uw-cse-0000ffff", "https://www.testu.edu/people/uwstays", 0,
+                       school="uw")
     # Seeded in neither id order, so a list sorted either way is not the pass's.
     order = [*range(1, moved_rows, 2), *range(0, moved_rows, 2)]
     moved = [row(f"faculty-umich-cse-{i:08x}", f"https://www.testu.edu/people/m{i}", 30)
              for i in order]
     processed = _stub_with_processed_file(
-        monkeypatch, tmp_path, [colleague, departed, still_listed, held, *moved])
+        monkeypatch, tmp_path, [colleague, departed, still_listed, held, uw_colleague, *moved])
 
     def fetch_umich(unit_ledger):
         unit_ledger["cse"] = unit("cse", [colleague], ["testu.edu/people/stays"],
@@ -701,8 +714,9 @@ def test_the_run_summary_counts_and_names_the_rows_kept_as_moved(
     def fetch_uw(unit_ledger):
         newcomer = row("faculty-uw-cse-0000eeee", "https://www.testu.edu/people/new", 0,
                        school="uw")
-        unit_ledger["cse"] = unit("cse", [newcomer], ["testu.edu/people/new"])
-        return [newcomer]
+        unit_ledger["cse"] = unit("cse", [uw_colleague, newcomer],
+                                  ["testu.edu/people/uwstays", "testu.edu/people/new"])
+        return [dict(uw_colleague), newcomer]
 
     real_pass = refresh_all.deactivate_stale_faculty
     monkeypatch.setattr(refresh_all, "fetch_umich_faculty", fetch_umich)
@@ -711,8 +725,8 @@ def test_the_run_summary_counts_and_names_the_rows_kept_as_moved(
     # uw_faculty is held as well to give would_deactivate a row.
     monkeypatch.setattr(
         refresh_all, "deactivate_stale_faculty",
-        lambda opps, fetched, held_sources: real_pass(
-            opps, fetched, held_sources={*held_sources, "uw_faculty"}))
+        lambda opps, fetched, held_sources, **kw: real_pass(
+            opps, fetched, held_sources={*held_sources, "uw_faculty"}, **kw))
     summary = refresh_all.refresh_all(deep=True, schools={"umich", "uw"})
 
     pass_info = summary["sources"]["deactivate_stale_faculty"]
@@ -724,7 +738,7 @@ def test_the_run_summary_counts_and_names_the_rows_kept_as_moved(
     saved = {r["id"]: r["metadata"]["is_active"]
              for r in json.loads(processed.read_text(encoding="utf-8"))}
     assert saved == {colleague["id"]: True, departed["id"]: False,
-                     still_listed["id"]: True, held["id"]: True,
+                     still_listed["id"]: True, held["id"]: True, uw_colleague["id"]: True,
                      **{r["id"]: True for r in moved}}
 
 

@@ -67,6 +67,27 @@ def test_a_grid_department_reads_the_new_cards_and_the_sections_it_kept(monkeypa
     assert people["Finn Hale"]["metadata"]["faculty_title"] == "Professor of Law"
 
 
+def test_a_person_in_a_card_and_in_an_older_row_is_one_record_and_an_older_row_keeps_its_own_address(
+        monkeypatch):
+    older = (cells("directory-data", "directory-row", '<a href="/faculty/ada-quill/">Ada Quill</a>',
+                   "Professor of Law", "ada.quill@cw.example.edu", "555.0101")
+             # The title cell links to the office mailbox; the address is the third cell.
+             + cells("directory-data", "directory-row", '<a href="/faculty/finn-hale/">Finn Hale</a>',
+                     'Professor of Law <a href="mailto:office@cw.example.edu">office</a>',
+                     "finn.hale@cw.example.edu", "555.0101"))
+    monkeypatch.setattr("src.collectors.ucb_common.fetch_soup",
+                        lambda *_a, **_kw: BeautifulSoup(FACULTY + "<h3>Secondary Faculty</h3>" + older,
+                                                         "html.parser"))
+    rows = faculty_graph.fetch_and_normalize({**SCHOOL, "departments": [unit("PHIL")]}, deep=True)
+
+    assert sorted(r["pi_name"] for r in rows) == ["Ada Quill", "Ben Marsh", "Finn Hale"]
+    people = {r["pi_name"]: r for r in rows}
+    # The card comes first on the page and is the record.
+    assert people["Ada Quill"]["url"].rstrip("/") == f"{DIRECTORY}/ada-quill"
+    assert people["Ada Quill"]["contact_email"] == "ada-quill@cw.example.edu"
+    assert people["Finn Hale"]["contact_email"] == "finn.hale@cw.example.edu"
+
+
 @pytest.mark.parametrize("short", ["MATH", "CHEM"])
 def test_mathematics_and_chemistry_read_the_new_cards_alone(short, monkeypatch):
     assert set(read(short, FACULTY, monkeypatch)) == {"Ada Quill", "Ben Marsh"}
@@ -131,7 +152,7 @@ STORED = {
     "PHIL": "9107c571 b8f171a1 df122e66",
     "SOC": "0258931a 55aa83af 75879b6d b7c890e7 ff84aa50",
     "ARTH": "ec331737 f263e051",
-    "MLL": "4a333fa6 abd754d9 d0b98c5e d224248d e8186c2b f19aba9a",
+    "MLL": "4a333fa6 8f02f422 abd754d9 d0b98c5e d224248d e8186c2b f19aba9a",
     "RLGN": "7d105efe ddfd69e3",
     "MATH": (
         "09f07b8a 14f30e97 17f2c24a 28e4695c 2e8f3192 30adf8db 46810f27 4a4c1f46 4b522275 5654ee79 6740774c "

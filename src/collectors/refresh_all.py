@@ -1928,6 +1928,7 @@ def refresh_all(
         )
         stale_faculty = deactivate_stale_faculty(
             all_opps, faculty_fetched, held_sources=held_sources,
+            run_start_ids=published_ids,
         )
         # The hold leaves a UIUC row one way out: no roster has listed it for
         # more than 14 days and its own profile page answers 404 or 410. A
@@ -2023,8 +2024,9 @@ def refresh_all(
             "reviewed_holds": stale_faculty["reviewed_holds"],
             "lapsed_holds": stale_faculty["lapsed_holds"],
             "holds_lapsing_soon": stale_faculty["holds_lapsing_soon"],
-            # Units whose read accounts for fewer than half of their stored
-            # people: their absent rows wait LOW_READ_GRACE_DAYS to retire.
+            # Units whose read accounts for fewer than half of the people
+            # they held before the run: their absent rows wait
+            # LOW_READ_GRACE_DAYS to retire.
             "low_reads": stale_faculty["low_reads"],
             "status": "ok",
         }
@@ -2033,7 +2035,7 @@ def refresh_all(
                 "deactivate_stale_faculty: %d unit(s) read fewer than half of "
                 "their stored people; their absent rows wait (unit, absent, stored): %s",
                 len(stale_faculty["low_reads"]),
-                [(low["unit"], low["absent_count"], low["baseline_active_count"])
+                [(low["unit"], low["absent_count"], low["stored_count"])
                  for low in stale_faculty["low_reads"][:20]],
             )
         if stale_faculty["lapsed_holds"] or stale_faculty["holds_lapsing_soon"]:

@@ -1014,6 +1014,11 @@ class TestScrapeLayer:
     def test_a_one_segment_url_names_a_page_only_by_its_whole_number(self, url, named):
         assert fg._names_page(url, 3, "p", joined=True) is named
 
+    @pytest.mark.parametrize(("joined", "later"), [
+        (True, "https://x.edu/f/p2?unit=a"), (False, "https://x.edu/f/p/2/?unit=a")])
+    def test_a_filtered_roster_keeps_its_filter_on_a_later_page(self, joined, later):
+        assert fg._paginated_url("https://x.edu/f/?unit=a", 2, "p", joined=joined) == later
+
     @pytest.mark.parametrize(("url", "named"), [
         ("https://x.edu/f/page/3/", True),
         ("https://x.edu/f/page/3", True),

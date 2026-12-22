@@ -88,7 +88,10 @@ from .. import faculty_graph
 _LADDER = {"require": r"professor|lecturer"}
 # The College's new cards (``_BIOS_SEL``) give some faculty only the office
 # they hold ("Faculty Director, …"), and a staff card can state no position at
-# all, which the plain gate would pass as a rank-less professor.
+# all, which the plain gate would pass as a rank-less professor. The gate also
+# leaves out an older row whose title cell is empty: no page had one on
+# 2026-12-22, and the three rows stored without a title by then were a page
+# heading, a department assistant and a person no longer listed.
 _BIOS_LADDER = {"require": r"professor|lecturer|faculty director", "require_present": True}
 
 # A rank with no element of its own, lifted out of the card's running text
@@ -244,6 +247,7 @@ _STORED_NAMES: dict[str, dict[str, str]] = {
         "Clara Lipszyc": "Clara Gordon Lipszyc",
         "Cristian Gómez Olivares": "Cristian Gomez Olivares",
         "Jane Battisson": "Jane M. Battisson",
+        "Maria Fernandez": "Elena Fernandez",
         "Yukiko Onitsuka": "Yukiko Nishida Onitsuka",
     },
     "PHIL": {
@@ -282,7 +286,9 @@ _GRID_SEL = {
     "name": f"{_BIOS_SEL['name']}, div.directory-data:nth-of-type(1)",
     "link": f"{_BIOS_SEL['link']}, div.directory-data:nth-of-type(1) a",
     "title": f"{_BIOS_SEL['title']}, div.directory-data:nth-of-type(2)",
-    "email": f"{_BIOS_SEL['email']}, div.directory-data:nth-of-type(3)",
+    # The address link counts only inside a new card: an older row keeps its
+    # address in the third cell whatever its first two link to.
+    "email": f"{_BIOS_SEL['card']} {_BIOS_SEL['email']}, div.directory-data:nth-of-type(3)",
 }
 
 
@@ -304,7 +310,7 @@ _COL_SEL = {
     "name": f"{_BIOS_SEL['name']}, div.wpb_column:nth-of-type(1)",
     "link": f"{_BIOS_SEL['link']}, div.wpb_column:nth-of-type(1) a",
     "title": f"{_BIOS_SEL['title']}, div.wpb_column:nth-of-type(2)",
-    "email": f"{_BIOS_SEL['email']}, div.wpb_column:nth-of-type(3)",
+    "email": f"{_BIOS_SEL['card']} {_BIOS_SEL['email']}, div.wpb_column:nth-of-type(3)",
 }
 
 

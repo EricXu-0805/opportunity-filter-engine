@@ -257,7 +257,7 @@ def test_a_unit_that_read_under_half_of_its_people_keeps_the_absent_for_eight_we
     assert [o["metadata"]["is_active"] for o in rows] == [True, True, True, True, False]
     assert out["newly_deactivated"] == 1
     assert out["low_reads"] == [{"unit": "testu_faculty/bio", "observed_count": 1,
-                                 "baseline_active_count": 5, "absent_count": 4,
+                                 "stored_count": 5, "absent_count": 4,
                                  "records_waiting": 3}]
 
 
@@ -282,12 +282,34 @@ def test_a_unit_on_a_shared_roster_is_weighed_with_its_group_not_alone():
     assert out["low_reads"] == []
 
 
-def test_a_row_a_low_read_keeps_waiting_is_not_proposed():
+@pytest.mark.parametrize("unapplied", [{"dry_run": True}, {"held_sources": {"testu_faculty"}}])
+def test_a_row_a_low_read_keeps_waiting_is_not_proposed(unapplied):
+    """Neither a dry run nor a run that holds the source names it."""
     rows, ledger = low_read_unit(1, [GRACE_DAYS + 1, LOW_READ_GRACE_DAYS + 1])
-    out = deactivate_stale_faculty(rows, ledger, today=TODAY, dry_run=True)
+    out = deactivate_stale_faculty(rows, ledger, today=TODAY, **unapplied)
     assert [p["entity_id"] for p in out["proposals"]] == [rows[2]["id"]]
     assert out["would_deactivate"] == [rows[2]["id"]]
     assert out["low_reads"][0]["records_waiting"] == 1
+    assert all(o["metadata"]["is_active"] for o in rows)
+
+
+def test_a_page_read_in_full_under_new_ids_is_a_low_read_of_the_people_held_before():
+    """Every name respelt and every link moved: the unit reads as many rows as
+    it held, all of them new, and none of the people it held. Weighed against
+    the ids the corpus held before the run, that is nobody read of four."""
+    rows, ledger = low_read_unit(4, [GRACE_DAYS + 1] * 4)
+    held_before = {r["id"] for r in rows[4:]}
+    out = deactivate_stale_faculty(rows, ledger, today=TODAY, run_start_ids=held_before)
+    assert all(o["metadata"]["is_active"] for o in rows)
+    assert out["low_reads"] == [{"unit": "testu_faculty/bio", "observed_count": 4,
+                                 "stored_count": 4, "absent_count": 4, "records_waiting": 4}]
+
+
+def test_without_the_ids_held_before_the_run_every_row_counts_as_held_before_it():
+    rows, ledger = low_read_unit(4, [GRACE_DAYS + 1] * 4)
+    out = deactivate_stale_faculty(rows, ledger, today=TODAY)
+    assert [o["metadata"]["is_active"] for o in rows] == [True] * 4 + [False] * 4
+    assert out["low_reads"] == []
 
 
 @pytest.mark.parametrize(("absent", "low"), [(2, False), (3, False), (4, True)])
@@ -317,14 +339,24 @@ def test_a_person_another_unit_read_is_accounted_for():
     assert out["low_reads"] == []
 
 
-def test_a_row_with_no_identity_of_its_own_is_not_counted_as_absent():
-    """It can never retire, so it says nothing about what the read missed."""
-    rows, ledger = low_read_unit(1, [GRACE_DAYS + 1, GRACE_DAYS + 1])
-    rows[1]["url"] = ""
+def never_retires(row, why):
+    if why == "no identity":
+        row["url"] = ""
+    else:
+        row["metadata"]["last_seen_at"] = None
+
+
+@pytest.mark.parametrize("why", ["no identity", "no last-seen date"])
+@pytest.mark.parametrize(("absent", "low"), [(2, False), (3, True)])
+def test_a_row_that_can_never_retire_is_weighed_on_neither_side(why, absent, low):
+    """It says nothing about what the read missed. One read and one absent
+    beside it is half; one read and two absent beside it is a third."""
+    rows, ledger = low_read_unit(1, [GRACE_DAYS + 1] * absent)
+    never_retires(rows[1], why)
     out = deactivate_stale_faculty(rows, ledger, today=TODAY)
-    assert [o["metadata"]["is_active"] for o in rows] == [True, True, False]
-    assert out["records_preserved_ambiguous_identity"] == 1
-    assert out["low_reads"] == []
+    assert [o["metadata"]["is_active"] for o in rows] == [True, True] + [low] * (absent - 1)
+    assert [(u["stored_count"], u["absent_count"]) for u in out["low_reads"]] == (
+        [(3, 2)] if low else [])
 
 
 def test_a_unit_withheld_for_another_reason_is_not_reported_as_a_low_read():
