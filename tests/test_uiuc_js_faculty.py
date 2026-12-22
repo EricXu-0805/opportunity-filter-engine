@@ -64,6 +64,7 @@ def test_category_and_section_anchors_are_dropped(monkeypatch):
 
 
 def test_fetch_department_normalizes_to_schema(monkeypatch):
+    monkeypatch.setattr("src.collectors.uiuc_faculty._scrape_individual_page_keywords", lambda url: [])
     monkeypatch.setattr(js, "_render_person_links", lambda url, **k: FAKE_ANCHORS)
     opps = fetch_department("ansc")
 
@@ -107,6 +108,7 @@ def test_js_shorts_do_not_collide_with_static_faculty():
 
 
 def test_a_rendered_card_gives_the_title_beside_its_name_link_and_none_without_one(monkeypatch):
+    monkeypatch.setattr("src.collectors.uiuc_faculty._scrape_individual_page_keywords", lambda url: [])
     # r: the title the rendered card states (_PERSON_LINKS_JS reads it from the
     # person's role block); a card stating none gets no title, never a default.
     anchors = [{"h": "/directory/person1", "t": "Avery Example", "r": " Professor and\n  Head "},

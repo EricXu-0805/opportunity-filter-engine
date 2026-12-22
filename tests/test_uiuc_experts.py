@@ -230,7 +230,7 @@ def test_enrich_skips_rows_no_longer_listed():
     assert asked == []
 
 
-def test_the_stamp_survives_the_merge_and_the_next_directory_rescrape(tmp_path):
+def test_the_stamp_survives_the_merge_and_the_next_directory_rescrape(tmp_path, monkeypatch):
     """The concepts and their stamp land on the stored row; the weekly scrape
     then brings the same person back with only the broad field, and the merge
     keeps the concepts with the stamp, not as stated topics."""
@@ -238,6 +238,8 @@ def test_the_stamp_survives_the_merge_and_the_next_directory_rescrape(tmp_path):
     import json
 
     from src.collectors.uiuc_faculty import DEPARTMENTS, merge_into_processed, normalize_faculty
+
+    monkeypatch.setattr("src.collectors.uiuc_faculty._scrape_individual_page_keywords", lambda url: [])
 
     def scrape():
         return normalize_faculty(
