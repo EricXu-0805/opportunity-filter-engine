@@ -785,7 +785,7 @@ export default function ColdEmailModal({
       && base.session === sendSessionRef.current && base.revision === draftRevisionRef.current
       && base.material === live.material && base.body === live.body && base.subject === live.subject && base.recipient === live.recipient;
   };
-  /* eslint-disable react-hooks/set-state-in-effect, react-hooks/exhaustive-deps --
+  /* eslint-disable react-hooks/exhaustive-deps --
      Retire edit capabilities on every committed render, including owner-storage
      notifications and ref-only lifecycle counters. Each guard clears its ref
      before setting state, so retirement schedules at most one extra render. */
@@ -800,7 +800,7 @@ export default function ColdEmailModal({
     if (selection && selection.body !== body) { setSelection(null); setScopeNeedsChoice(true); }
     if (versionCompare && !editBaseCurrent(versionCompare.base)) setVersionCompare(null);
   });
-  /* eslint-enable react-hooks/set-state-in-effect, react-hooks/exhaustive-deps */
+  /* eslint-enable react-hooks/exhaustive-deps */
 
   const captureDraftSession = useCallback(() => {
     const session = sendSessionRef.current;
@@ -1111,7 +1111,7 @@ export default function ColdEmailModal({
   }, [requestAction]);
 
   useLayoutEffect(() => {
-    /* eslint-disable react-hooks/set-state-in-effect --
+    /*
        Modal-lifecycle effect. Open path calls fetchVariants() whose
        sync prefix flips setLoading(true) before any await. Cleanup
        path resets every internal state slice so the next open()
@@ -1222,7 +1222,6 @@ export default function ColdEmailModal({
       profileChangedRef.current = false;
       setProfileChanged(false); setProfileRegenerating(false); setProfileRegenerateError(null);
     };
-    /* eslint-enable react-hooks/set-state-in-effect */
     // Full reset belongs only to the open/target lifetime. The latest callback
     // is read through a layout-updated ref; material changes are handled below.
     // eslint-disable-next-line react-hooks/exhaustive-deps

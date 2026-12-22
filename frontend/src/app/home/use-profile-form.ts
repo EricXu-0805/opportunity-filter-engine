@@ -1268,7 +1268,7 @@ export function useProfileForm(t: TFunc): UseProfileFormResult {
     }
     if (next !== prev) setProfile(next);
     setSearchWeight(value);
-  }, [recordIntent, republishRendered, editingOrigin, screenOrigin]);
+  }, [bumpEditEpochs, recordIntent, republishRendered, editingOrigin, screenOrigin]);
 
   /**
    * Shows every field as `row` holds it when the base moves onto it, unless
@@ -1702,7 +1702,7 @@ export function useProfileForm(t: TFunc): UseProfileFormResult {
         say('cloud-failed');
         return DEVICE_FAILED;
     }
-  }, [advanceAcceptedBase, epochsNow, publishConflicts, retireConflictQuestion, unrepresentedNow, unsentHere, armRetryable, setSaveStatus, republishRendered]);
+  }, [advanceAcceptedBase, epochsNow, unrepresentedNow, unsentHere, armRetryable, setSaveStatus, republishRendered]);
 
   /**
    * Everything Home does with a conflict refresh, taken FROM the refresh.
@@ -2225,7 +2225,7 @@ export function useProfileForm(t: TFunc): UseProfileFormResult {
         setHydrationState('failed');
       }
     });
-  }, [hydrate, applySaveResult, epochsNow, ownsScreen, retireProfileLoad, armRetryable, setSaveStatus, publishProfileRefresh]);
+  }, [hydrate, applySaveResult, epochsNow, ownsScreen, publishConflicts, retireProfileLoad, armRetryable, setSaveStatus, publishProfileRefresh]);
 
   useEffect(() => {
     loadMountedRef.current = true;
@@ -4088,7 +4088,7 @@ export function useProfileForm(t: TFunc): UseProfileFormResult {
       if (activeResolveRef.current === resolveId) activeResolveRef.current = null;
     });
   }, [
-    conflicts, advanceAcceptedBase, applyConflictRefresh, applySaveResult,
+    conflicts, advanceAcceptedBase, applyConflictRefresh, applySaveResult, epochsNow, unrepresentedNow,
     recordOutstandingIntents, republishRendered, retireConflictKeys,
     setSaveStatus,
   ]);
@@ -4479,7 +4479,7 @@ export function useProfileForm(t: TFunc): UseProfileFormResult {
       }
     }
   }, [recordIntent, profile, router, importGitHubSkills, applySaveResult, recordOutstandingIntents,
-    advanceAcceptedBase, actingOrigin, ownsScreen, t, armRetryable, setSaveStatus]);
+    advanceAcceptedBase, actingOrigin, epochsNow, ownsScreen, t, armRetryable, setSaveStatus]);
 
   const missingSeekingTypes = !hasSelectedSeekingType(profile);
   const isValid = !!(profile.college?.trim() && profile.major?.trim() && profile.grade?.trim())
