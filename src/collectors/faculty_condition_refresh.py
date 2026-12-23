@@ -78,6 +78,7 @@ def _candidate_pages(records: list[dict], now: datetime, freshness: timedelta, r
             pages.append({"requested_source_url": record["url"], "source_url": record["url"],
                           "record_source_url": record["url"], "identity_name": record["pi_name"],
                           "receipt": None, "sources": [], "last_success_at": None})
+        kept = len(candidates)
         for page in pages:
             target = page.get("requested_source_url") or page.get("source_url")
             if not _url(target) or _identity(page.get("identity_name")) != _identity(record["pi_name"]):
@@ -102,6 +103,11 @@ def _candidate_pages(records: list[dict], now: datetime, freshness: timedelta, r
                                "success": success, "attempted": attempted,
                                "needed": needed, "cooling": cooling,
                                "blocked": full_ledger and _url(target) not in stored_urls})
+        if len(candidates) == kept:
+            # Every page of this record is another reader's: the record is
+            # one this pass does not check, and the report has to say so (a
+            # record with no page and no such count does not reconcile).
+            skipped[school] = skipped.get(school, 0) + 1
     return candidates, skipped
 
 
