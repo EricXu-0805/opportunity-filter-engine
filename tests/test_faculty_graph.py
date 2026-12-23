@@ -6297,24 +6297,6 @@ def test_research_excerpt_clipped_inside_a_space_keeps_the_source_ellipsis():
     assert fg._research_html_text("Devices &amp;nbsp; input") == "Devices &nbsp; input"
 
 
-@pytest.mark.parametrize("label", ['<span class="research_interests-label">Research Interests:</span>',
-                                   '<b>Research Interests: </b>'])
-def test_wisconsin_physics_captures_both_observed_profile_labels(monkeypatch, label):
-    from bs4 import BeautifulSoup
-
-    from src.collectors import ucb_common
-    from src.collectors.schools.wisc_faculty import SCHOOL
-
-    profile = BeautifulSoup(f"<main><h1>Avery Sample</h1><p>{label}Software &amp; Computing.</p>"
-                            "<p><b>Website:</b>Other content</p></main>", "html.parser")
-    monkeypatch.setattr(ucb_common, "fetch_soup", lambda *_a, **_k: profile)
-    dept = next(d for d in SCHOOL["departments"] if d["short"] == "PHYS")
-    _, research, _, _, read = fg._enrich_profile(
-        "https://www.physics.wisc.edu/directory/avery-sample/", dept["scrape"]["profile_enrich"],
-        expected_name="Avery Sample")
-    assert read and research == "Software & Computing"
-
-
 def test_a_unit_read_notes_which_gate_left_each_card_out(monkeypatch):
     """The unit's observation lists the profile link of each card a gate left
     out, by gate, for finalize_unit_ledger: the card's own link in the stored

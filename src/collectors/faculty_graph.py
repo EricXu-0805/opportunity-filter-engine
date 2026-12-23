@@ -3295,6 +3295,9 @@ def _fetch_wp_api(dept: dict) -> list[dict]:
     # rather than in taxonomies — read them so faculty land titled + emailed.
     meta_title_field = cfg.get("meta_title_field")
     meta_email_field = cfg.get("meta_email_field")
+    # A free-text field of the person's interests on the same block (UW's
+    # `uw_staff`: research_interests), read as ``research_areas``.
+    meta_research_field = cfg.get("meta_research_field")
     # Others keep them on the ACF block instead (UGA Terry's `directory` type:
     # acf.email plus acf.job_titles[0].position.title) — ``acf_fields`` maps
     # {"title"|"email": dotted path} into that nested structure.
@@ -3362,6 +3365,7 @@ def _fetch_wp_api(dept: dict) -> list[dict]:
                 title = mt
         if meta_email_field:
             email = (str(meta.get(meta_email_field, "") or "").strip() or None)
+        research = _wp_text(str(meta.get(meta_research_field, "") or "")) if meta_research_field else ""
         if acf_fields.get("title"):
             at = _wp_text(str(_acf_path(rec, acf_fields["title"]) or ""))
             if at:
@@ -3397,7 +3401,7 @@ def _fetch_wp_api(dept: dict) -> list[dict]:
             if extra_email and not email:
                 email = extra_email
                 email_from_profile = True
-        spec = faculty(name, title=title, url=url, email=email,
+        spec = faculty(name, title=title, url=url, email=email, research_areas=research,
                        keywords=list(dict.fromkeys(keywords)))
         # A supplementary address is not an identity key. Keep it on
         # the source spec only until the whole school has been read.

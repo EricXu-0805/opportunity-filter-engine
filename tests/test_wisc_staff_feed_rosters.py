@@ -26,8 +26,49 @@ def _read(monkeypatch, short, records):
 
     monkeypatch.setattr(faculty_graph, "_wp_get_json", feed)
     specs = faculty_graph._fetch_wp_api(dept)
-    assert asked == [f"{dept['api']['base']}/wp-json/wp/v2/uw_staff?per_page=100&page=1"]
+    assert asked == [f"{dept['api']['base']}/wp-json/wp/v2/uw_staff?per_page=100&page=1{dept['api'].get('query', '')}"]
     return [(s["name"], s["title"], s["email"], s["url"]) for s in specs]
+
+
+def test_physics_asks_for_its_two_faculty_groups_and_reads_the_interests_the_record_states(monkeypatch):
+    dept = _dept("PHYS")
+    # The site's own group numbers, as its listing block names them (2026-12-23):
+    # faculty 6, affiliated-faculty 11, emeritus-faculty 7, deceased-emeritus-faculty 50.
+    assert dept["api"]["category_include"] == {"uw_staff_type": [6, 11]}
+    assert dept["api"]["category_exclude"] == {"uw_staff_type": [7, 50]}
+    faculty_group, affiliated, emeritus = 6, 11, 50
+    stated = _record("asample", "Sample, Avery", "Professor", faculty_group)
+    stated["meta"]["research_interests"] = "<p>Cold atoms &amp; quantum simulation; plasma turbulence</p>"
+    asked = []
+
+    def feed(url):
+        asked.append(url)
+        return [stated,
+                _record("bexample", "Example, Blake", "Affiliate Professor", affiliated),
+                _record("cretired", "Retired, Casey", "Professor", faculty_group, emeritus),
+                _record("dmaker", "Maker, Drew", "Instrument Maker", 99901)]
+
+    monkeypatch.setattr(faculty_graph, "_wp_get_json", feed)
+    specs = faculty_graph._fetch_wp_api(dept)
+
+    # One request, for the two groups only: the feed also holds every student and board member.
+    assert asked == ["https://www.physics.wisc.edu/wp-json/wp/v2/uw_staff?per_page=100&page=1&uw_staff_type=6,11"]
+    assert [(s["name"], s["title"], s["email"], s["research_areas"]) for s in specs] == [
+        ("Avery Sample", "Professor", "asample@example.edu", "Cold atoms & quantum simulation; plasma turbulence"),
+        ("Blake Example", "Affiliate Professor", "bexample@example.edu", ""),
+    ]
+    row = faculty_graph._normalize(SCHOOL, dept, specs[0])
+    assert row["keywords"] == ["Cold atoms & quantum simulation", "plasma turbulence"]
+    assert "keywords" not in row["metadata"].get("inferred_fields", {})
+
+
+def test_a_unit_that_names_no_interests_field_reads_none(monkeypatch):
+    group = _dept("PSYCH")["api"]["category_include"]["uw_staff_type"][0]
+    record = _record("asample", "Sample, Avery", "Professor", group)
+    record["meta"]["research_interests"] = "Memory"
+    monkeypatch.setattr(faculty_graph, "_wp_get_json", lambda url: [record])
+
+    assert [s["research_areas"] for s in faculty_graph._fetch_wp_api(_dept("PSYCH"))] == [""]
 
 
 @pytest.mark.parametrize("short", ["PSYCH", "GEN", "CPSYCH"])
@@ -133,6 +174,7 @@ def test_educational_psychology_reads_each_rank_group_the_site_defines(monkeypat
     ("CI", ["ci-dcd9a3e3", "ci-11dd4589", "ci-504e47b4"]),
     ("RPSE", ["rpse-063c0b1d"]),
     ("CPSYCH", ["cpsych-21920199"]),
+    ("PHYS", ["phys-e3a783c4"]),
 ])
 def test_a_person_the_feed_spells_another_way_keeps_the_stored_id(monkeypatch, short, stored):
     dept = _dept(short)
