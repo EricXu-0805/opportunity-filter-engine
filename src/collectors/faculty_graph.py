@@ -3882,6 +3882,12 @@ def _fetch_cola(dept: dict) -> list[dict]:
 # whose JSON holds no list at ``records_key``, reads as zero rows and retires
 # no one.
 # ``ascii_apostrophe`` reads a name's typographic apostrophe as a plain one.
+# A page a plain request reads, which carries its people in a Next.js flight
+# payload (Penn State Smeal's directory): ``"flight_key": "people"`` names the
+# list. Its units are weighed together like those of a rendered page.
+# On either kind of page a field filter marked ``"rank": True`` is a title
+# gate too: Smeal says Emeritus in a status field and leaves the title as it
+# was, and a stored person the page lists so is not still listed.
 def _dig(record: dict, path: str):
     """Read a field by name, or by dotted path for nested feeds.
 
@@ -3936,19 +3942,25 @@ def _fetch_json_dir(dept: dict, walks: dict | None = None,
             person["_verification_scope"] = "curated"
             person["_harvested_on"] = cfg["harvested_on"]
         return people
-    if cfg.get("render"):
-        # One render serves every unit that reads the same page, and a failed
+    if cfg.get("render") or cfg.get("flight_key"):
+        # One read serves every unit that reads the same page, and a failed
         # one is not retried per unit: 34 Colby departments share one page.
         # Its JSON parses whole or not at all, so its rows are the whole roster.
-        attr = cfg["attr_json"]
-        key = ("render", cfg["url"], attr["selector"], attr["attr"], cfg.get("records_key"))
+        attr = cfg.get("attr_json") or {}
+        key = ("page", cfg["url"], attr.get("selector"), attr.get("attr"),
+               cfg.get("records_key"), cfg.get("flight_key"))
         if walks is not None and key in walks:
-            recs = walks[key]
+            recs, failure = walks[key]
         else:
-            recs = _rendered_attr_json(cfg["url"], attr["selector"], attr["attr"],
-                                       cfg.get("records_key"))
+            if cfg.get("render"):
+                recs, failure = _rendered_attr_json(cfg["url"], attr["selector"], attr["attr"],
+                                                    cfg.get("records_key")), None
+            else:
+                recs, failure = _flight_json_rows(cfg["url"], cfg["flight_key"])
             if walks is not None:
-                walks[key] = recs
+                walks[key] = (recs, failure)
+        if failure and _ACTIVE_COVERAGE is not None:
+            _ACTIVE_COVERAGE["_directory_fetch_failure"] = failure
         # The units split the page between them, so a page that lost one
         # unit's people still reads whole to the others: the retirement pass
         # weighs their coverage together (finalize_unit_ledger).
@@ -3968,7 +3980,7 @@ def _fetch_json_dir(dept: dict, walks: dict | None = None,
         tf = cfg.get("title_field", "title")
         titled = {**cfg, "filter_field": None,
                   "field_filters": [ff for ff in cfg.get("field_filters", [])
-                                    if ff.get("field") == tf]}
+                                    if ff.get("field") == tf or ff.get("rank")]}
         for spec in _json_dir_records(dept, titled, readable):
             _cover_listed(spec["email"], spec["url"], spec["name"])
         return _json_dir_records(dept, cfg, readable, roster=True)
@@ -4045,6 +4057,47 @@ def _rendered_attr_json(url: str, selector: str, attr: str, records_key: str | N
                        url, records_key or "JSON", selector, attr)
         return None
     return rows
+
+
+_FLIGHT_CHUNK_RE = re.compile(r'self\.__next_f\.push\(\[1,("(?:[^"\\]|\\.)*")\]\)')
+
+
+def _flight_json_rows(url: str, key: str) -> tuple[list | None, str | None]:
+    """The list a Next.js page carries under ``key`` in its flight payload,
+    and why the page was not read when it was not.
+
+    Inline scripts push the payload as strings cut anywhere, so they are
+    joined before the list is parsed. A field the server left out arrives as
+    "$undefined" and is read as None. (None, None) for a page that was read
+    and carries no such list.
+    """
+    import json as _json
+
+    from .ucb_common import fetch_soup, observe_fetch_failure
+
+    with observe_fetch_failure() as receipt:
+        soup = fetch_soup(url)
+    if soup is None:
+        return None, receipt.get("reason") or "fetch_failed"
+    opening = f'"{key}":['
+    try:
+        payload = "".join(
+            _json.loads(chunk)
+            for script in soup.find_all("script")
+            for chunk in _FLIGHT_CHUNK_RE.findall(script.string or ""))
+        rows, _ = _json.JSONDecoder().raw_decode(payload, payload.index(opening) + len(opening) - 1)
+    except ValueError:
+        logger.warning("faculty_graph: %s carries no %s list in its flight payload", url, key)
+        return None, None
+
+    def defined(value):
+        if isinstance(value, dict):
+            return {k: defined(v) for k, v in value.items()}
+        if isinstance(value, list):
+            return [defined(v) for v in value]
+        return None if value == "$undefined" else value
+
+    return defined(rows), None
 
 
 def _walk_json_pages(cfg: dict, pag: dict, hdrs: dict, requests) -> tuple[list, list, str | None]:
@@ -4187,8 +4240,8 @@ def _json_dir_records(dept: dict, cfg: dict, recs, *, roster: bool = False,
         # this unit's roster; every row from here on is one of its rows.
         cover("raw_roster_rows")
         name = _json_name(x, cfg)
-        if roster and not cfg.get("render"):
-            # (A rendered page lists its rows in _fetch_json_dir.)
+        if roster and not (cfg.get("render") or cfg.get("flight_key")):
+            # (A page read whole lists its rows in _fetch_json_dir.)
             _cover_listed(_dig(x, cfg.get("email_field", "email")),
                           _dig(x, cfg["link_field"]) if cfg.get("link_field") else None,
                           name)
@@ -4254,6 +4307,9 @@ def _json_dir_records(dept: dict, cfg: dict, recs, *, roster: bool = False,
             title = _BR_RE.sub("; ", title)
             title = re.sub(r"\s+", " ", _html.unescape(_HTML_TAG_RE.sub("", title))).strip()
             title = re.sub(r"(?:\s*;\s*)+", "; ", title).strip(" ;") or ""
+        if title and cfg.get("no_title") and re.fullmatch(cfg["no_title"], title, re.I):
+            # The page's own stand-in for a person it states no title for.
+            title = ""
         tm = cfg.get("title_map")
         if tm:
             # Feeds that carry a rank CODE, not a rank (HR job codes) — map it;
