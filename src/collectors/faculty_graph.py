@@ -3888,6 +3888,8 @@ def _fetch_cola(dept: dict) -> list[dict]:
 # On either kind of page a field filter marked ``"rank": True`` is a title
 # gate too: Smeal says Emeritus in a status field and leaves the title as it
 # was, and a stored person the page lists so is not still listed.
+# ``no_title`` (a pattern for the whole title) is what a feed prints for a
+# person it states no title for; the person is kept with no rank.
 def _dig(record: dict, path: str):
     """Read a field by name, or by dotted path for nested feeds.
 
@@ -4069,7 +4071,7 @@ def _flight_json_rows(url: str, key: str) -> tuple[list | None, str | None]:
     Inline scripts push the payload as strings cut anywhere, so they are
     joined before the list is parsed. A field the server left out arrives as
     "$undefined" and is read as None. (None, None) for a page that was read
-    and carries no such list.
+    and carries no such list, or one of whose pushed strings was not read.
     """
     import json as _json
 
@@ -4081,10 +4083,13 @@ def _flight_json_rows(url: str, key: str) -> tuple[list | None, str | None]:
         return None, receipt.get("reason") or "fetch_failed"
     opening = f'"{key}":['
     try:
-        payload = "".join(
-            _json.loads(chunk)
-            for script in soup.find_all("script")
-            for chunk in _FLIGHT_CHUNK_RE.findall(script.string or ""))
+        scripts = [script.string or "" for script in soup.find_all("script")]
+        chunks = [chunk for text in scripts for chunk in _FLIGHT_CHUNK_RE.findall(text)]
+        if len(chunks) != sum(text.count("self.__next_f.push([1,") for text in scripts):
+            # A pushed string this reader cannot take apart. Without it the
+            # list can still parse whole, short of the people in that string.
+            raise ValueError("a pushed string was not read")
+        payload = "".join(_json.loads(chunk) for chunk in chunks)
         rows, _ = _json.JSONDecoder().raw_decode(payload, payload.index(opening) + len(opening) - 1)
     except ValueError:
         logger.warning("faculty_graph: %s carries no %s list in its flight payload", url, key)

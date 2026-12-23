@@ -50,7 +50,7 @@ def read(monkeypatch, html, failure="http_503"):
     def fetch(url, **_kwargs):
         asked.append(url)
         if html is None:
-            return ucb_common._fetch_failed(failure)
+            return ucb_common._fetch_failed(failure) if failure else None
         soup = BeautifulSoup(html, "html.parser")
         soup._ofe_final_url = url
         return soup
@@ -137,14 +137,34 @@ def test_a_page_without_its_people_reads_as_zero_rows(monkeypatch, html):
 
     assert rows == [] and asked == [URL]
     assert {e["parse_status"] for e in ledger.values()} == {"zero_rows"}
-    assert {e["retirement_authorized"] for e in ledger.values()} <= {False, None}
 
 
-def test_a_page_that_does_not_load_is_asked_for_once_and_every_unit_says_why(monkeypatch):
-    rows, asked, ledger = read(monkeypatch, None)
+def test_a_pushed_string_the_reader_cannot_take_apart_leaves_no_shorter_list(monkeypatch):
+    """Three people pushed one a string: without the middle string the other
+    two still join into a list that parses."""
+    people = [person(name, "acctg") for name in ("Ann Alpha", "Ben Beta", "Cy Gamma")]
+    first, second, third = (json.dumps(p, separators=(",", ":")) for p in people)
+    pieces = ['b:["$","$L1e",null,{"people":[' + first + ",", second + ",", third + '],"roleSlug":"faculty"}]\n']
+
+    def served(spacing):
+        pushes = [f"self.__next_f.push([1,{json.dumps(piece)}])" for piece in pieces]
+        pushes[1] = pushes[1].replace("push([1,", "push([1," + spacing)
+        return "<html><body>" + "".join(f"<script>{push}</script>" for push in pushes) + "</body></html>"
+
+    rows, _asked, _ledger = read(monkeypatch, served(""))
+    assert sorted(r["pi_name"] for r in rows) == ["Ann Alpha", "Ben Beta", "Cy Gamma"]
+
+    rows, _asked, ledger = read(monkeypatch, served(" "))
+    assert rows == []
+    assert {e["parse_status"] for e in ledger.values()} == {"zero_rows"}
+
+
+@pytest.mark.parametrize("failure, reason", [("http_503", "http_503"), (None, "fetch_failed")])
+def test_a_page_that_does_not_load_is_asked_for_once_and_every_unit_says_why(monkeypatch, failure, reason):
+    rows, asked, ledger = read(monkeypatch, None, failure)
 
     assert rows == [] and asked == [URL]
-    assert {(e["fetch_status"], e["failure_reason"]) for e in ledger.values()} == {("failed", "http_503")}
+    assert {(e["fetch_status"], e["failure_reason"]) for e in ledger.values()} == {("failed", reason)}
 
 
 def _stored_and_reread(monkeypatch, change):
@@ -161,7 +181,8 @@ def _stored_and_reread(monkeypatch, change):
     corpus = copy.deepcopy(stored)
     by_id = {row["id"]: row for row in corpus}
 
-    rows, _asked, ledger = read(monkeypatch, page(change(people)))
+    after = change(people)
+    rows, _asked, ledger = read(monkeypatch, after if isinstance(after, str) else page(after))
     for row in rows:
         by_id[row["id"]].update(copy.deepcopy(row))
     retirement.finalize_unit_ledger(ledger, corpus, SCHOOL["source"])
@@ -195,6 +216,13 @@ def test_a_page_that_lists_too_few_of_the_stored_people_retires_no_one(monkeypat
     ledger, proposed = _stored_and_reread(monkeypatch, change)
 
     assert {e["shared_roster_check"]["withheld"] for e in ledger.values()} == {"shared_roster_short"}
+    assert proposed == set()
+
+
+def test_a_page_that_comes_without_its_people_after_a_good_read_retires_no_one(monkeypatch):
+    ledger, proposed = _stored_and_reread(monkeypatch, lambda people: "<html><body><h1>Directory</h1></body></html>")
+
+    assert {e["parse_status"] for e in ledger.values()} == {"zero_rows"}
     assert proposed == set()
 
 
