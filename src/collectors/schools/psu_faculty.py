@@ -225,6 +225,21 @@ _LADDER_TITLED = {"require": r"\bprofessor\b|\blecturer\b",
                   "drop": r"emerit|adjunct|visiting|affiliat"}
 
 
+# ---- Ross and Carol Nese College of Nursing ---------------------------------
+_NURS_URL = "https://nursing.psu.edu/about/directory"
+
+# The new directory writes five names another way (a middle initial added or
+# dropped, a nickname left out). Each entry maps the name as the page writes
+# it today to the name the stored record's id was made from.
+_NURS_STORED_NAMES: dict[str, str] = {
+    "Alaina R Smelko": "Alaina Smelko",
+    "Bequie Perry": "Bequie (Bequie) Perry",
+    "Eric R Doerfler": "Eric R. Doerfler",
+    "Melissa L. Robertson": "Melissa Robertson",
+    "Monique S. Balthazar": "Monique S Balthazar",
+}
+
+
 def _dircard(short: str, name: str, majors: list[str], url: str,
              enrich: dict | None = None, paginate: dict | None = None) -> dict:
     scrape: dict = {"url": url, "selectors": _DIRCARD_SELECTORS,
@@ -503,26 +518,41 @@ SCHOOL: dict = {
             "https://english.la.psu.edu", 26, "specializations",
             post_type="directory"),
         # ---- Ross and Carol Nese College of Nursing -------------------------
-        {
-            "short": "NURS", "name": "Ross and Carol Nese College of Nursing",
-            "majors": ["Nursing"],
-            "directory_url": "https://www.nursing.psu.edu/directory/",
-            "scrape": {
-                "url": "https://www.nursing.psu.edu/directory/",
-                # Role facets ride the card class list; keep 'faculty' cards
-                # (staff/emeritus tokens mark the others).
-                "selectors": {"card": "div.faculty-member.faculty",
-                              "name": "h2", "link": "a", "title": "h3"},
-                "ladder_filter": _LADDER_TITLED,
-                "profile_enrich": {
-                    "email_selector": "a[href^='mailto:']",
-                    "email_drop": r"^[^@]*$",
-                    "research_items_selector":
-                        "h5:-soup-contains('Research Interests') ~ ul li",
-                    "throttle": 0.2,
-                },
-            },
-        },
+        # The college's directory (faculty, leadership and staff together)
+        # moved onto the directory-card template in December 2026: fifty
+        # cards a page, the next at /directory/p2, five pages on 2026-12-23.
+        # A card prints the first two lines of a person's title and the
+        # profile prints all of them. A card that states a rank is judged by
+        # it (for sixteen people the first line is an office and the second
+        # the appointment). One that prints two offices is judged by the
+        # profile's title, read each week for a person the corpus holds and
+        # for no one else: four professors on 2026-12-23.
+        {"short": "NURS", "name": "Ross and Carol Nese College of Nursing",
+         "majors": ["Nursing"], "directory_url": _NURS_URL,
+         "id_names": _NURS_STORED_NAMES,
+         "scrape": {
+             "url": _NURS_URL,
+             "selectors": {**_DIRCARD_SELECTORS,
+                           # The name link ends in the person's credentials.
+                           "name_drop": "span.directory-credentials",
+                           "leadership_title_re": r"\b(?:director|coordinator|dean|chair)\b",
+                           "leadership_ranks": _LADDER_TITLED},
+             "paginate": {"mode": "segment", "param": "p", "start": 2, "max": 30},
+             "profile_enrich": {
+                 "always": True,
+                 "rank_from_card": 6,
+                 "known_only": True,
+                 "title_selector": ("ul.directory-title-list li:-soup-contains('Professor'), "
+                                    "ul.directory-title-list li:-soup-contains('Lecturer')"),
+                 "email_selector": ".directory-body-contact a[href^='mailto:']",
+                 "email_drop": r"^[^@]*$",
+                 # No research field: the profile's "Areas of Expertise" are
+                 # Pure concepts drawn from the person's publications, not
+                 # words the person wrote, and this pass has no stamp for
+                 # them. Interests read from the old profiles stay stored.
+                 "ladder_recheck": {**_LADDER_TITLED, "require_present": True},
+                 "throttle": 0.2,
+             }}},
     ],
 }
 
