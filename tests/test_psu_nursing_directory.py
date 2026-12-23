@@ -6,6 +6,7 @@ Every person here is invented."""
 import json
 from pathlib import Path
 
+import pytest
 from bs4 import BeautifulSoup
 
 from src.collectors import faculty_graph, ucb_common
@@ -47,6 +48,7 @@ def read(monkeypatch, pages, stored=()):
         return page
 
     monkeypatch.setattr(ucb_common, "fetch_soup", fetch)
+    monkeypatch.setattr(faculty_graph.time, "sleep", lambda _seconds: None)
     # One stored person of no name on the page: the unit is not on its first read.
     tails = frozenset({"nurs-00000000"} | {faculty_graph._id_tail("NURS", name) for name in stored})
     monkeypatch.setattr(faculty_graph, "_stored_id_tails", lambda school: tails)
@@ -92,6 +94,37 @@ def test_an_office_on_the_first_line_leaves_the_appointment_on_the_second(monkey
               + card("Sam Staff", "Director of Finance", "Budget Analyst")})
 
     assert people == {"Ann Alpha": "Associate Teaching Professor"}
+
+
+@pytest.mark.parametrize("office", ["Director of Simulation", "Campus Coordinator",
+                                    "Associate Dean for Research", "Chair of the Faculty Council"])
+def test_each_office_the_rule_names_gives_way_to_the_rank_under_it(monkeypatch, office):
+    # No profile is served here: the card alone gives the rank.
+    people, _profiles, _unit = read(monkeypatch, {ROOT: card("Ann Alpha", office, "Assistant Research Professor")})
+
+    assert people == {"Ann Alpha": "Assistant Research Professor"}
+
+
+def test_a_member_of_the_emeritus_academy_is_no_active_professor(monkeypatch):
+    """The university gives "Academy Professor" to retired faculty in its
+    Emeritus Academy. The word emeritus on a later line does not by itself
+    decide: it can be a rank the person holds from somewhere else."""
+    people, _profiles, _unit = read(monkeypatch, {
+        ROOT: card("Ann Alpha", "Academy Professor", "Professor Emeritus in Nursing")
+              + card("Ben Beta", "Assistant Teaching Professor", "Professor Emeritus, Example State University")
+              + card("Cy Gamma", "Director of a Center", "Academy Professor")})
+
+    assert people == {"Ben Beta": "Assistant Teaching Professor"}
+
+
+def test_a_stored_member_of_the_emeritus_academy_is_not_kept_by_the_profile(monkeypatch):
+    people, _profiles, unit = read(monkeypatch, {
+        ROOT: card("Ann Alpha", "Dean", "Director of a Center") + card("Ben Beta", "Professor"),
+        f"{ROOT}/ann-alpha": profile("Ann Alpha", "Dean", "Director of a Center", "Academy Professor")},
+        stored=("Ann Alpha", "Ben Beta"))
+
+    assert people == {"Ben Beta": "Professor"}
+    assert unit["coverage"]["identity_match_failures"] == 0
 
 
 def test_a_stored_person_whose_card_prints_two_offices_is_judged_by_the_profile(monkeypatch):
@@ -151,13 +184,17 @@ def test_every_page_of_the_directory_is_read(monkeypatch):
         page._ofe_final_url = url
         return page
 
+    pauses = []
     monkeypatch.setattr(ucb_common, "fetch_soup", fetch)
+    monkeypatch.setattr(faculty_graph.time, "sleep", pauses.append)
     monkeypatch.setattr(faculty_graph, "_stored_id_tails", lambda school: frozenset({"nurs-00000000"}))
     rows = faculty_graph.fetch_and_normalize({**SCHOOL, "departments": [NURS]}, deep=True)
 
     assert {r["pi_name"] for r in rows} == {"Ann Alpha", "Ben Beta", "Cy Gamma"}
     assert [u for u in asked if u == ROOT or "/directory/p" in u] == [
         ROOT, f"{ROOT}/p2", f"{ROOT}/p3", f"{ROOT}/p4", f"{ROOT}/p5"]
+    # A second before each later page of the directory.
+    assert pauses.count(1) == 4
 
 
 def test_the_people_the_page_names_another_way_keep_their_stored_records():

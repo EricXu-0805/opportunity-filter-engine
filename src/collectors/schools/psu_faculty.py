@@ -228,6 +228,13 @@ _LADDER_TITLED = {"require": r"\bprofessor\b|\blecturer\b",
 # ---- Ross and Carol Nese College of Nursing ---------------------------------
 _NURS_URL = "https://nursing.psu.edu/about/directory"
 
+# "Academy Professor" is the title the university's Emeritus Academy gives its
+# members, and the academy is "a program for faculty granted Emeritus Status"
+# (cfda.psu.edu/awards_recognition/emeritus-academy, read 2026-12-23). The one
+# card that prints it prints "Professor Emeritus" on its next line.
+_NURS_LADDER = {**_LADDER_TITLED,
+                "drop": _LADDER_TITLED["drop"] + r"|\bacademy professor\b"}
+
 # The new directory writes five names another way (a middle initial added or
 # dropped, a nickname left out). Each entry maps the name as the page writes
 # it today to the name the stored record's id was made from.
@@ -536,8 +543,8 @@ SCHOOL: dict = {
                            # The name link ends in the person's credentials.
                            "name_drop": "span.directory-credentials",
                            "leadership_title_re": r"\b(?:director|coordinator|dean|chair)\b",
-                           "leadership_ranks": _LADDER_TITLED},
-             "paginate": {"mode": "segment", "param": "p", "start": 2, "max": 30},
+                           "leadership_ranks": _NURS_LADDER},
+             "paginate": {"mode": "segment", "param": "p", "start": 2, "max": 30, "throttle": 1},
              "profile_enrich": {
                  "always": True,
                  "rank_from_card": 6,
@@ -550,7 +557,7 @@ SCHOOL: dict = {
                  # Pure concepts drawn from the person's publications, not
                  # words the person wrote, and this pass has no stamp for
                  # them. Interests read from the old profiles stay stored.
-                 "ladder_recheck": {**_LADDER_TITLED, "require_present": True},
+                 "ladder_recheck": {**_NURS_LADDER, "require_present": True},
                  "throttle": 0.2,
              }}},
     ],
