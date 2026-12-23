@@ -91,8 +91,10 @@ def test_complete_normalized_profile_gets_missing_source_and_checkpoint_roundtri
 
 def test_a_host_with_a_stated_crawl_delay_is_left_to_the_unit_that_reads_it(transport, monkeypatch):
     """This pass waits for nothing between pages, so a page on such a host is
-    not its page: not asked for, and not counted as owed."""
-    from src.collectors import ucb_common
+    not its page: not asked for, and not counted as owed. A record with no
+    other page is reported as one this pass does not check, and the run's
+    report still passes the publication contract."""
+    from src.collectors import refresh_contract, ucb_common
 
     rows = records(2)
     slow = rows[1]['url'] = rows[1]['source_url'] = 'https://slow.example.edu/profile-1'
@@ -104,6 +106,24 @@ def test_a_host_with_a_stated_crawl_delay_is_left_to_the_unit_that_reads_it(tran
     assert stats['due'] == stats['attempted'] == stats['requests'] == 1
     assert stats['backlog'] == 0 and stats['stop_reason'] is None
     assert rows[1] == before
+    assert stats['skipped_records'] == stats['by_school']['example']['skipped_records'] == 1
+    report = {'version': 1, 'status': 'partial', 'records_in_scope': 2, **stats}
+    assert refresh_contract._condition_report_issues(report, {'example'}, national=False, deep=True) == (
+        [], [('example', 'backlog=0, unchecked=1, rejected=0')])
+
+
+def test_a_record_with_one_page_left_to_its_unit_and_one_of_its_own_is_still_checked(transport, monkeypatch):
+    from src.collectors import refresh_contract, ucb_common
+
+    rows = records(1)
+    source(rows[0], days=20, url='https://slow.example.edu/lab')
+    monkeypatch.setitem(ucb_common.HOST_CRAWL_DELAY, 'slow.example.edu', 10.0)
+    calls = transport(lambda url: Response(url, html(rows[0]['pi_name'])))
+    stats = refresh_faculty_condition_sources(rows, max_requests=10)
+    assert calls == [rows[0]['url']]
+    assert stats['skipped_records'] == 0 and stats['attempted'] == 1
+    report = {'version': 1, 'status': 'ok', 'records_in_scope': 1, **stats}
+    assert refresh_contract._condition_report_issues(report, {'example'}, national=False, deep=True) == ([], [])
 
 
 @pytest.mark.parametrize('age, expected', [(0,0),(13,0),(14,1),(61,1)])
