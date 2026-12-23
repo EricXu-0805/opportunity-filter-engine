@@ -30,10 +30,21 @@ def card(name, *titles, credentials="PhD, RN"):
             '</div></div>')
 
 
-def profile(name, *titles):
+def profile(name, *titles, pure=(), own=()):
     lines = "".join(f"<li>{title}</li>" for title in titles)
+    # The section as the template prints it: Pure's concepts with a ranking
+    # donut and a category on each item, then the site's own list.
+    donut = ('<span class="pure-ranking-donut"><svg class="donut">'
+             '<circle class="donut-segment"></circle></svg></span>')
+    from_pure = "".join(f'<li>{donut}<p><span class="pure-concept">{word}</span> '
+                        '<span class="pure-category">Medicine</span></p></li>' for word in pure)
+    from_site = "".join(f'<li><p><span class="pure-concept">{word}</span></p></li>' for word in own)
+    expertise = ("<h3>Areas of Expertise</h3><div><!-- PURE -->"
+                 + (f'<ul class="pure-expertise-list">{from_pure}</ul>' if pure else "")
+                 + "<!-- NATIVE -->"
+                 + (f'<ul class="pure-expertise-list">{from_site}</ul>' if own else "") + "</div>")
     return (f'<main><div class="directory-header"><h1>{name}</h1>'
-            f'<ul class="directory-title-list">{lines}</ul></div></main>')
+            f'<ul class="directory-title-list">{lines}</ul></div>{expertise}</main>')
 
 
 def read(monkeypatch, pages, stored=()):
@@ -166,6 +177,47 @@ def test_a_card_that_states_a_rank_keeps_it_whatever_the_profile_says(monkeypatc
         f"{ROOT}/ann-alpha": profile("Ann Alpha", "Director of a Lab", "Professor")}, stored=("Ann Alpha",))
 
     assert people == {"Ann Alpha": "Assistant Professor"}
+
+
+def test_only_the_list_the_site_keeps_itself_is_read_as_a_persons_interests(monkeypatch):
+    """Pure's concepts come from the person's publications, not from the
+    person or the college, and the profile prints both lists under one class."""
+    asked = []
+    pages = {
+        ROOT: card("Ann Alpha", "Professor") + card("Ben Beta", "Associate Professor")
+              + card("Cy Gamma", "Assistant Professor"),
+        f"{ROOT}/ann-alpha": profile("Ann Alpha", "Professor", pure=("Nurses", "Pain"),
+                                     own=("Palliative care", "Rural health")),
+        f"{ROOT}/ben-beta": profile("Ben Beta", "Associate Professor", pure=("Sleep", "Aged")),
+        f"{ROOT}/cy-gamma": profile("Cy Gamma", "Assistant Professor", own=("Health policy",)),
+    }
+
+    def fetch(url, **_kwargs):
+        asked.append(url)
+        page = BeautifulSoup(pages[url], "html.parser") if url in pages else None
+        if page is not None:
+            page._ofe_final_url = url
+        return page
+
+    monkeypatch.setattr(ucb_common, "fetch_soup", fetch)
+    monkeypatch.setattr(faculty_graph.time, "sleep", lambda _seconds: None)
+    monkeypatch.setattr(faculty_graph, "_stored_id_tails", lambda school: frozenset({"nurs-00000000"}))
+    rows = faculty_graph.fetch_and_normalize({**SCHOOL, "departments": [NURS]}, deep=True)
+
+    assert {r["pi_name"]: r["keywords"] for r in rows} == {
+        "Ann Alpha": ["Palliative care", "Rural health"], "Ben Beta": [], "Cy Gamma": ["Health policy"]}
+    assert all("inferred_fields" not in r["metadata"] or "keywords" not in r["metadata"]["inferred_fields"]
+               for r in rows)
+
+
+def test_the_information_college_reads_the_same_list():
+    ist = next(u for u in SCHOOL["departments"] if u["short"] == "IST")
+    page = BeautifulSoup(profile("Ann Alpha", "Professor", pure=("Humans", "Internet"),
+                                 own=("Privacy", "Human-computer interaction")), "html.parser")
+
+    assert faculty_graph._clean_selector_items(
+        page, ist["scrape"]["profile_enrich"]["research_items_selector"]) == [
+            "Privacy", "Human-computer interaction"]
 
 
 def test_every_page_of_the_directory_is_read(monkeypatch):

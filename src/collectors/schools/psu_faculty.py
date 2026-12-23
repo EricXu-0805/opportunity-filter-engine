@@ -35,8 +35,10 @@ plain Chrome UA anywhere except the College of Education — see deferred):
 * Shared "directory-card" CMS (IST, Bellisario Communications, Arts &
   Architecture): one server-rendered page per college, name/title/mailto per
   card (``ul.directory-title-list li``), deans/staff mixed in → require-gate.
-  IST profiles expose Pure fingerprint concepts (``span.pure-concept``) →
-  profile_enrich; Arts/Bellisario profile research is unverified → email-only.
+  IST and Nursing profiles print "Areas of Expertise" as two lists under one
+  class, Pure's concepts and the site's own (``_DIRCARD_OWN_EXPERTISE`` reads
+  the second) → profile_enrich; Arts/Bellisario profile research is
+  unverified → email-only.
 
 * College of Health & Human Development ``staff-item`` teasers
   (``hhd.psu.edu/<dept>/contact/faculty-staff``): faculty and staff mixed on
@@ -223,6 +225,14 @@ _DIRCARD_SELECTORS = {
 # already ships them), and staff into the Faculty facet — full require+drop.
 _LADDER_TITLED = {"require": r"\bprofessor\b|\blecturer\b",
                   "drop": r"emerit|adjunct|visiting|affiliat"}
+
+# A profile's "Areas of Expertise" is two lists under one class. The first is
+# Pure's concepts, drawn from the person's publications, with a ranking donut
+# on each item; the second is the list the site keeps itself. Only the second
+# is the college's own statement about the person, so only it is read as
+# their interests (on 2026-12-23: 75 of 109 Nursing profiles have it and 27
+# have a Pure list; 79 of 86 IST profiles have it and none has a Pure list).
+_DIRCARD_OWN_EXPERTISE = ".pure-expertise-list li:not(:has(.pure-ranking-donut)) .pure-concept"
 
 
 # ---- Ross and Carol Nese College of Nursing ---------------------------------
@@ -441,7 +451,7 @@ SCHOOL: dict = {
                   "Cybersecurity Analytics and Operations",
                   "Human-Centered Design and Development"],
                  "https://ist.psu.edu/about/directory/faculty",
-                 enrich={"research_items_selector": ".pure-expertise-list .pure-concept",
+                 enrich={"research_items_selector": _DIRCARD_OWN_EXPERTISE,
                          "email_selector": ".directory-details a[href^='mailto:']",
                          "email_drop": r"^[^@]*$",
                          "throttle": 0.2},
@@ -547,19 +557,16 @@ SCHOOL: dict = {
              "paginate": {"mode": "segment", "param": "p", "start": 2, "max": 30, "throttle": 1},
              "profile_enrich": {
                  "always": True,
-                 "rank_from_card": 6,
+                 # Forty of the profiles that decide no rank are read a week,
+                 # each once, for the address and the interests: about a
+                 # hundred in three weeks. The host states no crawl delay.
+                 "rank_from_card": 40,
                  "known_only": True,
                  "title_selector": ("ul.directory-title-list li:-soup-contains('Professor'), "
                                     "ul.directory-title-list li:-soup-contains('Lecturer')"),
                  "email_selector": ".directory-body-contact a[href^='mailto:']",
                  "email_drop": r"^[^@]*$",
-                 # No research field yet. The profile's "Areas of Expertise"
-                 # holds two lists under one class: Pure's concepts, drawn
-                 # from the person's publications (each with a ranking
-                 # donut), and the site's own list. Read together they mix
-                 # inferred words into stated ones, and this pass has no
-                 # stamp for the first. Interests read from the old profiles
-                 # stay stored.
+                 "research_items_selector": _DIRCARD_OWN_EXPERTISE,
                  "ladder_recheck": {**_NURS_LADDER, "require_present": True},
                  "throttle": 0.2,
              }}},
