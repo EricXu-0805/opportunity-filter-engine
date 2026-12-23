@@ -424,6 +424,75 @@ class TestStatedCrawlDelay:
         assert ucb_common.stated_crawl_delay("https://bush.tamu.edu/directory/") == 0.0
 
 
+# --- What a host's robots.txt shuts out ---------------------------------------
+
+class TestRobotsRules:
+    """No request is started for an address the host's robots.txt shuts out."""
+
+    import pytest as _pytest
+
+    @_pytest.fixture(autouse=True)
+    def _rules(self, monkeypatch):
+        from src.collectors import ucb_common
+        monkeypatch.setitem(ucb_common.ROBOTS_RULES, "closed.example.edu", {"disallow": ("/",)})
+        monkeypatch.setitem(ucb_common.ROBOTS_RULES, "rules.example.edu", {
+            "disallow": ("/*?", "/private/", "/files/*.pdf$", "/tie"),
+            "allow": ("/*?page=*", "/private/open/", "/tie")})
+
+    @_pytest.mark.parametrize(("url", "shut"), [
+        ("https://closed.example.edu/", True),
+        ("https://closed.example.edu", True),
+        ("https://CLOSED.example.edu/people/a", True),
+        ("https://open.example.edu/people/a", False),
+        ("https://rules.example.edu/people", False),
+        ("https://rules.example.edu/people?dept=x", True),
+        ("https://rules.example.edu/people?", True),
+        ("https://rules.example.edu/people#a?b", False),
+        # The longer rule decides, and "allow" wins a tie.
+        ("https://rules.example.edu/people?page=2", False),
+        ("https://rules.example.edu/people?dept=x&page=2", True),
+        ("https://rules.example.edu/private/a", True),
+        ("https://rules.example.edu/private/open/a", False),
+        ("https://rules.example.edu/tie", False),
+        # A rule is a prefix of the path; "$" ends it.
+        ("https://rules.example.edu/privateer", False),
+        ("https://rules.example.edu/files/a.pdf", True),
+        ("https://rules.example.edu/files/a.pdf.html", False),
+        ("not an address", False),
+        (None, False),
+    ])
+    def test_a_rule_is_read_the_way_robots_txt_reads_it(self, url, shut):
+        from src.collectors import ucb_common
+        assert ucb_common.robots_disallowed(url) is shut
+
+    def test_fetch_soup_starts_no_request_and_says_why(self, monkeypatch):
+        from src.collectors import ucb_common
+
+        def session():
+            raise AssertionError("a request was started")
+
+        monkeypatch.setattr(ucb_common.requests, "Session", session)
+        with ucb_common.observe_fetch_failure() as receipt:
+            assert ucb_common.fetch_soup("https://closed.example.edu/people") is None
+        assert receipt == {"reason": "robots_disallowed"}
+
+    def test_every_recorded_rule_is_a_path_on_a_lower_case_host(self):
+        from src.collectors import ucb_common
+        for host, rules in ucb_common.ROBOTS_RULES.items():
+            assert host == host.lower() and "/" not in host
+            assert set(rules) <= {"disallow", "allow"} and rules.get("disallow")
+            assert all(rule.startswith("/") for kind in rules.values() for rule in kind)
+
+    def test_the_recorded_rules_shut_out_what_their_files_do(self):
+        from src.collectors import ucb_common
+        shut = ucb_common.robots_disallowed
+        assert shut("https://www.umass.edu/engineering/about/directory?s=")
+        assert not shut("https://www.umass.edu/engineering/about/directory")
+        assert shut("https://gsll.unc.edu/people/?s=x") and not shut("https://gsll.unc.edu/people/?paged=2")
+        assert shut("https://www.grinnell.edu/profiles/sample") and not shut("https://www.grinnell.edu/about")
+        assert shut("https://case.edu/artsci/node/12") and not shut("https://case.edu/artsci/people")
+
+
 # --- 429 rate-limit circuit (W7a) -------------------------------------------
 
 class Test429Circuit:

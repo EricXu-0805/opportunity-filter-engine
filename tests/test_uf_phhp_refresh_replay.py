@@ -34,6 +34,7 @@ import json
 from collections import Counter
 from pathlib import Path
 
+import pytest
 import requests
 
 import src.collectors.refresh_all as refresh_all
@@ -49,6 +50,14 @@ SHORTS = ("phhp", "phhp2", "phhp3", "phhp4", "phhp5")
 COLLEGE_PAGE_2 = next(u for u in FIXTURE["pages"]
                       if "/33000000/" in u and u.endswith("page=2"))
 COLLEGE_PAGE_1 = COLLEGE_PAGE_2[:-1] + "1"
+
+
+@pytest.fixture(autouse=True)
+def _feed_allowed(monkeypatch):
+    """The directory's robots.txt shuts every crawler out (read 2026-12-23), so
+    a refresh no longer asks it for anything. The replay runs with that rule
+    lifted and keeps covering how the feed is read."""
+    monkeypatch.delitem(ucb_common.ROBOTS_RULES, "directory.ufhealth.org")
 
 
 class _Resp:
@@ -218,3 +227,30 @@ def test_a_feed_that_reorders_between_page_requests_retires_nobody(monkeypatch, 
     stored = next(r for r in FIXTURE["stored"] if r["pi_name"] == "Gaia L Zori")
     assert _active(next(r for r in corpus if r["id"] == stored["id"]))
     assert summary["sources"]["deactivate_stale_faculty"]["newly_deactivated"] == 0
+
+
+def test_under_the_robots_rule_a_refresh_asks_the_directory_for_nothing_and_keeps_every_row(
+        monkeypatch, tmp_path):
+    monkeypatch.setitem(ucb_common.ROBOTS_RULES, "directory.ufhealth.org", {"disallow": ("/",)})
+    asked = []
+
+    class Pages(dict):
+        def __contains__(self, url):
+            asked.append(url)
+            return super().__contains__(url)
+
+    summary, corpus = _replay(monkeypatch, tmp_path, Pages(FIXTURE["pages"]))
+
+    assert [url for url in asked if "directory.ufhealth.org" in url] == []
+    ledger = summary["sources"]["uf_faculty"]["stale_unit_ledger"]
+    assert {(ledger[u]["fetch_status"], ledger[u]["failure_reason"]) for u in SHORTS} == {
+        ("deferred", "robots_disallowed")}
+    assert not any(ledger[u]["retirement_authorized"] for u in SHORTS)
+    # Every stored row is still there, still active, with the fields it had.
+    by_id = {r["id"]: r for r in corpus}
+    assert len(corpus) == len(FIXTURE["stored"]) == 132
+    for was in FIXTURE["stored"]:
+        now = by_id[was["id"]]
+        assert _active(now)
+        assert ({k: v for k, v in now.items() if k != "audience"}
+                == {k: v for k, v in was.items() if k != "audience"})

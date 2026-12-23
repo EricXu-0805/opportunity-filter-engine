@@ -624,6 +624,13 @@ def _dept(module, short):
     return next(d for d in module.SCHOOL["departments"] if d["short"] == short)
 
 
+def _lift_robots_rule(monkeypatch, host):
+    """Read a feed as though its host's robots.txt allowed it. A refresh does
+    not ask that host for anything; the test keeps the feed's parsing covered."""
+    from src.collectors import ucb_common
+    monkeypatch.delitem(ucb_common.ROBOTS_RULES, host)
+
+
 def _fixture_json(name):
     return json.loads((FIXTURES / name).read_text())
 
@@ -814,6 +821,7 @@ class TestFeedProfileLinks:
     def test_uf_phhp_reads_faculty_from_the_directory_api(
             self, monkeypatch, short, expected):
         from src.collectors.schools import uf_faculty
+        _lift_robots_rule(monkeypatch, "directory.ufhealth.org")
         pages = _fixture_json("uf_phhp_directory.json")
 
         # The feed pages with ?page=N and answers an empty list past the end.
@@ -857,6 +865,7 @@ class TestFeedProfileLinks:
     def test_uf_phhp_reads_the_directorys_shorthand_titles(
             self, monkeypatch, title, published):
         from src.collectors.schools import uf_faculty
+        _lift_robots_rule(monkeypatch, "directory.ufhealth.org")
         ada = {"slug": "example-ada", "full_name": "Ada Example", "title": title,
                "email": "ada@ufl.edu", "profile_url": "https://directory.ufhealth.org/example-ada"}
         monkeypatch.setattr("requests.get", lambda url, **k: _Page({"data": {

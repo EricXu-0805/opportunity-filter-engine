@@ -1695,6 +1695,7 @@ def refresh_all(
             "skipped_certificate": pi_stats.get("skipped_certificate", 0),
             "skipped_crawl_delay": pi_stats.get("skipped_crawl_delay", 0),
             "skipped_forbidden": pi_stats.get("skipped_forbidden", 0),
+            "skipped_robots": pi_stats.get("skipped_robots", 0),
             "skipped_inactive": pi_stats.get("skipped_inactive", 0),
             "status": "ok",
         }

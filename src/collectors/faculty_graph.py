@@ -122,6 +122,7 @@ from .ucb_common import (
     clear_contact_evidence,
     profile_page_matches_person,
     rate_limit_circuit_open,
+    robots_disallowed,
     stamp_bound_directory_contact,
     unique_bound_contact,
     unique_bound_container_contact,
@@ -1858,6 +1859,9 @@ def _render_soup(url: str, timeout_ms: int = 60000,
     ``bounded`` parses the page within the import reader's limits; one past
     them raises ImportDocumentError at once, without rendering it again.
     """
+    if robots_disallowed(url):
+        logger.info("faculty_graph: %s is shut out by its host's robots.txt; not rendered", url)
+        return None
     try:
         from bs4 import BeautifulSoup
         from playwright.sync_api import sync_playwright
@@ -2006,6 +2010,26 @@ def _render_paginated_soup(url: str, param: str = "page", max_pages: int = 12,
     soup = BeautifulSoup("<div>" + "".join(parts) + "</div>", "html.parser")
     soup._ofe_truncated = truncated or missed
     return soup
+
+
+# Config keys whose addresses a unit read never asks for as its roster: the
+# link shown with the unit, curated people, name pins and holds, and the
+# per-person profile pass (each of its requests is checked on its own).
+_NOT_ROSTER_KEYS = frozenset({"directory_url", "faculty", "id_names", "absence_holds",
+                              "profile_id_names", "profile_enrich"})
+
+
+def _robots_shut_roster(node: object) -> str | None:
+    """An address in this unit's roster config that the host's robots.txt
+    shuts out, if there is one: the unit is then not attempted."""
+    if isinstance(node, dict):
+        return next((hit for key, value in node.items() if key not in _NOT_ROSTER_KEYS
+                     if (hit := _robots_shut_roster(value))), None)
+    if isinstance(node, list | tuple):
+        return next((hit for value in node if (hit := _robots_shut_roster(value))), None)
+    if isinstance(node, str) and re.fullmatch(r"https?://\S+", node) and robots_disallowed(node):
+        return node
+    return None
 
 
 def _scrape_directory(dept: dict, walks: dict | None = None,
@@ -2225,6 +2249,11 @@ def _scrape_directory(dept: dict, walks: dict | None = None,
                     break
                 next_url = _paginated_url(base, pg, param, joined) if path_mode else (
                     f"{base}{'&' if '?' in base else '?'}{param}={vpre}{pg}")
+                if robots_disallowed(next_url):
+                    # The host's robots.txt keeps this page from us, linked or
+                    # not: whoever the roster lists past here was not read.
+                    not_read.add(pg)
+                    break
                 s2 = None
                 for _ in range(2):
                     if throttle:
@@ -2710,6 +2739,8 @@ def _wp_get_json(url: str, ua: str | None = None):
     except Exception:  # noqa: BLE001
         return None
     from .ucb_common import HEADERS
+    if robots_disallowed(url):
+        return None
     headers = {**HEADERS, "User-Agent": ua} if ua else HEADERS
     try:
         resp = requests.get(url, headers=headers, timeout=20)
@@ -4140,6 +4171,9 @@ def _walk_json_pages(cfg: dict, pag: dict, hdrs: dict, requests) -> tuple[list, 
     failure = None
     for page in range(pag.get("start", 1), pag.get("max", 50) + 1):
         sep = "&" if "?" in cfg["url"] else "?"
+        if robots_disallowed(f"{cfg['url']}{sep}{param}={page}"):
+            failure = "robots_disallowed"
+            break
         try:
             resp = requests.get(f"{cfg['url']}{sep}{param}={page}",
                                 headers=hdrs, timeout=25)
@@ -6420,6 +6454,18 @@ def _fetch_and_normalize(school: dict, deep: bool, unit_ledger: dict | None) -> 
                     school, dept, [], _unit_started,
                     fetch_status="deferred", parse_status="deferred",
                     failure_reason="source_budget_spent",
+                )
+            continue
+        if deep and (shut := _robots_shut_roster(dept)):
+            # Not read, like a unit the run clock skipped: its stored rows
+            # stay as they are and nobody is retired on this run's evidence.
+            logger.info("faculty_graph: %s is not read: its host's robots.txt shuts out %s",
+                        dept.get("short"), shut)
+            if unit_ledger is not None and _unit_short:
+                unit_ledger[_unit_short] = _unit_observation(
+                    school, dept, [], _unit_started,
+                    fetch_status="deferred", parse_status="deferred",
+                    failure_reason="robots_disallowed",
                 )
             continue
         # Copies, not the config dicts themselves: the provenance tag (and the

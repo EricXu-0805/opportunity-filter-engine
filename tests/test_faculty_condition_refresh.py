@@ -126,6 +126,21 @@ def test_a_record_with_one_page_left_to_its_unit_and_one_of_its_own_is_still_che
     assert refresh_contract._condition_report_issues(report, {'example'}, national=False, deep=True) == ([], [])
 
 
+def test_a_page_its_hosts_robots_txt_shuts_out_is_not_asked_for_or_owed(transport, monkeypatch):
+    from src.collectors import ucb_common
+
+    rows = records(2)
+    shut = rows[1]['url'] = rows[1]['source_url'] = 'https://closed.example.edu/profile-1'
+    monkeypatch.setitem(ucb_common.ROBOTS_RULES, 'closed.example.edu', {'disallow': ('/',)})
+    before = deepcopy(rows[1])
+    calls = transport(lambda url: Response(url, html(rows[0]['pi_name'])))
+    stats = refresh_faculty_condition_sources(rows, max_requests=10)
+    assert calls == [rows[0]['url']] and shut not in calls
+    assert stats['due'] == stats['attempted'] == stats['requests'] == 1
+    assert stats['backlog'] == 0 and stats['stop_reason'] is None
+    assert rows[1] == before
+
+
 @pytest.mark.parametrize('age, expected', [(0,0),(13,0),(14,1),(61,1)])
 def test_success_ttl_uses_source_checked_time_not_general_profile_date(transport, age, expected):
     rows=records(); source(rows[0], days=age)
