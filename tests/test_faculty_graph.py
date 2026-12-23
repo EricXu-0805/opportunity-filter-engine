@@ -6316,19 +6316,31 @@ def test_wisconsin_physics_captures_both_observed_profile_labels(monkeypatch, la
 
 
 def test_a_unit_read_notes_which_gate_left_each_card_out(monkeypatch):
-    """The unit's observation lists the links on cards a gate left out, by
-    gate, for finalize_unit_ledger; the published coverage keeps none of it."""
+    """The unit's observation lists the profile link of each card a gate left
+    out, by gate, for finalize_unit_ledger: the card's own link in the stored
+    spelling, never its other links, and for a person with two cards the gate
+    the further card met. A link that cannot be read costs no row. The
+    published coverage keeps none of it."""
     from bs4 import BeautifulSoup
 
-    def card(slug, name, rank, path="people"):
+    def card(slug, name, rank, path="people", more=""):
         return (f'<div class="c"><a class="n" href="/{path}/{slug}">{name}</a>'
-                f'<span class="t">{rank}</span></div>')
+                f'<span class="t">{rank}</span><span class="k">{more and "x"}</span>{more}</div>')
 
-    page = ("<h2>Faculty</h2>" + card("kept", "Ann Alpha", "Professor")
-            + card("retired", "Ben Beta", "Professor Emeritus")
+    page = ("<h2>Students</h2>"
+            + card("student", "Ed Epsilon", "Professor",
+                   more='<a href="/people/kept">Adviser</a>')
+            + card("twice", "Flo Zeta", "Professor")
+            + "<h2>Faculty</h2>" + card("kept", "Ann Alpha", "Professor")
+            + card("retired", "Ben Beta", "Professor Emeritus",
+                   more='<a href="http://[bad">site</a>')
             + card("blank", "Cy Gamma", "")
             + card("office", "Di Delta", "Professor", path="staff")
-            + "<h2>Students</h2>" + card("student", "Ed Epsilon", "Professor"))
+            + card("index.php/twice", "Flo Zeta", "Professor Emerita")
+            + '<div class="c"><a class="n" href="http://[bad">Gil Eta</a>'
+              '<span class="t">Professor Emeritus</span><span class="k"></span></div>'
+            + '<div class="c"><a class="n" href="/people/other-field">Hal Theta</a>'
+              '<span class="t">Professor</span><span class="k">Adjunct</span></div>')
     monkeypatch.setattr("src.collectors.ucb_common.fetch_soup",
                         lambda url, **_kw: BeautifulSoup(page, "html.parser"))
     school = {"school_slug": "x", "source": "x_faculty", "organization": "X University",
@@ -6337,19 +6349,43 @@ def test_a_unit_read_notes_which_gate_left_each_card_out(monkeypatch):
                                "directory_url": "https://x.edu/f",
                                "scrape": {"url": "https://x.edu/f",
                                           "selectors": {"card": "div.c", "name": ".n", "link": ".n",
-                                                        "title": ".t"},
+                                                        "title": ".t",
+                                                        "link_sub": (r"/index\.php/", "/")},
                                           "ladder_filter": {"require": "professor", "drop": "emerit",
                                                             "require_present": True},
                                           "link_filter": "/people/",
+                                          "field_filter": {"selector": ".k", "exclude": "adjunct"},
                                           "section_filter": {"include": "faculty"}}}]}
     ledger: dict = {}
     rows = fg.fetch_and_normalize(school, deep=True, unit_ledger=ledger)
 
     assert [row["pi_name"] for row in rows] == ["Ann Alpha"]
     assert ledger["x"]["left_out_identities"] == {
+        "field": ["x.edu/people/other-field"],
         "link": ["x.edu/staff/office"],
         "no_rank": ["x.edu/people/blank"],
-        "rank": ["x.edu/people/retired"],
+        "rank": ["x.edu/people/retired", "x.edu/people/twice"],
         "section": ["x.edu/people/student"],
     }
     assert "_left_out" not in ledger["x"]["coverage"]
+
+
+def test_a_left_out_card_that_is_its_own_link_is_noted_under_that_link(monkeypatch):
+    from bs4 import BeautifulSoup
+
+    page = ('<h2>Faculty</h2><a class="c" href="/people/kept">Ann Alpha</a>'
+            '<h2>Emeriti</h2><a class="c" href="/people/retired">Ben Beta</a>')
+    monkeypatch.setattr("src.collectors.ucb_common.fetch_soup",
+                        lambda url, **_kw: BeautifulSoup(page, "html.parser"))
+    school = {"school_slug": "x", "source": "x_faculty", "organization": "X University",
+              "id_prefix": "x", "location": "Somewhere",
+              "departments": [{"short": "X", "name": "Department of X", "majors": [],
+                               "directory_url": "https://x.edu/f",
+                               "scrape": {"url": "https://x.edu/f",
+                                          "selectors": {"card": "a.c", "name": ":self"},
+                                          "section_filter": {"include": "faculty"}}}]}
+    ledger: dict = {}
+    rows = fg.fetch_and_normalize(school, deep=True, unit_ledger=ledger)
+
+    assert [row["pi_name"] for row in rows] == ["Ann Alpha"]
+    assert ledger["x"]["left_out_identities"] == {"section": ["x.edu/people/retired"]}

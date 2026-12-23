@@ -963,17 +963,20 @@ def finalize_unit_ledger(ledger: dict[str, dict], opps: list[dict],
                     entry["coverage"]["identity_match_failures"] = (
                         entry["coverage"].get("identity_match_failures", 0)
                         + len(missed))
-                # Which gate left each missed person's card out, for the run
-                # summary. A record only: every one of them still blocks.
+                # How many were missed, and which gate left each one's card
+                # out where one did, for the run summary; the rest are cards
+                # no selector matched or rows dropped after the page was
+                # read. A record only: every one of them still blocks.
+                if missed:
+                    entry["missed_present_count"] = len(missed)
                 if missed and isinstance(left_out, dict):
+                    missed_urls = {url for kind, url in missed if kind == "url"}
                     explained = {
-                        str(gate): sorted(url for kind, url in missed
-                                          if kind == "url" and url in set(urls))
+                        str(gate): sorted(missed_urls.intersection(urls))
                         for gate, urls in left_out.items()
                         if isinstance(urls, list | tuple)}
                     entry["missed_left_out"] = {
                         gate: urls for gate, urls in sorted(explained.items()) if urls}
-                    entry["missed_present_count"] = len(missed)
 
         complete, reason = unit_identity_completeness(entry)
         if entry.get("fetch_status") != _OK or entry.get("parse_status") != _OK:

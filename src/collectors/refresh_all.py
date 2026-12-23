@@ -2330,6 +2330,9 @@ def refresh_all(
             if isinstance(entry, dict):
                 entry.pop("listed_identities", None)
                 entry.pop("page_people", None)
+                # (Read by finalize_unit_ledger, which a source that fetched
+                # nothing never reaches.)
+                entry.pop("left_out_identities", None)
 
     # Hosts whose certificate failed verification this run, with the fetches
     # skipped after the first failure (the PI pass's included).
