@@ -62,6 +62,17 @@ describe('MinScoreFilter', () => {
     expect(applied.mock.calls).toEqual([[20]]);
   });
 
+  // WebKit sends no pointerup after a press that opens the context menu.
+  it.each([
+    ['right-click', { button: 2 }],
+    ['Ctrl-click', { button: 0, ctrlKey: true }],
+  ])('still applies arrow-key steps after a %s that is never released', (_name, press) => {
+    fireEvent.pointerDown(screen.getByRole('slider'), press);
+    drag(5, 10);
+    act(() => { vi.advanceTimersByTime(250); });
+    expect(applied.mock.calls).toEqual([[10]]);
+  });
+
   it('keeps the button text, which sets where the panel sits, until the value is applied', () => {
     drag(5, 10);
     expect(screen.getByText('results.minScore.button')).toBeInTheDocument();

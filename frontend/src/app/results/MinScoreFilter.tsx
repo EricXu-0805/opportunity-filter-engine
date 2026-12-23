@@ -67,7 +67,9 @@ export function MinScoreFilter({
             step={5}
             value={shown}
             onChange={(e) => setDraft(Number(e.target.value))}
-            onPointerDown={() => setHeld(true)}
+            // WebKit sends no pointerup after a press that opens the context menu,
+            // and reports a Ctrl-click as button 0.
+            onPointerDown={(e) => { if (e.button === 0 && !e.ctrlKey) setHeld(true); }}
             className="w-full accent-indigo-600"
           />
           <div className="flex justify-between mt-3">
