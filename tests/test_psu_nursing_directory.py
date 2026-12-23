@@ -112,7 +112,9 @@ def test_a_member_of_the_emeritus_academy_is_no_active_professor(monkeypatch):
     people, _profiles, _unit = read(monkeypatch, {
         ROOT: card("Ann Alpha", "Academy Professor", "Professor Emeritus in Nursing")
               + card("Ben Beta", "Assistant Teaching Professor", "Professor Emeritus, Example State University")
-              + card("Cy Gamma", "Director of a Center", "Academy Professor")})
+              + card("Cy Gamma", "Director of a Center", "Academy Professor")
+              # The title is read as the page spaces it.
+              + card("Dee Delta", "Academy\xa0Professor") + card("Eve Eta", "Academy  Professor")})
 
     assert people == {"Ben Beta": "Assistant Teaching Professor"}
 

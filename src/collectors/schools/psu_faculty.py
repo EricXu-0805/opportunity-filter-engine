@@ -233,7 +233,7 @@ _NURS_URL = "https://nursing.psu.edu/about/directory"
 # (cfda.psu.edu/awards_recognition/emeritus-academy, read 2026-12-23). The one
 # card that prints it prints "Professor Emeritus" on its next line.
 _NURS_LADDER = {**_LADDER_TITLED,
-                "drop": _LADDER_TITLED["drop"] + r"|\bacademy professor\b"}
+                "drop": _LADDER_TITLED["drop"] + r"|\bacademy\s+professor\b"}
 
 # The new directory writes five names another way (a middle initial added or
 # dropped, a nickname left out). Each entry maps the name as the page writes
@@ -553,10 +553,13 @@ SCHOOL: dict = {
                                     "ul.directory-title-list li:-soup-contains('Lecturer')"),
                  "email_selector": ".directory-body-contact a[href^='mailto:']",
                  "email_drop": r"^[^@]*$",
-                 # No research field: the profile's "Areas of Expertise" are
-                 # Pure concepts drawn from the person's publications, not
-                 # words the person wrote, and this pass has no stamp for
-                 # them. Interests read from the old profiles stay stored.
+                 # No research field yet. The profile's "Areas of Expertise"
+                 # holds two lists under one class: Pure's concepts, drawn
+                 # from the person's publications (each with a ranking
+                 # donut), and the site's own list. Read together they mix
+                 # inferred words into stated ones, and this pass has no
+                 # stamp for the first. Interests read from the old profiles
+                 # stay stored.
                  "ladder_recheck": {**_NURS_LADDER, "require_present": True},
                  "throttle": 0.2,
              }}},
