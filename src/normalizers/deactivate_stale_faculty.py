@@ -282,6 +282,24 @@ GRACE_DAYS = 14
 # after one broken endpoint. This ratio is only meaningful after the source is
 # proven to contain one named unit; aggregate sources are held below.
 MIN_SCRAPE_RATIO = 0.95
+# A unit that resolved every row it read, and whose read accounts for fewer
+# than half of the people it held active before the run, waits this long
+# before an absent row retires. Accounted for: read here or by another unit
+# this run, still shown by the page, or under a reviewed hold. A row that can
+# never retire (no identity, no last-seen date) is weighed on neither side.
+# A row minted this run, or retired earlier and read again this run, is not
+# among the people held before it, so a page that respells every name and
+# reads "in full" under new ids is a low read, and so is a first page that
+# now shows other people than it did. A
+# read that low has been a page that changed under the reader as often as a
+# roster that shrank: Penn State IST began paging its directory (6 of 84 read,
+# 78 retired a week later) and Case Western's rosters moved to a template
+# whose profile links were new (2 of 29, 6 of 15), so no row was left unparsed
+# and no stored link was left on the page. Eight weekly reads leave time to
+# look (``low_reads`` in the run summary); a roster that did shrink still
+# retires.
+LOW_READ_RATIO = 0.5
+LOW_READ_GRACE_DAYS = 56
 
 
 def _seen_date(opp: dict) -> date | None:
@@ -1058,6 +1076,7 @@ def deactivate_stale_faculty(
     held_sources: set[str] | frozenset[str] | None = None,
     *,
     dry_run: bool = False,
+    run_start_active_ids: set[str] | frozenset[str] | None = None,
 ) -> dict:
     """Mark faculty absent from their directory re-scrape as inactive (in place).
 
@@ -1082,6 +1101,8 @@ def deactivate_stale_faculty(
     Sources that did not run (or errored) must be omitted and are never
     touched. ``held_sources`` are computed and reported but never written.
     ``dry_run`` computes and reports everything and mutates nothing.
+    ``run_start_active_ids`` are the ids of the rows the corpus held active
+    before this run; without them every row counts as one (``LOW_READ_RATIO``).
 
     Returns counts for newly deactivated/kept/inactive records, the
     preservation buckets, and — for every proposed retirement — the evidence
@@ -1091,6 +1112,7 @@ def deactivate_stale_faculty(
     held_sources = held_sources or frozenset()
     today = today or date.today()
     cutoff = today - timedelta(days=GRACE_DAYS)
+    low_read_cutoff = today - timedelta(days=LOW_READ_GRACE_DAYS)
     counts: dict = {
         "newly_deactivated": 0,
         "kept_fresh": 0,
@@ -1129,6 +1151,12 @@ def deactivate_stale_faculty(
         "proposals": [],
         "units_authorized": [],
         "units_withheld": [],
+        # Authorized units whose read accounts for fewer than half of the
+        # people they held active before the run (``LOW_READ_RATIO``), and the
+        # rows each keeps for now. ``stored_count`` is those people (rows that
+        # can never retire left out), ``observed_count`` everything the unit
+        # read, new rows included, so the two do not add up.
+        "low_reads": [],
     }
 
     for source, entry_map in sorted(fetched_counts.items()):
@@ -1257,6 +1285,32 @@ def deactivate_stale_faculty(
                 counts["units_authorized"].append(
                     {"unit": label, "reason": reason,
                      "records": len(unit_records)})
+                low_read = None
+                if entry.get("shared_roster") is None:
+                    held_before = [
+                        (opp, who) for opp in unit_records
+                        if (run_start_active_ids is None
+                            or opp.get("id") in run_start_active_ids)
+                        and (who := identity_key(opp, listing)) is not None
+                        and _seen_date(opp) is not None]
+                    # The people no unit read this run, then (seldom reached)
+                    # those nothing else accounts for either, by the tests the
+                    # loop below applies to each row.
+                    absent = [(opp, who) for opp, who in held_before
+                              if who not in observed_run_wide]
+                    if len(held_before) - len(absent) < LOW_READ_RATIO * len(held_before):
+                        absent = [
+                            (opp, who) for opp, who in absent
+                            if not (unit in listed_units and listed & _listed_tokens_of(opp))
+                            and not (who[0] == "person"
+                                     and _shown_on_page(opp, ledger, unit, read))
+                            and not _reviewed_hold(entry, opp.get("id"), today)]
+                        if len(held_before) - len(absent) < LOW_READ_RATIO * len(held_before):
+                            low_read = {"unit": label,
+                                        "observed_count": entry.get("observed_count"),
+                                        "stored_count": len(held_before),
+                                        "absent_count": len(absent), "records_waiting": 0}
+                            counts["low_reads"].append(low_read)
                 seen_identities = _observed_identities(entry) or set()
                 for opp in unit_records:
                     seen = _seen_date(opp)
@@ -1332,6 +1386,10 @@ def deactivate_stale_faculty(
                     hold = _reviewed_hold(entry, opp.get("id"), today)
                     if hold:
                         counts["reviewed_holds"].append({"entity_id": opp.get("id"), **hold})
+                        counts["kept_fresh"] += 1
+                        continue
+                    if low_read is not None and seen >= low_read_cutoff:
+                        low_read["records_waiting"] += 1
                         counts["kept_fresh"] += 1
                         continue
                     counts["records_retirement_authorized"] += 1

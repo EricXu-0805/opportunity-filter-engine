@@ -227,11 +227,13 @@ _LADDER_TITLED = {"require": r"\bprofessor\b|\blecturer\b",
 
 
 def _dircard(short: str, name: str, majors: list[str], url: str,
-             enrich: dict | None = None) -> dict:
+             enrich: dict | None = None, paginate: dict | None = None) -> dict:
     scrape: dict = {"url": url, "selectors": _DIRCARD_SELECTORS,
                     "ladder_filter": _LADDER_TITLED}
     if enrich:
         scrape["profile_enrich"] = enrich
+    if paginate:
+        scrape["paginate"] = paginate
     return {"short": short, "name": name, "majors": majors, "directory_url": url,
             "scrape": scrape}
 
@@ -375,7 +377,11 @@ SCHOOL: dict = {
                  enrich={"research_items_selector": ".pure-expertise-list .pure-concept",
                          "email_selector": ".directory-details a[href^='mailto:']",
                          "email_drop": r"^[^@]*$",
-                         "throttle": 0.2}),
+                         "throttle": 0.2},
+                 # Twenty cards a page since December 2026, the next at
+                 # /faculty/p2: nine pages on 2026-12-22. The page after the
+                 # last one serves the last one again.
+                 paginate={"mode": "segment", "param": "p", "start": 2, "max": 30}),
         _dircard("COMM", "Donald P. Bellisario College of Communications",
                  ["Journalism", "Advertising/Public Relations", "Film Production",
                   "Telecommunications and Media Industries"],
