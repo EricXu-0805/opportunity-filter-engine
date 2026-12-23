@@ -40,6 +40,7 @@ def init_sentry() -> bool:
 
     try:
         import sentry_sdk
+        from sentry_sdk.scrubber import DEFAULT_DENYLIST, EventScrubber
     except ImportError:
         logger.warning("SENTRY_DSN is set but sentry-sdk is not installed; skipping.")
         return False
@@ -66,6 +67,9 @@ def init_sentry() -> bool:
         # endpoints would ship student resumes and profiles to Sentry.
         max_request_body_size="never",
         include_local_variables=False,
+        # Our own header (backend/main.py `_visitor_address`): the SDK masks only
+        # the names it knows.
+        event_scrubber=EventScrubber(denylist=[*DEFAULT_DENYLIST, "x-ofe-proxy-secret"]),
         attach_stacktrace=False,
         max_breadcrumbs=50,
     )
