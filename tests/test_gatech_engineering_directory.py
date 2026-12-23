@@ -1,3 +1,5 @@
+import re
+
 from bs4 import BeautifulSoup
 
 from src.collectors import faculty_graph, ucb_common
@@ -43,13 +45,13 @@ def test_each_person_in_each_grid_row_keeps_their_independent_name_rank_and_link
         assert second["url"].endswith("/directory/person/second")
 
 
-def _ece_card(name, slug, title):
+def _ece_card(name, slug, title, path="/directory"):
     return (
         '<div class="node node--type-dir-person node--view-mode-teaser"><div class="directory-person">'
         f'<div class="field field--name-field-person-name"><div class="field__item">{name}</div></div>'
         '<div class="field field--name-field-person-official-job-title">'
         f'<div class="field__item">{title}</div></div>'
-        f'<a class="directory-person-wrapper-link" href="/directory/{slug}">Learn more about {name}</a>'
+        f'<a class="directory-person-wrapper-link" href="{path}/{slug}">Learn more about {name}</a>'
         '</div></div>'
     )
 
@@ -74,7 +76,13 @@ def test_ece_reads_every_person_in_a_grid_row_under_their_own_name_and_rank():
     assert second["url"] == "https://ece.gatech.edu/directory/example-second"
 
 
-def test_ece_profile_gives_only_the_named_person_their_address_and_research_interests(monkeypatch):
+def test_ece_card_linked_under_the_other_spelling_of_the_path_keeps_the_plain_profile_link():
+    row, = _rows("ECE", _ece_card("Example First", "example-first", "Professor", "/index%2ephp/directory"))
+    assert row["url"] == "https://ece.gatech.edu/directory/example-first"
+    assert re.match(UNITS["ECE"]["scrape"]["profile_enrich"]["profile_url_re"], row["url"])
+
+
+def test_ece_profile_gives_only_the_named_person_their_address_and_reads_no_prose(monkeypatch):
     cfg = UNITS["ECE"]["scrape"]["profile_enrich"]
     url = "https://ece.gatech.edu/directory/example-first"
     page = (
@@ -82,7 +90,8 @@ def test_ece_profile_gives_only_the_named_person_their_address_and_research_inte
         '<div class="field field--name-field-person-email"><div class="field__label">Email Address</div>'
         '<div class="field__item"><a href="mailto:example.first@gatech.edu">example.first@gatech.edu</a></div></div>'
         '<div class="field field--name-field-person-research"><div class="field__label">Research Interests</div>'
-        '<div class="field__item"><p>Power electronics; grid control</p></div></div>'
+        '<div class="field__item"><p>Their research focuses on power electronics, with applications'
+        ' in grid control.</p></div></div>'
         '<footer><a href="mailto:office@gatech.edu">office@gatech.edu</a></footer>'
     )
     monkeypatch.setattr(faculty_graph, "_PROFILE_ENRICH", True)
@@ -92,7 +101,7 @@ def test_ece_profile_gives_only_the_named_person_their_address_and_research_inte
         [person] = faculty_graph._apply_profile_enrich([{"name": name, "url": link, "title": "Professor"}], cfg)
         return person.get("email"), person.get("research_areas")
 
-    assert read("Example First") == ("example.first@gatech.edu", "Power electronics; grid control")
+    assert read("Example First") == ("example.first@gatech.edu", None)
     assert read("Another Person") == (None, None)
     assert read("Example First", "https://example.org/example-first") == (None, None)
 

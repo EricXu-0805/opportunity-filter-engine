@@ -18,8 +18,8 @@ def _card(name, slug, rank, snippet=""):
             f'<a class="reference-card__link" href="mailto:{slug}@example.edu"> Email</a></li></ul></div></li>')
 
 
-def _collection(cards, source="profile"):
-    return (f'<div class="card-collection" data-collection-type="grid" data-collection-source="{source}">'
+def _collection(cards, source="profile", kind="grid"):
+    return (f'<div class="card-collection" data-collection-type="{kind}" data-collection-source="{source}">'
             f'<div class="card-collection__inner"><ul class="card-collection__cards">{cards}</ul></div></div>')
 
 
@@ -161,6 +161,21 @@ def test_news_cards_under_the_people_are_not_people(monkeypatch):
     assert [row["pi_name"] for row in rows] == ["Avery Sample"]
     # A card the read could not parse would keep the unit from retiring anyone.
     assert not ledger["fren"]["coverage"].get("unparsed_rows")
+
+
+def test_a_chair_repeated_in_a_list_above_the_people_is_read_once_with_their_address(monkeypatch):
+    card = _card("Avery Sample", "avery-sample", "Professor of Chemistry")
+    bare = card[:card.index('<ul class="reference-card__contact">')] + "</div></li>"
+    specs = _read(monkeypatch, "CHEM", _collection(bare, kind="list") + _collection(card))
+    assert [(s["name"], s["email"]) for s in specs] == [("Avery Sample", "avery-sample@example.edu")]
+
+
+def test_chemistry_holds_the_six_people_its_faculty_page_leaves_out():
+    chem = _unit("CHEM")
+    stored = frozenset(rid.removeprefix("faculty-yale-") for rid in chem["absence_holds"])
+    assert len(stored) == 6
+    assert faculty_graph.validate(dict(SCHOOL, departments=[chem]), stored) == []
+    assert faculty_graph.validate(dict(SCHOOL, departments=[chem]), frozenset()) != []
 
 
 def test_french_reads_its_professors_and_its_lectors(monkeypatch):

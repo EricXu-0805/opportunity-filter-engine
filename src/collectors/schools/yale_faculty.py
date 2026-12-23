@@ -88,10 +88,12 @@ _NEW_SELECTORS = {
 # ("First Last, Ph.D."); name_strip recovers the clean name. The snippet is
 # the second title node: it holds the rank of a card whose subheading is an
 # office ("Chair of Applied Physics"). A page can carry a second collection of
-# the same cards for its news (French, 2026-12-23); the people are the one
-# whose source is profiles.
+# the same cards for its news (French, 2026-12-23), and a one-card list that
+# repeats the chair without an address above the people (Chemistry); the
+# people are the grids whose source is profiles.
 _REF_SELECTORS = {
-    "card": "div.card-collection[data-collection-source='profile'] li.reference-card",
+    "card": ("div.card-collection[data-collection-source='profile'][data-collection-type='grid']"
+             " li.reference-card"),
     "name": ".reference-card__heading-link",
     "link": ".reference-card__heading-link",
     "title": ".reference-card__subheading, .reference-card__snippet",
@@ -217,9 +219,15 @@ SCHOOL: dict = {
         # /people lists everyone on one page, and sixteen graduate students
         # whose cards state no line were stored from it as faculty. While the
         # unit reads that page they stay shown on it and nobody can retire, so
-        # it reads the faculty page, which leaves out five lecturers and a
-        # visiting professor.
-        _ref("CHEM", "Department of Chemistry", ["Chemistry"], "chem", "people/faculty"),
+        # it reads the faculty page. That page leaves out five lecturers and a
+        # visiting professor whom /people lists with their rank (read
+        # 2026-12-23): they are held until the unit reads /people again.
+        {**_ref("CHEM", "Department of Chemistry", ["Chemistry"], "chem", "people/faculty"),
+         "absence_holds": {
+             f"faculty-yale-chem-{tail}": {
+                 "evidence_url": "https://chem.yale.edu/people",
+                 "reviewed_on": "2026-12-23", "lapses_on": "2027-03-31"}
+             for tail in ("16c42cd8", "4577dbed", "9021ed57", "b8c5ce0e", "d17f2090", "e3973d05")}},
         _ref("EPS", "Department of Earth & Planetary Sciences",
              ["Earth & Planetary Sciences", "Geology"], "earth", "faculty"),
         _ref("MATH", "Department of Mathematics", ["Mathematics"],

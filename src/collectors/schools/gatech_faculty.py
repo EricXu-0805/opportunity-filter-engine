@@ -165,6 +165,9 @@ SCHOOL: dict = {
                 "selectors": {"card": ".directory-person",
                               "name": ".field--name-field-person-name .field__item",
                               "link": "a.directory-person-wrapper-link",
+                              # Five of the 219 cards link /index%2ephp/directory/…,
+                              # the same page under another spelling.
+                              "link_sub": (r"(?i)(?:/index%(?:25)?2ephp)+/", "/"),
                               "title": ".field--name-field-person-official-job-title .field__item"},
                 # The rank field abbreviates: "Principal Acad Professional", and "RBW" for
                 # a retired member of the faculty who still works part of the year.
@@ -172,14 +175,15 @@ SCHOOL: dict = {
                                           r"|acad(?:emic)? professional|research (scientist|engineer)|\brbw\b"},
                 "paginate": {"param": "page", "start": 1, "max": 8},
                 # The card carries no address. The person's own page states it
-                # in a field of its own, beside their research interests.
+                # in a field of its own. Its research field is a paragraph of
+                # prose, which is not read.
                 "profile_enrich": {
                     "profile_url_re": r"^https://ece\.gatech\.edu/directory/[^/?#]+/?$",
                     "identity_selector": "h1",
                     "email_selector": ".field--name-field-person-email",
                     "bound_contact": {"allowed_email_domains": ["gatech.edu"],
                                       "nested_record_selector": ".directory-person"},
-                    "research_selector": ".field--name-field-person-research .field__item",
+                    "throttle": 0.3,
                 },
             },
         },
