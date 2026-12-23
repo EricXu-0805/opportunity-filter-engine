@@ -5406,6 +5406,13 @@ class TestRateLimitResolution:
         assert key == SIMILAR_RATE_KEY
         assert RATE_LIMITS[key] == (20, 60)
 
+    @pytest.mark.parametrize("path", ["/api/opportunities/upcoming", "/api/opportunities/batch"])
+    def test_corpus_wide_routes_keep_their_smaller_bucket(self, path):
+        from backend.main import RATE_LIMITS, _rate_limit_key
+        # Raising the limit on record reads must not raise it on these.
+        assert _rate_limit_key(path) == path
+        assert RATE_LIMITS[path] == (20, 60)
+
     def test_opportunities_list_keeps_default(self):
         from backend.main import DEFAULT_RATE, RATE_LIMITS, _rate_limit_key
         # The bare list/stats endpoint (no trailing slash) stays generous.
@@ -5682,7 +5689,7 @@ class TestClientIpTrustAndGlobalCeiling:
     def test_one_ipv6_network_is_one_visitor(self, monkeypatch):
         # A home connection holds a whole /64 and can use a new address each time.
         assert self._statuses(monkeypatch, [
-            {"x-forwarded-for": f"10.0.0.{i}", "cf-connecting-ip": f"2001:db8:1:2::{i}"}
+            {"x-forwarded-for": f"10.0.0.{i}", "cf-connecting-ip": f"2001:db8:1:2:{i * 0x3000:x}::1"}
             for i in range(6)
         ]) == [405] * 5 + [429]
 
@@ -5692,7 +5699,7 @@ class TestClientIpTrustAndGlobalCeiling:
             for i in range(8)
         ]) == [405] * 8
 
-    @pytest.mark.parametrize("secret", ["", "short"])
+    @pytest.mark.parametrize("secret", ["", "short", SECRET[:31]])
     def test_without_a_usable_secret_nothing_new_is_trusted(self, monkeypatch, secret):
         assert self._statuses(monkeypatch, [
             {"x-ofe-proxy-secret": secret, "cf-connecting-ip": f"192.0.2.{i}",
@@ -5727,18 +5734,24 @@ class TestClientIpTrustAndGlobalCeiling:
             capture_output=True, text=True, check=True).stdout
         assert out.strip().splitlines()[-1] == repr(self.SECRET)
 
-    def test_classmates_on_one_address_can_each_email_themselves(self, monkeypatch):
+    @pytest.mark.parametrize("path", ["/api/email/send-matches", "/api/email/send-favorites"])
+    def test_classmates_on_one_address_can_each_email_themselves(self, monkeypatch, path):
         # Three an hour is each mailbox's own cap (routes/email.py).
         self._arm_rate_limiting(monkeypatch)
         reader = _sign_in(monkeypatch, "c0@example.com")
         for i in range(8):
             reader.address = f"c{i}@example.com"
             r = client.post(
-                "/api/email/send-matches",
+                path,
                 json={"items": [{"opportunity_id": EMAIL_TARGET_ID}]},
                 headers={"x-forwarded-for": "9.9.9.9"},
             )
             assert r.status_code == 200, r.text
+
+    def test_one_address_cannot_fill_the_hourly_email_ceiling(self):
+        from backend.main import GLOBAL_EMAIL_PER_HOUR, RATE_LIMITS
+        both = [RATE_LIMITS[f"/api/email/send-{kind}"][0] for kind in ("matches", "favorites")]
+        assert sum(both) < GLOBAL_EMAIL_PER_HOUR
 
     @staticmethod
     def _arm_rate_limiting(monkeypatch):

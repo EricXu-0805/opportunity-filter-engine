@@ -98,9 +98,9 @@ RATE_LIMITS: dict[str, tuple[int, int]] = {
     "/api/resume/github": (10, 60),
     # Local font parsing/layout is bounded work, although it is not an AI call.
     "/api/resume/full-target/export": (10, 60),
-    # Each mailbox has its own cap of three an hour (routes/email.py). This one
-    # is per address, which a whole campus can share: a third of
-    # GLOBAL_EMAIL_PER_HOUR, so no single address can use up the service's mail.
+    # Each mailbox has its own cap of three an hour (routes/email.py). These two
+    # are per address, which a whole campus can share. Together they allow 40 an
+    # hour, under GLOBAL_EMAIL_PER_HOUR, so one address cannot fill that hour.
     "/api/email/send-matches": (20, 3600),
     "/api/email/send-favorites": (20, 3600),
     "/api/import-url": (5, 60),
@@ -114,6 +114,10 @@ RATE_LIMITS: dict[str, tuple[int, int]] = {
     # Scores the whole corpus on every call, unlike the record read, and the
     # page renders without it.
     SIMILAR_RATE_KEY: (20, 60),
+    # The first also walks the whole corpus; the second builds up to 200 rows on
+    # the event loop.
+    "/api/opportunities/upcoming": (20, 60),
+    "/api/opportunities/batch": (20, 60),
     # The paid chat endpoint gets its OWN per-IP bucket (synthetic key, resolved
     # in _rate_limit_key — no real path starts with it): sharing the
     # /api/opportunities/ bucket let one chatty user exhaust the quota that
