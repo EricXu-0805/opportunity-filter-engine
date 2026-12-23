@@ -1329,8 +1329,21 @@ def _cover(bucket: str, n: int = 1) -> None:
 
 
 # The gates a card can be left out by, in the order a card meets them: of two
-# cards for one person, the one that got further says more about them.
-_LEFT_OUT_GATES = ("unit", "section", "field", "link", "no_rank", "rank")
+# cards for one person, the one that got further says more about them. The
+# last three are the rank gate's: no title, a title that names none of the
+# ranks the unit keeps, and a title with a word the unit drops.
+_LEFT_OUT_GATES = ("unit", "section", "field", "link", "no_rank", "other_title", "excluded_rank")
+
+
+def _ladder_miss(title: str, lf: dict | None) -> str:
+    """Which of the rank gate's three labels a title it turned away gets. A
+    title with a dropped word is ``excluded_rank`` whether or not it also
+    names a kept rank: the word is what the unit excludes on."""
+    if not (title or "").strip():
+        return "no_rank"
+    if lf and lf.get("drop") and re.search(lf["drop"], title, re.I):
+        return "excluded_rank"
+    return "other_title"
 
 
 def _note_left_out(card, sel: dict, base_url: str, gate: str) -> None:
@@ -1655,7 +1668,7 @@ def _parse_cards(soup, sel: dict, base_url: str, ladder_filter: dict | None = No
             # An explicit non-faculty classification (emeritus, visiting,
             # staff): the row WAS read, it just is not ladder faculty.
             _cover("classified_nonfaculty_rows")
-            _note_left_out(card, sel, base_url, "rank" if (title or "").strip() else "no_rank")
+            _note_left_out(card, sel, base_url, _ladder_miss(title, ladder_filter))
             continue
         research = ""
         keywords: list[str] = []

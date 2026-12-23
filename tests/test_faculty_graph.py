@@ -6319,7 +6319,9 @@ def test_a_unit_read_notes_which_gate_left_each_card_out(monkeypatch):
     """The unit's observation lists the profile link of each card a gate left
     out, by gate, for finalize_unit_ledger: the card's own link in the stored
     spelling, never its other links, and for a person with two cards the gate
-    the further card met. A link that cannot be read costs no row. The
+    the further card met, however each card spells the link. A title the rank
+    gate turns away is told apart: none, one that names no kept rank, one
+    with a dropped word. A link that cannot be read costs no row. The
     published coverage keeps none of it."""
     from bs4 import BeautifulSoup
 
@@ -6331,11 +6333,15 @@ def test_a_unit_read_notes_which_gate_left_each_card_out(monkeypatch):
             + card("student", "Ed Epsilon", "Professor",
                    more='<a href="/people/kept">Adviser</a>')
             + card("twice", "Flo Zeta", "Professor")
+            + '<div class="c"><a class="n" href="https://www.x.edu/people/pair/">Ida Iota</a>'
+              '<span class="t">Professor</span><span class="k"></span></div>'
             + "<h2>Faculty</h2>" + card("kept", "Ann Alpha", "Professor")
             + card("retired", "Ben Beta", "Professor Emeritus",
                    more='<a href="http://[bad">site</a>')
             + card("blank", "Cy Gamma", "")
             + card("office", "Di Delta", "Professor", path="staff")
+            + card("manager", "Jo Kappa", "Office Manager")
+            + card("pair", "Ida Iota", "Adjunct Lecturer")
             + card("index.php/twice", "Flo Zeta", "Professor Emerita")
             + '<div class="c"><a class="n" href="http://[bad">Gil Eta</a>'
               '<span class="t">Professor Emeritus</span><span class="k"></span></div>'
@@ -6351,7 +6357,7 @@ def test_a_unit_read_notes_which_gate_left_each_card_out(monkeypatch):
                                           "selectors": {"card": "div.c", "name": ".n", "link": ".n",
                                                         "title": ".t",
                                                         "link_sub": (r"/index\.php/", "/")},
-                                          "ladder_filter": {"require": "professor", "drop": "emerit",
+                                          "ladder_filter": {"require": "professor", "drop": "emerit|adjunct",
                                                             "require_present": True},
                                           "link_filter": "/people/",
                                           "field_filter": {"selector": ".k", "exclude": "adjunct"},
@@ -6364,7 +6370,9 @@ def test_a_unit_read_notes_which_gate_left_each_card_out(monkeypatch):
         "field": ["x.edu/people/other-field"],
         "link": ["x.edu/staff/office"],
         "no_rank": ["x.edu/people/blank"],
-        "rank": ["x.edu/people/retired", "x.edu/people/twice"],
+        "other_title": ["x.edu/people/manager"],
+        # "Adjunct Lecturer" names no kept rank and has a dropped word.
+        "excluded_rank": ["x.edu/people/pair", "x.edu/people/retired", "x.edu/people/twice"],
         "section": ["x.edu/people/student"],
     }
     assert "_left_out" not in ledger["x"]["coverage"]

@@ -748,14 +748,14 @@ def test_the_ledger_says_which_gate_left_a_missed_person_out_and_still_blocks():
     entry = observation(observed_ids=[o["id"] for o in others])
     entry["document_identities"] = [list(ident(o["id"])) for o in opps]
     entry["left_out_identities"] = {
-        "rank": [ident(emeritus["id"])[1], "testu.edu/people/never-stored"],
+        "excluded_rank": [ident(emeritus["id"])[1], "testu.edu/people/never-stored"],
         "section": ["testu.edu/people/staff-member"],
     }
     entry["completeness_status"] = None
     entry["retirement_authorized"] = None
     finalize_unit_ledger({"bio": entry}, opps, "testu_faculty")
 
-    assert entry["missed_left_out"] == {"rank": [ident(emeritus["id"])[1]]}
+    assert entry["missed_left_out"] == {"excluded_rank": [ident(emeritus["id"])[1]]}
     assert entry["missed_present_count"] == 2
     assert "left_out_identities" not in entry
     assert entry["coverage"]["identity_match_failures"] == 2
@@ -786,7 +786,7 @@ def test_a_unit_that_missed_nobody_keeps_no_record_of_the_cards_it_left_out():
     others = [rec(f"faculty-tu-bio-{i:08x}", seen=RECENT) for i in range(9)]
     entry = observation(observed_ids=[o["id"] for o in others])
     entry["document_identities"] = [list(ident(o["id"])) for o in others]
-    entry["left_out_identities"] = {"rank": ["testu.edu/people/never-stored"]}
+    entry["left_out_identities"] = {"excluded_rank": ["testu.edu/people/never-stored"]}
     entry["completeness_status"] = None
     entry["retirement_authorized"] = None
     finalize_unit_ledger({"bio": entry}, others, "testu_faculty")
