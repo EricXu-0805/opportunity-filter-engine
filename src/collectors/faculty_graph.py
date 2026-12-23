@@ -1328,6 +1328,19 @@ def _cover(bucket: str, n: int = 1) -> None:
         _ACTIVE_COVERAGE[bucket] = _ACTIVE_COVERAGE.get(bucket, 0) + n
 
 
+def _note_left_out(card, base_url: str, gate: str, link_sub: tuple | list | None = None) -> None:
+    """Remember the links on a card this unit leaves out, and the gate that
+    left it out. finalize_unit_ledger reads them to say why a stored person the
+    page still links was not observed. They authorise nothing."""
+    if _ACTIVE_COVERAGE is None:
+        return
+    anchors = ([card] if card.name == "a" and card.get("href") else []) + card.select("a[href]")
+    noted = _ACTIVE_COVERAGE.setdefault("_left_out", {})
+    for anchor in anchors:
+        href = urljoin(base_url, anchor["href"])
+        noted.setdefault(re.sub(*link_sub, href) if link_sub else href, gate)
+
+
 def _cover_listed(email: object, link: object, name: str) -> None:
     """Note a roster row's address, profile link and name as still listed, kept
     or dropped by the title gate (a json_dir walk with a stated total), or a
@@ -1481,14 +1494,17 @@ def _parse_cards(soup, sel: dict, base_url: str, ladder_filter: dict | None = No
                 _cover("unparsed_rows")
                 continue
             if not _passes_field(card, unit_filter):
+                _note_left_out(card, base_url, "unit", sel.get("link_sub"))
                 continue
         if not _passes_section(card, section_filter):
             # Out of this unit's scope entirely (another role heading) — not a
             # roster row we failed to read.
+            _note_left_out(card, base_url, "section", sel.get("link_sub"))
             continue
         _cover("raw_roster_rows")
         if not _passes_field(card, field_filter):
             _cover("classified_nonfaculty_rows")
+            _note_left_out(card, base_url, "field", sel.get("link_sub"))
             continue
         # ":self" = the card element itself is the name link (link-list
         # directories where each faculty is a bare <a>, no inner name node).
@@ -1532,6 +1548,7 @@ def _parse_cards(soup, sel: dict, base_url: str, ladder_filter: dict | None = No
         href = (link_el.get("href") or "").strip(" \t\r\n\f") if link_el else ""
         if link_filter and not re.search(link_filter, href):
             _cover("classified_nonfaculty_rows")
+            _note_left_out(card, base_url, "link", sel.get("link_sub"))
             continue
         # A card whose only anchor is a tel:/mailto:/javascript: link has no real
         # profile page — fall back to the directory URL rather than ship a phone
@@ -1618,6 +1635,7 @@ def _parse_cards(soup, sel: dict, base_url: str, ladder_filter: dict | None = No
             # An explicit non-faculty classification (emeritus, visiting,
             # staff): the row WAS read, it just is not ladder faculty.
             _cover("classified_nonfaculty_rows")
+            _note_left_out(card, base_url, "rank" if (title or "").strip() else "no_rank", sel.get("link_sub"))
             continue
         research = ""
         keywords: list[str] = []
@@ -6009,6 +6027,7 @@ def _unit_observation(school: dict, dept: dict, produced: list[dict],
         if fetch_status != "ok":
             failure_reason = directory_failure
     document_identities: list = []
+    left_out_identities: dict[str, set] = {}
     page_people: list | None = None
     listed_identities: list | None = None
     listed_rows = 0
@@ -6039,6 +6058,10 @@ def _unit_observation(school: dict, dept: dict, produced: list[dict],
                            "whose card states no rank (%s); the unit retires nobody this run",
                            dept.get("short"), len(unjudged), ", ".join(sorted(unjudged)))
         unresolved += len(unjudged)
+        for href, gate in (cov.pop("_left_out", None) or {}).items():
+            canon = canonical_profile_url(href)
+            if canon:
+                left_out_identities.setdefault(gate, set()).add(canon)
         shared_roster = cov.pop("_shared_roster", None)
         shown = cov.pop("_page_people", None)
         if shown is not None:
@@ -6116,6 +6139,11 @@ def _unit_observation(school: dict, dept: dict, produced: list[dict],
         # read them, and the committed summary keeps only the row count.
         observation["listed_identities"] = listed_identities
         observation["listed_rows"] = listed_rows
+    if left_out_identities:
+        # The links on cards a gate left out, by gate. finalize_unit_ledger
+        # keeps those of stored people it finds missing and drops the rest.
+        observation["left_out_identities"] = {
+            gate: sorted(urls) for gate, urls in sorted(left_out_identities.items())}
     if shared_roster:
         # The page this unit shares with others (see finalize_unit_ledger).
         observation["shared_roster"] = shared_roster

@@ -6313,3 +6313,43 @@ def test_wisconsin_physics_captures_both_observed_profile_labels(monkeypatch, la
         "https://www.physics.wisc.edu/directory/avery-sample/", dept["scrape"]["profile_enrich"],
         expected_name="Avery Sample")
     assert read and research == "Software & Computing"
+
+
+def test_a_unit_read_notes_which_gate_left_each_card_out(monkeypatch):
+    """The unit's observation lists the links on cards a gate left out, by
+    gate, for finalize_unit_ledger; the published coverage keeps none of it."""
+    from bs4 import BeautifulSoup
+
+    def card(slug, name, rank, path="people"):
+        return (f'<div class="c"><a class="n" href="/{path}/{slug}">{name}</a>'
+                f'<span class="t">{rank}</span></div>')
+
+    page = ("<h2>Faculty</h2>" + card("kept", "Ann Alpha", "Professor")
+            + card("retired", "Ben Beta", "Professor Emeritus")
+            + card("blank", "Cy Gamma", "")
+            + card("office", "Di Delta", "Professor", path="staff")
+            + "<h2>Students</h2>" + card("student", "Ed Epsilon", "Professor"))
+    monkeypatch.setattr("src.collectors.ucb_common.fetch_soup",
+                        lambda url, **_kw: BeautifulSoup(page, "html.parser"))
+    school = {"school_slug": "x", "source": "x_faculty", "organization": "X University",
+              "id_prefix": "x", "location": "Somewhere",
+              "departments": [{"short": "X", "name": "Department of X", "majors": [],
+                               "directory_url": "https://x.edu/f",
+                               "scrape": {"url": "https://x.edu/f",
+                                          "selectors": {"card": "div.c", "name": ".n", "link": ".n",
+                                                        "title": ".t"},
+                                          "ladder_filter": {"require": "professor", "drop": "emerit",
+                                                            "require_present": True},
+                                          "link_filter": "/people/",
+                                          "section_filter": {"include": "faculty"}}}]}
+    ledger: dict = {}
+    rows = fg.fetch_and_normalize(school, deep=True, unit_ledger=ledger)
+
+    assert [row["pi_name"] for row in rows] == ["Ann Alpha"]
+    assert ledger["x"]["left_out_identities"] == {
+        "link": ["x.edu/staff/office"],
+        "no_rank": ["x.edu/people/blank"],
+        "rank": ["x.edu/people/retired"],
+        "section": ["x.edu/people/student"],
+    }
+    assert "_left_out" not in ledger["x"]["coverage"]
