@@ -62,6 +62,30 @@ def test_physics_asks_for_its_two_faculty_groups_and_reads_the_interests_the_rec
     assert "keywords" not in row["metadata"].get("inferred_fields", {})
 
 
+@pytest.mark.parametrize("stated,read", [
+    ("<p>Cold atoms</p><p>Plasma turbulence</p>", "Cold atoms; Plasma turbulence"),
+    ("Cold atoms<br />Plasma turbulence", "Cold atoms; Plasma turbulence"),
+    ("<ul><li>Cold atoms</li><li>Plasma turbulence</li></ul>", "Cold atoms; Plasma turbulence"),
+    (["Cold atoms", "Plasma turbulence"], ""),
+    ({"rendered": "Cold atoms"}, ""),
+    (None, ""),
+])
+def test_interests_in_several_blocks_stay_apart_and_a_value_that_is_no_text_is_not_read(monkeypatch, stated, read):
+    record = _record("asample", "Sample, Avery", "Professor", 6)
+    record["meta"]["research_interests"] = stated
+    monkeypatch.setattr(faculty_graph, "_wp_get_json", lambda url: [record])
+
+    assert [s["research_areas"] for s in faculty_graph._fetch_wp_api(_dept("PHYS"))] == [read]
+
+
+def test_physics_is_read_after_the_departments_its_affiliated_faculty_belong_to():
+    """Of two stored rows with one address the pass emits the one it reads
+    first; the home department's row has to be that one."""
+    order = [d["short"] for d in SCHOOL["departments"]]
+
+    assert order.index("PHYS") > max(order.index("EP"), order.index("MSE"))
+
+
 def test_a_unit_that_names_no_interests_field_reads_none(monkeypatch):
     group = _dept("PSYCH")["api"]["category_include"]["uw_staff_type"][0]
     record = _record("asample", "Sample, Avery", "Professor", group)

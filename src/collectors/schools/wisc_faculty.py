@@ -13,9 +13,10 @@ different CMSes; this covers each via the cleanest source it exposes:
     Professor / Associate / Assistant ``uw_staff_type`` terms (name un-inverted
     from "Last, First").
   * **Physics / Statistics** — the same ``faculty-member-content`` theme on a
-    single page. Physics' ``/people/faculty/`` is faculty-only (Chair + the
-    Department & Affiliated Faculty), so a flat card scrape lands all of it.
-    Statistics lists Faculty, Teaching Faculty, Affiliate, and Emeritus on one
+    single page until 2026 (both are read from the staff feed now, see
+    ``_uw_people``). Physics' ``/people/faculty/`` lists the department's
+    faculty and its affiliated faculty, and the feed is asked for those two
+    groups. Statistics lists Faculty, Teaching Faculty, Affiliate, and Emeritus on one
     page with no per-card class or rank that separates them (an Affiliate carries
     a real "Professor, <other dept>" title), so a ``section_filter`` keeps only
     the cards under the ``Faculty`` heading; names un-inverted from "Last, First".
@@ -140,21 +141,6 @@ SCHOOL: dict = {
                     "category_include": {"uw_staff_type": [20, 21, 22]},
                     "name_flip": True},
         },
-        # The faculty page lists the department's own faculty and its
-        # affiliated faculty together; the feed is asked for those two groups
-        # only (the site keeps every graduate student and board member in it
-        # too). A person also filed under an emeritus group is left out.
-        {**_uw_people(
-            "PHYS", "Department of Physics",
-            ["Physics", "Applied Physics", "Astrophysics"],
-            "https://www.physics.wisc.edu", [6, 11],
-            "https://www.physics.wisc.edu/people/faculty/",
-            query="&uw_staff_type=6,11",
-            category_exclude={"uw_staff_type": [7, 50]},
-            meta_research_field="research_interests", **_UW_META,
-        ),
-         # The feed writes one name another way than the stored record.
-         "id_names": {"Elena D’Onghia": "Elena D'Onghia"}},
         _uw_people(
             'STAT', 'Department of Statistics',
             ['Statistics', 'Data Science'],
@@ -577,6 +563,26 @@ SCHOOL: dict = {
                                   'link': '.name a',
                                   'title': '.title',
                                   'email': ".email a[href^='mailto:']"}}},
+        # Physics is read after Engineering Physics and Materials Science: four
+        # of its affiliated faculty have their own row in one of those, with
+        # the same address, and of two stored rows for one address the pass
+        # emits the one it reads first. Read first, Physics would leave the
+        # home department's card unread and that unit unable to retire anyone.
+        # The faculty page lists the department's own faculty and its
+        # affiliated faculty together; the feed is asked for those two groups
+        # only (the site keeps every graduate student and board member in it
+        # too). A person also filed under an emeritus group is left out.
+        {**_uw_people(
+            "PHYS", "Department of Physics",
+            ["Physics", "Applied Physics", "Astrophysics"],
+            "https://www.physics.wisc.edu", [6, 11],
+            "https://www.physics.wisc.edu/people/faculty/",
+            query="&uw_staff_type=6,11",
+            category_exclude={"uw_staff_type": [7, 50]},
+            meta_research_field="research_interests", **_UW_META,
+        ),
+         # The feed writes one name another way than the stored record.
+         "id_names": {"Elena D’Onghia": "Elena D'Onghia"}},
         {'short': 'NELSON',
          'name': 'Nelson Institute for Environmental Studies',
          'majors': ['Environmental Studies', 'Environmental Sciences', 'Conservation Biology'],

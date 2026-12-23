@@ -3365,7 +3365,13 @@ def _fetch_wp_api(dept: dict) -> list[dict]:
                 title = mt
         if meta_email_field:
             email = (str(meta.get(meta_email_field, "") or "").strip() or None)
-        research = _wp_text(str(meta.get(meta_research_field, "") or "")) if meta_research_field else ""
+        research = ""
+        if meta_research_field and isinstance(meta.get(meta_research_field), str):
+            # Tags are deleted without leaving a space, so the end of a
+            # paragraph, list item or line first becomes a separator: two
+            # statements must not come out as one word.
+            research = _wp_text(re.sub(r"(?i)</(?:p|li|div)\s*>|<br\s*/?>", "; ",
+                                       meta[meta_research_field])).strip("; ")
         if acf_fields.get("title"):
             at = _wp_text(str(_acf_path(rec, acf_fields["title"]) or ""))
             if at:
