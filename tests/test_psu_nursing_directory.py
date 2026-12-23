@@ -30,14 +30,15 @@ def card(name, *titles, credentials="PhD, RN"):
             '</div></div>')
 
 
-def profile(name, *titles, pure=(), own=()):
+def profile(name, *titles, pure=(), own=(), donut=True, category=True):
     lines = "".join(f"<li>{title}</li>" for title in titles)
     # The section as the template prints it: Pure's concepts with a ranking
     # donut and a category on each item, then the site's own list.
-    donut = ('<span class="pure-ranking-donut"><svg class="donut">'
-             '<circle class="donut-segment"></circle></svg></span>')
-    from_pure = "".join(f'<li>{donut}<p><span class="pure-concept">{word}</span> '
-                        '<span class="pure-category">Medicine</span></p></li>' for word in pure)
+    ring = ('<span class="pure-ranking-donut"><svg class="donut">'
+            '<circle class="donut-segment"></circle></svg></span>') if donut else ""
+    field = '<span class="pure-category">Medicine</span>' if category else ""
+    from_pure = "".join(f'<li>{ring}<p><span class="pure-concept">{word}</span> {field}</p></li>'
+                        for word in pure)
     from_site = "".join(f'<li><p><span class="pure-concept">{word}</span></p></li>' for word in own)
     expertise = ("<h3>Areas of Expertise</h3><div><!-- PURE -->"
                  + (f'<ul class="pure-expertise-list">{from_pure}</ul>' if pure else "")
@@ -180,8 +181,8 @@ def test_a_card_that_states_a_rank_keeps_it_whatever_the_profile_says(monkeypatc
 
 
 def test_only_the_list_the_site_keeps_itself_is_read_as_a_persons_interests(monkeypatch):
-    """Pure's concepts come from the person's publications, not from the
-    person or the college, and the profile prints both lists under one class."""
+    """Pure's concepts are drawn from the person's publications; the profile
+    prints them and the site's own list under one class."""
     asked = []
     pages = {
         ROOT: card("Ann Alpha", "Professor") + card("Ben Beta", "Associate Professor")
@@ -208,6 +209,15 @@ def test_only_the_list_the_site_keeps_itself_is_read_as_a_persons_interests(monk
         "Ann Alpha": ["Palliative care", "Rural health"], "Ben Beta": [], "Cy Gamma": ["Health policy"]}
     assert all("inferred_fields" not in r["metadata"] or "keywords" not in r["metadata"]["inferred_fields"]
                for r in rows)
+
+
+@pytest.mark.parametrize("left", [{"donut": False}, {"category": False}])
+def test_a_concept_that_keeps_one_of_its_two_marks_is_still_not_an_interest(left):
+    page = BeautifulSoup(profile("Ann Alpha", "Professor", pure=("Nurses", "Pain"), own=("Rural health",),
+                                 **left), "html.parser")
+
+    assert faculty_graph._clean_selector_items(
+        page, NURS["scrape"]["profile_enrich"]["research_items_selector"]) == ["Rural health"]
 
 
 def test_the_information_college_reads_the_same_list():

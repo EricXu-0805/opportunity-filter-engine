@@ -35,10 +35,11 @@ plain Chrome UA anywhere except the College of Education — see deferred):
 * Shared "directory-card" CMS (IST, Bellisario Communications, Arts &
   Architecture): one server-rendered page per college, name/title/mailto per
   card (``ul.directory-title-list li``), deans/staff mixed in → require-gate.
-  IST and Nursing profiles print "Areas of Expertise" as two lists under one
-  class, Pure's concepts and the site's own (``_DIRCARD_OWN_EXPERTISE`` reads
-  the second) → profile_enrich; Arts/Bellisario profile research is
-  unverified → email-only.
+  The profile template has two slots for "Areas of Expertise" under one
+  class, Pure's concepts and the site's own list (``_DIRCARD_OWN_EXPERTISE``
+  reads the second; IST fills only the second today, Nursing both) →
+  profile_enrich; Arts/Bellisario profile research is unverified →
+  email-only.
 
 * College of Health & Human Development ``staff-item`` teasers
   (``hhd.psu.edu/<dept>/contact/faculty-staff``): faculty and staff mixed on
@@ -226,13 +227,16 @@ _DIRCARD_SELECTORS = {
 _LADDER_TITLED = {"require": r"\bprofessor\b|\blecturer\b",
                   "drop": r"emerit|adjunct|visiting|affiliat"}
 
-# A profile's "Areas of Expertise" is two lists under one class. The first is
-# Pure's concepts, drawn from the person's publications, with a ranking donut
-# on each item; the second is the list the site keeps itself. Only the second
-# is the college's own statement about the person, so only it is read as
-# their interests (on 2026-12-23: 75 of 109 Nursing profiles have it and 27
-# have a Pure list; 79 of 86 IST profiles have it and none has a Pure list).
-_DIRCARD_OWN_EXPERTISE = ".pure-expertise-list li:not(:has(.pure-ranking-donut)) .pure-concept"
+# A profile's "Areas of Expertise" is two lists under one class. The first,
+# which the template marks PURE, is Pure's concepts, drawn from the person's
+# publications: every item carries a ranking donut and a category. The
+# second, marked NATIVE, is the list the site keeps itself and carries
+# neither. Only the second is read as the person's interests; an item with
+# either mark is left out, so the template dropping one of them lets no
+# concept through (on 2026-12-23: 75 of 109 Nursing profiles have the site's
+# list and 27 a Pure list; 79 of 86 IST profiles have it and none a Pure list).
+_DIRCARD_OWN_EXPERTISE = (".pure-expertise-list "
+                          "li:not(:has(.pure-ranking-donut, .pure-category)) .pure-concept")
 
 
 # ---- Ross and Carol Nese College of Nursing ---------------------------------
