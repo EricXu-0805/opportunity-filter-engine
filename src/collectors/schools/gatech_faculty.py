@@ -159,12 +159,28 @@ SCHOOL: dict = {
             "directory_url": "https://ece.gatech.edu/directory?field_person_groups_target_id=2323",
             "scrape": {
                 "url": "https://ece.gatech.edu/directory?field_person_groups_target_id=2323",
-                "selectors": {"card": ".views-row", "name": "a[href^='/directory/']",
-                              "link": "a[href^='/directory/']",
-                              "name_strip": r"^Learn more about\s+"},
+                # Each .views-row holds four people (read 2026-12-23), so the
+                # person's own node is the card; its link text is a sentence,
+                # and the name and the rank are fields of their own.
+                "selectors": {"card": ".directory-person",
+                              "name": ".field--name-field-person-name .field__item",
+                              "link": "a.directory-person-wrapper-link",
+                              "title": ".field--name-field-person-official-job-title .field__item"},
+                # The rank field abbreviates: "Principal Acad Professional", and "RBW" for
+                # a retired member of the faculty who still works part of the year.
                 "ladder_filter": {"drop": r"emerit|adjunct|affiliat|of the practice"
-                                          r"|academic professional|research (scientist|engineer)"},
+                                          r"|acad(?:emic)? professional|research (scientist|engineer)|\brbw\b"},
                 "paginate": {"param": "page", "start": 1, "max": 8},
+                # The card carries no address. The person's own page states it
+                # in a field of its own, beside their research interests.
+                "profile_enrich": {
+                    "profile_url_re": r"^https://ece\.gatech\.edu/directory/[^/?#]+/?$",
+                    "identity_selector": "h1",
+                    "email_selector": ".field--name-field-person-email",
+                    "bound_contact": {"allowed_email_domains": ["gatech.edu"],
+                                      "nested_record_selector": ".directory-person"},
+                    "research_selector": ".field--name-field-person-research .field__item",
+                },
             },
         },
         {
