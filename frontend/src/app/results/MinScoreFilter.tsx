@@ -13,20 +13,34 @@ export function MinScoreFilter({
   t: TFunc;
 }) {
   const [open, setOpen] = useState(false);
-  // The position under the thumb. Every applied value is a request, so a drag
-  // is applied once, when it pauses.
+  // The position under the thumb. Every applied value is a request, and the
+  // page unmounts this rail while one loads, so a drag is applied once, after
+  // the thumb is let go.
   const [draft, setDraft] = useState<number | null>(null);
+  const [held, setHeld] = useState(false);
   const shown = draft ?? value;
-  const active = shown > 0;
+  // Not the draft: the panel hangs off this button, and a changing label would
+  // move the track from under the pointer.
+  const active = value > 0;
   const apply = useEffectEvent((next: number) => {
     setDraft(null);
     onChange(next);
   });
   useEffect(() => {
-    if (draft === null) return;
+    if (draft === null || held) return;
     const timer = setTimeout(() => apply(draft), 250);
     return () => clearTimeout(timer);
-  }, [draft]);
+  }, [draft, held]);
+  useEffect(() => {
+    if (!held) return;
+    const release = () => setHeld(false);
+    window.addEventListener('pointerup', release);
+    window.addEventListener('pointercancel', release);
+    return () => {
+      window.removeEventListener('pointerup', release);
+      window.removeEventListener('pointercancel', release);
+    };
+  }, [held]);
   return (
     <div className="relative inline-block">
       <button
@@ -38,7 +52,7 @@ export function MinScoreFilter({
             : 'bg-white border-gray-200 text-gray-500 hover:border-gray-300'
         }`}
       >
-        {active ? t('results.minScore.buttonActive', { value: shown }) : t('results.minScore.button')}
+        {active ? t('results.minScore.buttonActive', { value }) : t('results.minScore.button')}
       </button>
       {open && (
         <div className="absolute z-20 mt-2 right-0 bg-white rounded-xl shadow-lg border border-gray-200 p-4 w-64">
@@ -53,6 +67,7 @@ export function MinScoreFilter({
             step={5}
             value={shown}
             onChange={(e) => setDraft(Number(e.target.value))}
+            onPointerDown={() => setHeld(true)}
             className="w-full accent-indigo-600"
           />
           <div className="flex justify-between mt-3">

@@ -50,6 +50,26 @@ describe('MinScoreFilter', () => {
     expect(screen.getByRole('slider')).toHaveValue('0');
   });
 
+  it('waits for the release when the thumb is held still', () => {
+    fireEvent.pointerDown(screen.getByRole('slider'));
+    drag(5, 10);
+    act(() => { vi.advanceTimersByTime(1000); });
+    drag(15, 20);
+    expect(applied).not.toHaveBeenCalled();
+    // The pointer is often off the track by the time it is released.
+    fireEvent.pointerUp(document.body);
+    act(() => { vi.advanceTimersByTime(250); });
+    expect(applied.mock.calls).toEqual([[20]]);
+  });
+
+  it('keeps the button text, which sets where the panel sits, until the value is applied', () => {
+    drag(5, 10);
+    expect(screen.getByText('results.minScore.button')).toBeInTheDocument();
+    expect(screen.getByText('10')).toBeInTheDocument();
+    act(() => { vi.advanceTimersByTime(250); });
+    expect(screen.getByText('results.minScore.buttonActive:10')).toBeInTheDocument();
+  });
+
   it('done keeps the last position', () => {
     drag(5, 10);
     fireEvent.click(screen.getByText('results.minScore.done'));
