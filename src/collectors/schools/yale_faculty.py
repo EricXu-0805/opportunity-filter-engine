@@ -1,6 +1,6 @@
 """Yale University faculty config (via the faculty_graph engine).
 
-Yale department sites span four server-rendered YaleSites templates, all
+Yale department sites span three server-rendered YaleSites templates, all
 scrapeable with one selector set each (verified live 2026-07-17; the reference
 cards 2026-12-14):
 
@@ -12,17 +12,21 @@ cards 2026-12-14):
     History, EEB, MB&B and most other legacy A&S sites.
   * **NEW teaser** (YaleSites Drupal 10 ``node-teaser--person`` article cards,
     paginated ``?page=N``): Economics only so far.
-  * **DLC** (YaleSites "directory listing card" profile collection):
-    ``li.directory-listing-card`` with heading-link (``/profile/<slug>``),
-    subheading rank and an inline ``mailto:`` link. Math, Chemistry, MCDB,
-    Statistics & Data Science, Philosophy and the other migrated sites.
   * **REF** (YaleSites "reference card" collection): ``li.reference-card``
     with heading-link, subheading rank and a ``mailto:`` contact link; a card
     that leads with an office ("Chair of …") writes the rank in the snippet
     under it. Physics, Classics and Spanish & Portuguese moved here from the
     OLD table. Spanish & Portuguese has one page for everyone
     (``/all-of-us``, students and staff included); the rank gate keeps those
-    who teach.
+    who teach. The eighteen sites that used "directory listing cards"
+    (``li.directory-listing-card``) moved here by 2026-12-02, most of them
+    splitting ``/people`` into a page per group; each is read at the page
+    that lists the people it held (read 2026-12-23).
+
+These sites' robots.txt disallows ``/*?page=``, so a listing is read at its
+first page only. Where the people view itself has a second page (MCDB's
+primary faculty, Early Modern Studies) the unit is marked partial and
+retires nobody.
 
 Mixed listings (``/people`` pages that interleave staff and students with
 faculty) are gated by ``field_filter`` on the cell/subheading text — a card
@@ -80,33 +84,25 @@ _NEW_SELECTORS = {
     "title": ".node-teaser__professional-title",
 }
 
-# YaleSites "directory listing card" collections. Heading text may append
-# credentials ("Jeffrey Brock, Ph.D.") — name_strip recovers the clean name.
-_DLC_SELECTORS = {
-    "card": "li.directory-listing-card",
-    "name": ".directory-listing-card__heading-link",
-    "link": ".directory-listing-card__heading-link",
-    "title": ".directory-listing-card__subheading",
-    "email": "a[href^='mailto:']",
-    "name_strip": r",\s*(?:Ph\.?\s?D\.?|D\.?Phil\.?|M\.?D\.?|J\.?D\.?|Dr\.?\s?rer).*$",
-}
-
-# YaleSites "reference card" collections: the DLC fields under another prefix.
-# The snippet is the second title node: it holds the rank of a card whose
-# subheading is an office ("Chair of Applied Physics").
+# YaleSites "reference card" collections. Heading text may append credentials
+# ("First Last, Ph.D."); name_strip recovers the clean name. The snippet is
+# the second title node: it holds the rank of a card whose subheading is an
+# office ("Chair of Applied Physics"). A page can carry a second collection of
+# the same cards for its news (French, 2026-12-23), and a one-card list that
+# repeats the chair without an address above the people (Chemistry); the
+# people are the grids whose source is profiles.
 _REF_SELECTORS = {
-    "card": "li.reference-card",
+    "card": ("div.card-collection[data-collection-source='profile'][data-collection-type='grid']"
+             " li.reference-card"),
     "name": ".reference-card__heading-link",
     "link": ".reference-card__heading-link",
     "title": ".reference-card__subheading, .reference-card__snippet",
     "leadership_title_re": r"\b(?:chair|director)\b",
     "email": "a[href^='mailto:']",
-    "name_strip": _DLC_SELECTORS["name_strip"],
+    "name_strip": r",\s*(?:Ph\.?\s?D\.?|D\.?Phil\.?|M\.?D\.?|J\.?D\.?|Dr\.?\s?rer).*$",
 }
 
 _FIELD_OLD = {"selector": "td.views-field-name", "include": _KEEP, "exclude": _DROP}
-_FIELD_DLC = {"selector": ".directory-listing-card__subheading",
-              "include": _KEEP, "exclude": _DROP}
 
 # Profile-pass research capture for OLD (Drupal 7) profiles. The listing carries
 # no research for most departments, but each /people/<slug> profile exposes the
@@ -129,10 +125,10 @@ _OLD_ENRICH = {
     "max_retries": 1,
 }
 
-# DLC profiles publish research as either a "Research Interests" <ul> chip list
+# YaleSites profiles publish research as either a "Research Interests" <ul> chip list
 # or an "Areas of Interest" delimited <p>; env-gated research-only per-profile
 # pass (chips win over the line when present).
-_DLC_ENRICH = {
+_REF_ENRICH = {
     "research_items_selector": 'h2:-soup-contains("Research Interests") + ul li',
     "research_selector": 'h2:-soup-contains("Areas of Interest") + p',
     "throttle": 0.3, "timeout": 8, "max_retries": 1,
@@ -151,33 +147,27 @@ def _old(short: str, name: str, majors: list[str], host: str, path: str,
             "directory_url": url, "scrape": scrape}
 
 
-def _dlc(short: str, name: str, majors: list[str], host: str, path: str,
-         filtered: bool = True) -> dict:
-    """A department on the DLC profile-collection template. Most DLC listings
-    are /people pages that mix staff in, so the rank gate defaults on."""
-    url = f"https://{host}.yale.edu/{path}"
-    scrape = {"url": url, "selectors": _DLC_SELECTORS, "profile_enrich": _DLC_ENRICH}
-    if filtered:
-        scrape["field_filter"] = _FIELD_DLC
-    return {"short": short, "name": name, "majors": majors,
-            "directory_url": url, "scrape": scrape}
-
-
 def _ref(short: str, name: str, majors: list[str], host: str, path: str,
-         id_names: dict, rank_required: bool = False) -> dict:
+         id_names: dict | None = None, rank_required: bool = False,
+         also: tuple[str, ...] = (), partial: bool = False) -> dict:
     """A department on the reference-card template. The faculty pages list
     emeriti, so every card that states a rank goes through the rank gate; a
     card with an empty subheading is kept without a rank, as elsewhere, unless
     ``rank_required`` (a page that lists students and staff too).
     ``id_names`` maps a name the page now writes another way to the stored
-    one, so the record keeps its id."""
+    one, so the record keeps its id. ``also`` names sibling pages of the same
+    site read into the unit; ``partial`` marks a listing whose later pages
+    robots.txt keeps us from, so nobody is retired on its evidence."""
     url = f"https://{host}.yale.edu/{path}"
+    scrape = {"url": url, "selectors": _REF_SELECTORS,
+              "ladder_filter": {"require": _KEEP, "drop": _DROP,
+                                **({"require_present": True} if rank_required else {})},
+              "profile_enrich": _REF_ENRICH}
+    if also:
+        scrape["extra_urls"] = [f"https://{host}.yale.edu/{page}" for page in also]
     return {"short": short, "name": name, "majors": majors, "directory_url": url,
-            "id_names": id_names,
-            "scrape": {"url": url, "selectors": _REF_SELECTORS,
-                       "ladder_filter": {"require": _KEEP, "drop": _DROP,
-                                         **({"require_present": True} if rank_required else {})},
-                       "profile_enrich": _DLC_ENRICH}}
+            "id_names": id_names or {}, "scrape": scrape,
+            **({"roster_is_partial": True} if partial else {})}
 
 
 _WORX_ENDPOINT = ("https://engineering.yale.edu/research-and-faculty/"
@@ -222,20 +212,34 @@ SCHOOL: dict = {
         _old("MBB", "Department of Molecular Biophysics & Biochemistry",
              ["Molecular Biophysics & Biochemistry", "Biochemistry"],
              "mbb", "people/faculty"),
-        _dlc("MCDB", "Department of Molecular, Cellular & Developmental Biology",
+        # The primary-faculty view has a second page behind ?page=.
+        _ref("MCDB", "Department of Molecular, Cellular & Developmental Biology",
              ["Molecular, Cellular & Developmental Biology", "Biology"],
-             "mcdb", "people"),
-        _dlc("CHEM", "Department of Chemistry", ["Chemistry"], "chem", "people"),
-        _dlc("EPS", "Department of Earth & Planetary Sciences",
+             "mcdb", "people/faculty", partial=True),
+        # /people lists everyone on one page, and sixteen graduate students
+        # whose cards state no line were stored from it as faculty. While the
+        # unit reads that page they stay shown on it and nobody can retire, so
+        # it reads the faculty page. That page leaves out five lecturers and a
+        # visiting professor whom /people lists with their rank (read
+        # 2026-12-23): they are held until the unit reads /people again.
+        {**_ref("CHEM", "Department of Chemistry", ["Chemistry"], "chem", "people/faculty"),
+         "absence_holds": {
+             f"faculty-yale-chem-{tail}": {
+                 "evidence_url": "https://chem.yale.edu/people",
+                 "reviewed_on": "2026-12-23", "lapses_on": "2027-03-31"}
+             for tail in ("16c42cd8", "4577dbed", "9021ed57", "b8c5ce0e", "d17f2090", "e3973d05")}},
+        _ref("EPS", "Department of Earth & Planetary Sciences",
              ["Earth & Planetary Sciences", "Geology"], "earth", "faculty"),
-        _dlc("MATH", "Department of Mathematics", ["Mathematics"], "math", "people"),
-        _dlc("SDS", "Department of Statistics & Data Science",
-             ["Statistics & Data Science", "Data Science"], "statistics", "people"),
+        _ref("MATH", "Department of Mathematics", ["Mathematics"],
+             "math", "people/faculty"),
+        _ref("SDS", "Department of Statistics & Data Science",
+             ["Statistics & Data Science", "Data Science"],
+             "statistics", "people/faculty"),
         _old("PSYC", "Department of Psychology",
              ["Psychology", "Neuroscience"], "psychology", "people/all",
              filtered=True),
-        _dlc("CGSC", "Cognitive Science Program", ["Cognitive Science"],
-             "cogsci", "people"),
+        _ref("CGSC", "Cognitive Science Program", ["Cognitive Science"],
+             "cogsci", "people/faculty"),
         # ---- FAS social sciences -----------------------------------------
         # economics.yale.edu/people/faculty is the EGC shared view and its
         # pager meta-refreshes to egc.yale.edu — scrape the canonical host, whose
@@ -247,7 +251,7 @@ SCHOOL: dict = {
                     "paginate": {"param": "page", "start": 1, "max": 8}}},
         _old("PLSC", "Department of Political Science", ["Political Science"],
              "politicalscience", "people", filtered=True),
-        _dlc("SOCY", "Department of Sociology", ["Sociology"], "sociology", "faculty"),
+        _ref("SOCY", "Department of Sociology", ["Sociology"], "sociology", "faculty"),
         _old("ANTH", "Department of Anthropology", ["Anthropology"],
              "anthropology", "people", filtered=True),
         _old("HIST", "Department of History", ["History"],
@@ -267,14 +271,18 @@ SCHOOL: dict = {
         # ---- FAS humanities ----------------------------------------------
         _old("ENGL", "Department of English", ["English"],
              "english", "people/faculty", filtered=True),
-        _dlc("PHIL", "Department of Philosophy", ["Philosophy"], "philosophy", "faculty"),
+        _ref("PHIL", "Department of Philosophy", ["Philosophy"], "philosophy", "faculty"),
         _ref("CLSS", "Department of Classics", ["Classics"],
              "classics", "people/faculty",
              id_names={"Christina S. Kraus": "Christina Kraus"}),
-        _dlc("CPLT", "Department of Comparative Literature",
-             ["Comparative Literature"], "complit", "people"),
-        _dlc("FREN", "Department of French", ["French"], "french", "people"),
-        _dlc("ITAL", "Department of Italian Studies", ["Italian"], "italian", "people"),
+        _ref("CPLT", "Department of Comparative Literature",
+             ["Comparative Literature"], "complit", "people/faculty"),
+        # /people pages through everyone ten at a time. The pager under
+        # /people/professors belongs to the news below the cards.
+        _ref("FREN", "Department of French", ["French"], "french", "people/professors",
+             also=("people/instructional-faculty",)),
+        _ref("ITAL", "Department of Italian Studies", ["Italian"],
+             "italian", "people/faculty"),
         _ref("SPAN", "Department of Spanish & Portuguese", ["Spanish", "Portuguese"],
              "span-port", "all-of-us", rank_required=True,
              id_names={"Alex Gil": "Alexander Gil Fuentes",
@@ -282,29 +290,33 @@ SCHOOL: dict = {
                        "Noelia Sánchez Walker": "Noelia Sánchez-Walker"}),
         _old("GMAN", "Department of Germanic Languages & Literatures",
              ["German Studies"], "german", "people/faculty"),
-        _dlc("SLAV", "Department of Slavic Languages & Literatures",
+        _ref("SLAV", "Department of Slavic Languages & Literatures",
              ["Russian", "Slavic Studies"], "slavic", "directory/faculty"),
         _old("EALL", "Department of East Asian Languages & Literatures",
              ["East Asian Languages & Literatures", "East Asian Studies"],
              "eall", "people/faculty"),
         _old("NELC", "Department of Near Eastern Languages & Civilizations",
              ["Near Eastern Languages & Civilizations"], "nelc", "people/faculty"),
-        _dlc("LING", "Department of Linguistics", ["Linguistics"], "ling", "people"),
-        _dlc("RLST", "Department of Religious Studies", ["Religious Studies"],
-             "religiousstudies", "people"),
-        _dlc("JDST", "Program in Judaic Studies", ["Jewish Studies"],
-             "jewishstudies", "people"),
+        _ref("LING", "Department of Linguistics", ["Linguistics"],
+             "ling", "people/linguistics-faculty"),
+        _ref("RLST", "Department of Religious Studies", ["Religious Studies"],
+             "religiousstudies", "people/core-faculty"),
+        _ref("JDST", "Program in Judaic Studies", ["Jewish Studies"],
+             "jewishstudies", "people/faculty"),
         _old("HSAR", "Department of the History of Art", ["History of Art"],
              "arthistory", "people/faculty"),
         _old("FILM", "Program in Film & Media Studies", ["Film & Media Studies"],
              "filmstudies", "people/faculty"),
         _old("MUS", "Department of Music (FAS)", ["Music"],
              "yalemusic", "people", filtered=True),
-        _dlc("TAPS", "Program in Theater, Dance & Performance Studies",
+        _ref("TAPS", "Program in Theater, Dance & Performance Studies",
              ["Theater & Performance Studies"], "tdps", "faculty"),
-        _dlc("HUMS", "Program in Humanities", ["Humanities"], "humanities", "faculty"),
-        _dlc("EMST", "Program in Early Modern Studies", ["Early Modern Studies"],
-             "earlymodern", "people"),
+        # Postdoctoral associates and staff share the page.
+        _ref("HUMS", "Program in Humanities", ["Humanities"], "humanities", "faculty",
+             rank_required=True),
+        # Everyone on one listing, sixteen to a page; only the first is read.
+        _ref("EMST", "Program in Early Modern Studies", ["Early Modern Studies"],
+             "earlymodern", "people", rank_required=True, partial=True),
         # The site moved to reference cards too (a core and an affiliated
         # page), but two cards on the core page carry another professor's
         # address. Read as written, the same-address rule would blank it on
