@@ -57,7 +57,7 @@ def _feed_allowed(monkeypatch):
     """The directory's robots.txt shuts every crawler out (read 2026-12-23), so
     a refresh no longer asks it for anything. The replay runs with that rule
     lifted and keeps covering how the feed is read."""
-    monkeypatch.delitem(ucb_common.ROBOTS_RULES, "directory.ufhealth.org")
+    monkeypatch.delitem(ucb_common.ROBOTS_RULES, "directory.ufhealth.org", raising=False)
 
 
 class _Resp:

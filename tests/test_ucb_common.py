@@ -454,7 +454,9 @@ class TestRobotsRules:
         ("https://rules.example.edu/private/a", True),
         ("https://rules.example.edu/private/open/a", False),
         ("https://rules.example.edu/tie", False),
-        # A rule is a prefix of the path; "$" ends it.
+        # A rule is a prefix of the path, not a piece of it; "$" ends it.
+        ("https://rules.example.edu/about/private/a", False),
+        ("https://rules.example.edu/a/tie", False),
         ("https://rules.example.edu/privateer", False),
         ("https://rules.example.edu/files/a.pdf", True),
         ("https://rules.example.edu/files/a.pdf.html", False),
@@ -491,6 +493,38 @@ class TestRobotsRules:
         assert shut("https://gsll.unc.edu/people/?s=x") and not shut("https://gsll.unc.edu/people/?paged=2")
         assert shut("https://www.grinnell.edu/profiles/sample") and not shut("https://www.grinnell.edu/about")
         assert shut("https://case.edu/artsci/node/12") and not shut("https://case.edu/artsci/people")
+
+    # One address each file shuts out and one it leaves open, for every host
+    # that is not shut whole (read from the files of 2026-12-23).
+    _BY_PATH = {
+        "cbs.umn.edu": ("/contacts?page=1", "/contacts"),
+        "gsll.unc.edu": ("/people/?s=x", "/people/?p=12"),
+        "sph.emory.edu": ("/faculty/index.html?page=2", "/faculty/index.html"),
+        "www.nursing.emory.edu": ("/faculty-and-research/directory?page=2", "/faculty-and-research/directory"),
+        "www.umass.edu": ("/biology/about/directory?page=1", "/biology/about/directory"),
+        "case.edu": ("/law/node/12", "/law/our-school/faculty-directory"),
+        "datascience.virginia.edu": ("/search?type=people", "/people"),
+        "gufaculty360.georgetown.edu": ("/s/global-search/sample", "/s/contact/sample"),
+        "informatics.ics.uci.edu": ("/people/faculty", "/about"),
+        "slavic.uchicago.edu": ("/profiles/sample", "/people"),
+        "www.bauer.uh.edu": ("/search/directory/index2.asp?dept=acct", "/search/directory/profile.asp?firstname=a"),
+        "www.grinnell.edu": ("/profiles/sample", "/academics/majors-concentrations/biology/faculty"),
+        "www.math.columbia.edu": ("/people/faculty-by-rank/", "/programs-math/"),
+        "www.stat.uci.edu": ("/people", "/research"),
+    }
+
+    def test_every_recorded_host_shuts_out_an_address_and_only_what_its_rules_cover(self):
+        from src.collectors import ucb_common
+        shut = ucb_common.robots_disallowed
+        recorded = {host: rules for host, rules in ucb_common.ROBOTS_RULES.items()
+                    if not host.endswith(".example.edu")}   # the two this class adds
+        whole = {host for host, rules in recorded.items() if rules == {"disallow": ("/",)}}
+        assert len(whole) == 12 and whole | set(self._BY_PATH) == set(recorded)
+        for host in whole:
+            assert shut(f"https://{host}/") and shut(f"https://{host}/people/sample?tab=1")
+        for host, (closed, opened) in self._BY_PATH.items():
+            assert shut(f"https://{host}{closed}"), host
+            assert not shut(f"https://{host}{opened}"), host
 
 
 # --- 429 rate-limit circuit (W7a) -------------------------------------------

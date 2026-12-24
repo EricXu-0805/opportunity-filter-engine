@@ -628,7 +628,7 @@ def _lift_robots_rule(monkeypatch, host):
     """Read a feed as though its host's robots.txt allowed it. A refresh does
     not ask that host for anything; the test keeps the feed's parsing covered."""
     from src.collectors import ucb_common
-    monkeypatch.delitem(ucb_common.ROBOTS_RULES, host)
+    monkeypatch.delitem(ucb_common.ROBOTS_RULES, host, raising=False)
 
 
 def _fixture_json(name):
