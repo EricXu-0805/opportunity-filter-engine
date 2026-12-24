@@ -1407,8 +1407,19 @@ class TestUcbShardIsolation:
         said = [w for w in verdict["warnings"] if "ucb_eecs_faculty" in w]
         assert said and all("its site refuses the request at every roster address" in w for w in said)
         assert not any("emitted zero records" in w or "robots.txt" in w for w in said)
+        assert all("are preserved untouched and the school still publishes" in w for w in said)
         assert verdict["ready"] is True and verdict["publishable"] == ["ucb"]
         assert verdict["status"] == "degraded"
+
+    def test_a_refused_source_whose_rows_another_list_dated_says_so(self):
+        verdict = _ucb_summary(ucb_eecs_faculty={
+            "status": "suspicious_zero", "fetched": 0, "attested": 120, "suspicious_zero_baseline": 144,
+            "zero_class": "suspicious_zero", "zero_reason": "refused"})
+        said = [w for w in verdict["warnings"] if "ucb_eecs_faculty" in w]
+        assert said and all("144 record(s) the corpus holds for it are preserved, 120 of them dated by another "
+                            "official list that names them, and the school still publishes" in w for w in said)
+        assert not any("untouched" in w for w in said)
+        assert verdict["status"] == "degraded" and verdict["publishable"] == ["ucb"]
 
     def test_every_short_department_is_reported_individually(self):
         """One incident per source, so a second one going short is visible."""

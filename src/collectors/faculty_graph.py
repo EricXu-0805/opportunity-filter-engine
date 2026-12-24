@@ -6224,7 +6224,8 @@ _EDITION_YEARS = re.compile(r"\b(20\d\d)\s*[-–—]\s*(20\d\d)\b")
 # A bold line that is a group's heading rather than a person.
 _ROSTER_HEADING_WORD = re.compile(
     r"\b(?:professors?|lecturers?|instructors?|faculty|emerit\w*|staff|fellows?|associates|scientists?"
-    r"|researchers?|support|leave|memori\w*)\b", re.IGNORECASE)
+    r"|researchers?|support|leave|memori\w*|adjuncts?|visiting|scholars?|affiliat\w*|postdoc\w*|members?)\b",
+    re.IGNORECASE)
 _ROSTER_BLOCKS = frozenset({"p", "li", "div", "ul", "ol", "section", "td", "tr", "table", "blockquote", "pre"})
 _ROSTER_HEADINGS = ("h2", "h3", "h4", "h5", "h6")
 
@@ -6298,7 +6299,9 @@ def _roster_name(text: str) -> tuple[str, str]:
 def _listed_people(container) -> list[tuple[str, str, str]]:
     """``(section, name, rank text)`` for each person a faculty list names.
     The layouts are hand-edited, so a line that does not read as a person is
-    left out rather than guessed at."""
+    left out rather than guessed at. A rank is read from the person's own line,
+    or from the line after a bold name; a plain name with its rank on the next
+    line (a layout neither catalogue uses) would be judged by its heading alone."""
     people: list[tuple[str, str, str]] = []
     heads: dict[str, str] = {}
     section = ""
@@ -6315,8 +6318,11 @@ def _listed_people(container) -> list[tuple[str, str, str]]:
             continue
         bold = " ".join(text for is_bold, text in parts if is_bold)
         plain = " ".join(text for is_bold, text in parts if not is_bold)
-        if bold and not plain and _ROSTER_HEADING_WORD.search(bold):
-            # "Professors" in bold on a line of its own: a heading with no tag.
+        if bold and not plain and (_ROSTER_HEADING_WORD.search(bold)
+                                   or not 2 <= len(_roster_name(bold)[0].split()) <= 6):
+            # "Professors" in bold on a line of its own: a heading with no
+            # tag. So is one too short or too long to be a name: whoever
+            # follows it is not in the group above it.
             heads = {"h2": bold}
             section = bold
             continue
@@ -6356,8 +6362,8 @@ def _attesting_page(url: str):
 
 def _attested_rows(dept: dict, stored: list[dict]) -> list[dict]:
     """Copies of the unit's stored rows that its attesting roster names today,
-    each with the day and the list that names it. Nothing else on a copy
-    changes: the list states a name and a rank group, and the row's page,
+    each with the day and the list that names it. Nothing else on a copy is
+    changed here: the list states a name and a rank group, and the row's page,
     address and research were not read.
 
     A stored person is named when exactly one spelling on the list is theirs
@@ -6367,9 +6373,9 @@ def _attested_rows(dept: dict, stored: list[dict]) -> list[dict]:
     today = datetime.now(UTC).replace(tzinfo=None)
     listed: list[tuple[str, str, str]] = []
     read = None
+    # ``throttle`` spaces the list's pages out: every unit of a school asks the same host.
+    throttle = cfg.get("throttle", 0)
     for url in cfg["urls"]:
-        # ``throttle`` spaces the list's pages out: every unit of a school asks the same host.
-        throttle = cfg.get("throttle", 0)
         if _source_budget_spent(delay=throttle):
             break
         if throttle:
@@ -6745,6 +6751,8 @@ def _fetch_and_normalize(school: dict, deep: bool, unit_ledger: dict | None) -> 
     unit_of: dict[int, str] = {}
     keys_of: dict[int, tuple[str, str]] = {}
     displaced: set[int] = set()
+    # Emitted copies of stored rows that an attesting roster named: not read.
+    attested: set[int] = set()
     seen_ids: set[str] = set()
     listing_urls = _listing_urls(school)
     backfill = None
@@ -6845,10 +6853,10 @@ def _fetch_and_normalize(school: dict, deep: bool, unit_ledger: dict | None) -> 
             if (not specs and dept.get("attesting_roster") and _ACTIVE_COVERAGE is not None
                     and _ACTIVE_COVERAGE.get("_directory_fetch_failure")):
                 # The unit's own read failed. Another official list can still
-                # name its stored people; whoever it leaves out was not looked
-                # for, so the unit retires nobody. A page that was read and
-                # lists nobody is not this: its zero rows stay a zero.
-                _cover("partial_render_rows")
+                # name its stored people, and that is no read of the unit: its
+                # record stays the failed read, with a count of the rows named
+                # beside it. A page that was read and lists nobody is not
+                # this: its zero rows stay a zero.
                 if stored_rows is None:
                     stored_rows = _stored_active_rows(school)
                 specs = [{"name": row.get("pi_name"), "url": row.get("url"), "_attested_row": row}
@@ -6859,10 +6867,11 @@ def _fetch_and_normalize(school: dict, deep: bool, unit_ledger: dict | None) -> 
         live_roster_ids: set[str] = set()
         retained_ids: set[str] = set()
         for person in specs:
-            rec = person.get("_attested_row") or _normalize(school, dept, person)
+            named = "_attested_row" in person
+            rec = person["_attested_row"] if named else _normalize(school, dept, person)
             if rec is None:
                 continue
-            if unit_ledger is not None:
+            if unit_ledger is not None and not named:
                 key = (person.get("url") or "").strip().lower()
                 seen_here = person.get("_seen_on_unit_roster") or any(
                     _one_person([person.get("name"), name]) for name in live_names_by_url.get(key, ())
@@ -6870,7 +6879,7 @@ def _fetch_and_normalize(school: dict, deep: bool, unit_ledger: dict | None) -> 
                 unit_ids = live_roster_ids if seen_here else retained_ids
                 unit_ids.add(rec["id"])
             ek, uk = _key_email(rec), _key_url(rec)
-            if backfill and "_attested_row" not in person:
+            if backfill and not named:
                 backfill.consider(rec, person, dept)
             if uk in listing_urls:
                 uk = ""
@@ -6881,18 +6890,23 @@ def _fetch_and_normalize(school: dict, deep: bool, unit_ledger: dict | None) -> 
             if holders:
                 stored = rec["id"] in _RUN_START_IDS
                 holder_stored = any(r["id"] in _RUN_START_IDS for r in holders.values())
-                if not stored or holder_stored:
+                # A named copy was not read, and holds its place against no
+                # stored row.
+                outranked = any(r["id"] in _RUN_START_IDS and id(r) not in attested for r in holders.values())
+                if not stored or outranked:
                     if holder_stored and not stored:
                         read_not_emitted.append(rec)
                     continue
-                # A stored person's row, read on its own unit's page, takes the
-                # place of the row this run would mint for them from another.
+                # A stored person's row, read on its own unit's page or named
+                # by its unit's attesting roster, takes the place of the row
+                # this run would mint for them from another, and of a named
+                # copy.
                 for r in holders.values():
                     displaced.add(id(r))
                     if unit_of[id(r)] == _unit_short:
                         read_not_emitted.append(r)
                     elif unit_ledger is not None and unit_of[id(r)] in unit_ledger:
-                        unit_ledger[unit_of[id(r)]]["observed_count"] -= 1
+                        unit_ledger[unit_of[id(r)]]["attested_count" if id(r) in attested else "observed_count"] -= 1
                     r_ek, r_uk = keys_of[id(r)]
                     if r_ek:
                         by_email[r_ek] = rec
@@ -6906,10 +6920,12 @@ def _fetch_and_normalize(school: dict, deep: bool, unit_ledger: dict | None) -> 
             unit_of[id(rec)] = _unit_short
             keys_of[id(rec)] = (ek, uk)
             records.append(rec)
+            if named:
+                attested.add(id(rec))
         if unit_ledger is not None and _unit_short:
             unit_ledger[_unit_short] = _unit_observation(
-                school, dept, [r for r in records[_mark:] if id(r) not in displaced], _unit_started,
-                coverage=_ACTIVE_COVERAGE, listing_urls=listing_urls,
+                school, dept, [r for r in records[_mark:] if id(r) not in displaced and id(r) not in attested],
+                _unit_started, coverage=_ACTIVE_COVERAGE, listing_urls=listing_urls,
                 read_not_emitted=read_not_emitted,
             )
             # Count a person even when the school's cross-unit dedup assigns
@@ -6917,6 +6933,9 @@ def _fetch_and_normalize(school: dict, deep: bool, unit_ledger: dict | None) -> 
             # retirement ledger's identity contract intact.
             unit_ledger[_unit_short]["live_roster_count"] = len(live_roster_ids)
             unit_ledger[_unit_short]["retained_only_count"] = len(retained_ids - live_roster_ids)
+            if named_here := sum(id(r) in attested for r in records[_mark:]):
+                # Emitted, and no part of what the unit observed.
+                unit_ledger[_unit_short]["attested_count"] = named_here
         _ACTIVE_COVERAGE = None
     emitted = [r for r in records if id(r) not in displaced]
     if backfill:

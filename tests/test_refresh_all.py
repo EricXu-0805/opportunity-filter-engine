@@ -1152,6 +1152,76 @@ def test_a_source_whose_site_refuses_every_roster_address_is_a_zero_under_its_ow
     assert saved[chem["id"]]["metadata"]["last_seen_at"] == chem["metadata"]["last_seen_at"]
 
 
+def _named_by_another_list(monkeypatch, processed, rows):
+    """A fetch result as the engine gives it for stored rows an attesting roster named, and the upsert of it."""
+    today = date.today().isoformat() + "T00:00:00"
+    copies = [{**row, "metadata": {**row["metadata"], "last_seen_at": today}} for row in rows]
+
+    def merge(opps):
+        by_id = {o["id"]: o for o in opps}
+        corpus = json.loads(processed.read_text(encoding="utf-8"))
+        processed.write_text(json.dumps([by_id.get(r["id"], r) for r in corpus]), encoding="utf-8")
+        return (0, len(opps))
+
+    monkeypatch.setattr(refresh_all, "merge_umich_faculty", merge)
+    return copies, today
+
+
+def test_a_refused_source_whose_rows_another_list_names_is_still_the_zero_it_is(monkeypatch, tmp_path, caplog):
+    """Another official list dated the stored rows and no roster page of the
+    source was read: the rows take the sighting, and the source stays refused,
+    with no success recorded, so the school still reads as not refreshed."""
+    from datetime import UTC, datetime
+
+    from src.collectors import source_health
+
+    chem = _seed_faculty("umich_faculty", "faculty-umich-chem-0000cccc", 60)
+    bio = _seed_faculty("umich_faculty", "faculty-umich-bio-0000dddd", 3)
+    processed = _stub_with_processed_file(monkeypatch, tmp_path, [chem, bio])
+    copies, today = _named_by_another_list(monkeypatch, processed, [chem, bio])
+
+    def fetch(unit_ledger):
+        unit_ledger["chem"] = {**_refused("chem", "http_403"), "attested_count": 1}
+        unit_ledger["bio"] = {**_refused("bio", "challenge_page"), "attested_count": 1}
+        return copies
+
+    monkeypatch.setattr(refresh_all, "fetch_umich_faculty", fetch)
+    with caplog.at_level(logging.INFO):
+        summary = refresh_all.refresh_all(deep=True, schools={"umich"})
+
+    info = summary["sources"]["umich_faculty"]
+    assert (info["fetched"], info["attested"], info["updated"]) == (0, 2, 2)
+    assert (info["status"], info["zero_reason"], info["zero_class"]) == ("suspicious_zero", "refused", "suspicious_zero")
+    [refusal] = [r for r in caplog.records if "the site refuses the request at every roster address" in r.getMessage()]
+    assert "2 of them dated by another official list" in refusal.getMessage()
+    ledger = source_health.load_ledger(tmp_path / "source_health.json")
+    row = ledger["sources"]["umich_faculty"]
+    assert (row["status"], row["current_count"], row.get("last_success_at")) == ("suspicious_zero", 0, None)
+    assert row["consecutive_failures"] == 1
+    assert source_health.public_school_freshness(ledger, datetime.now(UTC), {"umich_faculty"})["umich"]["status"] == "stale"
+    assert info.get("unit_ledger_authorized_units") is None, "a source that was not read retires nobody"
+    saved = {r["id"]: r["metadata"] for r in json.loads(processed.read_text(encoding="utf-8"))}
+    assert {i: (m["is_active"], m["last_seen_at"]) for i, m in saved.items()} == {
+        chem["id"]: (True, today), bio["id"]: (True, today)}
+
+
+def test_a_source_counts_the_rows_it_read_and_not_the_rows_another_list_named(monkeypatch, tmp_path):
+    chem = _seed_faculty("umich_faculty", "faculty-umich-chem-0000cccc", 3)
+    bio = _seed_faculty("umich_faculty", "faculty-umich-bio-0000dddd", 3)
+    processed = _stub_with_processed_file(monkeypatch, tmp_path, [chem, bio])
+    copies, _ = _named_by_another_list(monkeypatch, processed, [chem, bio])
+
+    def fetch(unit_ledger):
+        unit_ledger["chem"] = {**_refused("chem", "http_403"), "attested_count": 1}
+        unit_ledger["bio"] = {**_not_read("bio", None), "fetch_status": "ok", "parse_status": "ok",
+                              "validation_status": "ok", "observed_count": 1, "observed_entity_ids": [bio["id"]]}
+        return copies
+
+    monkeypatch.setattr(refresh_all, "fetch_umich_faculty", fetch)
+    info = refresh_all.refresh_all(deep=True, schools={"umich"})["sources"]["umich_faculty"]
+    assert (info["fetched"], info["attested"], info["status"], info["zero_class"]) == (1, 1, "ok", "success_nonzero")
+
+
 def test_a_zero_with_one_unit_that_failed_for_another_reason_is_still_an_error(monkeypatch, tmp_path, caplog):
     chem = _seed_faculty("umich_faculty", "faculty-umich-chem-0000cccc", 3)
     _stub_with_processed_file(monkeypatch, tmp_path, [chem])

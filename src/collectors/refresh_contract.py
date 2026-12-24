@@ -600,13 +600,16 @@ def evaluate_refresh_summary(
             if info.get("zero_reason") == "refused":
                 # And for a zero the site chose: every roster address was
                 # answered with a 403 or a challenge page.
+                named = info.get("attested")
+                kept = (f"preserved, {named} of them dated by another official list that names them,"
+                        if isinstance(named, int) and named > 0 else "preserved untouched")
                 degrade(
                     SUSPICIOUS_ZERO_STATUS,
                     key,
                     f"not read (the site refuses the request), {held} record(s) kept",
                     f"required source {key} was not read: its site refuses the "
                     f"request at every roster address; the {held} record(s) the "
-                    "corpus holds for it are preserved untouched and the school "
+                    f"corpus holds for it are {kept} and the school "
                     "still publishes, but this run did not see the source",
                 )
                 continue

@@ -3,7 +3,8 @@ by another official list (``attesting_roster``): a college catalogue's
 department page, which names people and carries no link or address.
 
 It dates a stored row and says which list named it. It changes nothing else
-on the row, mints no row, and retires nobody. Every name here is invented.
+on the row, mints no row, and retires nobody. It is no read of the unit, whose
+record stays the failed read. Every name here is invented.
 """
 
 import json
@@ -13,7 +14,7 @@ from datetime import date
 import pytest
 from bs4 import BeautifulSoup
 
-from src.collectors import faculty_graph, ucb_common
+from src.collectors import faculty_graph, source_health, ucb_common
 from src.collectors.schools import columbia_faculty, haverford_faculty
 from src.normalizers.deactivate_stale_faculty import unit_retirement_authority
 
@@ -127,6 +128,13 @@ def test_a_bold_line_of_its_own_is_a_heading_and_bulleted_paragraphs_are_names()
         ("Professors", "Dana Ellis", "Other Campus"), ("Professors", "Robin Okafor", "History, Law and Music"),
         ("Senior Lecturers", "Morgan Vance-Halloran", ""), ("Senior Lecturers", "Tracy Halloran", ""),
     ]
+
+
+@pytest.mark.parametrize("heading", ["Retired", "Visiting Scholars", "Affiliated Members",
+                                     "Also Teaching in the Department of Biology This Year"])
+def test_a_bold_line_that_is_no_name_ends_the_group_above_it(heading):
+    body = f"<p><strong>Professors</strong></p><p>Dana Ellis</p><p><strong>{heading}</strong></p><p>Robin Okafor</p><p>Morgan Vance</p>"
+    assert _people(body) == [("Professors", "Dana Ellis", ""), (heading, "Robin Okafor", ""), (heading, "Morgan Vance", "")]
 
 
 def test_a_name_and_its_title_on_one_line_split_at_the_first_comma():
@@ -292,7 +300,9 @@ def _run(school=SCHOOL, ids=None):
 
 def test_a_unit_whose_page_returns_nobody_emits_the_people_its_list_names(read, stored):
     pages, asked = read
-    rows = [_row("Dana Ellis"), _row("Sam Whitlock"), _row("Lee Castellan", is_active=False)]
+    evidence = {"inferred_fields": {"keywords": "openalex_concepts"}, "recent_works": [{"title": "On cells"}],
+                "publication_attribution_status": "verified", "email_source": "profile_page"}
+    rows = [_row("Dana Ellis", **evidence), _row("Sam Whitlock"), _row("Lee Castellan", is_active=False)]
     work = stored(rows)
     pages[LIST] = _page(RANKED + "<h2>Professors</h2><ul><li>Lee Castellan</li><li>Jo Newcomer</li></ul>")
 
@@ -300,22 +310,26 @@ def test_a_unit_whose_page_returns_nobody_emits_the_people_its_list_names(read, 
 
     assert asked == [OWN, LIST]
     assert [r["id"] for r in emitted] == [rows[0]["id"]], "no row for a new name, none for a retired one"
+    # The list is no read of the unit: its record is the failed read, and the row named is counted beside it.
     unit = ledger["biol"]
-    assert unit["observed_entity_ids"] == [rows[0]["id"]]
+    assert (unit["fetch_status"], unit["parse_status"]) == ("failed", "zero_rows")
+    assert unit["failure_reason"] == unit["directory_fetch_failure"] == "rendered_directory_unavailable"
+    assert (unit["observed_count"], unit["observed_entity_ids"], unit["observed_identities"]) == (0, [], [])
+    assert (unit["live_roster_count"], unit["retained_only_count"], unit["attested_count"]) == (0, 0, 1)
     assert unit["coverage"]["supplemental_roster_url"] == LIST
-    assert unit["coverage"]["primary_roster_failure"] == unit["directory_fetch_failure"] == "rendered_directory_unavailable"
-    assert unit["coverage"]["partial_render_rows"] >= 1
-    assert unit["live_roster_count"] == 0 and unit["retained_only_count"] == 1
-    assert unit_retirement_authority({**unit, "retirement_authorized": True}, 2) == (False, "blocked_partial_render_rows")
+    assert unit["coverage"]["primary_roster_failure"] == "rendered_directory_unavailable"
+    assert unit_retirement_authority({**unit, "retirement_authorized": True}, 2) == (False, "fetch_failed")
+    units, _ = source_health._unit_reads("example_faculty", {"status": "ok", "stale_unit_ledger": ledger})
+    assert units == {"biol": (source_health.UNIT_FETCH_FAILED, "rendered_directory_unavailable")}
 
     assert faculty_graph.merge_into_processed(emitted) == (0, 1)
     after = {r["id"]: r for r in json.loads(work.read_text())}
     kept, unlisted, retired = (after[r["id"]] for r in rows)
     assert kept["metadata"]["listing_observation"]["edition"] == "2026-2027"
     assert kept["metadata"]["last_seen_at"] > rows[0]["metadata"]["last_seen_at"]
-    for field in ("contact_email", "url", "source_url", "keywords", "title", "pi_name"):
-        assert kept[field] == rows[0][field]
-    assert kept["metadata"]["last_verified"] == "2026-11-30T07:00:00"
+    expected = deepcopy(rows[0])
+    expected["metadata"].update({k: kept["metadata"][k] for k in ("last_seen_at", "listing_observation")})
+    assert kept == expected, "the upsert writes the sighting and nothing else"
     assert unlisted == rows[1] and retired == rows[2]
 
 
@@ -385,6 +399,27 @@ def test_a_list_that_cannot_be_read_leaves_the_unit_as_a_failed_read(read, store
     assert "supplemental_roster_url" not in ledger["biol"]["coverage"]
 
 
+def test_a_list_its_host_shuts_out_is_not_requested_and_names_nobody(read, stored, monkeypatch):
+    _, asked = read
+    stored([_row("Dana Ellis")])
+    monkeypatch.setattr(faculty_graph, "_attesting_page", _ATTESTING_PAGE)
+    monkeypatch.setattr(ucb_common, "robots_disallowed", lambda url: url == LIST)
+    monkeypatch.setattr(ucb_common.requests, "Session", lambda: pytest.fail("the list was requested"))
+    emitted, ledger = _run()
+    assert emitted == [] and asked == [OWN]
+    assert ledger["biol"]["fetch_status"] == "failed" and "attested_count" not in ledger["biol"]
+
+
+def test_a_run_clock_spent_before_the_lists_first_page_names_nobody(read, stored, monkeypatch):
+    pages, asked = read
+    stored([_row("Dana Ellis")])
+    pages[LIST] = _page(RANKED)
+    monkeypatch.setattr(faculty_graph, "_source_budget_spent", lambda delay=0: bool(asked))
+    emitted, ledger = _run()
+    assert emitted == [] and asked == [OWN]
+    assert ledger["biol"]["fetch_status"] == "failed" and "supplemental_roster_url" not in ledger["biol"]["coverage"]
+
+
 def test_a_list_its_host_shuts_out_does_not_stop_the_unit_reading_its_own_page(read, stored, monkeypatch):
     pages, asked = read
     stored([])
@@ -414,6 +449,53 @@ def test_a_list_without_its_edition_or_its_rank_gate_is_a_config_error(missing):
     roster = {k: v for k, v in ROSTER.items() if k != missing}
     errors = faculty_graph.validate({**SCHOOL, "departments": [{**DEPT, "attesting_roster": roster}]})
     assert errors == ["BIOL: attesting_roster needs urls, container, edition and a ladder_filter with require"]
+
+
+# --- a person two units hold -------------------------------------------------
+
+CHEM_OWN = "https://www.example.edu/chemistry/faculty"
+CHEM = {"short": "CHEM", "name": "Department of Chemistry", "majors": ["Chemistry"], "directory_url": CHEM_OWN,
+        "scrape": {**DEPT["scrape"], "url": CHEM_OWN}}
+
+
+def _card(name: str, link: str) -> BeautifulSoup:
+    return BeautifulSoup(f'<div class="card"><h3>{name}</h3><a href="{link}">page</a>'
+                         '<p class="rank">Professor of Chemistry</p></div>', "html.parser")
+
+
+def _two_units(read, stored, first, second, chem_row=None):
+    """Biology is refused and named by its list; Chemistry reads its page, which shows Biology's stored person."""
+    pages, _ = read
+    named = _row("Dana Ellis")
+    stored([named] + ([chem_row] if chem_row else []))
+    pages[LIST] = _page(RANKED)
+    pages[CHEM_OWN] = _card("Dana Ellis", named["url"])
+    emitted, ledger = _run({**SCHOOL, "departments": [first, second]},
+                           ids=[named["id"]] + ([chem_row["id"]] if chem_row else []))
+    return named, emitted, ledger
+
+
+@pytest.mark.parametrize("first, second", [(DEPT, CHEM), (CHEM, DEPT)])
+def test_a_named_stored_row_keeps_its_place_over_a_row_another_unit_would_mint(read, stored, first, second):
+    # As when the unit reads its own page: the person keeps the one published row.
+    named, emitted, ledger = _two_units(read, stored, first, second)
+    assert [r["id"] for r in emitted] == [named["id"]]
+    assert "listing_observation" in emitted[0]["metadata"]
+    assert (ledger["biol"]["attested_count"], ledger["biol"]["observed_count"]) == (1, 0)
+    assert ledger["chem"]["observed_count"] == 0 and ledger["chem"]["live_roster_count"] == 1
+    assert len(ledger["chem"]["observed_entity_ids"]) == 1, "Chemistry read the person on its page"
+
+
+@pytest.mark.parametrize("first, second", [(DEPT, CHEM), (CHEM, DEPT)])
+def test_a_stored_row_that_was_read_takes_the_place_of_a_named_copy(read, stored, first, second):
+    # The copy was not read. Chemistry's own stored row for the person was, and is the one emitted.
+    chem_row = _row("Dana Ellis")
+    chem_row["id"] = f"faculty-example-{faculty_graph._id_tail('CHEM', 'Dana Ellis')}"
+    named, emitted, ledger = _two_units(read, stored, first, second, chem_row)
+    assert [r["id"] for r in emitted] == [chem_row["id"]]
+    assert "listing_observation" not in emitted[0]["metadata"]
+    assert ledger["biol"].get("attested_count", 0) == 0 and ledger["biol"]["fetch_status"] == "failed"
+    assert ledger["chem"]["observed_entity_ids"] == [chem_row["id"]] and ledger["chem"]["observed_count"] == 1
 
 
 # --- the sighting that is carried takes its list with it --------------------

@@ -1448,12 +1448,19 @@ def refresh_all(
                     new_opps = (fetch_fn(unit_ledger=unit_ledger)
                                 if accepts_ledger else fetch_fn())
                 added, updated = merge_fn(new_opps)
+                # Stored rows that another official list named are merged
+                # with their sighting and are not rows the source read: a
+                # source refused at every unit stays the zero it is below.
+                attested = sum(entry.get("attested_count", 0) for entry in unit_ledger.values()
+                               if isinstance(entry, dict))
                 info = {
-                    "fetched": len(new_opps),
+                    "fetched": len(new_opps) - attested,
                     "new": added,
                     "updated": updated,
                     "status": "ok",
                 }
+                if attested:
+                    info["attested"] = attested
                 if accepts_ledger and unit_ledger:
                     # Raw observations only. Completeness is decided against
                     # the corpus at the retirement boundary below — never here,
@@ -1854,8 +1861,10 @@ def refresh_all(
                     logger.warning(
                         "%s was not read: the site refuses the request at every "
                         "roster address of its %d unit(s) (%s); its %d active "
-                        "record(s) are kept as they are", name, len(units),
+                        "record(s) are kept as they are%s", name, len(units),
                         ", ".join(sorted(reasons)), baseline,
+                        f", {info['attested']} of them dated by another official list that names them"
+                        if info.get("attested") else "",
                     )
                 else:
                     logger.error(
