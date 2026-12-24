@@ -1718,6 +1718,10 @@ describe('full target digest boundaries', () => {
     view.rerender(show({ ...read, last_seen_listed_at: '2026-11-09' }));
     expect(screen.getAllByRole('button', { name: 'renovate.reoptimizeAria' })[0]).toBeEnabled();
     expect(screen.queryByTestId('renovation-source-review')).toBeNull();
+    // Nor is the catalog edition that day came from.
+    view.rerender(show({ ...read, last_seen_listed_at: '2026-11-09', last_seen_listed_in: '2026-2027' }));
+    expect(screen.getAllByRole('button', { name: 'renovate.reoptimizeAria' })[0]).toBeEnabled();
+    expect(screen.queryByTestId('renovation-source-review')).toBeNull();
   });
   // The draft was saved before details said which page a professor's link opens.
   it.each([

@@ -144,6 +144,31 @@ SCHOOL: dict = {
 }
 
 
+# The college catalogue's program pages (CourseLeaf, one edition a year;
+# robots.txt allows them and they answer a plain request, checked 2026-12-24).
+# Each lists the program's faculty by name and title with no profile link, so
+# it can only say that a stored person is still listed: the engine reads it
+# when the department's own page returned nobody, and dates what it names.
+_CATALOG = "https://catalog.haverford.edu/programs"
+_CATALOG_PAGES = {
+    "BIOL": ["biology"], "CHEM": ["chemistry"], "PHYS": ["physics", "astronomy-astrophysics"],
+    "MATH": ["mathematics-statistics"], "CMSC": ["computer-science"], "PSYC": ["psychology"],
+    "ANTH": ["anthropology"], "ECON": ["economics"], "SOCI": ["sociology"],
+    "PJHR": ["peace-justice-human-rights"], "ENGL": ["english"], "HIST": ["history"],
+    "PHIL": ["philosophy"], "RELG": ["religion"], "CLAS": ["classics"], "SPAN": ["spanish"],
+    "LING": ["linguistics-tri-co"], "ARTS": ["fine-arts"], "MUSI": ["music"],
+    "POLS": ["political-science"], "FREN": ["french-francophone-studies-bi-co"],
+}
+for _unit in SCHOOL["departments"]:
+    _unit["attesting_roster"] = {
+        "urls": [f"{_CATALOG}/{slug}/" for slug in _CATALOG_PAGES[_unit["short"]]],
+        "container": "#facultytextcontainer",
+        "throttle": 1.0,
+        "edition": "#site-title",
+        "ladder_filter": _LADDER,
+    }
+
+
 def fetch_and_normalize(deep: bool = True,
                         unit_ledger: dict | None = None) -> list[dict]:
     """Wrapper bound to SCHOOL so refresh_all can call it like a collector."""

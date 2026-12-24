@@ -1987,6 +1987,10 @@ def _carry_newest_liveness(survivor: dict, dropped: dict) -> None:
         return
     meta = survivor.setdefault("metadata", {})
     meta["last_seen_at"] = dropped["metadata"]["last_seen_at"]
+    # The list that named the person that day goes with the day, or stays behind.
+    meta.pop("listing_observation", None)
+    if "listing_observation" in dropped["metadata"]:
+        meta["listing_observation"] = dropped["metadata"]["listing_observation"]
     if faculty_verification_scope(survivor) == "curated":
         meta["verification_scope"] = "curated"
         meta["listing_seen_on_source"] = True

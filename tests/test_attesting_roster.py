@@ -1,0 +1,422 @@
+"""A unit whose own page returns nobody can have its stored people confirmed
+by another official list (``attesting_roster``): a college catalogue's
+department page, which names people and carries no link or address.
+
+It dates a stored row and says which list named it. It changes nothing else
+on the row, mints no row, and retires nobody. Every name here is invented.
+"""
+
+import json
+from copy import deepcopy
+from datetime import date
+
+import pytest
+from bs4 import BeautifulSoup
+
+from src.collectors import faculty_graph, ucb_common
+from src.collectors.schools import columbia_faculty, haverford_faculty
+from src.normalizers.deactivate_stale_faculty import unit_retirement_authority
+
+OWN = "https://www.example.edu/biology/faculty"
+LIST = "https://catalog.example.edu/programs/biology/"
+ROSTER = {
+    "urls": [LIST],
+    "container": "#facultytextcontainer",
+    "edition": "#edition",
+    "ladder_filter": {"require": r"\bfaculty\b|professor|lecturer", "drop": r"emerit|adjunct|visiting|memori"},
+}
+DEPT = {
+    "short": "BIOL", "name": "Department of Biology", "majors": ["Biology"], "directory_url": OWN,
+    "scrape": {"url": OWN, "render": True,
+               "selectors": {"card": "div.card", "name": "h3", "link": "a", "title": "p.rank"},
+               "ladder_filter": {"require": r"professor|lecturer", "drop": r"emerit"}},
+    "attesting_roster": ROSTER,
+}
+SCHOOL = {"school_slug": "example", "source": "example_faculty", "organization": "Example College",
+          "location": "Town, ST", "id_prefix": "example", "departments": [DEPT]}
+
+
+def _page(body: str, edition: str = "2026-2027 Catalog") -> BeautifulSoup:
+    return BeautifulSoup(f'<html><div id="edition">{edition}</div>'
+                         f'<div id="facultytextcontainer"><a name="facultytext"></a>{body}</div></html>', "html.parser")
+
+
+def _row(name: str, **metadata) -> dict:
+    record_id = f"faculty-example-{faculty_graph._id_tail('BIOL', name)}"
+    return {
+        "id": record_id, "source": "example_faculty", "source_type": "faculty_research", "pi_name": name,
+        "department": "Department of Biology", "title": f"Prof. {name} — BIOL",
+        "url": f"https://www.example.edu/users/{record_id[-8:]}", "source_url": f"https://www.example.edu/users/{record_id[-8:]}",
+        "contact_email": f"{record_id[-8:]}@example.edu", "keywords": ["cell biology"],
+        "metadata": {"is_active": True, "faculty_title": "Professor of Biology", "verification_scope": "directory",
+                     "last_verified": "2026-11-30T07:00:00", "last_seen_at": "2026-11-30T07:00:00",
+                     "first_seen_at": "2026-07-23T07:00:00", **metadata},
+    }
+
+
+RANKED = """
+<h2>Professors</h2><ul><li>Dana Ellis</li><li>Robin Okafor (on leave)</li></ul>
+<h2>Lecturers</h2><p>Morgan Vance<br/>Tracy Halloran</p>
+<h2>Professors Emeriti</h2><ul><li>Lee Castellan</li></ul>
+<h2>Adjunct Faculty</h2><ul><li>Pat Lindqvist</li></ul>
+"""
+
+
+@pytest.fixture
+def read(monkeypatch):
+    """The pages the run may read, by address; returns the addresses asked, in order."""
+    pages, asked = {}, []
+
+    def fetch_soup(url, *args, **kwargs):
+        asked.append(url)
+        return pages.get(url)
+
+    monkeypatch.setattr(ucb_common, "fetch_soup", fetch_soup)
+    monkeypatch.setattr(faculty_graph, "_render_soup", lambda url, **kwargs: asked.append(url) or pages.get(url))
+    return pages, asked
+
+
+@pytest.fixture
+def stored(monkeypatch, tmp_path):
+    """Write the stored corpus the engine reads; returns the writer and the file."""
+    work = tmp_path / "opportunities.json"
+    monkeypatch.setattr(ucb_common, "PROCESSED_FILE", work)
+
+    def write(rows):
+        work.write_text(json.dumps(rows))
+        return work
+
+    return write
+
+
+# --- the edition ------------------------------------------------------------
+
+@pytest.mark.parametrize("label, today, expected", [
+    ("2026-2027 Bulletin", date(2026, 12, 24), "2026-2027"),
+    ("Academic Catalog 2026–2027", date(2027, 8, 31), "2026-2027"),
+    ("2026-2027 Bulletin", date(2026, 6, 1), "2026-2027"),
+    # Last year's list, still served: it says who was listed then.
+    ("2025-2026 Catalogue", date(2026, 12, 24), None),
+    ("2026-2027 Bulletin", date(2027, 9, 1), None),
+    # Next year's, published early.
+    ("2027-2028 Bulletin", date(2027, 5, 31), None),
+    ("2026-2028 Bulletin", date(2026, 12, 24), None),
+    ("Faculty", date(2026, 12, 24), None),
+    ("", date(2026, 12, 24), None),
+])
+def test_an_edition_counts_only_while_it_is_the_year_in_progress(label, today, expected):
+    assert faculty_graph._edition_in_force(label, today) == expected
+
+
+# --- the hand-edited layouts ------------------------------------------------
+
+def _people(body: str) -> list[tuple[str, str, str]]:
+    return faculty_graph._listed_people(_page(body).select_one("#facultytextcontainer"))
+
+
+def test_names_under_rank_headings_are_read_from_lists_and_line_breaks():
+    assert _people(RANKED) == [
+        ("Professors", "Dana Ellis", ""), ("Professors", "Robin Okafor", "on leave"),
+        ("Lecturers", "Morgan Vance", ""), ("Lecturers", "Tracy Halloran", ""),
+        ("Professors Emeriti", "Lee Castellan", ""), ("Adjunct Faculty", "Pat Lindqvist", ""),
+    ]
+
+
+def test_a_bold_line_of_its_own_is_a_heading_and_bulleted_paragraphs_are_names():
+    body = ("<p><strong>Professors</strong></p><p>·\xa0\xa0\xa0 Dana Ellis (Other Campus)</p>"
+            "<p>. \xa0 Robin Okafor (History, Law and Music)</p>"
+            "<p><strong>Senior Lecturers</strong></p><p>· Morgan Vance-Halloran</p><p> Tracy Halloran</p><ul> </ul>")
+    assert _people(body) == [
+        ("Professors", "Dana Ellis", "Other Campus"), ("Professors", "Robin Okafor", "History, Law and Music"),
+        ("Senior Lecturers", "Morgan Vance-Halloran", ""), ("Senior Lecturers", "Tracy Halloran", ""),
+    ]
+
+
+def test_a_name_and_its_title_on_one_line_split_at_the_first_comma():
+    body = ("<p><strong>Professors</strong><br/> Dana R. Ellis, Lee Castellan Professor of Biology &amp; Chair<br/>"
+            " Robin Okafor, Professor Emeritus of Biology<br/> Morgan Vance - Director</p>")
+    assert _people(body) == [
+        ("Professors", "Dana R. Ellis", "Lee Castellan Professor of Biology & Chair"),
+        ("Professors", "Robin Okafor", "Professor Emeritus of Biology"),
+        ("Professors", "Morgan Vance", "Director"),
+    ]
+
+
+@pytest.mark.parametrize("body", [
+    # One paragraph a person.
+    "<p><strong>Faculty</strong></p><p><strong>Dana Ellis</strong><br/>Associate Professor of Biology</p>"
+    "<p><strong>Robin Okafor</strong><br/>The Lee and Pat Castellan Professor of Biology</p>"
+    "<h2>Emeritus Faculty</h2><p><strong>Morgan Vance</strong><br/>Professor Emeritus of Biology</p>",
+    # No paragraphs: bold name, break, title, two breaks.
+    '<div class="sc_faculty"><h2>Faculty</h2><strong>Dana Ellis</strong><br/>Associate Professor of Biology<br/><br/>'
+    "<strong>Robin Okafor</strong><br/>The Lee and Pat Castellan Professor of Biology<br/><br/>"
+    "<h2>Emeritus Faculty</h2><strong>Morgan Vance</strong><br/>Professor Emeritus of Biology<br/><br/></div>",
+])
+def test_a_bold_name_takes_the_line_after_it_as_its_title(body):
+    assert _people(body) == [
+        ("Faculty", "Dana Ellis", "Associate Professor of Biology"),
+        ("Faculty", "Robin Okafor", "The Lee and Pat Castellan Professor of Biology"),
+        ("Emeritus Faculty", "Morgan Vance", "Professor Emeritus of Biology"),
+    ]
+
+
+def test_a_newline_in_preformatted_text_ends_a_name():
+    body = "<h2>Professors</h2><ul><li>\n<pre>Dana Ellis</pre>\n<pre><span>Robin Okafor\nMorgan Vance</span></pre>\n</li><li>Tracy\nHalloran</li></ul>"
+    assert _people(body) == [("Professors", name, "") for name in ("Dana Ellis", "Robin Okafor", "Morgan Vance", "Tracy Halloran")]
+
+
+def test_a_sub_heading_stays_under_its_heading_and_a_new_heading_ends_both():
+    body = ("<h2>Adjunct Faculty</h2><h3>Example Museum</h3><ul><li>Dana Ellis</li></ul>"
+            "<h2>Professors</h2><ul><li>Robin Okafor</li></ul>")
+    assert _people(body) == [("Adjunct Faculty / Example Museum", "Dana Ellis", ""), ("Professors", "Robin Okafor", "")]
+
+
+def test_a_line_that_is_not_a_person_is_left_out():
+    body = ("<h2>Professors</h2><p>Faculty are listed by rank. See the department for details.</p>"
+            "<ul><li>Dana Ellis</li><li>Chair</li><li></li></ul><p>Please see the Graduate School for more information</p>")
+    assert _people(body) == [("Professors", "Dana Ellis", "")]
+
+
+# --- who is attested --------------------------------------------------------
+
+def _attest(read, rows, body=RANKED, edition="2026-2027 Catalog", roster=None):
+    pages, _ = read
+    pages[LIST] = _page(body, edition)
+    return faculty_graph._attested_rows({**DEPT, "attesting_roster": roster or ROSTER}, rows)
+
+
+def test_a_stored_person_the_list_names_is_dated_and_nothing_else_changes(read):
+    rows = [_row("Dana Ellis"), _row("Robin R. Okafor"), _row("Morgan Vance"), _row("Sam Whitlock")]
+    before = deepcopy(rows)
+    got = _attest(read, rows)
+
+    assert [r["pi_name"] for r in got] == ["Dana Ellis", "Robin R. Okafor", "Morgan Vance"]
+    assert rows == before, "the stored rows are copied, never written"
+    for copy, row in zip(got, before, strict=False):
+        observation = copy["metadata"].pop("listing_observation")
+        seen = copy["metadata"].pop("last_seen_at")
+        assert seen[:10] == observation["checked_on"]
+        assert observation["source"] == LIST and observation["edition"] == "2026-2027"
+        row["metadata"].pop("last_seen_at")
+        assert copy == row, "the address, the page, the title and the day the fields were read stay as stored"
+    assert got[1]["metadata"] is not rows[1]["metadata"]
+
+
+def test_the_list_spelling_is_kept_as_the_evidence(read):
+    got = _attest(read, [_row("Robin R. Okafor")])
+    assert got[0]["metadata"]["listing_observation"]["name"] == "Robin Okafor"
+    assert got[0]["pi_name"] == "Robin R. Okafor"
+
+
+def test_emeriti_and_adjuncts_on_the_list_are_not_attested(read):
+    assert _attest(read, [_row("Lee Castellan"), _row("Pat Lindqvist")]) == []
+
+
+def test_a_title_that_names_a_dropped_rank_is_not_attested_under_any_heading(read):
+    body = ("<h2>Faculty</h2><p><strong>Dana Ellis</strong><br/>Visiting Assistant Professor of Biology</p>"
+            "<p><strong>Robin Okafor</strong><br/>Professor of Biology</p>")
+    assert [r["pi_name"] for r in _attest(read, [_row("Dana Ellis"), _row("Robin Okafor")], body)] == ["Robin Okafor"]
+
+
+def test_a_name_with_no_heading_and_no_rank_states_no_group_and_is_not_attested(read):
+    assert _attest(read, [_row("Dana Ellis")], "<ul><li>Dana Ellis</li></ul>") == []
+
+
+@pytest.mark.parametrize("title", ["The Robin and Lee Okafor Professor of Biology", "Robin Okafor Chair in Biology"])
+def test_a_donor_named_in_a_chair_is_not_the_person_holding_it(read, title):
+    body = f"<h2>Faculty</h2><p><strong>Dana Ellis</strong><br/>{title}</p>"
+    assert [r["pi_name"] for r in _attest(read, [_row("Dana Ellis"), _row("Robin Okafor")], body)] == ["Dana Ellis"]
+
+
+def test_a_list_name_that_fits_two_stored_people_attests_neither(read):
+    rows = [_row("Dana Ellis"), _row("Dana Q. Ellis"), _row("Morgan Vance")]
+    assert [r["pi_name"] for r in _attest(read, rows)] == ["Morgan Vance"]
+
+
+def test_two_list_spellings_that_fit_one_stored_person_attest_nobody(read):
+    body = "<h2>Professors</h2><ul><li>Dana Ellis Okafor</li><li>Dana Ellis Vance</li><li>Morgan Vance</li></ul>"
+    assert [r["pi_name"] for r in _attest(read, [_row("Dana Ellis"), _row("Morgan Vance")], body)] == ["Morgan Vance"]
+
+
+def test_one_person_listed_twice_is_attested_once(read):
+    body = "<h2>Professors</h2><ul><li>Dana Ellis</li></ul><h2>Lecturers</h2><ul><li>Dana Ellis</li></ul>"
+    assert len(_attest(read, [_row("Dana Ellis")], body)) == 1
+
+
+def test_a_surname_and_an_initial_are_not_a_name(read):
+    assert _attest(read, [_row("Dana Ellis")], "<h2>Professors</h2><ul><li>D. Ellis</li></ul>") == []
+
+
+@pytest.mark.parametrize("edition", ["2025-2026 Catalogue", "Catalog", "2027-2028 Catalog"])
+def test_a_list_for_another_year_names_nobody(read, edition, caplog):
+    with caplog.at_level("WARNING"):
+        assert _attest(read, [_row("Dana Ellis")], edition=edition) == []
+    assert "does not state the academic year in progress" in caplog.text
+
+
+def test_a_page_without_a_faculty_list_names_nobody(read):
+    pages, _ = read
+    pages[LIST] = BeautifulSoup('<div id="edition">2026-2027 Catalog</div><p>Dana Ellis</p>', "html.parser")
+    assert faculty_graph._attested_rows(DEPT, [_row("Dana Ellis")]) == []
+
+
+def test_the_lists_pages_are_spaced_out(read, monkeypatch):
+    pages, asked = read
+    second = "https://catalog.example.edu/programs/astronomy/"
+    pages[LIST] = pages[second] = _page(RANKED)
+    monkeypatch.setattr(faculty_graph.time, "sleep", lambda seconds: asked.append(seconds))
+    faculty_graph._attested_rows({**DEPT, "attesting_roster": {**ROSTER, "urls": [LIST, second], "throttle": 1.5}}, [])
+    assert asked == [1.5, LIST, 1.5, second]
+    del asked[:]
+    faculty_graph._attested_rows(DEPT, [])
+    assert asked == [LIST]
+
+
+def test_a_second_page_adds_its_names_and_a_page_not_read_is_skipped(read):
+    pages, asked = read
+    second = "https://catalog.example.edu/programs/astronomy/"
+    third = "https://catalog.example.edu/programs/missing/"
+    pages[LIST] = _page("<h2>Professors</h2><ul><li>Dana Ellis</li></ul>")
+    pages[second] = _page("<h2>Professors</h2><ul><li>Robin Okafor</li></ul>")
+    roster = {**ROSTER, "urls": [third, LIST, second]}
+    got = faculty_graph._attested_rows({**DEPT, "attesting_roster": roster}, [_row("Dana Ellis"), _row("Robin Okafor")])
+    assert asked == [third, LIST, second]
+    assert [r["metadata"]["listing_observation"]["source"] for r in got] == [LIST, second]
+
+
+# --- in a run ---------------------------------------------------------------
+
+def _run(school=SCHOOL, ids=None):
+    ledger: dict = {}
+    with faculty_graph.run_start_ids(frozenset(ids or ())):
+        rows = faculty_graph.fetch_and_normalize(school, deep=True, unit_ledger=ledger)
+    return rows, ledger
+
+
+def test_a_unit_whose_page_returns_nobody_emits_the_people_its_list_names(read, stored):
+    pages, asked = read
+    rows = [_row("Dana Ellis"), _row("Sam Whitlock"), _row("Lee Castellan", is_active=False)]
+    work = stored(rows)
+    pages[LIST] = _page(RANKED + "<h2>Professors</h2><ul><li>Lee Castellan</li><li>Jo Newcomer</li></ul>")
+
+    emitted, ledger = _run(ids=[r["id"] for r in rows])
+
+    assert asked == [OWN, LIST]
+    assert [r["id"] for r in emitted] == [rows[0]["id"]], "no row for a new name, none for a retired one"
+    unit = ledger["biol"]
+    assert unit["observed_entity_ids"] == [rows[0]["id"]]
+    assert unit["coverage"]["supplemental_roster_url"] == LIST
+    assert unit["coverage"]["primary_roster_failure"] == unit["directory_fetch_failure"] == "rendered_directory_unavailable"
+    assert unit["coverage"]["partial_render_rows"] >= 1
+    assert unit["live_roster_count"] == 0 and unit["retained_only_count"] == 1
+    assert unit_retirement_authority({**unit, "retirement_authorized": True}, 2) == (False, "blocked_partial_render_rows")
+
+    assert faculty_graph.merge_into_processed(emitted) == (0, 1)
+    after = {r["id"]: r for r in json.loads(work.read_text())}
+    kept, unlisted, retired = (after[r["id"]] for r in rows)
+    assert kept["metadata"]["listing_observation"]["edition"] == "2026-2027"
+    assert kept["metadata"]["last_seen_at"] > rows[0]["metadata"]["last_seen_at"]
+    for field in ("contact_email", "url", "source_url", "keywords", "title", "pi_name"):
+        assert kept[field] == rows[0][field]
+    assert kept["metadata"]["last_verified"] == "2026-11-30T07:00:00"
+    assert unlisted == rows[1] and retired == rows[2]
+
+
+def test_a_unit_whose_own_page_reads_does_not_ask_the_list(read, stored):
+    pages, asked = read
+    stored([_row("Dana Ellis")])
+    pages[OWN] = BeautifulSoup('<div class="card"><h3>Robin Okafor</h3><a href="/users/rokafor">page</a>'
+                               '<p class="rank">Professor of Biology</p></div>', "html.parser")
+    pages[LIST] = _page(RANKED)
+    emitted, ledger = _run()
+    assert asked == [OWN]
+    assert [r["pi_name"] for r in emitted] == ["Robin Okafor"]
+    assert "supplemental_roster_url" not in ledger["biol"]["coverage"]
+    assert "listing_observation" not in emitted[0]["metadata"]
+
+
+def test_a_list_that_cannot_be_read_leaves_the_unit_as_a_failed_read(read, stored):
+    _, asked = read
+    stored([_row("Dana Ellis")])
+    emitted, ledger = _run()
+    assert emitted == [] and asked == [OWN, LIST]
+    assert ledger["biol"]["fetch_status"] == "failed"
+    assert "supplemental_roster_url" not in ledger["biol"]["coverage"]
+
+
+def test_a_list_its_host_shuts_out_does_not_stop_the_unit_reading_its_own_page(read, stored, monkeypatch):
+    pages, asked = read
+    stored([])
+    pages[OWN] = BeautifulSoup('<div class="card"><h3>Robin Okafor</h3><a href="/users/rokafor">page</a>'
+                               '<p class="rank">Professor of Biology</p></div>', "html.parser")
+    monkeypatch.setattr(faculty_graph, "robots_disallowed", lambda url: url == LIST)
+    emitted, ledger = _run()
+    assert [r["pi_name"] for r in emitted] == ["Robin Okafor"]
+    assert ledger["biol"]["fetch_status"] == "ok"
+
+
+def test_a_shallow_run_asks_for_nothing(read, stored):
+    _, asked = read
+    stored([_row("Dana Ellis")])
+    assert faculty_graph.fetch_and_normalize(SCHOOL, deep=False) == [] and asked == []
+
+
+def test_a_row_another_unit_holds_under_the_same_short_prefix_is_not_this_units(read, stored):
+    other = _row("Dana Ellis")
+    other["id"] = other["id"].replace("-biol-", "-biol-chem-")
+    stored([other])
+    assert faculty_graph._stored_active_rows(SCHOOL) == {"biol-chem": [other]}
+
+
+@pytest.mark.parametrize("missing", ["urls", "container", "edition", "ladder_filter"])
+def test_a_list_without_its_edition_or_its_rank_gate_is_a_config_error(missing):
+    roster = {k: v for k, v in ROSTER.items() if k != missing}
+    errors = faculty_graph.validate({**SCHOOL, "departments": [{**DEPT, "attesting_roster": roster}]})
+    assert errors == ["BIOL: attesting_roster needs urls, container, edition and a ladder_filter with require"]
+
+
+# --- the sighting that is carried takes its list with it --------------------
+
+def test_a_carried_sighting_takes_the_list_that_made_it():
+    from src.collectors.uiuc_faculty import _carry_newest_liveness
+
+    observation = {"name": "Dana Ellis", "source": LIST, "edition": "2026-2027", "checked_on": "2026-12-24"}
+    kept, dropped = _row("Dana Ellis"), _row("Dana Ellis", last_seen_at="2026-12-24T07:00:00", listing_observation=observation)
+    _carry_newest_liveness(kept, dropped)
+    assert kept["metadata"]["last_seen_at"] == "2026-12-24T07:00:00"
+    assert kept["metadata"]["listing_observation"] == observation
+
+    # A newer sighting from the department's own page leaves the old list behind.
+    kept, dropped = _row("Dana Ellis", listing_observation=observation), _row("Dana Ellis", last_seen_at="2026-12-26T07:00:00")
+    _carry_newest_liveness(kept, dropped)
+    assert kept["metadata"]["last_seen_at"] == "2026-12-26T07:00:00"
+    assert "listing_observation" not in kept["metadata"]
+
+    # An older one carries nothing.
+    kept, dropped = _row("Dana Ellis", last_seen_at="2026-12-24T07:00:00", listing_observation=observation), _row("Dana Ellis")
+    _carry_newest_liveness(kept, dropped)
+    assert kept["metadata"]["listing_observation"] == observation
+
+
+# --- the two schools --------------------------------------------------------
+
+@pytest.mark.parametrize("module, host, units, without", [
+    (columbia_faculty, "bulletin.columbia.edu", 20, {"ECON", "HIST", "MATH", "EALAC", "MESAAS", "CLST", "CS", "EE", "IEOR"}),
+    (haverford_faculty, "catalog.haverford.edu", 21, set()),
+])
+def test_the_units_a_catalogue_covers_name_its_pages(module, host, units, without):
+    school = module.SCHOOL
+    assert faculty_graph.validate(school) == []
+    listed = {d["short"]: d["attesting_roster"] for d in school["departments"] if d.get("attesting_roster")}
+    assert len(listed) == units
+    assert {d["short"] for d in school["departments"]} - set(listed) == without
+    pages = [url for roster in listed.values() for url in roster["urls"]]
+    assert len(pages) == len(set(pages)), "one page serves one unit"
+    for url in pages:
+        assert url.startswith(f"https://{host}/") and url.endswith("/")
+    for short, roster in listed.items():
+        unit = next(d for d in school["departments"] if d["short"] == short)
+        assert unit["scrape"].get("render") is True, "only a unit read through the browser needs the list"
+        assert roster["container"] == "#facultytextcontainer"
+        assert roster["throttle"] >= 1, "every unit of the school asks the one catalogue host"
+        assert "emerit" in roster["ladder_filter"]["drop"] and "visiting" in roster["ladder_filter"]["drop"]

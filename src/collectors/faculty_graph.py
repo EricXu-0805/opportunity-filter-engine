@@ -320,6 +320,13 @@ def validate(school: dict, stored: frozenset[str] | None = None) -> list[str]:
         for person in dept.get("faculty", []):
             if not person.get("name"):
                 errors.append(f"{short}: faculty entry missing name")
+        attesting = dept.get("attesting_roster")
+        if attesting is not None and not (
+                isinstance(attesting, dict) and attesting.get("urls") and attesting.get("container")
+                and attesting.get("edition") and (attesting.get("ladder_filter") or {}).get("require")):
+            # Without the edition a list drawn up for another year would pass
+            # for today's; without a rank gate its emeriti would be attested.
+            errors.append(f"{short}: attesting_roster needs urls, container, edition and a ladder_filter with require")
         jd = dept.get("json_dir")
         if isinstance(jd, dict) and jd.get("render") and not isinstance(jd.get("attr_json"), dict):
             errors.append(f"{short}: json_dir render needs attr_json")
@@ -2073,10 +2080,11 @@ def _render_paginated_soup(url: str, param: str = "page", max_pages: int = 12,
 
 
 # Config keys whose addresses a unit read never asks for as its roster: the
-# link shown with the unit, curated people, name pins and holds, and the
-# per-person profile pass (each of its requests is checked on its own).
+# link shown with the unit, curated people, name pins and holds, the
+# per-person profile pass and the attesting roster (each of their requests is
+# checked on its own).
 _NOT_ROSTER_KEYS = frozenset({"directory_url", "faculty", "id_names", "absence_holds",
-                              "profile_id_names", "profile_enrich"})
+                              "profile_id_names", "profile_enrich", "attesting_roster"})
 
 
 class _RobotsShut(Exception):
@@ -6208,6 +6216,200 @@ def _fetch_sitemap_directory(dept: dict) -> list[dict]:
     return specs
 
 
+# An attesting roster: another official list of a unit's faculty (a college
+# catalogue's department page) that names people and carries no profile link
+# or address. Read only when the unit's own sources returned nobody, it can
+# say a stored person is still listed; it mints no row and retires nobody.
+_EDITION_YEARS = re.compile(r"\b(20\d\d)\s*[-–—]\s*(20\d\d)\b")
+# A bold line that is a group's heading rather than a person.
+_ROSTER_HEADING_WORD = re.compile(
+    r"\b(?:professors?|lecturers?|instructors?|faculty|emerit\w*|staff|fellows?|associates|scientists?"
+    r"|researchers?|support|leave|memori\w*)\b", re.IGNORECASE)
+_ROSTER_BLOCKS = frozenset({"p", "li", "div", "ul", "ol", "section", "td", "tr", "table", "blockquote", "pre"})
+_ROSTER_HEADINGS = ("h2", "h3", "h4", "h5", "h6")
+
+
+def _edition_in_force(label: str, today: date) -> str | None:
+    """The academic year a catalogue states ("2026-2027") while it is the
+    year in progress: 1 June of its first year to 31 August of its second.
+    None for an edition not rolled over or yet to start, and for a page that
+    states none: a list drawn up for another year says nothing about today."""
+    found = _EDITION_YEARS.search(label or "")
+    if not found:
+        return None
+    first, second = int(found[1]), int(found[2])
+    if second != first + 1 or not date(first, 6, 1) <= today <= date(second, 8, 31):
+        return None
+    return f"{first}-{second}"
+
+
+def _roster_lines(container) -> list[tuple[str, list[tuple[bool, str]]]]:
+    """A hand-edited faculty list as lines: ``("head", ...)`` for a heading,
+    else ``("line", [(bold, text), ...])`` for the text between two breaks
+    (a ``<br>``, a newline inside ``<pre>``, or the edge of a paragraph, list
+    item or block)."""
+    from bs4 import NavigableString, Tag
+
+    lines: list[tuple[str, list[tuple[bool, str]]]] = []
+    current: list[tuple[bool, str]] = []
+
+    def flush() -> None:
+        if any(text.strip() for _, text in current):
+            lines.append(("line", [(bold, " ".join(text.split())) for bold, text in current if text.strip()]))
+        current.clear()
+
+    def walk(node, bold: bool, pre: bool = False) -> None:
+        for child in node.children:
+            if isinstance(child, NavigableString):
+                if type(child) is NavigableString:
+                    for n, piece in enumerate(str(child).split("\n") if pre else [str(child)]):
+                        if n:
+                            flush()
+                        current.append((bold, piece))
+            elif isinstance(child, Tag):
+                if child.name in _ROSTER_HEADINGS:
+                    flush()
+                    lines.append(("head", [(False, child.name), (False, " ".join(child.get_text(" ").split()))]))
+                elif child.name == "br":
+                    flush()
+                elif child.name in _ROSTER_BLOCKS:
+                    flush()
+                    walk(child, bold, pre or child.name == "pre")
+                    flush()
+                elif child.name not in ("script", "style"):
+                    walk(child, bold or child.name in ("strong", "b"), pre)
+
+    walk(container, False)
+    flush()
+    return lines
+
+
+def _roster_name(text: str) -> tuple[str, str]:
+    """``(name, the rest)`` of a list line: "· Dana Ellis (on leave)",
+    "Dana Ellis, Professor of Music", "Dana Ellis - Chair". A parenthesis is
+    lifted out before the comma is looked for: "Dana Ellis (Music, History)"."""
+    text = re.sub(r"^[\s\u00a0·•.*–—-]+", "", text)
+    notes = " ".join(re.findall(r"\(([^)]*)\)", text))
+    head, _, rest = re.sub(r"\([^)]*\)", " ", text).partition(",")
+    head, _, suffix = head.partition(" - ")
+    return _clean_name(" ".join(head.split())), " ".join(f"{notes} {suffix} {rest}".split())
+
+
+def _listed_people(container) -> list[tuple[str, str, str]]:
+    """``(section, name, rank text)`` for each person a faculty list names.
+    The layouts are hand-edited, so a line that does not read as a person is
+    left out rather than guessed at."""
+    people: list[tuple[str, str, str]] = []
+    heads: dict[str, str] = {}
+    section = ""
+    lines = _roster_lines(container)
+    i = 0
+    while i < len(lines):
+        kind, parts = lines[i]
+        i += 1
+        if kind == "head":
+            level, text = parts[0][1], parts[1][1]
+            heads = {k: v for k, v in heads.items() if k < level}
+            heads[level] = text
+            section = " / ".join(heads[k] for k in sorted(heads))
+            continue
+        bold = " ".join(text for is_bold, text in parts if is_bold)
+        plain = " ".join(text for is_bold, text in parts if not is_bold)
+        if bold and not plain and _ROSTER_HEADING_WORD.search(bold):
+            # "Professors" in bold on a line of its own: a heading with no tag.
+            heads = {"h2": bold}
+            section = bold
+            continue
+        if bold:
+            # A bold name, its rank on the same line or the next.
+            name, rest = _roster_name(bold)
+            rank = f"{rest} {plain}".strip()
+            if not plain and i < len(lines) and lines[i][0] == "line" and not any(b for b, _ in lines[i][1]):
+                rank = f"{rest} {' '.join(text for _, text in lines[i][1])}".strip()
+                i += 1
+        else:
+            name, rank = _roster_name(plain)
+        if _is_person_name(name) and 2 <= len(name.split()) <= 6 and not _ROSTER_HEADING_WORD.search(name):
+            people.append((section, name, rank))
+    return people
+
+
+def _stored_active_rows(school: dict) -> dict[str, list[dict]]:
+    """The school's active stored rows by unit (the id's unit, lowercase)."""
+    prefix = f"faculty-{school['id_prefix']}-"
+    by_unit: dict[str, list[dict]] = defaultdict(list)
+    for row in _stored_corpus():
+        row_id = row.get("id")
+        if isinstance(row_id, str) and row_id.startswith(prefix) and _is_active_faculty(row):
+            unit, _, digest = row_id[len(prefix):].rpartition("-")
+            if unit and re.fullmatch(r"[0-9a-f]{8}", digest):
+                by_unit[unit].append(row)
+    return by_unit
+
+
+def _attested_rows(dept: dict, stored: list[dict]) -> list[dict]:
+    """Copies of the unit's stored rows that its attesting roster names today,
+    each with the day and the list that names it. Nothing else on a copy
+    changes: the list states a name and a rank group, and the row's page,
+    address and research were not read.
+
+    A stored person is named when exactly one spelling on the list is theirs
+    (``_one_person``) and it is no other stored person's as well. A page that
+    does not state the academic year in progress names nobody."""
+    from .ucb_common import fetch_soup
+
+    cfg = dept["attesting_roster"]
+    today = datetime.now(UTC).replace(tzinfo=None)
+    listed: list[tuple[str, str, str]] = []
+    read = None
+    for url in cfg["urls"]:
+        # ``throttle`` spaces the list's pages out: every unit of a school asks the same host.
+        throttle = cfg.get("throttle", 0)
+        if _source_budget_spent(delay=throttle):
+            break
+        if throttle:
+            time.sleep(throttle)
+        soup = fetch_soup(url)
+        if soup is None:
+            logger.info("faculty_graph: %s attesting roster %s was not read", dept.get("short"), url)
+            continue
+        label = soup.select_one(cfg["edition"])
+        edition = _edition_in_force(label.get_text(" ", strip=True) if label else "", today.date())
+        container = soup.select_one(cfg["container"])
+        if edition is None or container is None:
+            logger.warning("faculty_graph: %s attesting roster %s %s; it names nobody this run", dept.get("short"),
+                           url, "has no faculty list" if edition else "does not state the academic year in progress")
+            continue
+        read = read or url
+        for section, name, rank in _listed_people(container):
+            basis = f"{section} {rank}".strip()
+            if basis and _passes_ladder(basis, cfg.get("ladder_filter")):
+                listed.append((name, url, edition))
+    if read is None:
+        return []
+    if _ACTIVE_COVERAGE is not None:
+        _ACTIVE_COVERAGE["supplemental_roster_url"] = read
+        if primary_failure := _ACTIVE_COVERAGE.get("_directory_fetch_failure"):
+            _ACTIVE_COVERAGE["primary_roster_failure"] = primary_failure
+    attested = []
+    for row in stored:
+        hits = [hit for hit in listed if _one_person([row.get("pi_name"), hit[0]])]
+        if not hits or len({_person_words(name) for name, _, _ in hits}) != 1:
+            continue
+        if any(other is not row and _one_person([other.get("pi_name"), hits[0][0]]) for other in stored):
+            continue
+        name, url, edition = hits[0]
+        copy = deepcopy(row)
+        metadata = copy.setdefault("metadata", {})
+        metadata["last_seen_at"] = today.isoformat()
+        metadata["listing_observation"] = {"name": name, "source": url, "edition": edition,
+                                           "checked_on": today.date().isoformat()}
+        attested.append(copy)
+    logger.info("faculty_graph: %s attesting roster names %d of %d stored people (%d listed)",
+                dept.get("short"), len(attested), len(stored), len({_person_words(n) for n, _, _ in listed}))
+    return attested
+
+
 # The scrape unit's collector version: config shape is what decides how a unit
 # is fetched and parsed, so a change to it is a change to the observation.
 COLLECTOR_NAME = "faculty_graph"
@@ -6546,6 +6748,8 @@ def _fetch_and_normalize(school: dict, deep: bool, unit_ledger: dict | None) -> 
         backfill = _WpEmailBackfill()
     json_walks: dict = {}
     scrape_walks: dict = {}
+    # The school's active stored rows by unit, read once if a unit needs them.
+    stored_rows: dict[str, list[dict]] | None = None
     held = (_stored_id_tails(school) if deep and any(
         (d.get(kind) or {}).get("id_namespaces") or ((d.get(kind) or {}).get("profile_enrich") or {}).get("known_only")
         for d in school.get("departments", []) for kind in ("json_dir", "scrape"))
@@ -6633,13 +6837,22 @@ def _fetch_and_normalize(school: dict, deep: bool, unit_ledger: dict | None) -> 
             # json_dir roster (UCSD Physics) has no scrape block to hang the
             # pass on, but its people still have profile endpoints to follow.
             specs = _apply_profile_enrich(specs, dept.get("profile_enrich"))
+            if not specs and dept.get("attesting_roster"):
+                # The unit's own sources returned nobody. Another official
+                # list can still name its stored people; whoever it leaves
+                # out was not looked for, so the unit retires nobody.
+                _cover("partial_render_rows")
+                if stored_rows is None:
+                    stored_rows = _stored_active_rows(school)
+                specs = [{"name": row.get("pi_name"), "url": row.get("url"), "_attested_row": row}
+                         for row in _attested_rows(dept, stored_rows.get(_unit_short, []))]
         # Rows this unit read that are left to another row with their address
         # or link: still observed by this unit (ids and identities only).
         read_not_emitted: list[dict] = []
         live_roster_ids: set[str] = set()
         retained_ids: set[str] = set()
         for person in specs:
-            rec = _normalize(school, dept, person)
+            rec = person.get("_attested_row") or _normalize(school, dept, person)
             if rec is None:
                 continue
             if unit_ledger is not None:
@@ -6650,7 +6863,7 @@ def _fetch_and_normalize(school: dict, deep: bool, unit_ledger: dict | None) -> 
                 unit_ids = live_roster_ids if seen_here else retained_ids
                 unit_ids.add(rec["id"])
             ek, uk = _key_email(rec), _key_url(rec)
-            if backfill:
+            if backfill and "_attested_row" not in person:
                 backfill.consider(rec, person, dept)
             if uk in listing_urls:
                 uk = ""

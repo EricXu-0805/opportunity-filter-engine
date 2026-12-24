@@ -575,6 +575,8 @@ _EXPECTED_EVIDENCE_KEYS = frozenset({
     # Carried by a faculty detail's `last_seen_listed_at` (M177).
     "last_seen_at",
     "listing_seen_on_source",
+    # The list that named the person that day; the detail's `last_seen_listed_in` says which.
+    "listing_observation",
     "faculty_availability_status",
     "faculty_availability_scan_version",
     "faculty_not_accepting_undergraduates_stated",

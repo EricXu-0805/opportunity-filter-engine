@@ -1076,6 +1076,29 @@ describe('OpportunityDetail — footer date (M177)', () => {
     expect(screen.getByText(COPY[locale].verified)).toBeInTheDocument();
   });
 
+  // A course catalog is drawn up once a year: a day it gave says which one.
+  it.each([
+    ['en', 'Last seen listed: 2026-11-04, in the 2026-2027 course catalog'],
+    ['zh', '最后看到在列：2026-11-04（2026-2027 学年课程目录）'],
+  ] as const)('names the catalog edition behind a day a course catalog gave (%s)', (locale, text) => {
+    i18nLocale.current = locale;
+    render(<OpportunityDetail opp={{ ...faculty, last_seen_listed_in: '2026-2027' } as never} />);
+    expect(screen.getByText(text)).toBeInTheDocument();
+    expect(screen.queryByText(COPY[locale].listed)).toBeNull();
+  });
+
+  it.each([null, '', 'the current one', 2026, '2026-2027 <b>'])('shows the day alone when the edition is %s', (edition) => {
+    i18nLocale.current = 'en';
+    render(<OpportunityDetail opp={{ ...faculty, last_seen_listed_in: edition } as never} />);
+    expect(screen.getByText(COPY.en.listed)).toBeInTheDocument();
+  });
+
+  it('names no edition without a day to go with it', () => {
+    render(<OpportunityDetail opp={{ ...faculty, last_seen_listed_at: null, last_seen_listed_in: '2026-2027' } as never} />);
+    expect(screen.getByText('detail.lastVerified:2026-07-22')).toBeInTheDocument();
+    expect(screen.queryByText(/detail\.lastSeenListed/)).toBeNull();
+  });
+
   it('treats a value that does not start with a day as absent', () => {
     const { unmount } = render(<OpportunityDetail opp={{ ...faculty, last_seen_listed_at: 'last week' } as never} />);
     expect(screen.getByText('detail.lastVerified:2026-07-22')).toBeInTheDocument();

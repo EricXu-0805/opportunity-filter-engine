@@ -335,6 +335,38 @@ SCHOOL: dict = {
 }
 
 
+# The College bulletin's department pages (CourseLeaf, one edition a year;
+# robots.txt allows them and they answer a plain request, checked 2026-12-24).
+# Each has a faculty list by rank with no profile link and no address, so it
+# can only say that a stored person is still listed: the engine reads it when
+# the department's own page returned nobody, and dates what it names. The two
+# engineering departments are not in the College bulletin.
+_BULLETIN = "https://bulletin.columbia.edu/columbia-college/departments-instruction"
+_BULLETIN_LADDER = {
+    "require": r"\bfaculty\b|professor|lecturer",
+    "drop": r"emerit|adjunct|visiting|memori|affiliat|fellow|postdoc",
+}
+_BULLETIN_PAGES = {
+    "ARTH": "art-history-archaeology", "ENGL": "english-comparative-literature",
+    "FREN": "french-romance-philology", "GERM": "germanic-languages", "ITAL": "italian",
+    "LAIC": "latin-american-iberian-cultures", "MUSI": "music", "PHIL": "philosophy",
+    "RELI": "religion", "SLAV": "slavic-languages", "AAADS": "african-american-studies",
+    "ANTH": "anthropology", "SOCI": "sociology", "BIOL": "biological-sciences",
+    "CHEM": "chemistry", "EESC": "earth-environmental-sciences",
+    "E3B": "ecology-evolution-environmental-biology", "PHYS": "physics",
+    "PSYC": "psychology", "STAT": "statistics",
+}
+for _unit in SCHOOL["departments"]:
+    if _unit["short"] in _BULLETIN_PAGES:
+        _unit["attesting_roster"] = {
+            "urls": [f"{_BULLETIN}/{_BULLETIN_PAGES[_unit['short']]}/"],
+            "container": "#facultytextcontainer",
+            "throttle": 1.0,
+            "edition": "#edition",
+            "ladder_filter": _BULLETIN_LADDER,
+        }
+
+
 def fetch_and_normalize(deep: bool = True,
                         unit_ledger: dict | None = None) -> list[dict]:
     """Wrapper bound to SCHOOL so refresh_all can call it like a collector."""
