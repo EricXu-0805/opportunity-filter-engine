@@ -5910,10 +5910,12 @@ def _krieger_rows() -> list:
                     rows.extend(found)
             finally:
                 browser.close()
-    except Exception as e:  # noqa: BLE001 — degrade to [] like fetch_soup
+    except Exception as e:  # noqa: BLE001 — never raise, like fetch_soup; keep what was read
         logger.warning("faculty_graph: Krieger directory fetch failed: %s", e)
         if not rows:
-            _KRIEGER_CACHE["failure"] = "rendered_directory_unavailable"
+            # A challenge already recorded stays the reason when the browser
+            # then fails to close.
+            _KRIEGER_CACHE.setdefault("failure", "rendered_directory_unavailable")
     return rows
 
 

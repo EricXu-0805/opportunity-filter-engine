@@ -467,7 +467,8 @@ class TestSeedNormalization:
         school = dict(PRINCETON, sources=[source])
         before = cg._normalize_program(school, source, source["programs"][0], status=stored, seed_page_verified=True)
         before["metadata"]["last_verified"] = "2026-06-01T00:00:00"
-        before["description"] += " From the program page: applications are reviewed in March."
+        for field in ("description", "description_raw", "description_clean"):
+            before[field] = (before.get(field) or "") + " From the program page: applications are reviewed in March."
         processed = tmp_path / "opportunities.json"
         processed.write_text(json.dumps([before]), encoding="utf-8")
         monkeypatch.setattr(cg, "PROCESSED_FILE", processed)
@@ -485,7 +486,8 @@ class TestSeedNormalization:
         # What the row no longer carries: the page's own words, and the mark
         # that this run read them.
         assert merged["metadata"]["seed_page_verified"] is False
-        assert "From the program page" not in merged["description"]
+        assert not [field for field in ("description", "description_raw", "description_clean")
+                    if "From the program page" in (merged.get(field) or "")]
 
     def test_quick_unverified_seed_does_not_reactivate_old_closed_record(
         self,

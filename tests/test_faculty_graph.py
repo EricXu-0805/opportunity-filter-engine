@@ -6658,6 +6658,8 @@ def _krieger(monkeypatch, plain, shown=None, close_fails=False):
 
     def start():
         if shown is None:
+            # The reader swallows what the browser raises, so the start is recorded too.
+            did.append("browser started")
             raise AssertionError("the browser was started for a page the site refused")
         if isinstance(shown, Exception):
             raise shown
@@ -6726,6 +6728,26 @@ def test_a_plain_request_that_fails_without_a_name_is_not_called_a_challenge(mon
 
 def test_a_browser_that_fails_before_the_table_is_read_is_a_failed_read(monkeypatch):
     _asked, _did = _krieger(monkeypatch, _KriegerAnswer(200, _KRIEGER_PAGE), shown=RuntimeError("no browser"))
+
+    _records, unit = _krieger_unit(monkeypatch)
+
+    assert (unit["fetch_status"], unit["failure_reason"]) == ("failed", "rendered_directory_unavailable")
+
+
+def test_a_challenge_stays_the_reason_when_the_browser_then_fails_to_close(monkeypatch):
+    _asked, did = _krieger(monkeypatch, _KriegerAnswer(200, _KRIEGER_PAGE), shown=_KRIEGER_CHALLENGE, close_fails=True)
+
+    _records, unit = _krieger_unit(monkeypatch)
+
+    assert did == ["goto"]
+    assert (unit["fetch_status"], unit["failure_reason"]) == ("failed", "challenge_page")
+
+
+def test_krieger_without_a_browser_installed_is_a_failed_read(monkeypatch):
+    import sys
+
+    _krieger(monkeypatch, _KriegerAnswer(200, _KRIEGER_PAGE), shown=_KRIEGER_PAGE)
+    monkeypatch.setitem(sys.modules, "playwright.sync_api", None)
 
     _records, unit = _krieger_unit(monkeypatch)
 
