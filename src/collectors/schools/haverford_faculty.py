@@ -4,11 +4,10 @@ Haverford is a top liberal-arts college (~1,400 undergraduates, no graduate
 school) and a member of the Tri-College Consortium with Bryn Mawr and
 Swarthmore. Its entire public site is a single Drupal build behind a
 Cloudflare **managed challenge** (``cf-mitigated: challenge``) — plain curl
-gets a "Just a moment..." interstitial (HTTP 403) on every page — but a
-headless Chromium render clears the challenge in one settle and returns the
-real page, so every department scrape runs with ``render: True``. No stealth
-or evasion is used; the challenge is an ordinary interactive one that a normal
-browser render passes.
+gets a "Just a moment..." interstitial (HTTP 403) on every page. Every
+department scrape carries ``render: True`` from when a headless Chromium render
+sat through the challenge. The engine does not render a page its host refuses,
+so while the wall is up no department is read and the stored rows are kept.
 
 Live-verified 2026-07-23 (headless render): every academic department
 publishes a "Faculty & Staff" page on ONE shared college-wide component at
@@ -143,6 +142,33 @@ SCHOOL: dict = {
               "french-francophone-studies"),
     ],
 }
+
+
+# The college catalogue's program pages (CourseLeaf, one edition a year;
+# robots.txt allows them and they answer a plain request, checked 2026-12-24).
+# Each lists the program's faculty by name and title with no profile link, so
+# it can only say that a stored person is still listed: the engine reads it
+# when the department's own page returned nobody, and dates what it names.
+_CATALOG = "https://catalog.haverford.edu/programs"
+_CATALOG_PAGES = {
+    "BIOL": ["biology"], "CHEM": ["chemistry"], "PHYS": ["physics", "astronomy-astrophysics"],
+    "MATH": ["mathematics-statistics"], "CMSC": ["computer-science"], "PSYC": ["psychology"],
+    "ANTH": ["anthropology"], "ECON": ["economics"], "SOCI": ["sociology"],
+    "PJHR": ["peace-justice-human-rights"], "ENGL": ["english"], "HIST": ["history"],
+    "PHIL": ["philosophy"], "RELG": ["religion"], "CLAS": ["classics"], "SPAN": ["spanish"],
+    "LING": ["linguistics-tri-co"], "ARTS": ["fine-arts"], "MUSI": ["music"],
+    "POLS": ["political-science"], "FREN": ["french-francophone-studies-bi-co"],
+}
+for _unit in SCHOOL["departments"]:
+    _unit["attesting_roster"] = {
+        "urls": [f"{_CATALOG}/{slug}/" for slug in _CATALOG_PAGES[_unit["short"]]],
+        "container": "#facultytextcontainer",
+        # Each person is a bold name on a line of its own, the title on the next.
+        "bold_names": True,
+        "throttle": 1.0,
+        "edition": "#site-title",
+        "ladder_filter": _LADDER,
+    }
 
 
 def fetch_and_normalize(deep: bool = True,

@@ -17,10 +17,11 @@ places under its Research Field label.
 Computer Science is added via the engine's ``render: true`` (headless-Chromium)
 mode: its directory is a client-side ``.custom_card`` grid that a plain request
 can't read, but a real browser renders it — and each card carries the rank plus
-per-area research links, so CS lands fully keyworded (108 professors). The same
-render mode also clears the Cloudflare wall on the dept subdomains, so more
-Princeton departments can be added here as their (heterogeneous) card selectors
-are identified.
+per-area research links, so CS lands fully keyworded (108 professors). The
+other departments' subdomains answer a plain request with 403 ``cf-mitigated:
+challenge``; they carry ``render`` from when a headless browser sat through
+it, and the engine does not render a page its host refuses, so they read
+nothing while that holds and their stored rows are kept.
 
 Single source ("princeton_faculty"); department rides each record's
 ``department``, ids namespaced by department short-code. Audience "unknown".
@@ -51,7 +52,8 @@ _LADDER = {"require": r"\bprofessor\b", "drop": r"\bemerit"}
 # departmental subdomains: each faculty member is a ``.content-list-item`` whose
 # name (``.field--name-title``), rank (``field-ps-people-position``), and — where
 # published — email (``field-ps-people-email``) use theme-wide field classes.
-# Reached via render mode (headless browser clears the 403). Emails land where the
+# Configured for render mode; not read while the subdomain answers 403 (see the
+# module docstring). Emails land where the
 # department exposes them (MAE, CBE, PSY, ASTRO); the rest ship emailless but ranked.
 # ``research_items``: several departments file each person under a research
 # subfield via the sitewide-category taxonomy (Physics → "Condensed Matter
@@ -69,7 +71,8 @@ _SB_SELECTORS = {
 
 
 # Site Builder PROFILE pages sit behind the same Cloudflare wall as the listing
-# (→ render mode) and carry the fields the listing grid omits: a public mailto
+# (render mode; not read while the subdomain answers 403) and carry the fields
+# the listing grid omits: a public mailto
 # and, on departments that use it, a research-areas taxonomy. Gated behind
 # OFE_ENRICH_PROFILES (render-per-profile is slow — it runs in the deliberate
 # enrichment pass, not the weekly refresh); the recovered contact_email/keywords
@@ -88,7 +91,8 @@ _SB_PROFILE_ENRICH = {
 
 
 def _sb(short: str, name: str, majors: list[str], url: str) -> dict:
-    """A Cloudflare-walled Site Builder department, fetched via render mode."""
+    """A Site Builder department on a Cloudflare-walled subdomain (render mode;
+    not read while it answers 403)."""
     return {"short": short, "name": name, "majors": majors, "directory_url": url,
             "scrape": {"url": url, "render": True, "selectors": _SB_SELECTORS,
                        "ladder_filter": _LADDER},

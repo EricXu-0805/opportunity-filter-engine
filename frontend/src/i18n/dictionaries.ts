@@ -3442,6 +3442,7 @@ export const en = {
     historicalFacultyAppointment: 'Historical faculty appointment',
     universitySource: 'University source',
     lastSeenListed: 'Last seen listed: {date}',
+    lastSeenListedCatalog: 'Last seen listed: {date}, in the {edition} course catalog',
     loading: 'Loading opportunity...',
     unavailable: {
       title: 'This opportunity is temporarily unavailable',
@@ -8941,6 +8942,7 @@ export const zh = {
     historicalFacultyAppointment: '历史教师职务',
     universitySource: '校方依据',
     lastSeenListed: '最后看到在列：{date}',
+    lastSeenListedCatalog: '最后看到在列：{date}（{edition} 学年课程目录）',
     loading: '正在加载机会…',
     unavailable: {
       title: '该机会暂时无法加载',

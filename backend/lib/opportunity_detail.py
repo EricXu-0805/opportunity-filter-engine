@@ -1006,6 +1006,20 @@ def last_seen_listed(canonical: dict) -> str | None:
     return seen[:10] if seen else None
 
 
+def last_seen_listed_in(canonical: dict) -> str | None:
+    """The course catalogue edition ("2026-2027") that named the person on the
+    footer's day, when that sighting is a catalogue's and not the
+    department's own page. A catalogue is drawn up once a year, so the page
+    says which one. None for every other sighting."""
+    seen = last_seen_listed(canonical)
+    metadata = canonical.get("metadata")
+    observation = metadata.get("listing_observation") if isinstance(metadata, dict) else None
+    if not seen or not isinstance(observation, dict) or observation.get("checked_on") != seen:
+        return None
+    edition = observation.get("edition")
+    return edition if isinstance(edition, str) and re.fullmatch(r"20\d\d-20\d\d", edition) else None
+
+
 # Bases no reading of the page produced: a value the collector or our config
 # writes itself (a tag, a category-map entry), or one a funding program's
 # rules fix. A field holding only these was not observed anywhere, whenever

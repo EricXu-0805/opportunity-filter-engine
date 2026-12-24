@@ -29,9 +29,11 @@ Whole-roster pages are sliced to ladder faculty by ``_LADDER`` (keep Professor/
 Lecturer, drop emeriti). Single source ("cornell_faculty"); department rides
 each record's ``department``, ids namespaced by department short-code.
 
-Added in the AWS-WAF render pass (all cornell.edu hosts sit behind an AWS-WAF
-JS challenge that 403s a plain ``requests`` fetch but is cleared by a headless
-render): seven CALS departments (Entomology, Animal Science, Biological &
+Added as ``render`` units, from when a headless browser sat through AWS WAF's
+JS challenge. The engine does not render a page its host refuses, and on
+2026-12-24 every host of these units but publicpolicy.cornell.edu answered a
+plain request with that challenge (202, ``x-amzn-waf-action: challenge``), so
+they read nothing while that holds: seven CALS departments (Entomology, Animal Science, Biological &
 Environmental Engineering, SIPS, Food Science, Global Development, Computational
 Biology — shared ``expert-card`` grid), the College of Human Ecology (Drupal
 role-filtered ``profile-directory-card`` directory), Statistics & Data Science,
@@ -136,9 +138,12 @@ def _as(short: str, name: str, majors: list[str], subdomain: str, *, render: boo
     url = f"https://{subdomain}.cornell.edu/faculty"
     scrape = {"url": url, "selectors": _AS_SELECTORS, "ladder_filter": _LADDER,
               "profile_enrich": dict(_AS_ENRICH)}
-    if render:  # a few A&S subdomains 403 a plain request (Cloudflare); headless clears it.
+    if render:
+        # Set when a headless browser sat through the subdomain's challenge.
+        # These answered a plain request with AWS WAF's (202, read 2026-12-24)
+        # and are not read while they do.
         scrape["render"] = True
-        scrape["profile_enrich"]["render"] = True  # profile pages likely gated too.
+        scrape["profile_enrich"]["render"] = True
     return {"short": short, "name": name, "majors": majors, "directory_url": url,
             "scrape": scrape}
 
@@ -160,9 +165,11 @@ def _eng(short: str, name: str, majors: list[str], subdomain: str) -> dict:
 
 # College of Agriculture & Life Sciences — shared Drupal "expert-card" person
 # nodes on the CANONICAL cals.cornell.edu host (the per-dept alias subdomains,
-# e.g. entomology.cals.cornell.edu, serve a decoy home shell). The whole host is
-# behind an AWS-WAF JS challenge that 403s a plain ``requests`` fetch, so these
-# render (a headless browser clears the challenge). Email is spamspan-obfuscated
+# e.g. entomology.cals.cornell.edu, serve a decoy home shell). The whole host
+# answers a plain request with AWS WAF's challenge (202, ``x-amzn-waf-action:
+# challenge``, read 2026-12-24). These units carry ``render`` from when a
+# headless browser sat through it; the engine does not render a page its host
+# refuses, so they read nothing while that holds. Email is spamspan-obfuscated
 # rather than a mailto, so records ship title-only and emails are recovered by
 # the profile / OpenAlex enrichment pass.
 _CALS_SELECTORS = {
@@ -175,7 +182,8 @@ _CALS_SELECTORS = {
 
 
 def _cals(short: str, name: str, majors: list[str], path: str) -> dict:
-    """A CALS department (canonical cals.cornell.edu host, render past AWS-WAF)."""
+    """A CALS department (canonical cals.cornell.edu host; a ``render`` unit,
+    not read while the host answers with AWS WAF's challenge)."""
     url = f"https://cals.cornell.edu{path}"
     return {"short": short, "name": name, "majors": majors, "directory_url": url,
             "scrape": {"url": url, "selectors": _CALS_SELECTORS, "render": True,
@@ -259,7 +267,7 @@ SCHOOL: dict = {
          "directory_url": "https://www.duffield.cornell.edu/eas/faculty-staff/",
          "scrape": {"url": "https://www.duffield.cornell.edu/eas/faculty-staff/",
                     "selectors": _CE_SELECTORS, "ladder_filter": _LADDER}},
-        # ---- CALS departments (render past AWS-WAF; expert-card grid) -----
+        # ---- CALS departments (render units; expert-card grid) ------------
         _cals("ENTOM", "Department of Entomology", ["Entomology"],
               "/entomology/about/people/faculty-adjuncts-emeriti"),
         _cals("ANSCI", "Department of Animal Science", ["Animal Science"],
@@ -301,7 +309,8 @@ SCHOOL: dict = {
                     "ladder_filter": _LADDER, "paginate": {"param": "page", "max": 4}}},
         # ---- Jeb E. Brooks School of Public Policy (WP directory) --------
         # Host is publicpolicy.cornell.edu (brooks.cornell.edu is mail-only);
-        # render past the WAF, WP ``paged`` starts at 2 (base URL is page 1).
+        # it served a plain request on 2026-12-24 and the listing is rendered,
+        # WP ``paged`` starts at 2 (base URL is page 1).
         {"short": "BROOKS", "name": "Jeb E. Brooks School of Public Policy",
          "majors": ["Public Policy", "Public Administration", "Health Policy"],
          "directory_url": "https://publicpolicy.cornell.edu/about-us/directory/?roles=full-time-faculty",

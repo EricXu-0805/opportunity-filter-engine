@@ -1987,6 +1987,20 @@ def source_last_seen_at(record: dict) -> str | None:
     return seen if isinstance(seen, str) else None
 
 
+def source_page_seen_at(record: dict) -> str | None:
+    """The newest sighting that is a read of the source's own page. Another
+    official list (a course catalogue that names the person) dates the row
+    without reading that page; it records itself under its day
+    (``metadata.listing_observation``) together with the page sighting the
+    row carried before it, which is the answer then. None when there was none."""
+    seen = source_last_seen_at(record)
+    observation = _record_metadata(record).get("listing_observation")
+    if seen and isinstance(observation, dict) and observation.get("checked_on") == seen[:10]:
+        earlier = observation.get("page_seen_at")
+        return earlier if isinstance(earlier, str) else None
+    return seen
+
+
 def source_verified_at(record: dict) -> str | None:
     """A page-read timestamp. Re-emitting configured faculty fields reads no
     page, so a seed has none. A row from a committed roster file was read the

@@ -90,7 +90,7 @@ class RosterObservation:
             return
         key = (name, url)
         self.profile_ranks[key] = ("unavailable", "", None)
-        if ucb_common.profile_page_is_denial(page) or faculty_graph._is_cf_interstitial(page):
+        if ucb_common.profile_page_is_denial(page) or ucb_common.challenge_page(page):
             return
         headers = page.select("main .vt-bio-info")
         headings = page.select("main .vt-bio-info > h1.vt-bio-name")

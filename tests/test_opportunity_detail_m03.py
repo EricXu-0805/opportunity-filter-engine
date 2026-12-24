@@ -928,6 +928,45 @@ class TestLastSeenListed:
         # The version the writing routes compute from the same record.
         assert writing_target_version(project_public_detail(record)) == before
 
+    _LISTED_IN = {"name": "Faculty One", "source": "https://catalog.example.edu/programs/engineering/",
+                  "edition": "2026-2027", "checked_on": "2026-11-04"}
+
+    def test_a_day_that_a_course_catalogue_gave_names_its_edition(self, monkeypatch):
+        from backend.lib.public_opportunity_detail import project_public_detail, writing_target_version
+
+        plain = self._get(monkeypatch, self._faculty())
+        assert "last_seen_listed_in" not in plain
+        record = self._faculty(listing_observation=self._LISTED_IN)
+        body = self._get(monkeypatch, record)
+        assert body["last_seen_listed_at"] == "2026-11-04" and body["last_seen_listed_in"] == "2026-2027"
+        # Which list named the person is the footer's, like the day: the row's
+        # fields were not read again, so no draft's target moved.
+        assert "listing_observation" not in body["metadata"]
+        assert body["writing_target_version"] == plain["writing_target_version"]
+        assert writing_target_version(project_public_detail(record)) == plain["writing_target_version"]
+        assert "catalog.example.edu" not in json.dumps(body)
+
+    @pytest.mark.parametrize("observation", [
+        # The department's own page was read on a later day: that day is not the catalogue's.
+        {**_LISTED_IN, "checked_on": "2026-10-28"},
+        {**_LISTED_IN, "edition": "the current one"},
+        {**_LISTED_IN, "edition": None},
+        "2026-2027",
+    ])
+    def test_a_day_the_catalogue_did_not_give_names_no_edition(self, monkeypatch, observation):
+        body = self._get(monkeypatch, self._faculty(listing_observation=observation))
+        assert body["last_seen_listed_at"] == "2026-11-04" and "last_seen_listed_in" not in body
+
+    def test_a_corpus_value_named_like_the_edition_is_neither_served_nor_versioned(self, monkeypatch):
+        from backend.lib.public_opportunity_detail import project_public_detail
+
+        clean = self._get(monkeypatch, self._faculty())
+        poisoned = {**self._faculty(), "last_seen_listed_in": "2099-2100"}
+        body = self._get(monkeypatch, poisoned)
+        assert "last_seen_listed_in" not in body
+        assert body["writing_target_version"] == clean["writing_target_version"]
+        assert "last_seen_listed_in" not in project_public_detail(poisoned)
+
 
 # ---------------------------------------------------------------------------
 # Listing collectors wired to the contract (campus_graph, ucb_campus, uiuc_sro)

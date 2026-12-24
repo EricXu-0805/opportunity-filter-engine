@@ -16,7 +16,9 @@ shared Cloudflare-walled WordPress ``.entity`` card theme (name + rank + public
 email on the listing), wired via the ``_wse`` helper below; Biomedical
 Engineering carries its own ``.zn-*`` theme inline. Carey Business School has no
 scrapeable listing (JS grid behind Cloudflare) so it uses the ``sitemap`` source
-(sitemap enumerates every profile; each is rendered for name + rank + email).
+(sitemap enumerates every profile; each was rendered for name + rank + email).
+carey.jhu.edu answers a plain request 403 with ``cf-mitigated: challenge``
+(read 2026-12-24), so the unit is not read while that holds.
 School of Medicine + Bloomberg Public Health remain a follow-up.
 
 Single source ("jhu_faculty"); department rides each record's ``department``,
@@ -50,7 +52,11 @@ def _kt(short: str, name: str, majors: list[str], department: str) -> dict:
 # and a public ``mailto:`` on the listing itself — so a single render pass lands
 # name + title + email (no per-profile enrichment). Each dept lives at
 # engineering.jhu.edu/<slug>/faculty/ (Computer Science on its own cs.jhu.edu
-# subdomain). All are Cloudflare-walled, so ``render`` clears the challenge.
+# subdomain). ``render`` is there for the wall: engineering.jhu.edu answers a
+# plain request with 403 ``cf-mitigated: challenge``, and the engine does not
+# render a page its host refuses, so those units read nothing while that holds
+# and their stored rows are kept. www.cs.jhu.edu served the plain request on
+# 2026-12-24 and is read.
 _WSE_SEL = {"card": ".entity", "name": ".entity_name a", "link": ".entity_name a",
             "title": ".entity_title", "email": "a[href^='mailto:']"}
 _WSE_LADDER = {"require": r"\bprofessor\b",
@@ -68,8 +74,7 @@ _WSE_LADDER = {"require": r"\bprofessor\b",
 #
 # The other WSE profile pages carry only awards and news — no research section
 # to select — so this is deliberately not on the shared helper. Rendered, like
-# the listings: the whole engineering.jhu.edu estate is Cloudflare-walled and a
-# plain GET returns the challenge page.
+# the CS listing, which www.cs.jhu.edu serves to a plain request (2026-12-24).
 _WSE_CS_ENRICH = {
     "research_items_selector": ".entity_meta_detail.research_areas .entity_meta_detail_item",
     "render": True,
@@ -224,16 +229,19 @@ SCHOOL: dict = {
              ["Mechanical Engineering"],
              "https://engineering.jhu.edu/mechanical-engineering/faculty/"),
         # Biomedical Engineering runs its own ``.zn-*`` theme on a more aggressively
-        # Cloudflare-walled subdomain (bme.jhu.edu) — a longer render settle lets the
-        # challenge clear before the first card check. The roster pages 30 cards
+        # Cloudflare-walled subdomain (bme.jhu.edu), so it is not read while the
+        # host answers a plain request with the challenge; the longer render
+        # settle is from when that was waited out. The roster pages 30 cards
         # at a time (``?pg=2``, ``?pg=3``: 30 + 30 + 6 on 2026-10-09); reading
         # page 1 alone kept 19 professors after the ladder and joint-appointment
         # de-dup. /faculty/ redirects to /people/faculty/, so the pager follows
         # the canonical path. ``max`` 4 is three follow-up renders (the empty
-        # pg=4 ends the walk) and room for 120 cards. A follow-up that Cloudflare
-        # blocks is retried within the render budget. If it still does not load,
-        # the unit loses its retirement authority for that run, so the people on
-        # that page are kept rather than retired (see the pager in faculty_graph).
+        # pg=4 ends the walk) and room for 120 cards. A follow-up that the site
+        # refuses is not retried and the pages after it are not asked for; one
+        # that does not load is retried within the render budget. Either way
+        # the unit loses its retirement authority for that run, so the people
+        # on that page are kept rather than retired (see the pager in
+        # faculty_graph).
         {
             "short": "WSE-BME", "name": "Department of Biomedical Engineering",
             "majors": ["Biomedical Engineering"],
@@ -253,8 +261,10 @@ SCHOOL: dict = {
         # --- Carey Business School (sitemap-enumerated profiles) ---
         # The directory is a JS grid behind Cloudflare with no scrapeable listing,
         # but the sitemap enumerates every /faculty/faculty-directory/<slug> profile.
-        # Profiles are Cloudflare-walled (render): h1 name, p.fac-subhead rank,
-        # public mailto. Keeps professorial faculty (incl. Professor of Practice).
+        # carey.jhu.edu answers a plain request with 403, so the unit is not read
+        # while that holds (``render`` is from when a headless browser sat
+        # through it). Profiles: h1 name, p.fac-subhead rank, public mailto.
+        # Keeps professorial faculty (incl. Professor of Practice).
         {
             "short": "CAREY", "name": "Carey Business School",
             "majors": ["Business Administration", "Finance", "Marketing",
@@ -331,8 +341,9 @@ SCHOOL: dict = {
             # A text block rather than chips, which is usually the risky shape —
             # it is taken here because BSPH writes semicolon-delimited terms
             # rather than prose, so the derived-keyword split lands whole areas
-            # instead of sentence fragments. Rendered: the Turnstile wall returns
-            # a challenge page to a plain GET.
+            # instead of sentence fragments. Set to render; publichealth.jhu.edu
+            # answers a plain request with 403, so the pass reads nothing while
+            # that holds.
             "profile_enrich": {
                 "research_selector": ".field-research-interests .field-item",
                 "render": True,

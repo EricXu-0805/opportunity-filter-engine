@@ -37,6 +37,7 @@ from backend.lib.opportunity_detail import (
     build_detail_fields,
     historical_faculty_appointment,
     last_seen_listed,
+    last_seen_listed_in,
     note_says_rolling,
 )
 from backend.lib.position_truth import displayed_title
@@ -692,6 +693,9 @@ async def get_opportunity(
     detail["detail_fields"] = build_detail_fields(detail, opp)
     # After the version: a footer date that no writing generator reads.
     detail["last_seen_listed_at"] = last_seen_listed(opp)
+    # Only on a row whose day is a course catalogue's: the edition it was.
+    if edition := last_seen_listed_in(opp):
+        detail["last_seen_listed_in"] = edition
     detail.pop("historical_faculty_appointment", None)
     if truth.reason_code == "inactive":
         appointment = historical_faculty_appointment(detail, opp)

@@ -112,6 +112,9 @@ describe('cold email unfinished supplement persistence',()=>{
   expect(key).toBe(JSON.stringify(first));expect(await savedKey()).toBe(key);
   view.rerender(<ColdEmailModal {...view.props} target={{...first,last_seen_listed_at:'2026-11-09'}}/>);
   expect(supplementKey()).toBe(key);expect(await savedKey()).toBe(key);expect(task()).toHaveValue('Exact unsubmitted task 王');
+  // Nor is the catalog edition that day came from.
+  view.rerender(<ColdEmailModal {...view.props} target={{...first,last_seen_listed_at:'2026-11-09',last_seen_listed_in:'2026-2027'}}/>);
+  expect(supplementKey()).toBe(key);expect(await savedKey()).toBe(key);expect(task()).toHaveValue('Exact unsubmitted task 王');
   // A list refresh that withdraws the target for a moment is not a change either.
   view.rerender(<ColdEmailModal {...view.props} target={undefined}/>);expect(supplementKey()).toBe(key);
  });

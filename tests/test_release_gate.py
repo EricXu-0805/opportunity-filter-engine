@@ -1677,6 +1677,27 @@ class TestCorpusFreshnessIsEnforced:
         assert got["evidence"]["no_fresh_faculty_schools"] == ["barnard"]
         assert got["detail"].count("barnard") == 1
 
+    def test_a_course_catalogue_that_names_every_professor_is_not_a_fresh_read_of_them(
+            self, monkeypatch, tmp_path):
+        """The catalogue is read each week and dates the records. Their own
+        pages were last read 50 days ago, and that is the sighting counted."""
+        from scripts.source_freshness_report import observed_sources
+
+        _write_shard(tmp_path, monkeypatch, {"big": [(True, 1)] * 5000})
+        now = datetime.now(UTC)
+        observation = {"checked_on": now.isoformat()[:10], "edition": "2026-2027",
+                       "page_seen_at": (now - timedelta(days=50)).isoformat()}
+        records = [{"id": f"f{i}", "source": "barnard_faculty",
+                    "metadata": {"is_active": True, "last_seen_at": now.isoformat(),
+                                 "listing_observation": observation}}
+                   for i in range(21)]
+        (tmp_path / "data" / "processed" / "shards" / "barnard.json").write_text(json.dumps(records))
+        assert observed_sources({"barnard": records})["barnard_faculty"]["newest_seen"] == now - timedelta(days=50)
+        got = gate.check_corpus_freshness()
+        assert got["status"] == gate.FAIL
+        assert got["evidence"]["fully_stale_schools"] == ["barnard"]
+        assert got["evidence"]["no_fresh_faculty_schools"] == ["barnard"]
+
     def test_fresh_internship_listings_do_not_hide_a_national_shard_whose_weekly_records_are_stale(
             self, monkeypatch, tmp_path):
         """Every scheduled day re-observes the internship list, so its records

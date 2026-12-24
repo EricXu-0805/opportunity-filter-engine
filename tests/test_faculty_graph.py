@@ -1203,6 +1203,9 @@ class TestScrapeLayer:
             def wait_for_timeout(self, _ms):
                 self.waits += 1
 
+            def content(self):
+                return "<html><head><title>People</title></head><body></body></html>"
+
             def _spec(self):
                 spec = pages.get(self.pg, {"cards": []})
                 return spec if self.waits >= spec.get("waits", 1) else {"cards": []}
@@ -6579,6 +6582,8 @@ def test_no_read_in_the_faculty_reader_calls_requests_past_the_robots_guard():
     assert browsers == {"_render_soup", "_render_paginated_soup", "_krieger_rows"}
     for name in browsers:
         assert "robots_disallowed(" in inspect.getsource(getattr(fg, name))
+        # Nor is a browser started for a page whose host refuses the plain request.
+        assert "_render_refused(" in inspect.getsource(getattr(fg, name))
 
 
 # --- JHU Krieger table: the browser is for the table's JavaScript only ------
@@ -6597,36 +6602,42 @@ _KRIEGER_TABLE = [
 ]
 
 
-class _KriegerAnswer:
-    def __init__(self, status, html):
-        self.status_code, self.content, self.url = status, html.encode(), fg._KRIEGER_URL
-        self.headers = {"cf-mitigated": "challenge"} if status == 403 else {}
+class _PlainAnswer:
+    """What a site answered a plain request with."""
 
-    def raise_for_status(self):
-        import requests
-        if self.status_code >= 400:
-            raise requests.exceptions.HTTPError(f"{self.status_code} Client Error", response=self)
+    def __init__(self, status, html="", headers=None):
+        self.status_code, self.content = status, html.encode()
+        self.headers = {"cf-mitigated": "challenge"} if status == 403 and headers is None else headers or {}
 
 
-def _krieger(monkeypatch, plain, shown=None, close_fails=False):
-    """The plain answer and, when the browser may start, the page it is shown.
+def _plain_answers(monkeypatch, answer):
+    """Every plain request before a render gets ``answer`` (a _PlainAnswer, or
+    a function of the address); returns the addresses asked."""
+    from src.collectors import ucb_common
+
+    asked = []
+
+    def plain_answer(url):
+        asked.append(url)
+        return answer(url) if callable(answer) else answer
+
+    monkeypatch.setattr(ucb_common, "_plain_answer", plain_answer)
+    return asked
+
+
+def _krieger(monkeypatch, plain, shown=None, close_fails=False, answered=None):
+    """The plain answer and, when the browser may start, the page it is shown
+    (``answered`` is the site's answer to the browser's own request).
     Returns what was asked of the site and what the reader did in the browser."""
     import sys
     import types
 
-    import requests
-
-    asked, did = [], []
-
-    def get(_session, url, **_kwargs):
-        asked.append(url)
-        if isinstance(plain, Exception):
-            raise plain
-        return plain
+    asked, did = _plain_answers(monkeypatch, plain), []
 
     class Page:
         def goto(self, url, **_):
             did.append("goto")
+            return answered
 
         def content(self):
             return shown
@@ -6669,7 +6680,6 @@ def _krieger(monkeypatch, plain, shown=None, close_fails=False):
     sync_api.sync_playwright = start
     monkeypatch.setitem(sys.modules, "playwright", types.ModuleType("playwright"))
     monkeypatch.setitem(sys.modules, "playwright.sync_api", sync_api)
-    monkeypatch.setattr(requests.Session, "get", get)
     monkeypatch.setattr(fg, "_KRIEGER_CACHE", {})
     return asked, did
 
@@ -6686,28 +6696,30 @@ def _krieger_unit(monkeypatch):
 
 
 def test_krieger_is_not_read_when_the_site_refuses_the_plain_request(monkeypatch):
-    asked, did = _krieger(monkeypatch, _KriegerAnswer(403, _KRIEGER_CHALLENGE))
+    asked, did = _krieger(monkeypatch, _PlainAnswer(403, _KRIEGER_CHALLENGE))
 
     records, unit = _krieger_unit(monkeypatch)
 
     assert asked == [fg._KRIEGER_URL] and did == []
     assert records == []
-    # A failed read, with the site's answer as the reason: the consumer keeps
+    # A failed read, with the site's answer as the reason: that is what keeps
     # the unit's stored rows and retires nobody on it.
     assert (unit["fetch_status"], unit["failure_reason"]) == ("failed", "http_403")
-    assert unit["retirement_authorized"] is False
+    from src.normalizers.deactivate_stale_faculty import unit_retirement_authority
+
+    assert unit_retirement_authority(unit, 20) == (False, "fetch_failed")
     assert fg._krieger_rows() == [] and asked == [fg._KRIEGER_URL], "asked once per run"
 
 
 def test_krieger_is_not_read_when_the_plain_answer_is_a_challenge_page(monkeypatch):
-    asked, did = _krieger(monkeypatch, _KriegerAnswer(200, _KRIEGER_CHALLENGE))
+    asked, did = _krieger(monkeypatch, _PlainAnswer(200, _KRIEGER_CHALLENGE))
 
     assert fg._krieger_rows() == []
     assert did == [] and fg._KRIEGER_CACHE["failure"] == "challenge_page"
 
 
 def test_krieger_does_not_wait_out_a_challenge_shown_to_the_browser(monkeypatch):
-    asked, did = _krieger(monkeypatch, _KriegerAnswer(200, _KRIEGER_PAGE), shown=_KRIEGER_CHALLENGE)
+    asked, did = _krieger(monkeypatch, _PlainAnswer(200, _KRIEGER_PAGE), shown=_KRIEGER_CHALLENGE)
 
     _records, unit = _krieger_unit(monkeypatch)
 
@@ -6715,27 +6727,39 @@ def test_krieger_does_not_wait_out_a_challenge_shown_to_the_browser(monkeypatch)
     assert (unit["fetch_status"], unit["failure_reason"]) == ("failed", "challenge_page")
 
 
-def test_a_plain_request_that_fails_without_a_name_is_not_called_a_challenge(monkeypatch):
-    import requests
+def test_krieger_goes_on_to_the_browser_when_the_plain_request_gets_no_answer(monkeypatch):
+    # A timeout or a dropped connection is not the site refusing. The browser's
+    # own request is still checked for a refusal.
+    asked, did = _krieger(monkeypatch, None, shown=_KRIEGER_PAGE)
 
-    _asked, did = _krieger(monkeypatch, requests.exceptions.TooManyRedirects("a redirect loop"))
+    records, unit = _krieger_unit(monkeypatch)
 
-    _records, unit = _krieger_unit(monkeypatch)
-
-    assert did == []
-    assert (unit["fetch_status"], unit["failure_reason"]) == ("failed", "fetch_failed")
+    assert asked == [fg._KRIEGER_URL] and did == ["goto", "evaluate", "close"]
+    assert len(records) == 1 and (unit["fetch_status"], unit["failure_reason"]) == ("ok", None)
 
 
 def test_a_browser_that_fails_before_the_table_is_read_is_a_failed_read(monkeypatch):
-    _asked, _did = _krieger(monkeypatch, _KriegerAnswer(200, _KRIEGER_PAGE), shown=RuntimeError("no browser"))
+    _asked, _did = _krieger(monkeypatch, _PlainAnswer(200, _KRIEGER_PAGE), shown=RuntimeError("no browser"))
 
     _records, unit = _krieger_unit(monkeypatch)
 
     assert (unit["fetch_status"], unit["failure_reason"]) == ("failed", "rendered_directory_unavailable")
 
 
+def test_krieger_is_not_read_when_the_site_refuses_the_browsers_own_request(monkeypatch):
+    import types
+
+    refusal = types.SimpleNamespace(status=403, headers={"cf-mitigated": "challenge"})
+    _asked, did = _krieger(monkeypatch, _PlainAnswer(200, _KRIEGER_PAGE), shown=_KRIEGER_PAGE, answered=refusal)
+
+    _records, unit = _krieger_unit(monkeypatch)
+
+    assert did == ["goto", "close"]
+    assert (unit["fetch_status"], unit["failure_reason"]) == ("failed", "http_403")
+
+
 def test_a_challenge_stays_the_reason_when_the_browser_then_fails_to_close(monkeypatch):
-    _asked, did = _krieger(monkeypatch, _KriegerAnswer(200, _KRIEGER_PAGE), shown=_KRIEGER_CHALLENGE, close_fails=True)
+    _asked, did = _krieger(monkeypatch, _PlainAnswer(200, _KRIEGER_PAGE), shown=_KRIEGER_CHALLENGE, close_fails=True)
 
     _records, unit = _krieger_unit(monkeypatch)
 
@@ -6746,7 +6770,7 @@ def test_a_challenge_stays_the_reason_when_the_browser_then_fails_to_close(monke
 def test_krieger_without_a_browser_installed_is_a_failed_read(monkeypatch):
     import sys
 
-    _krieger(monkeypatch, _KriegerAnswer(200, _KRIEGER_PAGE), shown=_KRIEGER_PAGE)
+    _krieger(monkeypatch, _PlainAnswer(200, _KRIEGER_PAGE), shown=_KRIEGER_PAGE)
     monkeypatch.setitem(sys.modules, "playwright.sync_api", None)
 
     _records, unit = _krieger_unit(monkeypatch)
@@ -6755,7 +6779,7 @@ def test_krieger_without_a_browser_installed_is_a_failed_read(monkeypatch):
 
 
 def test_krieger_keeps_the_table_it_read_when_the_browser_fails_to_close(monkeypatch):
-    _asked, did = _krieger(monkeypatch, _KriegerAnswer(200, _KRIEGER_PAGE), shown=_KRIEGER_PAGE, close_fails=True)
+    _asked, did = _krieger(monkeypatch, _PlainAnswer(200, _KRIEGER_PAGE), shown=_KRIEGER_PAGE, close_fails=True)
 
     records, unit = _krieger_unit(monkeypatch)
 
@@ -6765,7 +6789,7 @@ def test_krieger_keeps_the_table_it_read_when_the_browser_fails_to_close(monkeyp
 
 
 def test_krieger_reads_the_table_from_a_page_the_site_serves(monkeypatch):
-    asked, did = _krieger(monkeypatch, _KriegerAnswer(200, _KRIEGER_PAGE), shown=_KRIEGER_PAGE)
+    asked, did = _krieger(monkeypatch, _PlainAnswer(200, _KRIEGER_PAGE), shown=_KRIEGER_PAGE)
 
     records, unit = _krieger_unit(monkeypatch)
 
@@ -6773,3 +6797,267 @@ def test_krieger_reads_the_table_from_a_page_the_site_serves(monkeypatch):
     assert [(r["pi_name"], r["metadata"]["faculty_title"], r["contact_email"]) for r in records] == [
         ("Alex Example", "Professor", "aexample1@jhu.example")]
     assert (unit["fetch_status"], unit["failure_reason"]) == ("ok", None)
+
+
+# --- the renderer does not sit through a refusal ----------------------------
+
+_GRID_PAGE = "<html><head><title>People</title></head><body><div class='card'>Alex Example</div></body></html>"
+_EMPTY_GRID = "<html><head><title>People</title></head><body><div id='app'></div></body></html>"
+_RENDERED = "https://people.example.edu/faculty"
+
+
+def _render_browser(monkeypatch, shown, status=200, headers=None, close_fails=False):
+    """A browser that is shown ``shown`` (a list is what it holds each time it
+    is read, the last one from then on; an exception is a read that fails) and
+    whose own request for the page is answered with ``status`` (a number, or
+    a function of the address) and ``headers``; returns what the renderer did."""
+    import sys
+    import types
+
+    did = []
+    held = list(shown) if isinstance(shown, list) else [shown]
+
+    class Page:
+        url = _RENDERED
+
+        def goto(self, url, **_):
+            did.append("goto")
+            return types.SimpleNamespace(status=status(url) if callable(status) else status, headers=headers or {})
+
+        def wait_for_timeout(self, _ms):
+            did.append("wait")
+
+        def wait_for_selector(self, _selector, **_):
+            did.append("wait")
+
+        def content(self):
+            did.append("content")
+            now = held.pop(0) if len(held) > 1 else held[0]
+            if isinstance(now, Exception):
+                raise now
+            return now
+
+        def eval_on_selector_all(self, _selector, _script):
+            did.append("cards")
+            return []
+
+        def query_selector(self, _selector):
+            return None
+
+    class Browser:
+        def new_context(self, **_):
+            return types.SimpleNamespace(new_page=Page)
+
+        def close(self):
+            if close_fails:
+                raise RuntimeError("the browser was already gone")
+            did.append("close")
+
+    class Session:
+        chromium = types.SimpleNamespace(launch=lambda **_: Browser())
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+    sync_api = types.ModuleType("playwright.sync_api")
+    sync_api.sync_playwright = Session
+    monkeypatch.setitem(sys.modules, "playwright", types.ModuleType("playwright"))
+    monkeypatch.setitem(sys.modules, "playwright.sync_api", sync_api)
+    return did
+
+
+def _rendered(read):
+    from src.collectors import ucb_common
+
+    with ucb_common.observe_fetch_failure() as receipt:
+        return read(), receipt.get("reason")
+
+
+@pytest.mark.parametrize("read", [
+    pytest.param(lambda: fg._render_soup(_RENDERED, expect_selector="div.card"), id="page"),
+    pytest.param(lambda: fg._render_paginated_soup(_RENDERED, "page", 3, "div.card"), id="hash-router"),
+])
+@pytest.mark.parametrize("plain, reason", [
+    (_PlainAnswer(403), "http_403"),
+    (_PlainAnswer(401, headers={}), "http_401"),
+    (_PlainAnswer(202, headers={"x-amzn-waf-action": "challenge"}), "challenge_page"),
+    (_PlainAnswer(200, _KRIEGER_CHALLENGE), "challenge_page"),
+])
+def test_a_page_is_not_rendered_on_a_host_that_refuses_the_plain_request(monkeypatch, read, plain, reason):
+    asked = _plain_answers(monkeypatch, plain)
+    did = _render_browser(monkeypatch, _GRID_PAGE)
+
+    assert _rendered(read) == (None, reason)
+    assert asked == [_RENDERED] and did == []
+    assert _rendered(read) == (None, reason) and asked == [_RENDERED], "the host is asked once a run"
+
+
+@pytest.mark.parametrize("read, done", [
+    pytest.param(lambda: fg._render_soup(_RENDERED, expect_selector="div.card"), ["goto", "close"], id="page"),
+    pytest.param(lambda: fg._render_paginated_soup(_RENDERED, "page", 3, "div.card"), ["goto", "close"], id="hash-router"),
+])
+@pytest.mark.parametrize("status, headers, reason", [
+    (403, {}, "http_403"),
+    (200, {"cf-mitigated": "challenge"}, "challenge_page"),
+])
+def test_a_refusal_of_the_browsers_own_request_ends_the_render(monkeypatch, read, done, status, headers, reason):
+    _plain_answers(monkeypatch, _PlainAnswer(200, _GRID_PAGE))
+    did = _render_browser(monkeypatch, _GRID_PAGE, status, headers)
+
+    assert _rendered(read) == (None, reason)
+    assert did == done, "nothing is waited for and the page is not read"
+
+
+@pytest.mark.parametrize("read", [
+    pytest.param(lambda: fg._render_soup(_RENDERED, expect_selector="div.card"), id="page"),
+    pytest.param(lambda: fg._render_soup(_RENDERED, bounded=True), id="page within the import reader's limits"),
+    pytest.param(lambda: fg._render_paginated_soup(_RENDERED, "page", 3, "div.card"), id="hash-router"),
+])
+def test_a_challenge_page_shown_to_the_browser_ends_the_render_before_any_wait(monkeypatch, read):
+    asked = _plain_answers(monkeypatch, _PlainAnswer(200, _GRID_PAGE))
+    did = _render_browser(monkeypatch, _KRIEGER_CHALLENGE)
+
+    assert _rendered(read) == (None, "challenge_page")
+    assert did == ["goto", "content", "close"], "not waited out, not retried"
+    # That is the host's answer for the run: its next page starts no browser.
+    assert _rendered(lambda: fg._render_soup(_RENDERED + "/page/2")) == (None, "challenge_page")
+    assert did == ["goto", "content", "close"] and asked == [_RENDERED]
+
+
+@pytest.mark.parametrize("read", [
+    pytest.param(lambda: fg._render_soup(_RENDERED, expect_selector="div.card"), id="page"),
+    pytest.param(lambda: fg._render_paginated_soup(_RENDERED, "page", 3, "div.card"), id="hash-router"),
+])
+def test_a_challenge_that_takes_the_pages_place_during_the_settle_is_not_retried(monkeypatch, read):
+    _plain_answers(monkeypatch, _PlainAnswer(200, _GRID_PAGE))
+    did = _render_browser(monkeypatch, [_EMPTY_GRID, _KRIEGER_CHALLENGE])
+
+    assert _rendered(read) == (None, "challenge_page")
+    assert did.count("goto") == 1 and "cards" not in did
+    assert _rendered(lambda: fg._render_soup(_RENDERED + "/page/2")) == (None, "challenge_page")
+    assert did.count("goto") == 1, "remembered for the host"
+
+
+def test_a_page_that_cannot_be_read_while_it_redirects_is_read_after_the_settle(monkeypatch):
+    _plain_answers(monkeypatch, _PlainAnswer(200, _GRID_PAGE))
+    did = _render_browser(monkeypatch, [RuntimeError("the page is navigating"), _GRID_PAGE])
+
+    soup, reason = _rendered(lambda: fg._render_soup(_RENDERED, expect_selector="div.card"))
+    assert reason is None and [card.get_text() for card in soup.select("div.card")] == ["Alex Example"]
+    assert did.count("goto") == 1, "one browser: the failed read is not a failed render"
+
+
+def test_a_hash_router_that_cannot_be_read_while_it_redirects_is_still_walked(monkeypatch):
+    _plain_answers(monkeypatch, _PlainAnswer(200, _GRID_PAGE))
+    did = _render_browser(monkeypatch, [RuntimeError("the page is navigating"), _GRID_PAGE])
+
+    assert _rendered(lambda: fg._render_paginated_soup(_RENDERED, "page", 3, "div.card")) == (None, None)
+    assert did[:5] == ["goto", "content", "wait", "content", "cards"], "the grid is read; this stub's is empty"
+
+
+def test_a_refused_page_is_not_asked_for_again_when_the_browser_fails_to_close(monkeypatch):
+    _plain_answers(monkeypatch, _PlainAnswer(200, _GRID_PAGE))
+    did = _render_browser(monkeypatch, _KRIEGER_CHALLENGE, close_fails=True)
+
+    assert _rendered(lambda: fg._render_soup(_RENDERED, expect_selector="div.card")) == (None, "challenge_page")
+    assert did == ["goto", "content"]
+
+
+def test_a_bare_403_to_the_browser_is_that_pages_answer_on_a_host_that_serves_plain_requests(monkeypatch):
+    asked = _plain_answers(monkeypatch, _PlainAnswer(200, _GRID_PAGE))
+    did = _render_browser(monkeypatch, _GRID_PAGE, 403)
+    first, second, third = (f"{_RENDERED}/{page}" for page in "abc")
+
+    assert _rendered(lambda: fg._render_soup(first)) == (None, "http_403")
+    assert _rendered(lambda: fg._render_soup(first)) == (None, "http_403")
+    assert did.count("goto") == 1, "a caller that asks for the page again starts no second browser"
+    # Forbidden pages on a host that serves are each their own: two of them do
+    # not stop the third from being asked for.
+    assert _rendered(lambda: fg._render_soup(second)) == (None, "http_403") and did.count("goto") == 2
+    assert _rendered(lambda: fg._render_soup(third)) == (None, "http_403") and did.count("goto") == 3
+    assert "wait" not in did and asked == [first], "the plain request had been served"
+
+
+def test_two_pages_refused_to_the_browser_close_a_host_that_answers_no_plain_request(monkeypatch):
+    asked = _plain_answers(monkeypatch, None)
+    did = _render_browser(monkeypatch, _GRID_PAGE, 403)
+    pages = [f"{_RENDERED}/{page}" for page in "abcd"]
+
+    for page in pages:
+        assert _rendered(lambda page=page: fg._render_soup(page)) == (None, "http_403")
+    # Silence is not the host serving: the second forbidden page is its answer.
+    assert did.count("goto") == 2 and asked == pages[:2]
+
+
+def test_a_host_that_served_after_one_silence_is_not_closed_by_forbidden_pages(monkeypatch):
+    pages = [f"{_RENDERED}/{page}" for page in "abcd"]
+    asked = _plain_answers(monkeypatch, lambda url: None if url == pages[0] else _PlainAnswer(200, _GRID_PAGE))
+    did = _render_browser(monkeypatch, _GRID_PAGE, 403)
+
+    for page in pages:
+        assert _rendered(lambda page=page: fg._render_soup(page)) == (None, "http_403")
+    # One request went unanswered and the next was served: the host is being read.
+    assert did.count("goto") == 4 and asked == pages[:2]
+
+
+_STAFF_PROFILE = ("<html><head><title>Sam Sample</title></head><body><h1>Sam Sample</h1>"
+                  "<p class='rank'>Office Manager</p></body></html>")
+
+
+@pytest.mark.parametrize("forbidden, recorded", [
+    pytest.param(1, None, id="one profile forbidden, the rest read"),
+    pytest.param(3, "http_403", id="every profile forbidden"),
+])
+def test_a_sitemap_unit_is_a_refused_read_only_when_no_profile_was_served(monkeypatch, forbidden, recorded):
+    profiles = [f"{_RENDERED}/person-{n}" for n in range(3)]
+    monkeypatch.setattr(fg, "_sitemap_collect", lambda _cfg: profiles)
+    monkeypatch.setattr(fg, "_ACTIVE_COVERAGE", {})
+    _plain_answers(monkeypatch, _PlainAnswer(200, _GRID_PAGE))
+    did = _render_browser(monkeypatch, _STAFF_PROFILE,
+                          status=lambda url: 403 if url in profiles[:forbidden] else 200)
+    dept = {"short": "X", "sitemap": {"profile_render": True, "selectors": {"name": "h1", "title": "p.rank"},
+                                      "ladder_filter": {"require": "professor"}}}
+
+    # Nobody is emitted either way: the profiles that were served are staff.
+    assert fg._fetch_sitemap_directory(dept) == []
+    assert did.count("goto") == 3, "a forbidden profile does not close a host that serves plain requests"
+    assert fg._ACTIVE_COVERAGE.get("_directory_fetch_failure") == recorded
+
+
+def test_a_profile_pass_that_renders_is_not_run_on_a_host_that_refuses(monkeypatch):
+    asked = _plain_answers(monkeypatch, _PlainAnswer(403))
+    did = _render_browser(monkeypatch, _GRID_PAGE)
+    enrich = {"render": True, "email_selector": "a[href^='mailto:']"}
+    first, second = f"{_RENDERED}/person-1", f"{_RENDERED}/person-2"
+
+    for profile in (first, second):
+        found = fg._enrich_profile(profile, enrich, expected_name="Alex Example")
+        assert tuple(found) == ("", "", [], None, False)
+        assert found.contact_instruction_capture["status"] == "failed"
+    assert did == [] and asked == [first], "no browser starts, and the host is asked once"
+
+
+def test_a_grid_that_has_not_hydrated_is_still_tried_again(monkeypatch):
+    _plain_answers(monkeypatch, _PlainAnswer(200, _GRID_PAGE))
+    did = _render_browser(monkeypatch, _EMPTY_GRID)
+
+    assert _rendered(lambda: fg._render_soup(_RENDERED, expect_selector="div.card")) == (None, None)
+    assert did.count("goto") == 3
+
+
+@pytest.mark.parametrize("plain", [
+    pytest.param(_PlainAnswer(200, _GRID_PAGE), id="served"),
+    pytest.param(_PlainAnswer(404, _GRID_PAGE), id="a 404 with the real page"),
+    pytest.param(_PlainAnswer(503), id="a server error"),
+    pytest.param(None, id="no answer"),
+])
+def test_a_page_whose_host_does_not_refuse_is_rendered(monkeypatch, plain):
+    _plain_answers(monkeypatch, plain)
+    did = _render_browser(monkeypatch, _GRID_PAGE)
+
+    soup, reason = _rendered(lambda: fg._render_soup(_RENDERED, expect_selector="div.card"))
+    assert reason is None and [card.get_text() for card in soup.select("div.card")] == ["Alex Example"]
+    assert did.count("goto") == 1

@@ -1064,13 +1064,19 @@ class TestReObservedProfessors:
             _professor("njit_faculty", OCT18, verification_scope="curated",
                        listing_seen_on_source=True),
             _professor("njit_faculty", OCT18, is_active=False),
+            # A course catalogue named these two today. Their pages were
+            # last read a week ago and a month ago, and that is what counts.
+            _professor("njit_faculty", OCT18, listing_observation={
+                "checked_on": "2026-10-18", "page_seen_at": (OCT18 - timedelta(days=7)).isoformat()}),
+            _professor("njit_faculty", OCT18, listing_observation={
+                "checked_on": "2026-10-18", "page_seen_at": (OCT18 - timedelta(days=30)).isoformat()}),
             # Not attempted in this run, and not a faculty source at all.
             _professor("yale_faculty", OCT18),
             _professor("campus_graph:njit", OCT18),
         ]
         assert sh.record_faculty_sightings(ledger, rows, OCT18) == 1
         assert ledger["sources"]["njit_faculty"]["faculty_sightings"] == {
-            "active": 9, "reobserved": 4}
+            "active": 11, "reobserved": 5}
         assert "faculty_sightings" not in ledger["sources"]["yale_faculty"]
 
     def test_a_later_attempt_does_not_keep_an_earlier_attempts_counts(self):

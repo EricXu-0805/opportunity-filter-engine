@@ -163,6 +163,9 @@ export default function OpportunityDetail({
   const showsFacts = showsProfileOrOffer && detailFields !== null;
   // A day, as the facts show it: the clock time is our run's, not the page's.
   const listedOn = readDate(opp.last_seen_listed_at);
+  // Set only when that day's sighting came from a yearly course catalog.
+  const listedIn = typeof opp.last_seen_listed_in === 'string' && /^20\d\d-20\d\d$/.test(opp.last_seen_listed_in)
+    ? opp.last_seen_listed_in : null;
   const verifiedOn = readDate(opp.target_truth?.verified_at);
 
   return (
@@ -339,7 +342,9 @@ export default function OpportunityDetail({
                 metadata.last_verified once target_truth carried it, and one
                 timestamp cannot disagree with itself. */}
             {listedOn ? (
-              <p>{t('detail.lastSeenListed', { date: listedOn })}</p>
+              <p>{listedIn
+                ? t('detail.lastSeenListedCatalog', { date: listedOn, edition: listedIn })
+                : t('detail.lastSeenListed', { date: listedOn })}</p>
             ) : verifiedOn && (
               <p>{t('detail.lastVerified', { date: verifiedOn })}</p>
             )}

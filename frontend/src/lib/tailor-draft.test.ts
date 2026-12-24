@@ -52,6 +52,13 @@ describe('complete material bindings', () => {
       await createBinding(p, seen === undefined ? t : { ...t, last_seen_listed_at: seen }, 'w13.2'));
     expect(await compareDraft(saved, await createBinding(p, { ...t, last_seen_listed_at: '2026-11-09' }, 'w13.2'))).toBe('current');
   });
+  it('keeps a saved draft current when the catalog edition behind the sighting day appears or goes', async () => {
+    const p = profile(); const t = read('2026-07-22T07:01:58');
+    const plain = await createBinding(p, { ...t, last_seen_listed_at: '2026-11-04' }, 'w13.2');
+    const catalog = await createBinding(p, { ...t, last_seen_listed_at: '2026-11-09', last_seen_listed_in: '2026-2027' }, 'w13.2');
+    expect(await compareDraft(createDraft('owner-a', t.id, 'Original text', 'heuristic', plain), catalog)).toBe('current');
+    expect(await compareDraft(createDraft('owner-a', t.id, 'Original text', 'heuristic', catalog), plain)).toBe('current');
+  });
   it('still marks a draft stale when the verified day moves with the sighting day', async () => {
     const p = profile();
     const saved = createDraft('owner-a', 'opp-1', 'Original text', 'heuristic',

@@ -3,13 +3,13 @@
 Hamilton is a top-tier US liberal arts college (~2,000 undergraduates, no
 graduate/professional schools) in Clinton, NY, known for its open curriculum
 and its writing-intensive program. Its entire public site sits behind an AWS
-WAF "challenge" front (CloudFront returns HTTP 202 with an
-``x-amzn-waf-action: challenge`` header and an empty body to a bare request),
-so EVERY page must be fetched through headless Chromium — a real browser
-clears the JavaScript challenge that a plain ``requests`` GET cannot.
+WAF "challenge" front (CloudFront answers a bare request with HTTP 202, an
+``x-amzn-waf-action: challenge`` header and a page that only runs the
+challenge script).
 ``scrape["render"] = True`` on every department routes fetches through
-:func:`faculty_graph._render_soup`, whose ``expect_selector`` wait lets the
-cold WAF challenge resolve before the card check.
+:func:`faculty_graph._render_soup`, from when a headless browser sat through
+that challenge. The engine does not render a page its host refuses, so while
+the wall is up no department is read and the stored rows are kept.
 
 Markup family (``hamilton_dir`` — one selector set for the whole college):
 each academic department publishes its roster on the shared college template
@@ -43,8 +43,8 @@ namespaced by department short-code. The engine's per-school email/url dedup
 collapses the faculty cross-listed onto more than one department page (a
 Biology professor also under Environmental Studies or Neuroscience).
 
-Scope (2026-07-23): the ~32 core concentration-granting departments below are
-each rendered once. Because the whole site is WAF-gated and every fetch is a
+Scope (2026-07-23): the ~32 core concentration-granting departments below were
+each rendered once. Because the whole site is WAF-gated and every fetch was a
 cold headless render (~15–20s each), the smaller interdisciplinary / area-
 studies programs are deferred on the faculty side — they only cross-list
 faculty whose home department is already captured here (adding them would
@@ -64,8 +64,9 @@ from .. import faculty_graph
 
 _BASE = "https://www.hamilton.edu/academics/departments"
 
-# Person card on the shared Hamilton department roster template. Fetched
-# through headless Chromium (the whole site is behind an AWS WAF challenge).
+# Person card on the shared Hamilton department roster template. Set to be
+# fetched through headless Chromium; not read while the site answers with the
+# AWS WAF challenge.
 _SELECTORS = {
     "card": "div.faculty_card",
     "name": ".faculty_card_name_link_label",

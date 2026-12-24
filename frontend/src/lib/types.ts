@@ -408,6 +408,8 @@ export interface Opportunity {
   writing_target_version?: string;
   /** Detail only: the day a faculty row was last seen listed (YYYY-MM-DD); null on other rows. */
   last_seen_listed_at?: string | null;
+  /** Detail only: the course catalog edition ("2026-2027") that day's sighting came from, when it was a catalog's. */
+  last_seen_listed_in?: string;
   /** Former faculty role with an identity-checked university citation, on archived details only. */
   historical_faculty_appointment?: { title: string; source_url: string };
   /** Detail-only link to the public, current faculty record for an archived duplicate. */

@@ -112,9 +112,10 @@ function canonicalProfile(value: unknown): string {
 
 // The footer's sighting day is not target content; the server's writing
 // version leaves it out too, so a refresh that moves only that day keeps a
-// saved draft current. Nor is faculty_page, a label for the row's own links.
+// saved draft current. Nor is the catalog edition behind that day, nor
+// faculty_page, a label for the row's own links.
 function targetContent(value: object): string {
-  return canonicalProfile({ ...value, last_seen_listed_at: undefined, faculty_page: undefined });
+  return canonicalProfile({ ...value, last_seen_listed_at: undefined, last_seen_listed_in: undefined, faculty_page: undefined });
 }
 
 // The workspace supplies the current public target payload (detail or

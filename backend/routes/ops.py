@@ -1228,15 +1228,22 @@ async def _scan_collectors(rec: _Recorder, summary: dict) -> dict | None:
             # A zero the refresh chose: robots.txt shuts out every roster
             # address of the source, so no request was made.
             by_robots = info.get("zero_reason") == "robots_disallowed"
+            # And a zero the site chose: a 403 or a challenge page at every
+            # roster address, which the refresh does not read around.
+            refused = info.get("zero_reason") == "refused"
             await rec.record(
                 kind="collector_failure",
                 dedup_key=dedup_key,
                 title=(f"Collector '{name}' is not read (robots.txt)" if by_robots
+                       else f"Collector '{name}' is not read (the site refuses the request)" if refused
                        else f"Collector '{name}' emitted zero records"),
                 summary=(
                     f"robots.txt shuts out every roster address; the {held} "
                     "active record(s) for this source are kept and age"
                     if by_robots else
+                    f"the site refuses the request at every roster address; the {held} "
+                    "active record(s) for this source are kept and age"
+                    if refused else
                     f"fetched 0 while the corpus holds {held} "
                     "active record(s) for this source"
                 ),

@@ -63,3 +63,31 @@ def unbounded_body_reads(monkeypatch):
     monkeypatch.setattr(Request, "body", body)
     yield unbounded
     assert not unbounded, f"routes read a request body without declaring its bounds: {sorted(set(unbounded))}"
+
+
+@pytest.fixture(autouse=True)
+def no_plain_request_before_a_render(monkeypatch):
+    """A render first asks the page's host with a plain request (ucb_common.plain_request_refused).
+
+    No test reaches the network for that: no answer comes, which refuses nothing. A test of the
+    rule itself gives the answer through ``_plain_answer``.
+    """
+    from src.collectors import ucb_common
+
+    monkeypatch.setattr(ucb_common, "_plain_answer", lambda _url: None)
+    monkeypatch.setattr(ucb_common, "_plain_answers", {})
+    monkeypatch.setattr(ucb_common, "_plain_silences", {})
+    monkeypatch.setattr(ucb_common, "_page_refusals", {})
+
+
+@pytest.fixture(autouse=True)
+def no_attesting_roster_read(monkeypatch):
+    """A unit whose own read failed asks its attesting roster, a course catalogue on another host
+    (faculty_graph._attesting_page).
+
+    No test reaches the network for that: the page is not read, which names nobody. A test of the
+    rule itself gives the pages through ``_attesting_page``.
+    """
+    from src.collectors import faculty_graph
+
+    monkeypatch.setattr(faculty_graph, "_attesting_page", lambda _url: None)

@@ -59,7 +59,7 @@ from src.collectors.refresh_contract import (  # noqa: E402
     record_source_aliases,
     shard_of_source,
 )
-from src.evidence import source_last_seen_at  # noqa: E402
+from src.evidence import source_page_seen_at  # noqa: E402
 
 SHARDS_DIR = PROJECT_ROOT / "data" / "processed" / "shards"
 
@@ -119,7 +119,7 @@ def observed_sources(shards: dict[str, list[dict]]) -> dict[str, dict]:
                  "school": shard_of_source(source) or slug},
             )
             row["active"] += 1
-            seen = _parse(source_last_seen_at(record))
+            seen = _parse(source_page_seen_at(record))
             if seen is not None and (
                 row["newest_seen"] is None or seen > row["newest_seen"]
             ):
@@ -197,7 +197,7 @@ def seed_unit_reads(ledger: dict, reports, shards: dict[str, list[dict]]) -> int
             if record.get("source") in faculty:
                 first = _parse((record.get("metadata") or {}).get("first_seen_at"))
                 rows.setdefault(record["source"], []).append(
-                    (None if source_last_seen_at(record) else first, record))
+                    (None if source_page_seen_at(record) else first, record))
     for row in ledger["sources"].values():
         if isinstance(row, dict):
             row.pop("faculty_unit_reads", None)
