@@ -127,7 +127,7 @@ def test_a_record_with_one_page_left_to_its_unit_and_one_of_its_own_is_still_che
 
 
 def test_a_page_its_hosts_robots_txt_shuts_out_is_not_asked_for_or_owed(transport, monkeypatch):
-    from src.collectors import ucb_common
+    from src.collectors import refresh_contract, ucb_common
 
     rows = records(2)
     shut = rows[1]['url'] = rows[1]['source_url'] = 'https://closed.example.edu/profile-1'
@@ -139,6 +139,30 @@ def test_a_page_its_hosts_robots_txt_shuts_out_is_not_asked_for_or_owed(transpor
     assert stats['due'] == stats['attempted'] == stats['requests'] == 1
     assert stats['backlog'] == 0 and stats['stop_reason'] is None
     assert rows[1] == before
+    # The record has no other page: reported as one this pass does not check,
+    # and the run's report still passes the publication contract.
+    assert stats['skipped_records'] == stats['by_school']['example']['skipped_records'] == 1
+    report = {'version': 1, 'status': 'partial', 'records_in_scope': 2, **stats}
+    assert refresh_contract._condition_report_issues(report, {'example'}, national=False, deep=True) == (
+        [], [('example', 'backlog=0, unchecked=1, rejected=0')])
+
+
+def test_a_redirect_onto_an_address_robots_txt_shuts_out_is_not_followed(transport, monkeypatch):
+    from src.collectors import ucb_common
+
+    rows = records(2)
+    moved = 'https://closed.example.edu/moved'
+    monkeypatch.setitem(ucb_common.ROBOTS_RULES, 'closed.example.edu', {'disallow': ('/',)})
+    calls = transport(lambda url: Response(url, '', status=302, headers={'Location': moved}))
+    stats = refresh_faculty_condition_sources(rows, max_requests=10)
+
+    # Each page is asked for once and neither hop is followed; the pass goes
+    # on to the second page, because a refused hop is not a spent budget.
+    assert sorted(calls) == sorted(row['url'] for row in rows)
+    assert stats['attempted'] == 2 and stats['stop_reason'] is None
+    for row in rows:
+        receipt = row['metadata']['contact_instruction_capture']
+        assert (receipt['status'], receipt['reason']) == ('failed', 'robots_disallowed')
 
 
 @pytest.mark.parametrize('age, expected', [(0,0),(13,0),(14,1),(61,1)])

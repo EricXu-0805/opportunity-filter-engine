@@ -1224,19 +1224,27 @@ async def _scan_collectors(rec: _Recorder, summary: dict) -> dict | None:
         elif state == _SUSPICIOUS_ZERO:
             suspicious += 1
             baseline = info.get("suspicious_zero_baseline")
+            held = baseline if isinstance(baseline, int) else "existing"
+            # A zero the refresh chose: robots.txt shuts out every roster
+            # address of the source, so no request was made.
+            by_robots = info.get("zero_reason") == "robots_disallowed"
             await rec.record(
                 kind="collector_failure",
                 dedup_key=dedup_key,
-                title=f"Collector '{name}' emitted zero records",
+                title=(f"Collector '{name}' is not read (robots.txt)" if by_robots
+                       else f"Collector '{name}' emitted zero records"),
                 summary=(
-                    f"fetched 0 while the corpus holds "
-                    f"{baseline if isinstance(baseline, int) else 'existing'} "
+                    f"robots.txt shuts out every roster address; the {held} "
+                    "active record(s) for this source are kept and age"
+                    if by_robots else
+                    f"fetched 0 while the corpus holds {held} "
                     "active record(s) for this source"
                 ),
                 detail={
                     "fetched": info.get("fetched"),
                     "baseline": baseline,
                     "zero_class": info.get("zero_class"),
+                    "zero_reason": info.get("zero_reason"),
                     "run_timestamp": run_ts,
                 },
                 scope=name,

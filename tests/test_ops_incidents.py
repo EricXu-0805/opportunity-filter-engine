@@ -1313,6 +1313,31 @@ class TestOpsScanSuspiciousZero:
         ]
         assert r.json()["detectors"]["collector_failure"]["suspicious_zero"] == 1
 
+    def test_a_source_robots_txt_shuts_out_is_filed_under_that_reason(self, monkeypatch, tmp_path):
+        _scan_env(monkeypatch)
+        calls: list = []
+        _install_supabase(monkeypatch, open_rows=[], calls=calls)
+        _write_artifacts(monkeypatch, tmp_path, snapshot={
+            "timestamp": "2026-08-25T06:07:36+00:00",
+            "sources": {
+                "ucb_ling_faculty": {
+                    "status": "suspicious_zero", "fetched": 0,
+                    "suspicious_zero_baseline": 17,
+                    "zero_class": "suspicious_zero", "zero_reason": "robots_disallowed",
+                },
+            },
+        })
+
+        r = _run_scan()
+        assert r.status_code == 200
+        payload = _incident_for(calls, "collector_failure:ucb_ling_faculty")
+        assert payload["p_title"] == "Collector 'ucb_ling_faculty' is not read (robots.txt)"
+        assert payload["p_summary"] == (
+            "robots.txt shuts out every roster address; the 17 active record(s) "
+            "for this source are kept and age")
+        assert payload["p_detail"]["zero_reason"] == "robots_disallowed"
+        assert payload["p_failure_state"] == "failed"
+
     def test_a_suspicious_zero_never_resolves_its_own_incident(self, monkeypatch, tmp_path):
         _scan_env(monkeypatch)
         calls: list = []

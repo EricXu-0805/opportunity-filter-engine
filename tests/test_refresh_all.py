@@ -1068,6 +1068,68 @@ def test_the_berkeley_collapse_keeps_the_date_of_a_duplicate_listed_again(monkey
     assert summary["sources"]["faculty_joint_collapse"]["duplicates_archived"] == 0
 
 
+def _not_read(unit, reason):
+    return {"source": "umich_faculty", "unit_id": unit, "fetch_status": "deferred", "parse_status": "deferred",
+            "validation_status": "unknown", "failure_reason": reason, "observed_count": 0,
+            "observed_entity_ids": [], "observed_identities": []}
+
+
+def test_a_source_robots_txt_shuts_out_entirely_is_a_zero_under_its_own_reason(monkeypatch, tmp_path, caplog):
+    """Every roster address of the source is one its host shuts out, so the
+    run asked for none: the rows stay, the school publishes and ages, and
+    nothing is logged as an error or blamed on the collector."""
+    from datetime import UTC, datetime
+
+    from src.collectors import source_health
+
+    chem = _seed_faculty("umich_faculty", "faculty-umich-chem-0000cccc", 60)
+    bio = _seed_faculty("umich_faculty", "faculty-umich-bio-0000dddd", 3)
+    processed = _stub_with_processed_file(monkeypatch, tmp_path, [chem, bio])
+
+    def fetch(unit_ledger):
+        unit_ledger["chem"] = _not_read("chem", "robots_disallowed")
+        unit_ledger["bio"] = _not_read("bio", "robots_disallowed")
+        return []
+
+    monkeypatch.setattr(refresh_all, "fetch_umich_faculty", fetch)
+    with caplog.at_level(logging.INFO):
+        summary = refresh_all.refresh_all(deep=True, schools={"umich"})
+
+    info = summary["sources"]["umich_faculty"]
+    assert (info["status"], info["zero_reason"], info["suspicious_zero_baseline"]) == (
+        "suspicious_zero", "robots_disallowed", 2)
+    said = [r for r in caplog.records if "umich_faculty" in r.getMessage()]
+    assert any("robots.txt shuts out every roster address" in r.getMessage() for r in said)
+    assert not [r for r in said if r.levelno >= logging.ERROR]
+    assert summary["release"]["publishable"] == ["umich"]
+    row = source_health.load_ledger(tmp_path / "source_health.json")["sources"]["umich_faculty"]
+    assert row["failure_reason"].startswith("not read: robots.txt shuts out every roster address")
+    assert source_health.public_school_freshness(
+        source_health.load_ledger(tmp_path / "source_health.json"), datetime.now(UTC),
+        {"umich_faculty"})["umich"]["status"] == "stale"
+    saved = {r["id"]: r for r in json.loads(processed.read_text(encoding="utf-8"))}
+    assert {i: r["metadata"]["is_active"] for i, r in saved.items()} == {chem["id"]: True, bio["id"]: True}
+    assert saved[chem["id"]]["metadata"]["last_seen_at"] == chem["metadata"]["last_seen_at"]
+
+
+def test_a_zero_with_one_unit_that_failed_for_another_reason_is_still_an_error(monkeypatch, tmp_path, caplog):
+    chem = _seed_faculty("umich_faculty", "faculty-umich-chem-0000cccc", 3)
+    _stub_with_processed_file(monkeypatch, tmp_path, [chem])
+
+    def fetch(unit_ledger):
+        unit_ledger["chem"] = _not_read("chem", "robots_disallowed")
+        unit_ledger["bio"] = _not_read("bio", "source_budget_spent")
+        return []
+
+    monkeypatch.setattr(refresh_all, "fetch_umich_faculty", fetch)
+    with caplog.at_level(logging.INFO):
+        summary = refresh_all.refresh_all(deep=True, schools={"umich"})
+
+    info = summary["sources"]["umich_faculty"]
+    assert info["status"] == "suspicious_zero" and "zero_reason" not in info
+    assert [r for r in caplog.records if r.levelno >= logging.ERROR and "umich_faculty emitted 0 records" in r.getMessage()]
+
+
 def test_refresh_persists_a_retained_department_for_public_freshness(monkeypatch, tmp_path):
     from datetime import UTC, datetime
 

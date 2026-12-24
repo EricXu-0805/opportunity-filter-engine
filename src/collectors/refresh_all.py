@@ -1827,13 +1827,30 @@ def refresh_all(
                 baseline = baselines.get(name, 0)
                 info["status"] = source_health.SUSPICIOUS_ZERO
                 info["suspicious_zero_baseline"] = baseline
-                logger.error(
-                    "%s emitted 0 records while the corpus holds %d active "
-                    "record(s) for it — treating as a suspicious zero: its "
-                    "records are preserved, its school still publishes, and "
-                    "the source is reported degraded",
-                    name, baseline,
-                )
+                units = info.get("stale_unit_ledger")
+                if isinstance(units, dict) and units and all(
+                        isinstance(unit, dict) and unit.get("failure_reason") == "robots_disallowed"
+                        for unit in units.values()):
+                    # Nothing went wrong and nothing will change next week:
+                    # every roster address of this source is one its host's
+                    # robots.txt shuts out, so the run asked for none. The
+                    # outcome stays a zero that is not a success (the rows
+                    # are kept, the school publishes, its freshness ages),
+                    # under its own reason and without the error.
+                    info["zero_reason"] = "robots_disallowed"
+                    logger.info(
+                        "%s was not read: robots.txt shuts out every roster "
+                        "address of its %d unit(s); its %d active record(s) "
+                        "are kept as they are", name, len(units), baseline,
+                    )
+                else:
+                    logger.error(
+                        "%s emitted 0 records while the corpus holds %d active "
+                        "record(s) for it — treating as a suspicious zero: its "
+                        "records are preserved, its school still publishes, and "
+                        "the source is reported degraded",
+                        name, baseline,
+                    )
         summary["zero_classes"] = zero_classes
 
         # Faculty records have no deadline, so deactivate_past never retires
@@ -1886,6 +1903,9 @@ def refresh_all(
                 elif status == source_health.SUSPICIOUS_ZERO:
                     outcome = source_health.SUSPICIOUS_ZERO
                     reason = (
+                        f"not read: robots.txt shuts out every roster address "
+                        f"({info.get('suspicious_zero_baseline')} active record(s) kept)"
+                        if info.get("zero_reason") == "robots_disallowed" else
                         f"emitted 0 records against a baseline of "
                         f"{info.get('suspicious_zero_baseline')} active record(s)"
                     )
