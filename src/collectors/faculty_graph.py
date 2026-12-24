@@ -6275,9 +6275,10 @@ def _roster_lines(container) -> list[tuple[str, list[tuple[bool, str]]]]:
     """A hand-edited faculty list as lines: ``("head", ...)`` for a heading,
     else ``("line", [(bold, text), ...])`` for the text between two breaks
     (a ``<br>``, a newline inside ``<pre>``, or the edge of a paragraph, list
-    item or block). A rule (``<hr>``) is a heading below the tag headings
-    that says nothing: what follows it is set apart, and it does not say as
-    what."""
+    item or block). A rule (``<hr>``) between two lines is a heading below
+    the tag headings that says nothing: what follows it is set apart, and it
+    does not say as what. One that cuts a line is not read: the two halves
+    can be a name and its own rank."""
     from bs4 import NavigableString, Tag
 
     lines: list[tuple[str, list[tuple[bool, str]]]] = []
@@ -6303,8 +6304,9 @@ def _roster_lines(container) -> list[tuple[str, list[tuple[bool, str]]]]:
                 elif child.name == "br":
                     flush()
                 elif child.name == "hr":
-                    flush()
-                    lines.append(("head", [(False, "h7"), (False, "")]))
+                    if not any(text.strip() for _, text in current):
+                        flush()
+                        lines.append(("head", [(False, "h7"), (False, "")]))
                 elif child.name in _ROSTER_BLOCKS:
                     flush()
                     walk(child, bold, pre or child.name == "pre")

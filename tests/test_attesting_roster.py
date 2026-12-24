@@ -421,6 +421,21 @@ def test_where_names_are_bold_a_plain_line_is_an_entrys_text_and_no_group_label(
     assert _people(body, bold_names=True)[-1] == (heading, "Lee Castellan", "Assistant Professor of Biology")
 
 
+@pytest.mark.parametrize("bold_names, entry, read", [
+    # The two halves run together, as before: a name with no comma before its rank is no person,
+    (False, "<ul><li>Dana Ellis<hr/>Professor Emeritus of Biology</li></ul>", []),
+    # and a bold name keeps the rank that takes it out.
+    (True, "<p><strong>Dana Ellis</strong><hr/>Professor Emeritus of Biology</p>",
+     [("Professors", "Dana Ellis", "Professor Emeritus of Biology")]),
+    # A rule below a line that has ended is one between two lines.
+    (False, "<p>Dana Ellis<br/>\n<hr/>Robin Okafor</p>", [("Professors", "Dana Ellis", ""), ("Professors / ", "Robin Okafor", "")]),
+    (False, "<ul><li>Dana Ellis</li></ul>\n<hr/>\n<p>Robin Okafor</p>",
+     [("Professors", "Dana Ellis", ""), ("Professors / ", "Robin Okafor", "")]),
+])
+def test_a_rule_that_cuts_a_line_is_not_read_and_one_between_two_lines_is(bold_names, entry, read):
+    assert _people(f"<h2>Professors</h2>{entry}", bold_names) == read
+
+
 def test_where_names_are_bold_a_rule_still_ends_the_group():
     body = ("<h2>Faculty</h2><p><strong>Robin Okafor</strong><br/>Professor of Biology</p><hr/>"
             "<p><strong>Lee Castellan</strong><br/>Assistant Professor of Biology</p>")
