@@ -44,7 +44,7 @@ describe('Privacy page', () => {
 
   // With the course list switched off, nothing deletes a course the résumé
   // found or stores a status here, so the policy says what it said before
-  // the course list (review p2-b, M1), dated with the outcome notes (M49),
+  // the course list (review p2-b, M1), dated with the browser's error reports,
   // which do not depend on the switch.
   it('says what it said before the course list while the switch is off', async () => {
     release.courseStatus = false;
@@ -53,7 +53,7 @@ describe('Privacy page', () => {
       const { default: OffPage } = await import('./page');
       const { container } = render(<OffPage />);
       const text = container.textContent ?? '';
-      expect(text).toContain('Effective date: October 22, 2026');
+      expect(text).toContain('Effective date: December 24, 2026');
       expect(text).toContain('research interests, skills and proficiency levels, coursework, experience level.');
       expect(text).toContain('to pre-fill skills, coursework, and interests.');
       expect(text).toContain(`characters of extracted résumé text as part of your profile. The original PDF file is not stored on our servers. Removing the résumé from your profile clears that text and the coursework it extracted from your current profile, and future matching and generation stop using them. It does not change copies saved elsewhere`);
@@ -64,6 +64,15 @@ describe('Privacy page', () => {
     } finally {
       release.courseStatus = true;
       vi.resetModules();
+    }
+  });
+
+  // The fields are the ones scrubEvent builds in src/lib/error-reporting-client.ts.
+  it('says what an error report holds and what it leaves out', () => {
+    const { container } = render(<PrivacyPage />);
+    const row = [...container.querySelectorAll('tr')].find((tr) => tr.textContent?.startsWith('Sentry'))?.textContent ?? '';
+    for (const part of ['in your browser or on our server', 'error message and stack trace', 'without the query', 'recent requests', 'browser and operating-system version', 'app version', 'Request contents, cookies, and your account identity are not sent', 'not to record your IP address']) {
+      expect(row).toContain(part);
     }
   });
 

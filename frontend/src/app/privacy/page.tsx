@@ -12,8 +12,8 @@ export const generateMetadata = selfReferencingMetadata('/privacy', {
 // With the course list switched off (RELEASE_SCOPE.courseStatus), the policy
 // says what it said before it.
 const COURSES = RELEASE_SCOPE.courseStatus;
-// Outcome notes (M49) changed the policy on both sides of the course-status switch.
-const EFFECTIVE_DATE = 'October 22, 2026';
+// Error reports from the browser changed the policy on both sides of the course-status switch.
+const EFFECTIVE_DATE = 'December 24, 2026';
 const RESUME_TEXT_LIMIT = MAX_RESUME_TEXT_CHARACTERS.toLocaleString('en-US');
 
 const CONTENT = `# Privacy Policy
@@ -106,7 +106,7 @@ We rely on the following service providers. We share only what each needs to per
 | **AI language-model provider** — **OpenAI**, **Google (Gemini)**, and/or **Anthropic (Claude)**, reached either directly or through **OpenRouter** (a routing gateway to those providers), depending on configuration. The exact models used are operator-configurable and chosen per task for quality. | Generating résumé and cold-email drafts | The relevant profile fields (e.g. name, year, major, skills, ${COURSES ? 'courses and their statuses' : 'coursework'}, research interests, your own résumé bullet points, LinkedIn/GitHub URLs) **plus** the opportunity's public details, **only for the specific item you ask us to generate** |
 | **Resend** (US) | Sending transactional email | The recipient email address you provide and the content of that email (including the weekly saved-search digest, if you enable it) |
 | **GitHub API** | Importing your public GitHub profile (only if you use that feature) | The public GitHub username you enter |
-| **Sentry** (US, optional) | Error monitoring | Error diagnostics with personal data masking enabled (request bodies, IPs, and cookies are not captured) |
+| **Sentry** (US, optional) | Error monitoring | When something fails in your browser or on our server: the error message and stack trace, with email addresses and sign-in tokens removed; the path of the page or request, without the query after it; the addresses (also without queries) and results of the page's recent requests; your browser and operating-system version; and the app version. Request contents, cookies, and your account identity are not sent, and Sentry is told not to record your IP address |
 
 **Important — AI processing disclosure.** When you ask JoinALab to tailor a résumé or draft a cold email, the relevant parts of your profile (which can include your name, academic details, skills, and your own résumé text) are sent to one of the AI providers named above (OpenAI, Google, or Anthropic, reached directly or through the OpenRouter gateway) to generate that output. These providers process the data under their own terms; we do not control their retention. If you do not want your data processed by an AI provider, **do not use the résumé-tailoring or cold-email features** — the core matching and saving features do not require sending your profile to an AI provider.
 

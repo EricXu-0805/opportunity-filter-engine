@@ -4100,7 +4100,7 @@ class TestSentryInit:
         monkeypatch.setattr(sentry_sdk, "init", lambda **kw: captured.update(kw))
         from backend.lib.observability import init_sentry
         init_sentry()
-        assert captured["traces_sample_rate"] == 0.1
+        assert not captured["traces_sample_rate"]
 
 
 class TestRollingSkillScoring:

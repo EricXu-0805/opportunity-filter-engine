@@ -5,6 +5,9 @@ import type { Locale } from '@/i18n/translate';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 
+const { reportError } = vi.hoisted(() => ({ reportError: vi.fn() }));
+vi.mock('@/lib/error-reporting', () => ({ reportError }));
+
 import ErrorPage from './error';
 
 const API_ERROR = Object.assign(new Error('API 503: Service Unavailable'), { digest: 'd1' });
@@ -31,6 +34,11 @@ describe('error page', () => {
   });
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it('reports the error it shows, which reaches no window handler', () => {
+    show('en', PAGE_ERROR);
+    expect(reportError).toHaveBeenCalledWith(PAGE_ERROR);
   });
 
   it('reads all eight sentences in Chinese when the visitor chose Chinese', () => {

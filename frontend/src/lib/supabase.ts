@@ -25,6 +25,7 @@ import {
   writeUserScopedRaw,
   type OwnerToken,
 } from './identity-owner';
+import { reportedFetch } from './error-reporting';
 import { RELEASE_SCOPE } from './release-scope';
 import { runAttachmentRequest, assertAttachmentOwner, AttachmentRequestError, type AttachmentRequestOptions, type AttachmentRequestContext } from './attachment-request';
 import { assertProfileReadActive, awaitProfileRead } from './profile-read-abort';
@@ -68,6 +69,25 @@ if (!SUPABASE_CONFIGURED && typeof window !== 'undefined') {
   );
 }
 
+// The favorites, tracker and dashboard pages are built from these reads and show
+// an error when one fails. postgrest-js repeats a read up to three times after a
+// lost connection, a 503 or a 520, and numbers the repeats; only the last
+// failure reaches the page. Saved searches are read on every page and a failure
+// there shows nothing.
+const reportingFetch: typeof fetch = (input, init) => {
+  const isRead = (init?.method ?? 'GET') === 'GET';
+  const url = String(input);
+  // Without a session those pages send no read. auth-js repeats a refresh for
+  // minutes while they say "Loading", so its first 5xx is reported; a connection
+  // lost there is usually a computer waking up.
+  if (!isRead && url.includes('/auth/v1/')) {
+    return reportedFetch(input, init, (status) => status === 0 && url.includes('refresh_token'));
+  }
+  if (!isRead || !/\/rest\/v1\/(?!saved_searches)/.test(url)) return fetch(input, init);
+  const isLastTry = new Headers(init?.headers).get('X-Retry-Count') === '3';
+  return reportedFetch(input, init, (status) => !isLastTry && [0, 503, 520].includes(status));
+};
+
 export const supabase: SupabaseClient = createClient(
   SUPABASE_URL || 'http://localhost:54321',
   SUPABASE_ANON_KEY || 'public-anon-key-not-set',
@@ -87,6 +107,7 @@ export const supabase: SupabaseClient = createClient(
       // break the callback handler.
       flowType: 'pkce',
     },
+    global: { fetch: reportingFetch },
   },
 );
 

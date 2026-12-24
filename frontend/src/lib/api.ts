@@ -28,6 +28,7 @@ import type {
   DeadlineFilterValue,
 } from './types';
 import { track } from './analytics';
+import { reportedFetch, reportRequestFailure } from './error-reporting';
 import { normalizeEmailContactContext } from './email-contact-context';
 import { COLD_EMAIL_STREAM_TIMEOUT_MS, ColdEmailStreamError } from './cold-email-stream';
 import { captureOwnerToken, isOwnerTokenValid, isTokenOwnerStillCurrent, type OwnerToken } from './identity-owner';
@@ -149,6 +150,14 @@ async function apiErrorFromResponse(res: Response): Promise<ApiError> {
   );
 }
 
+function reportApiFailure(method: string | undefined, url: string, error: unknown): void {
+  if (!(error instanceof ApiError)) return;
+  const { code, detail } = error;
+  // An answer that is cut off is a lost connection, whatever its headers said.
+  const status = code === 'INVALID_RESPONSE' ? 0 : error.status;
+  reportRequestFailure(error, { method: method ?? 'GET', url: `${API_BASE}${url}`, status, code, detail });
+}
+
 async function request<T>(url: string, options: RequestOptions = {}): Promise<T> {
   const { retries = 0, ...rest } = options;
   for (let attempt = 0; ; attempt += 1) {
@@ -156,7 +165,10 @@ async function request<T>(url: string, options: RequestOptions = {}): Promise<T>
       return await requestOnce<T>(url, rest);
     } catch (error) {
       const retryable = error instanceof ApiError && error.retryable;
-      if (!retryable || attempt >= retries || rest.signal?.aborted) throw error;
+      if (!retryable || attempt >= retries || rest.signal?.aborted) {
+        if (!rest.signal?.aborted) reportApiFailure(rest.method, url, error);
+        throw error;
+      }
       await new Promise((resolve) => {
         setTimeout(resolve, retryDelayMs(error, attempt));
       });
@@ -349,6 +361,10 @@ async function requestWithRevealRetry<T>(
       }
       return resp;
     })()]);
+  } catch (error) {
+    // Only this deadline: the request it cut short saw a cancellation.
+    if (error === interruption) reportApiFailure(init.method, url, error);
+    throw error;
   } finally {
     clearTimeout(timer);
     callerSignal?.removeEventListener('abort', abort);
@@ -692,7 +708,7 @@ export async function chatWithOpportunity(
     return request<ChatResponse>(path, { method: 'POST', body });
   }
 
-  const res = await fetch(`${API_BASE}${path}?stream=1`, {
+  const res = await reportedFetch(`${API_BASE}${path}?stream=1`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
     body,
@@ -713,6 +729,10 @@ export async function chatWithOpportunity(
   let method: 'llm' | 'local' = 'llm';
   let errored = false;
   let done = false;
+
+  const reportInterruption = (error: unknown) => reportRequestFailure(error, {
+    method: 'POST', url: `${API_BASE}${path}`, status: 0, code: 'STREAM_INTERRUPTED',
+  });
 
   const handleFrame = (frame: string) => {
     for (const line of frame.split('\n')) {
@@ -748,11 +768,14 @@ export async function chatWithOpportunity(
       }
     }
   } catch (err) {
+    reportInterruption(err);
     if (reply) return { reply, method, errored: true };
     throw err;
   }
   if (!reply && !done) {
-    throw new Error('API stream: connection closed before any data');
+    const error = new Error('API stream: connection closed before any data');
+    reportInterruption(error);
+    throw error;
   }
   return { reply, method, errored };
 }
@@ -992,11 +1015,15 @@ export async function generateColdEmailStream(
     if (reader) { try { void Promise.resolve(reader.cancel()).catch(() => {}); } catch { /* safe best effort */ } }
     else cancelBody(response?.body);
   };
+  const reportStreamFailure = (error: ColdEmailStreamError, status: number) => reportRequestFailure(error, {
+    method: 'POST', url: `${API_BASE}/cold-email/stream`, status, code: error.code,
+  });
   let rejectInterruption!: (error: ColdEmailStreamError) => void;
   const interrupted = new Promise<never>((_resolve, reject) => { rejectInterruption = reject; });
   const interrupt = (code: 'timeout' | 'cancelled') => {
     if (interruption || retired) return;
     interruption = new ColdEmailStreamError(code);
+    if (code === 'timeout') reportStreamFailure(interruption, 408);
     rejectInterruption(interruption);
     controller.abort(); release();
   };
@@ -1022,7 +1049,7 @@ export async function generateColdEmailStream(
       // Authentication, headers and the complete SSE body share one deadline.
       const streamToken = await getRevealAccessToken();
       active();
-      response = await fetch(`${API_BASE}/cold-email/stream`, {
+      response = await reportedFetch(`${API_BASE}/cold-email/stream`, {
         method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream',
           ...(streamToken ? { Authorization: `Bearer ${streamToken}` } : {}) },
         body: requestBody, signal: controller.signal,
@@ -1097,8 +1124,11 @@ export async function generateColdEmailStream(
     })()]);
   } catch (error) {
     active();
+    if (error instanceof ColdEmailStreamError && error.code === 'invalid_response') reportStreamFailure(error, 0);
     if (error instanceof ColdEmailStreamError || error instanceof ProfileInputError || error instanceof ApiError && ['INVALID_EMAIL_EXPERIENCE_CONTEXT', 'PROFILE_INPUT_LIMIT_EXCEEDED', 'PROFILE_INPUT_INVALID'].includes(error.code)) throw error;
-    throw new ColdEmailStreamError('network_error');
+    const failure = new ColdEmailStreamError('network_error');
+    if (response) reportStreamFailure(failure, 0); // before that, reportedFetch has it
+    throw failure;
   } finally {
     retired = true; clearTimeout(timer);
     options.signal?.removeEventListener('abort', abortFromCaller);
@@ -1280,9 +1310,11 @@ export async function getTailorStatus(): Promise<TailorStatus> {
       return { ai_available: result.ai_available, pipeline_version: result.pipeline_version };
     })()]);
   } catch (error) {
-    if (controller.signal.aborted) throw timeout();
-    if (error instanceof ApiError) throw error;
-    throw new ApiError(0, 'TAILOR_STATUS_UNAVAILABLE', message, true);
+    const failure = controller.signal.aborted ? timeout()
+      : error instanceof ApiError ? error
+        : new ApiError(0, 'TAILOR_STATUS_UNAVAILABLE', message, true);
+    reportApiFailure('GET', '/tailor/status', failure);
+    throw failure;
   } finally { if (timer !== undefined) clearTimeout(timer); }
 }
 

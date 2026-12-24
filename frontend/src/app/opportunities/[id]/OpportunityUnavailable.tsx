@@ -1,14 +1,18 @@
 'use client';
 
-import { useTransition } from 'react';
+import { useEffect, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { RotateCw } from 'lucide-react';
 import { useT } from '@/i18n/client';
+import { reportError } from '@/lib/error-reporting';
 
 export default function OpportunityUnavailable() {
   const { t } = useT();
   const router = useRouter();
   const [isRetrying, startRetry] = useTransition();
+  // The server's read failed and was answered with this page, so no error
+  // reaches the browser on its own.
+  useEffect(() => { reportError(new Error('Opportunity page rendered without its record')); }, []);
 
   return (
     <div className="max-w-xl mx-auto px-4 sm:px-6 lg:px-8 py-16 text-center">

@@ -75,7 +75,7 @@ export async function withMaterialOperation<T>(owner: OwnerToken, signal: AbortS
   const retire = () => { if (!isOwnerTokenValid(origin, origin.uid)) controller.abort(); };
   const stopOwner = onLocalOwnerStateChange(retire);
   if (typeof window !== 'undefined') window.addEventListener('storage', retire);
-  const timer = setTimeout(() => { timedOut = true; controller.abort(); }, timeoutMs);
+  const timer = setTimeout(() => { timedOut = true; controller.abort(new DOMException('', 'TimeoutError')); }, timeoutMs);
   const wait = <V,>(pending: Promise<V>): Promise<V> => new Promise((resolve, reject) => {
     const stop = () => { try { assertActive(); reject(new MaterialError('aborted')); } catch (error) { reject(error); } };
     if (controller.signal.aborted) { pending.catch(() => {}); stop(); return; }

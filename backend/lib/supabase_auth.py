@@ -9,12 +9,15 @@ raising ``orders._caller_uid`` pattern.
 
 from __future__ import annotations
 
+import logging
 import os
 from dataclasses import dataclass
 
 import httpx
 
 from backend.lib.release_scope import session_provider_accepted
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -62,8 +65,12 @@ async def _session_user(authorization: str | None) -> dict | None:
                 f"{url}/auth/v1/user",
                 headers={"apikey": key, "Authorization": f"Bearer {token}"},
             )
-    except httpx.HTTPError:
+    except httpx.HTTPError as exc:
+        # Every signed-in caller now looks signed out, and no route says why.
+        logger.error("Supabase auth unreachable: %s", type(exc).__name__)
         return None
+    if resp.status_code >= 500:
+        logger.error("Supabase auth answered %s", resp.status_code)
     if resp.status_code != 200:
         return None
     try:

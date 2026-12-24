@@ -4,6 +4,7 @@ import { useEffect } from 'react';
 import Link from 'next/link';
 import { AlertTriangle, RotateCw } from 'lucide-react';
 import { useT } from '@/i18n/client';
+import { reportError } from '@/lib/error-reporting';
 
 export default function GlobalError({
   error,
@@ -18,6 +19,7 @@ export default function GlobalError({
   const zh = locale === 'zh';
   useEffect(() => {
     console.error('[ofe] unhandled error:', error);
+    reportError(error);
   }, [error]);
 
   const status = (error as Error & { status?: unknown }).status;

@@ -1,4 +1,5 @@
 import { ApiError } from './api';
+import { reportedFetch } from './error-reporting';
 import { getRevealAccessToken } from './supabase';
 import { isOwnerTokenValid, onLocalOwnerStateChange, type OwnerToken } from './identity-owner';
 import { TARGET_RESUME_EXPORT_HEADERS as HEADERS, TARGET_RESUME_EXPORT_MAX_BODY_BYTES,
@@ -31,7 +32,7 @@ export async function fetchTargetResumeExport(payload: TargetResumeExportRequest
   const unsubscribe = onLocalOwnerStateChange(() => {
     if (!isOwnerTokenValid(options.owner, options.owner.uid)) controller.abort();
   });
-  const timer = setTimeout(() => { timeout = true; controller.abort(); }, 60_000);
+  const timer = setTimeout(() => { timeout = true; controller.abort(new DOMException('', 'TimeoutError')); }, 60_000);
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
   // Auth refresh and a stalled stream must retire promptly even when their
   // underlying promise does not implement AbortSignal.
@@ -45,7 +46,7 @@ export async function fetchTargetResumeExport(payload: TargetResumeExportRequest
     ensureActive();
     const token = await interruptible(getRevealAccessToken());
     ensureActive();
-    const response = await interruptible(fetch(`${API_BASE}/resume/full-target/export`, { method: 'POST', body,
+    const response = await interruptible(reportedFetch(`${API_BASE}/resume/full-target/export`, { method: 'POST', body,
       signal: controller.signal, cache: 'no-store', headers: { 'Content-Type': 'application/json',
         ...(token ? { Authorization: `Bearer ${token}` } : {}) } }));
     ensureActive();

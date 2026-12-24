@@ -155,7 +155,7 @@ describe('readWritingTarget anonymous full-detail transport', () => {
     expect(remove).toHaveBeenCalledWith('abort', add.mock.calls[0][1]); expect(vi.getTimerCount()).toBe(0);
     const text = vi.fn(async () => JSON.stringify(full())); const cancel = vi.fn(async () => {});
     fetchResult.resolve({ ...bodyResponse(200, text), body: { cancel } } as unknown as Response);
-    await Promise.resolve(); expect(cancel).toHaveBeenCalledTimes(1); expect(text).not.toHaveBeenCalled(); expect(fetchMock).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(0); expect(cancel).toHaveBeenCalledTimes(1); expect(text).not.toHaveBeenCalled(); expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it.each([200, 404, 503])('bounds a hung HTTP %i body within the same request deadline', async status => {

@@ -1,4 +1,5 @@
 import { ApiError } from './api';
+import { reportedFetch } from './error-reporting';
 import { isPublicDetail } from './public-target-shape';
 import { PUBLIC_RELEASE_CACHE_VERSION } from './release-scope';
 import type { Opportunity } from './types';
@@ -46,7 +47,7 @@ export async function readWritingTarget(id: string,
   let response: Response | undefined;
   const abort = () => controller.abort(); // Never expose caller-provided reasons.
   options.signal?.addEventListener('abort', abort, { once: true });
-  const timer = setTimeout(() => { timeout = true; controller.abort(); }, timeoutMs);
+  const timer = setTimeout(() => { timeout = true; controller.abort(new DOMException('', 'TimeoutError')); }, timeoutMs);
   const assertActive = () => { if (controller.signal.aborted) throw timeout ? timedOut() : cancelled(); };
   const bounded = <T,>(operation: () => Promise<T>): Promise<T> => new Promise((resolve, reject) => {
     const stop = () => { clean(); reject(timeout ? timedOut() : cancelled()); };
@@ -60,7 +61,7 @@ export async function readWritingTarget(id: string,
   try {
     assertActive();
     const base = process.env.NEXT_PUBLIC_API_URL || '/api';
-    response = await bounded<Response>(() => fetch(`${base.replace(/\/$/, '')}/opportunities/${encodedId}?_release_scope=${encodeURIComponent(PUBLIC_RELEASE_CACHE_VERSION)}`, {
+    response = await bounded<Response>(() => reportedFetch(`${base.replace(/\/$/, '')}/opportunities/${encodedId}?_release_scope=${encodeURIComponent(PUBLIC_RELEASE_CACHE_VERSION)}`, {
       method: 'GET', cache: 'no-store', credentials: 'omit', signal: controller.signal,
       headers: { Accept: 'application/json' },
     }).then(received => {

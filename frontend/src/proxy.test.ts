@@ -53,6 +53,13 @@ describe('buildContentSecurityPolicy', () => {
     expect(directives(relative).get('connect-src')).toBe("'self'");
   });
 
+  it('allows the Sentry host only when a DSN is set', () => {
+    const connectSrc = (sentryDsn?: string) =>
+      directives(buildContentSecurityPolicy(NONCE, { isDevelopment: false, sentryDsn })).get('connect-src');
+    expect(connectSrc('https://k@o1.ingest.us.sentry.io/1')).toBe("'self' https://o1.ingest.us.sentry.io");
+    expect(connectSrc()).toBe("'self'");
+  });
+
   it('omits origins gracefully when env vars are unset', () => {
     const csp = buildContentSecurityPolicy(NONCE, {
       isDevelopment: false,

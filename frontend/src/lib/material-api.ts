@@ -1,4 +1,5 @@
 import { getAuthState } from './supabase';
+import { reportedFetch } from './error-reporting';
 import { OwnerMismatchError, type OwnerToken } from './identity-owner';
 import { contactRecord, contactTimestamp } from './contact-ledger';
 import { MaterialError, MATERIAL_MIME, assertMaterialOwner,
@@ -40,7 +41,7 @@ export function createMaterialApi<F extends MaterialEventField>(source: 'applica
   async function request(url: string, token: string, operation: MaterialOperation, init: RequestInit = {}): Promise<Response> {
     const headers = new Headers(init.headers); headers.set('Authorization', `Bearer ${token}`);
     operation.assertActive();
-    const response = await operation.wait(fetch(url, { ...init, headers, signal: operation.signal, cache: 'no-store', redirect: 'error' }));
+    const response = await operation.wait(reportedFetch(url, { ...init, headers, signal: operation.signal, cache: 'no-store', redirect: 'error' }));
     if (response.redirected || response.type === 'opaqueredirect') fail();
     return response;
   }

@@ -3,6 +3,7 @@ import type { ImportedOpportunity } from './api';
 import { getAuthState } from './supabase';
 import { isOwnerTokenValid, onLocalOwnerStateChange, OwnerMismatchError, type OwnerToken } from './identity-owner';
 import { contactTimestamp } from './contact-ledger';
+import { reportedFetch } from './error-reporting';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || '/api';
 export const PRIVATE_TARGET_MAX_BYTES = 8 * 1024 * 1024;
@@ -82,7 +83,7 @@ async function run<T>(origin: OwnerToken, signal: AbortSignal | undefined, work:
   const off = onLocalOwnerStateChange(retire);
   if (typeof window !== 'undefined') window.addEventListener('storage', retire);
   if (signal?.aborted) abort(); else signal?.addEventListener('abort', abort, { once: true });
-  const timer = setTimeout(() => { timeout = true; abort(); }, PRIVATE_TARGET_TIMEOUT_MS);
+  const timer = setTimeout(() => { timeout = true; controller.abort(new DOMException('', 'TimeoutError')); }, PRIVATE_TARGET_TIMEOUT_MS);
   const wait = <V,>(pending: Promise<V>): Promise<V> => new Promise((resolve, reject) => {
     const stop = () => { try { check(); reject(new PrivateTargetError('aborted')); } catch (error) { reject(error); } };
     if (controller.signal.aborted) { pending.catch(() => {}); stop(); return; }
@@ -104,7 +105,7 @@ async function request(path: string, owner: OwnerToken, operation: Operation, in
   if (auth.user.id !== owner.uid || auth.session.user.id !== owner.uid) throw new OwnerMismatchError();
   const headers = new Headers(init?.headers); headers.set('Authorization', `Bearer ${auth.session.access_token}`);
   operation.check();
-  const response = await operation.wait(fetch(`${API_BASE}/private-import-targets${path}`, { ...init, headers, signal: operation.signal, cache: 'no-store', redirect: 'error' }));
+  const response = await operation.wait(reportedFetch(`${API_BASE}/private-import-targets${path}`, { ...init, headers, signal: operation.signal, cache: 'no-store', redirect: 'error' }));
   if (response.redirected || response.type === 'opaqueredirect') fail();
   const limit = response.ok ? (list ? PRIVATE_TARGET_MAX_BYTES : PRIVATE_TARGET_MAX_BYTES + 65536) : 8192;
   const contentLength = response.headers.get('content-encoding') ? null : response.headers.get('content-length');
