@@ -1955,7 +1955,7 @@ def _render_paginated_soup(url: str, param: str = "page", max_pages: int = 12,
     one with cards, the soup carries ``_ofe_truncated`` so the unit retires
     nobody that run. Without ``next_sel`` every walk counts as truncated.
     """
-    if not card_sel:
+    if not card_sel or robots_disallowed(url):
         return None
     try:
         from bs4 import BeautifulSoup
@@ -2036,14 +2036,19 @@ def _ask(method: str, url: str, **kwargs):
     return getattr(requests, method)(url, **kwargs)
 
 
+def _wp_feed_url(cfg: dict, page: int) -> str:
+    """The address the WordPress reader asks for one page of a feed at."""
+    return (f"{cfg['base'].rstrip('/')}/wp-json/wp/v2/{cfg['post_type']}"
+            f"?per_page=100&page={page}{cfg.get('query', '')}")
+
+
 def _robots_shut_roster(node: object) -> str | None:
     """An address in this unit's roster config that the host's robots.txt
     shuts out, if there is one: the unit is then not attempted."""
     if isinstance(node, dict):
         if node.get("type") == "wp" and isinstance(node.get("base"), str) and node.get("post_type"):
             # The WordPress reader builds its address from these fields.
-            feed = (f"{node['base'].rstrip('/')}/wp-json/wp/v2/{node['post_type']}"
-                    f"?per_page=100&page=1{node.get('query', '')}")
+            feed = _wp_feed_url(node, 1)
             if robots_disallowed(feed):
                 return feed
         return next((hit for key, value in node.items() if key not in _NOT_ROSTER_KEYS
@@ -3356,11 +3361,10 @@ def _fetch_wp_api(dept: dict) -> list[dict]:
     acf_fields = cfg.get("acf_fields") or {}
 
     records: list[dict] = []
-    query = cfg.get("query", "")
     for pg in range(1, 13):
         if _source_budget_spent():
             break
-        page_url = f"{base}/wp-json/wp/v2/{cfg['post_type']}?per_page=100&page={pg}{query}"
+        page_url = _wp_feed_url(cfg, pg)
         data = _wp_get_json(page_url, ua=ua) if ua else _wp_get_json(page_url)
         if not isinstance(data, list) or not data:
             break
@@ -5860,6 +5864,9 @@ def _krieger_rows() -> list:
     if "rows" in _KRIEGER_CACHE:
         return _KRIEGER_CACHE["rows"]
     rows: list = []
+    if robots_disallowed(_KRIEGER_URL):
+        _KRIEGER_CACHE["rows"] = rows
+        return rows
     try:
         from playwright.sync_api import sync_playwright
 

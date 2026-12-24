@@ -712,7 +712,7 @@ ROBOTS_RULES: dict[str, dict[str, tuple[str, ...]]] = {
     "sdis.unc.edu": {"disallow": ("*/wp-json/*",)},
     "profiles.stanford.edu": {"disallow": ("/proxy",)},
     # Hosts where a rule shuts out the page some rows give as the person's own
-    # (33 rows on 26 hosts: these ten and the sixteen kept by digest below).
+    # (34 rows on 27 hosts: these ten and the seventeen kept by digest below).
     # Three of them carry a roster too, at an address their rules leave open.
     "dova.uchicago.edu": {"disallow": ("/profiles/",)},
     "idahostate.academia.edu": {"disallow": ("/",)},
@@ -728,7 +728,7 @@ ROBOTS_RULES: dict[str, dict[str, tuple[str, ...]]] = {
     "www.usf.edu": {"disallow": ("/*.pdf$",)},
 }
 
-# Sixteen more of those hosts are a person's own site or portfolio page, most
+# Seventeen more of those hosts are a person's own site or portfolio page, most
 # with the person's name in the host. They are kept under the first sixteen hex
 # digits of the SHA-256 of the host name, so that this file does not list them.
 _ROBOTS_RULES_BY_DIGEST: dict[str, dict[str, tuple[str, ...]]] = {
@@ -748,6 +748,7 @@ _ROBOTS_RULES_BY_DIGEST: dict[str, dict[str, tuple[str, ...]]] = {
     "7398092be5ff62f3": {"disallow": ("/myncbi",)},
     "01311af578172012": {"disallow": ("/",)},
     "ea109f7759ece80c": {"disallow": ("/",)},
+    "bd5594270725bd37": {"disallow": ("/",)},
 }
 
 

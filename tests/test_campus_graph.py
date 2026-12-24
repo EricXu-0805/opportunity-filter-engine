@@ -2453,7 +2453,9 @@ def test_a_configured_page_robots_txt_shuts_out_is_not_asked_for(monkeypatch):
     assert (evidence["seed_pages_loaded"], evidence["seed_pages_failed"]) == (1, 1)
 
 
-def test_a_link_robots_txt_shuts_out_is_not_followed_and_fails_nothing(monkeypatch):
+def test_a_link_robots_txt_shuts_out_is_not_followed_and_counts_as_a_page_not_read(monkeypatch):
+    """Like a link that answers 403: the crawl is not complete, so a program
+    found behind that link on an earlier run is not taken for gone."""
     from src.collectors import ucb_common
 
     asked = []
@@ -2468,8 +2470,8 @@ def test_a_link_robots_txt_shuts_out_is_not_followed_and_fails_nothing(monkeypat
     _records, evidence = cg.fetch_and_normalize_with_evidence(school, deep=True)
 
     assert linked not in asked and set(asked) == {_PAGE_A, _PAGE_B}
-    assert evidence["crawl_errors"] == [] and evidence["degraded_page_errors"] == []
     assert (evidence["seed_pages_loaded"], evidence["seed_pages_failed"]) == (2, 0)
+    assert [error.rsplit(" ", 1)[-1] for error in evidence["degraded_page_errors"]] == [linked]
 
 
 @pytest.mark.parametrize("markup", [

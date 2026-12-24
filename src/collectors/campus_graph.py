@@ -620,10 +620,6 @@ def _crawl_source(school: dict, source: dict) -> tuple[dict, list[dict], dict]:
         if url in visited:
             continue
         visited.add(url)
-        if url not in seed_urls and robots_disallowed(url):
-            # A link the crawl found, on a page its host asks crawlers to
-            # leave alone: not followed, and no failure of this source.
-            continue
         reason = "fetch_failed"
         try:
             soup = _fetch(url, render=render)

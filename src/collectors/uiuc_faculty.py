@@ -60,6 +60,7 @@ from .ucb_common import (
     clear_contact_claim,
     clear_contact_evidence,
     record_contact_claim,
+    robots_disallowed,
 )
 
 logger = logging.getLogger(__name__)
@@ -396,7 +397,10 @@ def _fetch_soup(url: str, ca_bundle: str | None = None) -> BeautifulSoup | None:
     """Fetch a URL and return parsed BeautifulSoup, or None on failure.
 
     ``ca_bundle`` names the CA file the server's certificate is verified
-    against in place of the default one; verification is on either way."""
+    against in place of the default one; verification is on either way.
+    Nothing is asked of an address its host's robots.txt shuts out."""
+    if robots_disallowed(url):
+        return None
     try:
         resp = requests.get(url, timeout=20, headers=HEADERS, verify=ca_bundle)
         resp.raise_for_status()
@@ -938,6 +942,8 @@ _PAGE_NOISE = re.compile(
 
 
 def _scrape_individual_page_keywords(url: str) -> list[str]:
+    if robots_disallowed(url):
+        return []
     try:
         resp = requests.get(url, headers=HEADERS, timeout=8)
         resp.raise_for_status()
@@ -3570,6 +3576,9 @@ def deactivate_gone_profiles(all_opps: list[dict], today: date | None = None, as
             kept["department_unread"] += 1
         elif page is None or carried[page] > 1:
             kept["no_profile_url"] += 1
+        elif robots_disallowed(opp.get("source_url")):
+            # Not asked for, so nothing says the page is gone.
+            kept["robots_disallowed"] += 1
         else:
             own_page.append((opp, page))
     if len(own_page) > PROFILE_PROBE_CAP:

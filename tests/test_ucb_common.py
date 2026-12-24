@@ -558,11 +558,74 @@ class TestRobotsRules:
         assert shut("https://scholar.google.com/citations?user=sample@example.edu")
         assert shut("https://scholar.google.com/citations?user=sample%40example.edu")
 
-    def test_the_hosts_kept_by_digest_are_sixteen_and_shut_whole_or_by_one_path(self):
+    def test_the_hosts_kept_by_digest_are_seventeen_and_shut_whole_or_by_one_path(self):
         from src.collectors import ucb_common
         kept = ucb_common._ROBOTS_RULES_BY_DIGEST
-        assert len(kept) == 16 and not any(rules.get("allow") for rules in kept.values())
-        assert sum(rules == {"disallow": ("/",)} for rules in kept.values()) == 15
+        assert len(kept) == 17 and not any(rules.get("allow") for rules in kept.values())
+        assert sum(rules == {"disallow": ("/",)} for rules in kept.values()) == 16
+
+    def test_the_other_collectors_ask_for_nothing_robots_txt_shuts_out(self, monkeypatch):
+        """The Illinois and Berkeley collectors make their own requests; each
+        looks at the same table first."""
+        from datetime import date
+
+        import requests
+
+        from src.collectors import faculty_graph, ucb_campus, uiuc_faculty
+
+        asked: list = []
+
+        def started(url, *_a, **_k):
+            # Several of these readers swallow any failure, so a request that
+            # began is counted here, not raised.
+            asked.append(url)
+            raise requests.exceptions.ConnectionError("no network in tests")
+
+        monkeypatch.setattr(requests, "get", started)
+        shut = "https://closed.example.edu/people/sample"
+
+        assert uiuc_faculty._fetch_soup(shut) is None
+        assert uiuc_faculty._scrape_individual_page_keywords(shut) == []
+        assert ucb_campus._fetch(shut) is None
+        assert faculty_graph._render_paginated_soup(shut, "div.card", "page") is None
+
+        row = {"id": "faculty-uiuc-x-00000000", "source": "uiuc_faculty", "source_url": shut,
+               "metadata": {"is_active": True, "last_seen_at": "2026-01-01T00:00:00+00:00"}}
+        result = uiuc_faculty.deactivate_gone_profiles([row], today=date(2026, 12, 24), ask=started)
+        assert (result["probed"], result["deactivated"], result["kept"]) == (0, 0, {"robots_disallowed": 1})
+        assert row["metadata"]["is_active"] is True
+        assert asked == []
+
+        # The same readers do ask for an address the table leaves open.
+        assert uiuc_faculty._fetch_soup("https://open.example.edu/people/sample") is None
+        assert asked == ["https://open.example.edu/people/sample"]
+
+    def test_the_two_fixed_address_readers_ask_for_nothing_when_their_host_is_shut(self, monkeypatch):
+        import requests
+
+        from src.collectors import faculty_graph, ucb_common
+        from src.collectors.schools import wesleyan_faculty
+
+        asked: list = []
+
+        def started(url, *_a, **_k):
+            asked.append(url)
+            raise requests.exceptions.ConnectionError("no network in tests")
+
+        monkeypatch.setattr(requests, "get", started)
+        monkeypatch.setitem(ucb_common.ROBOTS_RULES, "krieger.jhu.edu", {"disallow": ("/",)})
+        monkeypatch.setattr(faculty_graph, "_KRIEGER_CACHE", {})
+        assert faculty_graph._krieger_rows() == []
+
+        kept = [{"id": "faculty-wesleyan-x-00000000"}]
+        monkeypatch.setattr(wesleyan_faculty.faculty_graph, "fetch_and_normalize", lambda *_a, **_k: kept)
+        monkeypatch.setitem(ucb_common.ROBOTS_RULES, "www.wesleyan.edu", {"disallow": ("/*?",)})
+        assert wesleyan_faculty.fetch_and_normalize(deep=True) is kept
+        assert asked == []
+
+        monkeypatch.delitem(ucb_common.ROBOTS_RULES, "www.wesleyan.edu")
+        wesleyan_faculty.fetch_and_normalize(deep=True)
+        assert asked == [wesleyan_faculty._DIRECTORY_URL]
 
 
 # --- 429 rate-limit circuit (W7a) -------------------------------------------

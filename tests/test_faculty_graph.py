@@ -6571,3 +6571,11 @@ def test_no_read_in_the_faculty_reader_calls_requests_past_the_robots_guard():
     assert direct == []
     for name in guarded - {"_ask"}:
         assert "robots_disallowed(" in inspect.getsource(getattr(fg, name))
+    # A browser navigation is a request too.
+    browsers = {func.name for func in ast.walk(tree)
+                if isinstance(func, ast.FunctionDef) and not func.name.startswith("test")
+                and any(isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                        and node.func.attr == "goto" for node in ast.walk(func))}
+    assert browsers == {"_render_soup", "_render_paginated_soup", "_krieger_rows"}
+    for name in browsers:
+        assert "robots_disallowed(" in inspect.getsource(getattr(fg, name))
