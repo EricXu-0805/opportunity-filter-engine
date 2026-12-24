@@ -2040,6 +2040,12 @@ def _robots_shut_roster(node: object) -> str | None:
     """An address in this unit's roster config that the host's robots.txt
     shuts out, if there is one: the unit is then not attempted."""
     if isinstance(node, dict):
+        if node.get("type") == "wp" and isinstance(node.get("base"), str) and node.get("post_type"):
+            # The WordPress reader builds its address from these fields.
+            feed = (f"{node['base'].rstrip('/')}/wp-json/wp/v2/{node['post_type']}"
+                    f"?per_page=100&page=1{node.get('query', '')}")
+            if robots_disallowed(feed):
+                return feed
         return next((hit for key, value in node.items() if key not in _NOT_ROSTER_KEYS
                      if (hit := _robots_shut_roster(value))), None)
     if isinstance(node, list | tuple | set | frozenset):

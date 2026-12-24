@@ -703,6 +703,51 @@ ROBOTS_RULES: dict[str, dict[str, tuple[str, ...]]] = {
     "www.grinnell.edu": {"disallow": ("/profiles/",)},
     "www.math.columbia.edu": {"disallow": ("/people/",)},
     "www.stat.uci.edu": {"disallow": ("/people",)},
+    # Addresses a read builds as it goes: a roster's later pages, a JSON feed,
+    # a profile API (19 units).
+    "dornsife.usc.edu": {"disallow": ("/*/page/",)},
+    "roski.usc.edu": {"disallow": ("/*/page/",)},
+    "www.khoury.northeastern.edu": {"disallow": ("/people/page/",)},
+    "pharmacy.unc.edu": {"disallow": ("*/wp-json/*",)},
+    "sdis.unc.edu": {"disallow": ("*/wp-json/*",)},
+    "profiles.stanford.edu": {"disallow": ("/proxy",)},
+    # Hosts where a rule shuts out the page some rows give as the person's own
+    # (33 rows on 26 hosts: these ten and the sixteen kept by digest below).
+    # Three of them carry a roster too, at an address their rules leave open.
+    "dova.uchicago.edu": {"disallow": ("/profiles/",)},
+    "idahostate.academia.edu": {"disallow": ("/",)},
+    "nlp.cs.nyu.edu": {"disallow": ("/",)},
+    "philosophy.berkeley.edu": {"disallow": ("/people/detail/53",)},
+    "scholar.google.com": {"disallow": ("/citations?", "/citations?*cstart=", "/citations?user=*%40",
+                                        "/citations?user=*@"),
+                           "allow": ("/citations?user=",)},
+    "urldefense.com": {"disallow": ("/",)},
+    "uwapress.uw.edu": {"disallow": ("/",)},
+    "www.imdb.com": {"disallow": ("/",)},
+    "www.linkedin.com": {"disallow": ("/",)},
+    "www.usf.edu": {"disallow": ("/*.pdf$",)},
+}
+
+# Sixteen more of those hosts are a person's own site or portfolio page, most
+# with the person's name in the host. They are kept under the first sixteen hex
+# digits of the SHA-256 of the host name, so that this file does not list them.
+_ROBOTS_RULES_BY_DIGEST: dict[str, dict[str, tuple[str, ...]]] = {
+    "e77aceef44253a10": {"disallow": ("/",)},
+    "8b24e84d8d41336b": {"disallow": ("/",)},
+    "6c47f6f911609b5b": {"disallow": ("/",)},
+    "2eb494cbd8fc9a50": {"disallow": ("/",)},
+    "19938af2a8659774": {"disallow": ("/",)},
+    "c64a936f54cb57fb": {"disallow": ("/",)},
+    "bdb6477115fc4152": {"disallow": ("/",)},
+    "417380161fb00c41": {"disallow": ("/",)},
+    "66a33a8fd08d9212": {"disallow": ("/",)},
+    "3eb842edb36d1fd9": {"disallow": ("/",)},
+    "f1ccf4dad48e7ea9": {"disallow": ("/",)},
+    "d422b723e64d1be1": {"disallow": ("/",)},
+    "3204382cf7908b08": {"disallow": ("/",)},
+    "7398092be5ff62f3": {"disallow": ("/myncbi",)},
+    "01311af578172012": {"disallow": ("/",)},
+    "ea109f7759ece80c": {"disallow": ("/",)},
 }
 
 
@@ -720,7 +765,9 @@ def robots_disallowed(url: object) -> bool:
         parts = urlsplit(url)
     except ValueError:
         return False
-    rules = ROBOTS_RULES.get((parts.hostname or "").lower())
+    host = (parts.hostname or "").lower()
+    rules = ROBOTS_RULES.get(host) or _ROBOTS_RULES_BY_DIGEST.get(
+        hashlib.sha256(host.encode()).hexdigest()[:16])
     if not rules:
         return False
     target = (parts.path or "/") + (f"?{parts.query}" if "?" in url.partition("#")[0] else "")

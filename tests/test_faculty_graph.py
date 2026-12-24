@@ -6535,3 +6535,39 @@ def test_an_address_that_is_no_roster_address_does_not_stop_the_unit(monkeypatch
         {"short": "X", "scrape": {"url": "https://open.example.edu/people",
                                   "extra": {"somewhere": ["https://closed.example.edu/people/sample"]}}}
     ) == "https://closed.example.edu/people/sample"
+
+
+def test_a_unit_whose_feed_address_robots_txt_shuts_out_is_stopped_before_it_asks(monkeypatch):
+    """The WordPress reader's address is not written in the config; it is put
+    together from the base and the post type."""
+    from src.collectors import ucb_common
+
+    monkeypatch.setitem(ucb_common.ROBOTS_RULES, "closed.example.edu", {"disallow": ("*/wp-json/*",)})
+    feed = {"type": "wp", "base": "https://closed.example.edu/", "post_type": "person", "query": "&group=3"}
+
+    assert fg._robots_shut_roster({"short": "X", "api": feed}) == (
+        "https://closed.example.edu/wp-json/wp/v2/person?per_page=100&page=1&group=3")
+    assert fg._robots_shut_roster({"short": "X", "api": {**feed, "base": "https://open.example.edu"}}) is None
+
+
+def test_no_read_in_the_faculty_reader_calls_requests_past_the_robots_guard():
+    """A new reader that calls ``requests.get`` or ``requests.post`` itself would
+    ask for an address without anyone looking at its host's rules. The three
+    functions named here check the address before they call."""
+    import ast
+    import inspect
+
+    guarded = {"_ask", "_wp_get_json", "_walk_json_pages"}
+    tree = ast.parse(inspect.getsource(fg))
+    direct = []
+    for func in ast.walk(tree):
+        if not isinstance(func, ast.FunctionDef | ast.AsyncFunctionDef) or func.name in guarded:
+            continue
+        for node in ast.walk(func):
+            if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                    and node.func.attr in {"get", "post", "request", "head"}
+                    and isinstance(node.func.value, ast.Name) and node.func.value.id == "requests"):
+                direct.append((func.name, node.lineno))
+    assert direct == []
+    for name in guarded - {"_ask"}:
+        assert "robots_disallowed(" in inspect.getsource(getattr(fg, name))

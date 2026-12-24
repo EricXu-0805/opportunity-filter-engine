@@ -480,10 +480,25 @@ class TestRobotsRules:
 
     def test_every_recorded_rule_is_a_path_on_a_lower_case_host(self):
         from src.collectors import ucb_common
-        for host, rules in ucb_common.ROBOTS_RULES.items():
-            assert host == host.lower() and "/" not in host
-            assert set(rules) <= {"disallow", "allow"} and rules.get("disallow")
-            assert all(rule.startswith("/") for kind in rules.values() for rule in kind)
+        for table in (ucb_common.ROBOTS_RULES, ucb_common._ROBOTS_RULES_BY_DIGEST):
+            for host, rules in table.items():
+                assert host == host.lower() and "/" not in host
+                assert set(rules) <= {"disallow", "allow"} and rules.get("disallow")
+                # A rule starts at the root, or with "*" as two of the files write it.
+                assert all(rule.startswith(("/", "*/")) for kind in rules.values() for rule in kind)
+        assert all(len(key) == 16 and set(key) <= set("0123456789abcdef")
+                   for key in ucb_common._ROBOTS_RULES_BY_DIGEST)
+
+    def test_a_host_kept_by_its_digest_is_read_like_one_kept_by_name(self, monkeypatch):
+        import hashlib
+
+        from src.collectors import ucb_common
+        key = hashlib.sha256(b"sample-person.example.com").hexdigest()[:16]
+        monkeypatch.setitem(ucb_common._ROBOTS_RULES_BY_DIGEST, key, {"disallow": ("/private/",)})
+
+        assert ucb_common.robots_disallowed("https://Sample-Person.example.com/private/cv")
+        assert not ucb_common.robots_disallowed("https://sample-person.example.com/")
+        assert not ucb_common.robots_disallowed("https://other-person.example.com/private/cv")
 
     def test_the_recorded_rules_shut_out_what_their_files_do(self):
         from src.collectors import ucb_common
@@ -495,7 +510,7 @@ class TestRobotsRules:
         assert shut("https://case.edu/artsci/node/12") and not shut("https://case.edu/artsci/people")
 
     # One address each file shuts out and one it leaves open, for every host
-    # that is not shut whole (read from the files of 2026-12-23).
+    # kept by name that is not shut whole (read from the files of 2026-12-23).
     _BY_PATH = {
         "cbs.umn.edu": ("/contacts?page=1", "/contacts"),
         "gsll.unc.edu": ("/people/?s=x", "/people/?p=12"),
@@ -511,6 +526,18 @@ class TestRobotsRules:
         "www.grinnell.edu": ("/profiles/sample", "/academics/majors-concentrations/biology/faculty"),
         "www.math.columbia.edu": ("/people/faculty-by-rank/", "/programs-math/"),
         "www.stat.uci.edu": ("/people", "/research"),
+        # A roster's later pages, a JSON feed, a profile API.
+        "dornsife.usc.edu": ("/physics/faculty/page/2/", "/physics/faculty/"),
+        "roski.usc.edu": ("/people/faculty/page/2/", "/people/faculty/"),
+        "www.khoury.northeastern.edu": ("/people/page/2/", "/people/"),
+        "pharmacy.unc.edu": ("/wp-json/wp/v2/faculty?per_page=100&page=1", "/directory/"),
+        "sdis.unc.edu": ("/wp-json/wp/v2/person?per_page=100&page=1", "/people/"),
+        "profiles.stanford.edu": ("/proxy/api/cap/profiles/12345", "/sample-person"),
+        # Hosts that a few rows link as the person's own page.
+        "dova.uchicago.edu": ("/profiles/sample", "/people"),
+        "philosophy.berkeley.edu": ("/people/detail/53", "/people/detail/54"),
+        "scholar.google.com": ("/citations?hl=en&user=sample", "/citations?user=sample&hl=en"),
+        "www.usf.edu": ("/arts/documents/sample-cv.pdf", "/arts/art/people/faculty.aspx"),
     }
 
     def test_every_recorded_host_shuts_out_an_address_and_only_what_its_rules_cover(self):
@@ -519,12 +546,23 @@ class TestRobotsRules:
         recorded = {host: rules for host, rules in ucb_common.ROBOTS_RULES.items()
                     if not host.endswith(".example.edu")}   # the two this class adds
         whole = {host for host, rules in recorded.items() if rules == {"disallow": ("/",)}}
-        assert len(whole) == 12 and whole | set(self._BY_PATH) == set(recorded)
+        assert len(recorded) == 42 and len(whole) == 18
+        assert whole | set(self._BY_PATH) == set(recorded) and not whole & set(self._BY_PATH)
         for host in whole:
             assert shut(f"https://{host}/") and shut(f"https://{host}/people/sample?tab=1")
         for host, (closed, opened) in self._BY_PATH.items():
             assert shut(f"https://{host}{closed}"), host
             assert not shut(f"https://{host}{opened}"), host
+        # Scholar lets a profile in by its user id and nothing else on that path.
+        assert shut("https://scholar.google.com/citations?user=sample&cstart=20")
+        assert shut("https://scholar.google.com/citations?user=sample@example.edu")
+        assert shut("https://scholar.google.com/citations?user=sample%40example.edu")
+
+    def test_the_hosts_kept_by_digest_are_sixteen_and_shut_whole_or_by_one_path(self):
+        from src.collectors import ucb_common
+        kept = ucb_common._ROBOTS_RULES_BY_DIGEST
+        assert len(kept) == 16 and not any(rules.get("allow") for rules in kept.values())
+        assert sum(rules == {"disallow": ("/",)} for rules in kept.values()) == 15
 
 
 # --- 429 rate-limit circuit (W7a) -------------------------------------------
