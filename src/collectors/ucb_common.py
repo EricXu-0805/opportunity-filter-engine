@@ -1069,10 +1069,13 @@ def observe_fetch_failure():
         _fetch_failure_receipt.reset(token)
 
 
-def _fetch_failed(reason: str) -> None:
+def _fetch_failed(reason: str, *, challenge: bool = False) -> None:
     receipt = _fetch_failure_receipt.get()
     if receipt is not None:
         receipt["reason"] = reason
+        if challenge:
+            # The answer carried a challenge header: the host's, not one page's.
+            receipt["challenge"] = True
 
 
 def fetch_soup(url: str, ua: str | None = None, insecure: bool = False,
@@ -1156,7 +1159,8 @@ def fetch_soup(url: str, ua: str | None = None, insecure: bool = False,
             status = e.response.status_code if e.response is not None else None
             if status is None or (status < 500 and status != 429):
                 logger.warning(f"Failed to fetch {url}: {e}")
-                return _fetch_failed(f"http_{status}" if status is not None else "http_error")
+                return _fetch_failed(f"http_{status}" if status is not None else "http_error",
+                                     challenge=e.response is not None and challenge_headers(e.response.headers))
             if status == 429 and host:
                 streak = _consecutive_429.get(host, 0) + 1
                 _consecutive_429[host] = streak

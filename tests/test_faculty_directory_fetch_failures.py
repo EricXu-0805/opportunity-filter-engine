@@ -273,7 +273,7 @@ def test_a_card_selector_as_plain_as_a_paragraph_does_not_make_a_challenge_page_
     assert (unit["fetch_status"], unit["parse_status"]) == ("failed", "zero_rows")
     assert unit["failure_reason"] == unit["directory_fetch_failure"] == reason
     assert unit["coverage"]["raw_roster_rows"] == unit["coverage"]["unparsed_rows"] == 0, "its paragraphs are not roster rows"
-    assert ucb_common.refusal_on_record(dept["scrape"]["url"]) == reason
+    assert ucb_common.refusal_on_record(dept["scrape"]["url"].rsplit("/", 1)[0] + "/staff") == reason, "the host's answer"
 
 
 def test_a_refused_roster_withholds_retirements_when_another_reader_of_the_unit_counts_every_row(monkeypatch):
