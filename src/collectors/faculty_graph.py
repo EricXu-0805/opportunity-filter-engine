@@ -2129,6 +2129,15 @@ def _robots_shut_roster(node: object) -> str | None:
     return None
 
 
+def _challenge_answer(soup, sel: dict) -> bool:
+    """Whether the page handed back for a roster is the site's challenge: AWS
+    WAF answers a plain request with one under a 202 and Anubis under a 200,
+    which parse as a page with nobody on it. It is the site refusing the
+    read. A served roster can carry a challenge platform's script, so a page
+    showing cards is a roster."""
+    return challenge_page(soup) and not (sel.get("card") and soup.select_one(sel["card"]))
+
+
 def _scrape_directory(dept: dict, walks: dict | None = None,
                       held: frozenset[str] | None = None) -> list[dict]:
     """Best-effort parse of a department directory into faculty specs.
@@ -2262,12 +2271,7 @@ def _scrape_directory(dept: dict, walks: dict | None = None,
             _ACTIVE_COVERAGE["_directory_fetch_failure"] = receipt["reason"]
     else:
         soup = fetch(base)
-    if (soup is not None and challenge_page(soup)
-            and not (sel.get("card") and soup.select_one(sel["card"]))):
-        # The host answered the plain request with its challenge (AWS WAF does
-        # with a 202, Anubis with a 200), which parses as a page with nobody
-        # on it. It is the site refusing the read. A served roster can carry a
-        # challenge platform's script, so a page showing cards is a roster.
+    if soup is not None and _challenge_answer(soup, sel):
         logger.info("faculty_graph: %s directory %s answered with a challenge page", dept.get("short"), base)
         remember_refusal(base, "challenge_page", challenge=True)
         refusal["reason"] = "challenge_page"
@@ -2285,7 +2289,12 @@ def _scrape_directory(dept: dict, walks: dict | None = None,
             # own unread page still withholds authority to retire anyone absent.
             _cover("partial_render_rows")
             alternate_page = fetch(alternate["url"])
-            if alternate_page is not None and not challenge_page(alternate_page):
+            if alternate_page is not None and _challenge_answer(alternate_page, alternate["selectors"]):
+                logger.info("faculty_graph: %s supplemental roster %s answered with a challenge page",
+                            dept.get("short"), alternate["url"])
+                remember_refusal(alternate["url"], "challenge_page", challenge=True)
+                alternate_page = None
+            if alternate_page is not None:
                 if _ACTIVE_COVERAGE is not None:
                     _ACTIVE_COVERAGE["supplemental_roster_url"] = alternate["url"]
                     if primary_failure := _ACTIVE_COVERAGE.get("_directory_fetch_failure"):
@@ -6397,7 +6406,8 @@ def _attested_rows(dept: dict, stored: list[dict]) -> list[dict]:
     today = _attesting_now()
     ladder = cfg["ladder_filter"]
     listed: list[tuple[str, str, str]] = []
-    read, unplaced = None, 0
+    read = None
+    unplaced: set = set()
     # ``throttle`` spaces the list's pages out: every unit of a school asks the same host.
     throttle = cfg.get("throttle", 0)
     for url in cfg["urls"]:
@@ -6420,28 +6430,30 @@ def _attested_rows(dept: dict, stored: list[dict]) -> list[dict]:
         for headings, name, rank in _listed_people(container, cfg.get("bold_names", False)):
             # The group a person is in is the heading nearest above them or
             # their own rank text: one of the two has to state a ladder rank.
-            # A dropped rank in any heading above them takes them out.
+            # A dropped rank in any heading above them takes them out, and
+            # below an empty heading tag the group is not stated at all.
             group = f"{headings[-1] if headings else ''} {rank}".strip()
             whole = f"{' / '.join(headings)} {rank}".strip()
             if not _passes_ladder(whole, {"drop": ladder.get("drop")}):
                 continue
-            if group and _passes_ladder(group, ladder):
+            unstated = bool(headings) and not headings[-1]
+            if not unstated and group and _passes_ladder(group, ladder):
                 listed.append((name, url, edition))
-            elif whole and _passes_ladder(whole, ladder):
-                # A ladder rank further up the page and none beside the person.
-                unplaced += 1
+            elif unstated or (whole and _passes_ladder(whole, ladder)):
+                unplaced.add(_person_words(name))
     if read is None:
         return []
     if _ACTIVE_COVERAGE is not None:
         _ACTIVE_COVERAGE["supplemental_roster_url"] = read
         if primary_failure := _ACTIVE_COVERAGE.get("_directory_fetch_failure"):
             _ACTIVE_COVERAGE["primary_roster_failure"] = primary_failure
+    unplaced -= {_person_words(name) for name, _, _ in listed}
     if unplaced:
         # The list's layout may have changed: these people are not dated by it.
-        logger.warning("faculty_graph: %s attesting roster lists %d people under a ladder heading with another "
-                       "heading between; they are not named this run", dept.get("short"), unplaced)
+        logger.warning("faculty_graph: %s attesting roster lists %d people below an empty heading, or under a ladder "
+                       "heading with another heading between; they are not named this run", dept.get("short"), len(unplaced))
         if _ACTIVE_COVERAGE is not None:
-            _ACTIVE_COVERAGE["attesting_unplaced"] = unplaced
+            _ACTIVE_COVERAGE["attesting_unplaced"] = len(unplaced)
     attested = []
     for row in stored:
         hits = [hit for hit in listed if _one_person([row.get("pi_name"), hit[0]])]

@@ -325,9 +325,10 @@ def test_an_empty_heading_tag_ends_the_group_above_it_and_names_none(read, tag):
     # A group's label can follow it in a form that is not read as a heading.
     body = f"<h3>Professors</h3><ul><li>Dana Ellis</li></ul>{tag}<p>Emeriti</p><p>Lee Castellan</p>"
     assert [r["pi_name"] for r in _attest(read, [_row("Dana Ellis"), _row("Lee Castellan")], body)] == ["Dana Ellis"]
-    # Their own rank text still states the group.
-    body = f"<h2>Faculty</h2>{tag}<p>Dana Ellis, Professor of Biology</p>"
-    assert [r["pi_name"] for r in _attest(read, [_row("Dana Ellis")], body)] == ["Dana Ellis"]
+    # Nor does their own rank text say which group the tag opened: it can have ended the emeriti.
+    for above in ("<h2>Faculty</h2>", "<h3>Professors Emeriti</h3>"):
+        body = f"<h3>Professors</h3><ul><li>Dana Ellis</li></ul>{above}{tag}<p>Lee Castellan, Professor of Biology</p>"
+        assert [r["pi_name"] for r in _attest(read, [_row("Dana Ellis"), _row("Lee Castellan")], body)] == ["Dana Ellis"]
 
 
 def test_a_name_with_no_heading_and_no_rank_states_no_group_and_is_not_attested(read):
@@ -544,13 +545,34 @@ def test_people_under_a_ladder_heading_with_another_heading_between_are_counted_
     assert [r["pi_name"] for r in emitted] == ["Dana Ellis"]
     # The two under the campus heading. The emeritus is left out by rank and the staff member is under no ladder heading.
     assert ledger["biol"]["coverage"]["attesting_unplaced"] == 2
-    assert "attesting roster lists 2 people under a ladder heading" in caplog.text
+    assert "attesting roster lists 2 people below an empty heading, or under a ladder heading" in caplog.text
 
     caplog.clear()
     pages[LIST] = _page(RANKED)
     with caplog.at_level("WARNING"):
         _, ledger = _run(ids=[r["id"] for r in rows])
     assert "attesting_unplaced" not in ledger["biol"]["coverage"] and "ladder heading" not in caplog.text
+
+
+@pytest.mark.parametrize("second, unplaced", [
+    # Below an empty heading tag, whatever is above it and whatever their own line says.
+    ("<h3>Professors</h3><ul><li>Dana Ellis</li></ul><h3></h3><ul><li>Tracy Halloran</li><li>Morgan Vance, Professor of Biology</li></ul>", 3),
+    # A person is counted once, on however many of the list's pages.
+    ("<h2>Faculty</h2><h3>Example Campus</h3><ul><li>Robin Okafor</li><li>Robin Okafor</li></ul>", 1),
+    # And not at all when another page of the list names them.
+    ("<h2>Professors</h2><ul><li>Robin Okafor</li></ul>", None),
+])
+def test_the_people_left_out_are_counted_once_each_and_not_when_another_page_names_them(read, stored, second, unplaced):
+    pages, _ = read
+    rows = [_row("Dana Ellis"), _row("Robin Okafor")]
+    stored(rows)
+    more = "https://catalog.example.edu/programs/biochemistry/"
+    pages[LIST] = _page("<h2>Faculty</h2><ul><li>Dana Ellis</li></ul><h3>Example Campus</h3><ul><li>Robin Okafor</li></ul>")
+    pages[more] = _page(second)
+    dept = {**DEPT, "attesting_roster": {**ROSTER, "urls": [LIST, more]}}
+    emitted, ledger = _run({**SCHOOL, "departments": [dept]}, ids=[r["id"] for r in rows])
+    assert sorted(r["pi_name"] for r in emitted) == (["Dana Ellis"] if unplaced else ["Dana Ellis", "Robin Okafor"])
+    assert ledger["biol"]["coverage"].get("attesting_unplaced") == unplaced
 
 
 def test_a_list_that_cannot_be_read_leaves_the_unit_as_a_failed_read(read, stored):
