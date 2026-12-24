@@ -6423,10 +6423,13 @@ def _attested_rows(dept: dict, stored: list[dict]) -> list[dict]:
     changed here: the list states a name and a rank group, and the row's page,
     address and research were not read.
 
-    A stored person is named when exactly one spelling on the list is theirs
-    (``_one_person``) and it is no other stored person's as well. A spelling
-    whose group the list does not state counts as one of theirs too. A page
-    that does not state the academic year in progress names nobody."""
+    A stored person is named when exactly one spelling the list places under
+    its ladder is theirs (``_one_person``), it is no other stored person's as
+    well, and no other spelling that fits them stands, on any of the list's
+    pages, where the list states no group for it: below a heading that says
+    nothing, or under a ladder heading with another heading between. Such a
+    spelling names nobody itself; it only withholds. A page that does not
+    state the academic year in progress names nobody."""
     cfg = dept["attesting_roster"]
     today = _attesting_now()
     ladder = cfg["ladder_filter"]
@@ -6518,7 +6521,9 @@ def _attested_rows(dept: dict, stored: list[dict]) -> list[dict]:
             continue
         if any(_one_person([row.get("pi_name"), name]) for name in unplaced.values()):
             # Another spelling that fits them stands where the list states no
-            # group: with both under a ladder heading neither would be named.
+            # group for it (below a heading that says nothing, or under a
+            # ladder heading with another heading between): with both placed
+            # neither would be named.
             continue
         if any(other is not row and _one_person([other.get("pi_name"), hits[0][0]]) for other in stored):
             continue

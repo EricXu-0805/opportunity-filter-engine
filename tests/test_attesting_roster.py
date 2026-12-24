@@ -488,6 +488,31 @@ def test_a_stored_person_who_fits_a_spelling_the_list_does_not_place_is_not_name
     assert [r["pi_name"] for r in _attest(read, rows, listed + "<hr/><p>Robin Okafor</p>")] == ["Dana Ellis", "Robin Okafor"]
 
 
+@pytest.mark.parametrize("roster, placed, unplaced", [
+    (ROSTER, "<h2>Professors</h2><ul><li>{}</li></ul>", "<h2>Professors</h2><hr/><p>{}</p>"),
+    (BOLD, "<h2>Faculty</h2><p><strong>{}</strong><br/>Professor of Biology</p>",
+     "<h2>____</h2><h3>Faculty</h3><p><strong>{}</strong><br/>Professor of Biology</p>"),
+])
+def test_a_spelling_the_list_does_not_place_counts_where_names_are_bold_and_across_the_lists_pages(
+        read, roster, placed, unplaced):
+    pages, _ = read
+    urls = [LIST, "https://catalog.example.edu/programs/astronomy/"]
+
+    def named(*bodies):
+        pages.update(zip(urls, map(_page, bodies), strict=False))
+        got = faculty_graph._attested_rows(
+            {**DEPT, "attesting_roster": {**roster, "urls": urls[:len(bodies)]}}, [_row("Robin Okafor")])
+        return [(r["pi_name"], r["metadata"]["listing_observation"]["source"]) for r in got]
+
+    here, there = placed.format("Robin Okafor"), unplaced.format("Robin Okafor Vance")
+    assert named(here) == [("Robin Okafor", urls[0])]
+    assert named(here + there) == []
+    assert named(here, there) == []
+    assert named(there, here) == []
+    # The same spelling the list places on another page is one person, and is named there.
+    assert named(unplaced.format("Robin Okafor"), here) == [("Robin Okafor", urls[1])]
+
+
 def test_one_person_listed_twice_is_attested_once(read):
     body = "<h2>Professors</h2><ul><li>Dana Ellis</li></ul><h2>Lecturers</h2><ul><li>Dana Ellis</li></ul>"
     assert len(_attest(read, [_row("Dana Ellis")], body)) == 1
