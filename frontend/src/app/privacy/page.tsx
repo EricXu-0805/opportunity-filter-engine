@@ -13,7 +13,7 @@ export const generateMetadata = selfReferencingMetadata('/privacy', {
 // says what it said before it.
 const COURSES = RELEASE_SCOPE.courseStatus;
 // Error reports from the browser changed the policy on both sides of the course-status switch.
-const EFFECTIVE_DATE = 'December 24, 2026';
+const EFFECTIVE_DATE = 'December 25, 2026';
 const RESUME_TEXT_LIMIT = MAX_RESUME_TEXT_CHARACTERS.toLocaleString('en-US');
 
 const CONTENT = `# Privacy Policy

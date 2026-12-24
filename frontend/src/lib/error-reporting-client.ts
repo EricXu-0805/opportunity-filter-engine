@@ -80,7 +80,7 @@ export function safeUrl(raw: unknown): string | undefined {
 }
 
 /** Codes and digests are short fixed words; anything else is not one. */
-const label = (value: unknown) => (/^[\w@.;:-]{1,80}$/.test(String(value)) ? String(value) : 'other');
+const label = (value: unknown, shape = /^\w{1,40}$/) => (shape.test(String(value)) ? String(value) : 'other');
 
 function safeFrame({ filename, function: name, lineno, colno, in_app }: StackFrame): StackFrame {
   return {
@@ -120,7 +120,7 @@ export function scrubEvent(event: ErrorEvent, hint: EventHint): ErrorEvent | nul
   const values = event.exception.values.map(safeException);
   const tags: Record<string, string> = {};
   let fingerprint: string[] | undefined;
-  if (typeof original.digest === 'string') tags.digest = label(original.digest);
+  if (typeof original.digest === 'string') tags.digest = label(original.digest, /^[\w@.;:-]{1,80}$/);
   if (failure) {
     tags.method = label(failure.method);
     tags.route = new URL(safeUrl(failure.url) ?? '/', window.location.origin).pathname;

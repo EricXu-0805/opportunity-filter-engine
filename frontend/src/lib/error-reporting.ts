@@ -26,8 +26,11 @@ let capture: Capture | null = null;
 let loading = false;
 let queue: Parameters<Capture>[] = [];
 const requestFailures = new WeakMap<object, RequestFailure>();
-/** The request each signal last covered, or null once a failure of it is reported. Gone when it is answered. */
-const covered = new WeakMap<AbortSignal, Pick<RequestFailure, 'method' | 'url'> | null>();
+type Covered = Pick<RequestFailure, 'method' | 'url'> & { reported?: boolean };
+/** The request each signal last covered. Gone when it is answered. */
+const covered = new WeakMap<AbortSignal, Covered>();
+/** The last request to sign-in or storage that took no signal. Gone when it is answered. */
+let unsignalled: Covered | null = null;
 let deadlineNamed = false;
 
 const onError = (event: ErrorEvent) => { if (event.error) reportError(event.error, false); };
@@ -74,8 +77,9 @@ export function reportError(error: unknown, handled = true): void {
 const EXPECTED_503 = /busy|overloaded|lane_full|not.configured|disabled|paused/i;
 
 // PostgREST answers 500 to some refusals our own SQL raises, such as P0002 for a
-// record that is gone. Ours have an identifier for a message; Postgres writes a sentence.
-const SQL_REFUSAL = /^[a-z]+(?:_[a-z]+)+$/;
+// record that is gone. Ours have an identifier for a message; Postgres writes a
+// sentence. Storage shows only the code of the one we raise there.
+const SQL_REFUSAL = /^[a-z]+(?:_[a-z]+)+$|^database error, code: 40001$/;
 
 export function isFault({ status, code, detail }: Pick<RequestFailure, 'status' | 'code' | 'detail'>): boolean {
   if (status !== 0 && status !== 408 && status < 500) return false;
@@ -98,17 +102,25 @@ export function reportRequestFailure(error: unknown, failure: RequestFailure): v
   setTimeout(() => { if (navigator.onLine !== false) reportError(error); }, 1000);
 }
 
+/** One report for a request, however it goes on to fail. */
+function reportOnce(request: Covered, error: unknown, status: number, code: string): void {
+  if (request.reported) return;
+  request.reported = true;
+  reportRequestFailure(error, { ...request, status, code });
+}
+
 /**
  * Abort for a deadline of ours. Every other abort is the visitor's, so this is
- * what makes reportedFetch report the request it cuts short. Sign-in and uploads
- * to storage take no signal: their deadline is reported by itself, and its stack
- * tells which one it was.
+ * what makes reportedFetch report the request it cuts short. Sign-in, and most
+ * calls to storage, take no signal and are not cut short: if the last of those
+ * has no answer yet, the deadline is about that one. A deadline that passes with
+ * no request open, as when another tab holds a lock, is not reported.
  */
 export function timeOut(controller: AbortController): void {
   if (controller.signal.aborted) return;
   deadlineNamed = false;
   controller.abort(new DOMException('', 'TimeoutError'));
-  if (!deadlineNamed && navigator.onLine !== false) reportError(new Error('REQUEST_TIMEOUT'));
+  if (!deadlineNamed && unsignalled) reportOnce(unsignalled, new Error('REQUEST_TIMEOUT'), 408, 'REQUEST_TIMEOUT');
 }
 
 /** What this signal covered was read to its end, so a later deadline is not about it. */
@@ -116,15 +128,10 @@ export function answered(signal: AbortSignal): void {
   covered.delete(signal);
 }
 
-/**
- * Report what goes wrong after reportedFetch has handed over the headers: the
- * answer broke off or made no sense, or our deadline passed while it was read.
- */
-export function reportUnfinished(signal: AbortSignal, error: unknown, status = 0, code = 'INVALID_RESPONSE'): void {
+/** Report an answer that broke off or made no sense after reportedFetch handed over its headers. */
+export function reportUnfinished(signal: AbortSignal, error: unknown): void {
   const request = covered.get(signal);
-  if (!request) return;
-  covered.set(signal, null);
-  reportRequestFailure(error, { ...request, status, code });
+  if (request) reportOnce(request, error, 0, 'INVALID_RESPONSE');
 }
 
 /** fetch, for requests that do not go through api.ts: also reports a failed connection, a 5xx or a timeOut. */
@@ -133,33 +140,36 @@ export async function reportedFetch(
   init?: RequestInit,
   willRetry: (status: number) => boolean = () => false,
 ): Promise<Response> {
-  const request = { method: init?.method ?? 'GET', url: input instanceof Request ? input.url : String(input) };
+  const request: Covered = { method: init?.method ?? 'GET', url: input instanceof Request ? input.url : String(input) };
   const signal = init?.signal;
   if (DSN && signal) {
     covered.set(signal, request);
     signal.addEventListener('abort', () => {
-      if (signal.reason?.name !== 'TimeoutError' || !covered.has(signal)) return;
+      const last = covered.get(signal);
+      if (signal.reason?.name !== 'TimeoutError' || !last) return;
       deadlineNamed = true;
-      reportUnfinished(signal, new Error('REQUEST_TIMEOUT'), 408, 'REQUEST_TIMEOUT');
+      reportOnce(last, new Error('REQUEST_TIMEOUT'), 408, 'REQUEST_TIMEOUT');
     }, { once: true });
+  } else if (DSN && /\/(?:auth|storage)\/v1\//.test(request.url)) {
+    // auth-js repeats a refresh by itself: one report for all its tries.
+    if (request.url.includes('refresh_token') && unsignalled?.url === request.url) request.reported = unsignalled.reported;
+    unsignalled = request;
   }
   let response: Response;
   try {
     response = await fetch(input, init);
   } catch (error) {
-    if (!signal?.aborted && !willRetry(0)) {
-      if (signal) covered.set(signal, null);
-      reportRequestFailure(error, { ...request, status: 0, code: 'NETWORK_ERROR' });
-    }
+    if (!signal?.aborted && !willRetry(0)) reportOnce(request, error, 0, 'NETWORK_ERROR');
     throw error;
   }
-  if (!DSN || response.ok || willRetry(response.status)) return response;
   if (response.status < 500) {
+    if (unsignalled === request) unsignalled = null;
     // A refusal is a finished answer, whatever its body says.
-    if (signal) answered(signal);
+    if (signal && !response.ok) answered(signal);
     return response;
   }
-  if (signal) covered.set(signal, null);
+  if (!DSN || request.reported || willRetry(response.status)) return response;
+  request.reported = true;
   void readBody(response).then((body) => {
     if (SQL_REFUSAL.test(String(body.message))) return;
     const { detail } = body;

@@ -123,9 +123,9 @@ describe('scrubEvent', () => {
     expect(sent?.exception?.values?.map((entry) => entry.value)).toEqual(['Request failed', 'load failed']);
   });
 
-  it('replaces a code that is not a code', () => {
+  it.each(['no profile for Ada', 'ada@example.edu'])('replaces a code that is not a code: %s', (code) => {
     const error = new Error('x');
-    reportRequestFailure(error, { method: 'GET', url: '/api/matches', status: 500, code: 'no profile for Ada' });
+    reportRequestFailure(error, { method: 'GET', url: '/api/matches', status: 500, code });
     expect(scrubEvent(event('x'), { originalException: error })?.tags?.code).toBe('other');
   });
 

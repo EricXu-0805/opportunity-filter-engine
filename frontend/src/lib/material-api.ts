@@ -1,5 +1,5 @@
 import { getAuthState } from './supabase';
-import { reportedFetch } from './error-reporting';
+import { answered, reportedFetch } from './error-reporting';
 import { OwnerMismatchError, type OwnerToken } from './identity-owner';
 import { contactRecord, contactTimestamp } from './contact-ledger';
 import { MaterialError, MATERIAL_MIME, assertMaterialOwner,
@@ -139,6 +139,7 @@ export function createMaterialApi<F extends MaterialEventField>(source: 'applica
         if (saved?.status === 'deleted') throw new MaterialError('deleted');
         if (!saved || !materialRecordMatchesInput(saved, input)) throw new MaterialError('invalid_pending');
       }
+      answered(operation.signal);
       const selected = await operation.wait(inspectMaterialFile(owner, file, operation.signal));
       if (selected.byteLength !== input.byteLength || selected.bytesSha256 !== input.bytesSha256) throw new MaterialError('file_mismatch');
       notDeleting(owner, scope, input.recordId);
@@ -163,6 +164,7 @@ export function createMaterialApi<F extends MaterialEventField>(source: 'applica
         { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...wireScope(owner, scope), material_id: materialId }) }), operation);
       const record = receipt(data, owner, scope, recordId);
       if (record.status !== 'deleted' || record.materialId !== materialId) return fail();
+      answered(operation.signal);
       await operation.wait(settleMaterialAttempt(owner, scope, record));
       await operation.wait(settleMaterialDeletion(owner, scope, record));
       return record;
