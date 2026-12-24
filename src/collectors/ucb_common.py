@@ -928,15 +928,21 @@ def challenge_page(soup) -> bool:
     (ci.uky.edu, read 2026-12-24, under the title "Checking Your Browser"; the
     template's own title is "Making sure you're not a bot!").
     """
+    if challenge_shell(soup) or soup.select_one(
+            "script[src*='challenge-platform'], script[src*='/cdn-cgi/challenge']"):
+        return True
+    return bool(soup.select_one("#challenge-container") and soup.select_one("script[src*='.awswaf.com/']"))
+
+
+def challenge_shell(soup) -> bool:
+    """True for the marks of ``challenge_page`` that a served page does not
+    carry: the interstitial's title, the element Cloudflare runs it in, and
+    Anubis's data. The rest are scripts a site can load on its own pages."""
     title = (soup.title.get_text() if soup.title else "").strip().lower()
     if "just a moment" in title or "attention required" in title or (
             "making sure you" in title and "not a bot" in title):
         return True
-    if soup.select_one("#challenge-running, #cf-challenge-running, "
-                       "script[src*='challenge-platform'], script[src*='/cdn-cgi/challenge'], "
-                       "script#anubis_challenge"):
-        return True
-    return bool(soup.select_one("#challenge-container") and soup.select_one("script[src*='.awswaf.com/']"))
+    return bool(soup.select_one("#challenge-running, #cf-challenge-running, script#anubis_challenge"))
 
 
 #: The failure reasons that are a site refusing the request.
@@ -991,6 +997,12 @@ def remember_refusal(url: str, reason: str, *, challenge: bool) -> None:
         _plain_answers[host] = reason
     else:
         _page_refusals[url] = reason
+
+
+def refusal_on_record(url: str) -> str | None:
+    """The refusal this run has on record for the page or for its host, if
+    there is one. Nothing is asked for."""
+    return _page_refusals.get(url) or _plain_answers.get((urlsplit(url).hostname or "").lower())
 
 
 def _plain_answer(url: str):
@@ -1057,10 +1069,13 @@ def observe_fetch_failure():
         _fetch_failure_receipt.reset(token)
 
 
-def _fetch_failed(reason: str) -> None:
+def _fetch_failed(reason: str, *, challenge: bool = False) -> None:
     receipt = _fetch_failure_receipt.get()
     if receipt is not None:
         receipt["reason"] = reason
+        if challenge:
+            # The answer carried a challenge header: the host's, not one page's.
+            receipt["challenge"] = True
 
 
 def fetch_soup(url: str, ua: str | None = None, insecure: bool = False,
@@ -1144,7 +1159,8 @@ def fetch_soup(url: str, ua: str | None = None, insecure: bool = False,
             status = e.response.status_code if e.response is not None else None
             if status is None or (status < 500 and status != 429):
                 logger.warning(f"Failed to fetch {url}: {e}")
-                return _fetch_failed(f"http_{status}" if status is not None else "http_error")
+                return _fetch_failed(f"http_{status}" if status is not None else "http_error",
+                                     challenge=e.response is not None and challenge_headers(e.response.headers))
             if status == 429 and host:
                 streak = _consecutive_429.get(host, 0) + 1
                 _consecutive_429[host] = streak
