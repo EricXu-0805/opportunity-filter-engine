@@ -631,6 +631,7 @@ class TestRobotsRules:
             raise requests.exceptions.ConnectionError("no network in tests")
 
         monkeypatch.setattr(requests, "get", started)
+        monkeypatch.setattr(requests.Session, "get", lambda _session, url, **_k: started(url))
         self._browser(monkeypatch, asked)
         monkeypatch.setitem(ucb_common.ROBOTS_RULES, "krieger.jhu.edu", {"disallow": ("/",)})
         monkeypatch.setattr(faculty_graph, "_KRIEGER_CACHE", {})
@@ -645,9 +646,11 @@ class TestRobotsRules:
         monkeypatch.delitem(ucb_common.ROBOTS_RULES, "www.wesleyan.edu")
         monkeypatch.delitem(ucb_common.ROBOTS_RULES, "krieger.jhu.edu")
         monkeypatch.setattr(faculty_graph, "_KRIEGER_CACHE", {})
+        monkeypatch.setattr(ucb_common.time, "sleep", lambda _s: None)
         wesleyan_faculty.fetch_and_normalize(deep=True)
         assert faculty_graph._krieger_rows() == []
-        assert asked == [wesleyan_faculty._DIRECTORY_URL, "browser"]
+        # Krieger asks plainly first, and starts no browser for a page it was not served.
+        assert asked == [wesleyan_faculty._DIRECTORY_URL, *[faculty_graph._KRIEGER_URL] * ucb_common._MAX_RETRIES]
 
 
 # --- 429 rate-limit circuit (W7a) -------------------------------------------

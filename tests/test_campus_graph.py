@@ -32,7 +32,6 @@ from src.contact_instructions import CAPTURE_KEY
 from src.evidence import CAPTURED_PAGE_MARKER, FACT_STATED, FACT_UNSTATED, configured_fact
 from src.normalizers.school_audience import SOURCE_DEFAULTS, VALID_AUDIENCES
 from src.program_windows import reviewed_window
-from tests.test_faculty_graph import fake_chromium
 from tests.test_import_document import CROWDED_MARKUP, _growth, crawled_page
 
 
@@ -448,16 +447,47 @@ class TestSeedNormalization:
         assert evidence["seed_pages_loaded"] == 1
         assert evidence["condition_gaps_by_source"] == {}
 
-    def test_an_unresolved_render_is_reported_as_such(self, monkeypatch):
-        from src.collectors import faculty_graph
-
-        monkeypatch.setattr(faculty_graph, "_render_soup", lambda url, **kwargs: None)
+    def test_a_page_the_site_refuses_is_reported_with_its_status(self, monkeypatch):
+        _refuse_plain_requests(monkeypatch)
         url = "https://example.edu/walled"
-        source = dict(source_name="walled", source_type=cg.PROGRAM, emit="campus", crawl=cg.STATIC, render=True,
+        source = dict(source_name="walled", source_type=cg.PROGRAM, emit="campus", crawl=cg.STATIC,
                       seeds=[url], programs=[cg.program("award", "Award", url, "Student award")])
-        _, evidence = cg.fetch_and_normalize_with_evidence(dict(PRINCETON, sources=[source]), deep=True)
-        assert evidence["condition_gaps_by_source"] == {"walled": {"render_unresolved": 1}}
-        assert evidence["seed_pages_failed"] == 1
+        records, evidence = cg.fetch_and_normalize_with_evidence(dict(PRINCETON, sources=[source]), deep=True)
+        assert evidence["condition_gaps_by_source"] == {"walled": {"http_403": 1}}
+        assert (evidence["seed_pages_loaded"], evidence["seed_pages_failed"]) == (0, 1)
+        # The program is still listed; the run says nothing about its page.
+        assert [(r["metadata"]["seed_page_verified"], r["metadata"]["status"]) for r in records] == [(False, "unknown")]
+
+    @pytest.mark.parametrize("stored", ["open", "closed"])
+    def test_a_refused_page_leaves_a_stored_row_as_its_last_reading_left_it(self, monkeypatch, tmp_path, stored):
+        _refuse_plain_requests(monkeypatch)
+        url = "https://example.edu/walled"
+        source = dict(source_name="walled", source_type=cg.PROGRAM, emit="campus", crawl=cg.STATIC,
+                      seeds=[url], programs=[cg.program("award", "Award", url, "Student award")])
+        school = dict(PRINCETON, sources=[source])
+        before = cg._normalize_program(school, source, source["programs"][0], status=stored, seed_page_verified=True)
+        before["metadata"]["last_verified"] = "2026-06-01T00:00:00"
+        for field in ("description", "description_raw", "description_clean"):
+            before[field] = (before.get(field) or "") + " From the program page: applications are reviewed in March."
+        processed = tmp_path / "opportunities.json"
+        processed.write_text(json.dumps([before]), encoding="utf-8")
+        monkeypatch.setattr(cg, "PROCESSED_FILE", processed)
+
+        records, evidence = cg.fetch_and_normalize_with_evidence(school, deep=True)
+        cg.merge_into_processed(
+            records, complete_recursive_sources=set(evidence["complete_recursive_sources"]),
+            school_slug=school["school_slug"], condition_capture_updates=evidence["condition_capture_updates"],
+            listed_program_keys=set(evidence["listed_program_keys"]))
+
+        [merged] = json.loads(processed.read_text(encoding="utf-8"))
+        assert merged["id"] == before["id"]
+        assert (merged["metadata"]["status"], merged["metadata"]["is_active"], merged["metadata"]["last_verified"]) == (
+            stored, stored == "open", "2026-06-01T00:00:00")
+        # What the row no longer carries: the page's own words, and the mark
+        # that this run read them.
+        assert merged["metadata"]["seed_page_verified"] is False
+        assert not [field for field in ("description", "description_raw", "description_clean")
+                    if "From the program page" in (merged.get(field) or "")]
 
     def test_quick_unverified_seed_does_not_reactivate_old_closed_record(
         self,
@@ -2278,64 +2308,66 @@ def test_seed_fetch_completes_the_incommon_chain(monkeypatch):
     assert seen.get("verify") == _ca_bundle()
 
 
-def test_render_source_goes_through_chromium_not_requests(monkeypatch):
-    """A Cloudflare-walled source must not be fetched with a plain GET.
-
-    Eleven of the twelve incidents open on 2026-08-15 were one wall: every
-    failing seed for jhu, princeton, stanford and uva returned 403, three with
-    ``cf-mitigated: challenge``, from two unrelated egresses. requests cannot
-    answer that no matter what headers it sends; a real browser can, and does
-    (measured 2026-08-15 against all four).
-    """
+def _refuse_plain_requests(monkeypatch) -> list[str]:
+    """Every plain request is answered the way a Cloudflare-walled site answers
+    it, and any use of the headless browser fails the test."""
     import requests
 
     from src.collectors import faculty_graph
 
-    def fail_get(*args, **kwargs):
-        raise AssertionError("render source fetched with requests.get")
+    asked: list[str] = []
 
-    rendered: list[str] = []
+    class Challenge:
+        status_code = 403
+        headers = {"cf-mitigated": "challenge"}
+        url = None
 
-    def fake_render(url, **kwargs):
-        rendered.append(url)
-        return "SOUP"
+        def raise_for_status(self):
+            raise requests.HTTPError("403 Client Error: Forbidden", response=self)
 
-    monkeypatch.setattr(requests, "get", fail_get)
-    monkeypatch.setattr(faculty_graph, "_render_soup", fake_render)
+    def get(url, **_kwargs):
+        asked.append(url)
+        return Challenge()
 
-    assert cg._fetch("https://biox.stanford.edu/x", render=True) == "SOUP"
-    assert rendered == ["https://biox.stanford.edu/x"]
+    def no_browser(*_args, **_kwargs):
+        raise AssertionError("a campus page was put through the headless browser")
 
-
-def test_render_defaults_off_so_every_other_source_is_unchanged(monkeypatch):
-    import requests
-
-    seen: list[str] = []
-
-    def fake_get(url, **kwargs):
-        seen.append(url)
-        raise RuntimeError("stop after capturing the request")
-
-    monkeypatch.setattr(requests, "get", fake_get)
-    cg._fetch("https://urfm.psu.edu/research-home")
-
-    assert seen == ["https://urfm.psu.edu/research-home"]
+    monkeypatch.setattr(requests, "get", get)
+    monkeypatch.setattr(faculty_graph, "_render_soup", no_browser)
+    return asked
 
 
-def test_the_four_walled_sources_carry_render():
-    """Named, because the flag is the whole fix and a merge could drop it."""
-    from src.collectors.schools.jhu import SCHOOL as JHU
-    from src.collectors.schools.stanford import SCHOOL as STANFORD
-    from src.collectors.schools.uva import SCHOOL as UVA
+def test_a_site_that_refuses_the_plain_request_is_not_read_through_a_browser(monkeypatch):
+    """A 403 or a challenge page is the site's answer to the request.
 
-    def source(config: dict, name: str) -> dict:
-        return next(s for s in config["sources"] if s["source_name"] == name)
+    jhu, princeton, stanford and uva (from 2026-08-15) and colby and haverford
+    (from 2026-10-17) were read by loading the same page in headless Chromium,
+    which sat through the challenge. That stopped on 2026-12-24.
+    """
+    asked = _refuse_plain_requests(monkeypatch)
 
-    assert source(UVA, "uva_ugr_hub")["render"] is True
-    assert source(JHU, "jhu_announcement_campus")["render"] is True
-    assert source(PRINCETON, "princeton_career")["render"] is True
-    assert source(PRINCETON, "princeton_department_research")["render"] is True
-    assert source(STANFORD, "stanford_lab")["render"] is True
+    with pytest.raises(cg._CampusFetchError, match="^http_403$"):
+        cg._fetch("https://biox.stanford.edu/x")
+    assert asked == ["https://biox.stanford.edu/x"]
+
+
+def test_no_campus_source_asks_for_a_browser():
+    import importlib
+    import pkgutil
+
+    import src.collectors.schools as schools_pkg
+
+    checked = 0
+    for module in pkgutil.iter_modules(schools_pkg.__path__):
+        config = getattr(importlib.import_module(f"src.collectors.schools.{module.name}"), "SCHOOL", None)
+        for source in (config or {}).get("sources", []):
+            checked += 1
+            assert "render" not in source, (module.name, source["source_name"])
+    assert checked > 100
+
+    walled = {**PRINCETON, "sources": [{**PRINCETON["sources"][0], "render": True}]}
+    assert any("render is not supported" in error for error in cg.validate(walled))
+    assert cg.validate(PRINCETON) == []
 
 
 # ── application status: a future or finished cycle is not an open one ──────
@@ -2486,18 +2518,6 @@ def test_a_configured_page_past_the_limits_fails_that_page_alone(monkeypatch, ma
     assert captures[_PAGE_B]["status"] == "captured"
     assert evidence["crawl_errors"] == [f"example_programs: seed fetch failed: {_PAGE_A}"]
     assert (evidence["seed_pages_loaded"], evidence["seed_pages_failed"]) == (1, 1)
-
-
-def test_a_rendered_page_past_the_limits_fails_that_page_alone(monkeypatch):
-    rendered = {_PAGE_A: crawled_page("body", "<div>" * (MAX_DEPTH + 1) + "x"), _PAGE_B: crawled_page("body", "")}
-    fake_chromium(monkeypatch, rendered)
-    school = {**_TWO_SEEDS, "sources": [{**_TWO_SEEDS["sources"][0], "render": True}]}
-    records, evidence = cg.fetch_and_normalize_with_evidence(school, deep=True)
-    captures = {record["url"]: record["metadata"][CAPTURE_KEY] for record in records}
-    assert (captures[_PAGE_A]["status"], captures[_PAGE_A]["reason"]) == ("failed", "too_large")
-    assert captures[_PAGE_B]["status"] == "captured"
-    assert evidence["crawl_errors"] == [f"example_programs: seed fetch failed: {_PAGE_A}"]
-    assert len(rendered["calls"]) == 2, "a page past the limits is not rendered again"
 
 
 

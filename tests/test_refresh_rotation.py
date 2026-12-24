@@ -197,47 +197,15 @@ class TestBrowserDetection:
                     "departments would silently collect nothing"
                 )
 
-    def test_every_campus_render_source_is_detected(self):
-        """The campus half of the same guarantee.
+    def test_a_campus_source_never_puts_a_school_on_the_browser_list(self):
+        """campus_graph reads with a plain request only (a site that refuses
+        it is not read), so only a school's faculty half can need Chromium."""
+        from scripts.refresh_rotation import _config_needs_browser
+        from src.collectors.schools.uva import SCHOOL as UVA
 
-        campus_graph configs carry ``sources``, not ``departments``, and live
-        in ``<slug>.py`` rather than ``<slug>_faculty.py`` — so the scan above
-        never saw them. uva is the case that proves it matters: its faculty
-        config needs no browser, so nothing else would have put it in this set,
-        and its Cloudflare-walled UGR hub would have crawled with a plain GET
-        on every shard day and reported an unreachable page.
-        """
-        import importlib
-        import pkgutil
-
-        import src.collectors.schools as schools_pkg
-        from scripts.refresh_rotation import browser_schools
-
-        detected = browser_schools()
-        for module in pkgutil.iter_modules(schools_pkg.__path__):
-            if module.name.endswith("_faculty") or module.name.startswith("_"):
-                continue
-            config = getattr(
-                importlib.import_module(f"src.collectors.schools.{module.name}"),
-                "SCHOOL", None,
-            )
-            if not isinstance(config, dict):
-                continue
-            if any(isinstance(source, dict) and source.get("render")
-                   for source in config.get("sources", [])):
-                assert config["school_slug"] in detected, (
-                    f"{config['school_slug']} has a render campus source but "
-                    "the workflow would not install Chromium for its shard — "
-                    "the crawl would degrade to None and read as unreachable"
-                )
-
-    def test_uva_needs_the_browser_for_its_campus_source_alone(self):
-        # Named rather than left to the sweep above: uva is the school whose
-        # ONLY render config is a campus source, so it is the one a regression
-        # in the campus branch would drop out of the set.
-        from scripts.refresh_rotation import browser_schools
-
-        assert "uva" in browser_schools()
+        assert UVA.get("sources") and not UVA.get("departments")
+        assert _config_needs_browser(UVA) is False
+        assert _config_needs_browser({"sources": [{"source_name": "walled", "render": True}]}) is False
 
     @pytest.mark.parametrize("slug", ["uiuc", "ucsb"])
     def test_school_collectors_outside_the_config_engines_get_a_browser(self, slug):
@@ -249,16 +217,6 @@ class TestBrowserDetection:
         from scripts.refresh_rotation import shard_needs_browser
 
         assert shard_needs_browser("national") is False
-
-    def test_a_render_source_open_to_every_school_needs_the_browser_on_the_national_day(
-            self, monkeypatch):
-        # refresh_all crawls it on the national shard's run, not on the school's.
-        from scripts.refresh_rotation import shard_needs_browser
-        from src.collectors.schools.stanford import SCHOOL as STANFORD
-
-        [source] = [s for s in STANFORD["sources"] if s["emit"] == "open"]
-        monkeypatch.setitem(source, "render", True)
-        assert shard_needs_browser("national") is True
 
     def test_full_refresh_installs_the_browser(self):
         from scripts.refresh_rotation import shard_needs_browser

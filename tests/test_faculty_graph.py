@@ -6579,3 +6579,197 @@ def test_no_read_in_the_faculty_reader_calls_requests_past_the_robots_guard():
     assert browsers == {"_render_soup", "_render_paginated_soup", "_krieger_rows"}
     for name in browsers:
         assert "robots_disallowed(" in inspect.getsource(getattr(fg, name))
+
+
+# --- JHU Krieger table: the browser is for the table's JavaScript only ------
+#
+# krieger.jhu.edu answers a plain request with 403 and ``cf-mitigated:
+# challenge``. Until 2026-12-24 the reader opened the page in headless
+# Chromium anyway and polled until the challenge cleared.
+
+_KRIEGER_CHALLENGE = ("<html><head><title>Just a moment...</title></head><body>"
+                      "<script src='/cdn-cgi/challenge-platform/h/b/orchestrate/chl_page/v1'></script></body></html>")
+_KRIEGER_PAGE = "<html><head><title>Faculty Directory</title></head><body><table id='tablepress-54'></table></body></html>"
+_KRIEGER_TABLE = [
+    ["Example, Alex", "Chemistry", "Professor", "<a href='mailto:aexample1@jhu.example'>aexample1@jhu.example</a>"],
+    ["Sample, Robin", "Chemistry", "Senior Lecturer", "<a href='mailto:rsample2@jhu.example'>rsample2@jhu.example</a>"],
+    ["Placeholder, Kim", "History", "Associate Professor", ""],
+]
+
+
+class _KriegerAnswer:
+    def __init__(self, status, html):
+        self.status_code, self.content, self.url = status, html.encode(), fg._KRIEGER_URL
+        self.headers = {"cf-mitigated": "challenge"} if status == 403 else {}
+
+    def raise_for_status(self):
+        import requests
+        if self.status_code >= 400:
+            raise requests.exceptions.HTTPError(f"{self.status_code} Client Error", response=self)
+
+
+def _krieger(monkeypatch, plain, shown=None, close_fails=False):
+    """The plain answer and, when the browser may start, the page it is shown.
+    Returns what was asked of the site and what the reader did in the browser."""
+    import sys
+    import types
+
+    import requests
+
+    asked, did = [], []
+
+    def get(_session, url, **_kwargs):
+        asked.append(url)
+        if isinstance(plain, Exception):
+            raise plain
+        return plain
+
+    class Page:
+        def goto(self, url, **_):
+            did.append("goto")
+
+        def content(self):
+            return shown
+
+        def wait_for_timeout(self, _ms):
+            did.append("wait")
+
+        def evaluate(self, _script):
+            did.append("evaluate")
+            return _KRIEGER_TABLE
+
+    class Browser:
+        def new_context(self, **_):
+            return types.SimpleNamespace(new_page=Page)
+
+        def close(self):
+            if close_fails:
+                raise RuntimeError("the browser was already gone")
+            did.append("close")
+
+    class Session:
+        chromium = types.SimpleNamespace(launch=lambda **_: Browser())
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+    def start():
+        if shown is None:
+            # The reader swallows what the browser raises, so the start is recorded too.
+            did.append("browser started")
+            raise AssertionError("the browser was started for a page the site refused")
+        if isinstance(shown, Exception):
+            raise shown
+        return Session()
+
+    sync_api = types.ModuleType("playwright.sync_api")
+    sync_api.sync_playwright = start
+    monkeypatch.setitem(sys.modules, "playwright", types.ModuleType("playwright"))
+    monkeypatch.setitem(sys.modules, "playwright.sync_api", sync_api)
+    monkeypatch.setattr(requests.Session, "get", get)
+    monkeypatch.setattr(fg, "_KRIEGER_CACHE", {})
+    return asked, did
+
+
+def _krieger_unit(monkeypatch):
+    from src.collectors.schools import jhu_faculty
+
+    dept = next(d for d in jhu_faculty.SCHOOL["departments"]
+                if (d.get("krieger_table") or {}).get("department") == "Chemistry")
+    ledger: dict = {}
+    records = fg.fetch_and_normalize({**jhu_faculty.SCHOOL, "departments": [dept]}, deep=True, unit_ledger=ledger)
+    [unit] = ledger.values()
+    return records, unit
+
+
+def test_krieger_is_not_read_when_the_site_refuses_the_plain_request(monkeypatch):
+    asked, did = _krieger(monkeypatch, _KriegerAnswer(403, _KRIEGER_CHALLENGE))
+
+    records, unit = _krieger_unit(monkeypatch)
+
+    assert asked == [fg._KRIEGER_URL] and did == []
+    assert records == []
+    # A failed read, with the site's answer as the reason: the consumer keeps
+    # the unit's stored rows and retires nobody on it.
+    assert (unit["fetch_status"], unit["failure_reason"]) == ("failed", "http_403")
+    assert unit["retirement_authorized"] is False
+    assert fg._krieger_rows() == [] and asked == [fg._KRIEGER_URL], "asked once per run"
+
+
+def test_krieger_is_not_read_when_the_plain_answer_is_a_challenge_page(monkeypatch):
+    asked, did = _krieger(monkeypatch, _KriegerAnswer(200, _KRIEGER_CHALLENGE))
+
+    assert fg._krieger_rows() == []
+    assert did == [] and fg._KRIEGER_CACHE["failure"] == "challenge_page"
+
+
+def test_krieger_does_not_wait_out_a_challenge_shown_to_the_browser(monkeypatch):
+    asked, did = _krieger(monkeypatch, _KriegerAnswer(200, _KRIEGER_PAGE), shown=_KRIEGER_CHALLENGE)
+
+    _records, unit = _krieger_unit(monkeypatch)
+
+    assert did == ["goto", "close"], "no polling for the challenge to clear, and the table is not asked for"
+    assert (unit["fetch_status"], unit["failure_reason"]) == ("failed", "challenge_page")
+
+
+def test_a_plain_request_that_fails_without_a_name_is_not_called_a_challenge(monkeypatch):
+    import requests
+
+    _asked, did = _krieger(monkeypatch, requests.exceptions.TooManyRedirects("a redirect loop"))
+
+    _records, unit = _krieger_unit(monkeypatch)
+
+    assert did == []
+    assert (unit["fetch_status"], unit["failure_reason"]) == ("failed", "fetch_failed")
+
+
+def test_a_browser_that_fails_before_the_table_is_read_is_a_failed_read(monkeypatch):
+    _asked, _did = _krieger(monkeypatch, _KriegerAnswer(200, _KRIEGER_PAGE), shown=RuntimeError("no browser"))
+
+    _records, unit = _krieger_unit(monkeypatch)
+
+    assert (unit["fetch_status"], unit["failure_reason"]) == ("failed", "rendered_directory_unavailable")
+
+
+def test_a_challenge_stays_the_reason_when_the_browser_then_fails_to_close(monkeypatch):
+    _asked, did = _krieger(monkeypatch, _KriegerAnswer(200, _KRIEGER_PAGE), shown=_KRIEGER_CHALLENGE, close_fails=True)
+
+    _records, unit = _krieger_unit(monkeypatch)
+
+    assert did == ["goto"]
+    assert (unit["fetch_status"], unit["failure_reason"]) == ("failed", "challenge_page")
+
+
+def test_krieger_without_a_browser_installed_is_a_failed_read(monkeypatch):
+    import sys
+
+    _krieger(monkeypatch, _KriegerAnswer(200, _KRIEGER_PAGE), shown=_KRIEGER_PAGE)
+    monkeypatch.setitem(sys.modules, "playwright.sync_api", None)
+
+    _records, unit = _krieger_unit(monkeypatch)
+
+    assert (unit["fetch_status"], unit["failure_reason"]) == ("failed", "rendered_directory_unavailable")
+
+
+def test_krieger_keeps_the_table_it_read_when_the_browser_fails_to_close(monkeypatch):
+    _asked, did = _krieger(monkeypatch, _KriegerAnswer(200, _KRIEGER_PAGE), shown=_KRIEGER_PAGE, close_fails=True)
+
+    records, unit = _krieger_unit(monkeypatch)
+
+    assert did == ["goto", "evaluate"]
+    assert [r["pi_name"] for r in records] == ["Alex Example"]
+    assert (unit["fetch_status"], unit["failure_reason"]) == ("ok", None)
+
+
+def test_krieger_reads_the_table_from_a_page_the_site_serves(monkeypatch):
+    asked, did = _krieger(monkeypatch, _KriegerAnswer(200, _KRIEGER_PAGE), shown=_KRIEGER_PAGE)
+
+    records, unit = _krieger_unit(monkeypatch)
+
+    assert asked == [fg._KRIEGER_URL] and did == ["goto", "evaluate", "close"]
+    assert [(r["pi_name"], r["metadata"]["faculty_title"], r["contact_email"]) for r in records] == [
+        ("Alex Example", "Professor", "aexample1@jhu.example")]
+    assert (unit["fetch_status"], unit["failure_reason"]) == ("ok", None)

@@ -46,10 +46,10 @@ SCHOOL: dict = {
             ],
             "crawl": STATIC,
             # hour.jhu.edu 403s a plain GET behind Cloudflare (no challenge
-            # header, so a WAF rule rather than the managed challenge — same
-            # effect). Headless clears it: measured 2026-08-15, the seed
-            # returns its real "HOUR" page.
-            "render": True,
+            # header, so a WAF rule rather than the managed challenge), measured
+            # 2026-08-15. The site has refused the request, so those pages are
+            # not read: a stored program keeps the status, active flag and
+            # last-verified date of its last reading and loses the page excerpt.
             "programs": [
                 program(
                     "hour_hub",

@@ -10,12 +10,14 @@ on 2026-07-23 via a single headless render (the colby.edu site is fully
 Cloudflare-walled to plain HTTP requests, so plain curl returns a 403
 interstitial; the rendered pages resolve to real 200s).
 
-The weekly refresh renders every page too (``render``). Measured 2026-10-17:
-a plain GET of the hub and of each program page on www, afa and davisconnects
-returned 403 ``cf-mitigated: challenge``, and the headless render returned
-each real page. A program record is verified only from its own page, so every
-program URL is a seed and nothing else is: no record is read from the
-``/academics/research/`` hub, and ``/research/`` now redirects there.
+The weekly refresh reads none of them: a plain GET of the hub and of each
+program page on www, afa and davisconnects returned 403 ``cf-mitigated:
+challenge`` (measured 2026-10-17), which is the site refusing the request. A
+stored record keeps the status, active flag and last-verified date of its last
+reading, and the excerpt quoted from the page is dropped. A program record is
+verified only from its own page, so every program URL is a seed and nothing
+else is: no record is read from the ``/academics/research/`` hub, and
+``/research/`` now redirects there.
 
 Emit buckets -> (source, school, audience), kept in lockstep with
 school_audience.SOURCE_DEFAULTS:
@@ -41,7 +43,6 @@ SCHOOL: dict = {
             "source_type": PROGRAM,
             "emit": "campus",
             "crawl": STATIC,
-            "render": True,
             "seeds": [
                 f"{_RES}/colby-undergraduate-summer-research-retreat/",
                 f"{_RES}/colby-achievement-program-in-the-sciences/",
