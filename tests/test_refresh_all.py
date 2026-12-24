@@ -667,6 +667,33 @@ def test_the_run_summary_names_a_unit_that_read_under_half_of_its_people(
                      newcomer["id"]: True, returned["id"]: True}
 
 
+def test_the_written_summary_keeps_no_left_out_links_of_a_source_that_read_nobody(
+        monkeypatch, tmp_path):
+    """A source that fetched nothing is not finalised, so the links of the
+    cards its gates left out (students and staff among them) are dropped
+    before the summary is written, as the listed rows are."""
+    seeded = _seed_faculty("umich_faculty", "faculty-umich-cse-0000aaaa", 30)
+    seeded.update(school="umich", department="CSE", url="https://www.testu.edu/people/aaaa")
+    _stub_with_processed_file(monkeypatch, tmp_path, [seeded])
+
+    def fetch_umich(unit_ledger):
+        unit_ledger["cse"] = {
+            "unit_id": "cse", "unit_url": "https://cse.testu.edu/people/", "fetch_status": "ok",
+            "parse_status": "zero_rows", "observed_count": 0, "observed_entity_ids": [],
+            "observed_identities": [],
+            "document_identities": [["url", "testu.edu/people/aaaa"]],
+            "left_out_identities": {"section": ["testu.edu/people/aaaa", "testu.edu/people/student"]},
+            "coverage": {"raw_roster_rows": 0, "parsed_faculty_rows": 0}}
+        return []
+
+    monkeypatch.setattr(refresh_all, "fetch_umich_faculty", fetch_umich)
+    summary = refresh_all.refresh_all(deep=True, schools={"umich"})
+
+    entry = summary["sources"]["umich_faculty"]["stale_unit_ledger"]["cse"]
+    assert entry["document_identities"] == [["url", "testu.edu/people/aaaa"]]
+    assert "left_out_identities" not in entry
+
+
 @pytest.mark.parametrize("moved_rows", [0, 1, 201])
 def test_the_run_summary_counts_and_names_the_rows_kept_as_moved(
     monkeypatch, tmp_path, moved_rows,

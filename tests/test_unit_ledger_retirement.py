@@ -738,6 +738,65 @@ def test_a_person_the_selector_never_matched_blocks_the_unit():
     assert out["units_blocked_ambiguous_identity"] == 1
 
 
+def test_the_ledger_says_which_gate_left_a_missed_person_out_and_still_blocks():
+    """A record for the run summary: the gate that left out the card of each
+    stored person the page still links. It lifts nothing."""
+    emeritus = rec("faculty-tu-bio-11111111", seen=LONG_AGO)
+    unmatched = rec("faculty-tu-bio-22222222", seen=LONG_AGO)
+    others = [rec(f"faculty-tu-bio-{i:08x}", seen=RECENT) for i in range(9)]
+    opps = [emeritus, unmatched, *others]
+    entry = observation(observed_ids=[o["id"] for o in others])
+    entry["document_identities"] = [list(ident(o["id"])) for o in opps]
+    entry["left_out_identities"] = {
+        "excluded_rank": [ident(emeritus["id"])[1], "testu.edu/people/never-stored"],
+        "section": ["testu.edu/people/staff-member"],
+    }
+    entry["completeness_status"] = None
+    entry["retirement_authorized"] = None
+    finalize_unit_ledger({"bio": entry}, opps, "testu_faculty")
+
+    assert entry["missed_left_out"] == {"excluded_rank": [ident(emeritus["id"])[1]]}
+    assert entry["missed_present_count"] == 2
+    assert "left_out_identities" not in entry
+    assert entry["coverage"]["identity_match_failures"] == 2
+    assert entry["retirement_authorized"] is False
+    out = deactivate_stale_faculty(opps, {"testu_faculty": {"bio": entry}}, today=TODAY)
+    assert out["newly_deactivated"] == 0
+    assert emeritus["metadata"]["is_active"] is True
+
+
+def test_a_missed_person_no_gate_left_out_is_counted_all_the_same():
+    """A unit with no left-out card at all still says how many stored people
+    its page links and it did not read, so a sum over units leaves none out."""
+    unmatched = rec("faculty-tu-bio-22222222", seen=LONG_AGO)
+    others = [rec(f"faculty-tu-bio-{i:08x}", seen=RECENT) for i in range(9)]
+    opps = [unmatched, *others]
+    entry = observation(observed_ids=[o["id"] for o in others])
+    entry["document_identities"] = [list(ident(o["id"])) for o in opps]
+    entry["completeness_status"] = None
+    entry["retirement_authorized"] = None
+    finalize_unit_ledger({"bio": entry}, opps, "testu_faculty")
+
+    assert entry["missed_present_count"] == 1
+    assert "missed_left_out" not in entry
+    assert entry["retirement_authorized"] is False
+
+
+def test_a_unit_that_missed_nobody_keeps_no_record_of_the_cards_it_left_out():
+    others = [rec(f"faculty-tu-bio-{i:08x}", seen=RECENT) for i in range(9)]
+    entry = observation(observed_ids=[o["id"] for o in others])
+    entry["document_identities"] = [list(ident(o["id"])) for o in others]
+    entry["left_out_identities"] = {"excluded_rank": ["testu.edu/people/never-stored"]}
+    entry["completeness_status"] = None
+    entry["retirement_authorized"] = None
+    finalize_unit_ledger({"bio": entry}, others, "testu_faculty")
+
+    assert "left_out_identities" not in entry
+    assert "missed_left_out" not in entry
+    assert "missed_present_count" not in entry
+    assert entry["retirement_authorized"] is True
+
+
 def test_a_departure_the_page_really_dropped_still_retires():
     """The cross-check must not become a blanket refusal."""
     gone = rec("faculty-tu-bio-22222222", seen=LONG_AGO)
