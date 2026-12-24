@@ -1,7 +1,9 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
+import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RequestFailure } from './error-reporting';
-import type { TargetResumeExportRequest } from './target-resume-export-protocol';
+import { TARGET_RESUME_EXPORT_HEADERS as EXPORT, TARGET_RESUME_EXPORT_MIME, TARGET_RESUME_EXPORT_TEMPLATE,
+  type TargetResumeExportRequest } from './target-resume-export-protocol';
 import type { ProfileData } from './types';
 
 const { capture, startClient } = vi.hoisted(() => {
@@ -188,20 +190,21 @@ describe('failures the backend cannot see', () => {
   afterEach(() => { vi.doUnmock('./supabase'); });
   const email = async () => (await import('./api')).generateColdEmailStream(PROFILE, 'a-1');
   const chat = async () => (await import('./api')).chatWithOpportunity('a-1', 'hi', [], null, undefined, () => {});
-  const target = async () => (await import('./writing-target')).readWritingTarget('a-1');
-  const materials = async () => {
+  const target = async (signal?: AbortSignal) => (await import('./writing-target')).readWritingTarget('a-1', { signal });
+  const materials = async (signal?: AbortSignal) => {
     const { setupOwner, scope } = await import('./application-material.test-utils');
-    return (await import('./application-material-api')).getApplicationMaterials(scope, { owner: await setupOwner() });
+    return (await import('./application-material-api')).getApplicationMaterials(scope, { owner: await setupOwner(), signal });
   };
-  const exported = async () => {
+  const exported = async (signal?: AbortSignal) => {
     const { setupOwner } = await import('./application-material.test-utils');
     return (await import('./target-resume-export-api')).fetchTargetResumeExport(
-      { format: 'pdf' } as TargetResumeExportRequest, { owner: await setupOwner() });
+      { format: 'pdf', request_id: 'r', document_signature: 'd', export_signature: 'e', projection: { locale: 'en' } } as TargetResumeExportRequest,
+      { owner: await setupOwner(), signal });
   };
 
-  const imports = async () => {
+  const imports = async (signal?: AbortSignal) => {
     const { setupOwner } = await import('./application-material.test-utils');
-    return (await import('./private-import-target-api')).listPrivateImportTargets({ owner: await setupOwner() });
+    return (await import('./private-import-target-api')).listPrivateImportTargets({ owner: await setupOwner(), signal });
   };
   const stats = async () => (await import('./api')).getStats();
   const dropped = async () => new Response(new ReadableStream({
@@ -209,53 +212,119 @@ describe('failures the backend cannot see', () => {
     pull(body) { body.error(new TypeError('network error')); },
   }), { headers: { 'content-type': 'text/event-stream' } });
 
-  it.each<[string, () => Promise<unknown>, () => Promise<Response>, string, number, string]>([
+  const hang = (signal?: AbortSignal) => new Promise<Response>((_resolve, reject) => {
+    signal?.addEventListener('abort', () => reject(signal.reason));
+  });
+  /** The first part of an answer, then whatever `then` does. */
+  const partly = (headers: Record<string, string>, then: (body: ReadableStreamDefaultController) => void) => async () => new Response(new ReadableStream({
+    start(body) { body.enqueue(new TextEncoder().encode('{"a":')); }, pull: then,
+  }), { headers });
+  const JSON_HEADERS = { 'content-type': 'application/json' };
+  const PDF_HEADERS = { 'content-type': TARGET_RESUME_EXPORT_MIME.pdf, [EXPORT.request]: 'r', [EXPORT.document]: 'd',
+    [EXPORT.projection]: 'e', [EXPORT.template]: TARGET_RESUME_EXPORT_TEMPLATE };
+
+  type Respond = (signal?: AbortSignal) => Promise<Response>;
+  /** Starts something that makes a request and fails, waits until it has, and gives the reports. */
+  async function reportsOf(respond: Respond, start: (visitor: AbortSignal) => () => unknown, { leaves = false, elapse = 200_000 } = {}) {
+    const { requestFailureOf } = await load();
+    const send = vi.fn((_url: string, init?: RequestInit) => respond(init?.signal ?? undefined));
+    vi.stubGlobal('fetch', send);
+    const realTimeout = globalThis.setTimeout;
+    const pause = (ms: number) => act(() => new Promise<void>((resolve) => { realTimeout(resolve, ms); }));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const visitor = new AbortController();
+    const outcome = start(visitor.signal);
+    for (let i = 0; i < 400 && !send.mock.calls.length; i += 1) await pause(5);
+    await pause(30); // a body arrives in real time
+    if (leaves) visitor.abort();
+    // The longest deadline is the email's 195 s; a lost connection waits another second.
+    await act(() => vi.advanceTimersByTimeAsync(elapse));
+    await pause(5);
+    await act(() => vi.advanceTimersByTimeAsync(1_000));
+    expect(await outcome()).toBe('failed');
+    return capture.mock.calls.map(([error]) => requestFailureOf(error))
+      .map((failure) => failure && [failure.url.split('?')[0], failure.status, failure.code]);
+  }
+  const calling = (run: (signal?: AbortSignal) => Promise<unknown>) => (visitor: AbortSignal) => {
+    const outcome = run(visitor).then(() => 'answered', () => 'failed');
+    return () => outcome;
+  };
+
+  it.each<[string, () => Promise<unknown>, Respond, string, number, string]>([
     ['an email stream that ends early', email, stream('data: {"stage":"drafting"}\n\n'), '/api/cold-email/stream', 0, 'invalid_response'],
     ['an email answer that is a web page', email, stream('<html>', 'text/html'), '/api/cold-email/stream', 0, 'invalid_response'],
     ['an email stream that loses its connection', email, dropped, '/api/cold-email/stream', 0, 'network_error'],
+    ['an email that takes too long', email, hang, '/api/cold-email/stream', 408, 'timeout'],
     ['a chat stream that ends before any data', chat, stream(''), '/api/opportunities/a-1/chat', 0, 'STREAM_INTERRUPTED'],
-    ['a résumé export the gateway refused', exported, badGateway, '/api/resume/full-target/export', 502, 'HTTP_502'],
-    ['a résumé export that lost its connection', exported, lost, '/api/resume/full-target/export', 0, 'NETWORK_ERROR'],
-    ['an opportunity check the gateway refused', target, badGateway, '/api/opportunities/a-1', 502, 'HTTP_502'],
-    ['an opportunity check that lost its connection', target, lost, '/api/opportunities/a-1', 0, 'NETWORK_ERROR'],
-    ['a material list the gateway refused', materials, badGateway, '/api/application-materials', 502, 'HTTP_502'],
-    ['a material list that lost its connection', materials, lost, '/api/application-materials', 0, 'NETWORK_ERROR'],
-    ['a private import list the gateway refused', imports, badGateway, '/api/private-import-targets', 502, 'HTTP_502'],
     ['an answer that is cut off', stats, stream('{"cut', 'application/json'), '/api/opportunities/stats/summary', 0, 'INVALID_RESPONSE'],
   ])('reports %s, once', async (_name, run, respond, path, status, code) => {
-    const { requestFailureOf } = await load();
-    vi.stubGlobal('fetch', vi.fn(respond));
-    await expect(run()).rejects.toThrow();
-    await vi.waitFor(() => expect(capture).toHaveBeenCalledTimes(1), 3000);
-    const failure = requestFailureOf(capture.mock.calls[0][0]);
-    expect(failure).toMatchObject({ status, code });
-    expect(failure?.url.split('?')[0]).toBe(path);
+    expect(await reportsOf(respond, calling(run))).toEqual([[path, status, code]]);
   });
 
-  it.each<[string, () => Promise<unknown>, string, string]>([
-    ['an email', email, '/api/cold-email/stream', 'timeout'],
-    ['a résumé export', exported, '/api/resume/full-target/export', 'REQUEST_TIMEOUT'],
-    ['an opportunity check', target, '/api/opportunities/a-1', 'REQUEST_TIMEOUT'],
-    ['a material list', materials, '/api/application-materials', 'REQUEST_TIMEOUT'],
-    ['a private import list', imports, '/api/private-import-targets', 'REQUEST_TIMEOUT'],
-  ])('reports the deadline we put on %s, once', async (_name, run, path, code) => {
-    const { requestFailureOf } = await load();
-    const hang = vi.fn((_url: string, init: RequestInit) => new Promise((_resolve, reject) => {
-      init.signal?.addEventListener('abort', () => reject(init.signal?.reason));
-    }));
-    vi.stubGlobal('fetch', hang);
-    const realTimeout = globalThis.setTimeout;
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    try {
-      const outcome = run().then(() => 'answered', () => 'failed');
-      while (!hang.mock.calls.length) await new Promise((resolve) => { realTimeout(resolve, 5); });
-      await vi.advanceTimersByTimeAsync(200_000); // the longest is the email's 195 s
-      expect(await outcome).toBe('failed');
-    } finally { vi.useRealTimers(); }
-    expect(capture).toHaveBeenCalledTimes(1);
-    const failure = requestFailureOf(capture.mock.calls[0][0]);
-    expect(failure).toMatchObject({ status: 408, code });
-    expect(failure?.url.split('?')[0]).toBe(path);
+  describe.each<[string, (signal?: AbortSignal) => Promise<unknown>, string, Record<string, string>]>([
+    ['a résumé export', exported, '/api/resume/full-target/export', PDF_HEADERS],
+    ['an opportunity check', target, '/api/opportunities/a-1', JSON_HEADERS],
+    ['a material list', materials, '/api/application-materials', JSON_HEADERS],
+    ['a private import list', imports, '/api/private-import-targets', JSON_HEADERS],
+  ])('%s', (_name, run, path, headers) => {
+    it.each<[string, Respond, number, string]>([
+      ['is refused by the gateway', badGateway, 502, 'HTTP_502'],
+      ['loses its connection', lost, 0, 'NETWORK_ERROR'],
+      ['gets no answer in time', hang, 408, 'REQUEST_TIMEOUT'],
+      ['gets the headers and no more in time', partly(headers, () => {}), 408, 'REQUEST_TIMEOUT'],
+      ['breaks off after the headers', partly(headers, (body) => body.error(new TypeError('network error'))), 0, 'INVALID_RESPONSE'],
+      ['is answered with a web page', stream('<html>', 'text/html'), 0, 'INVALID_RESPONSE'],
+    ])('is reported once when it %s', async (_what, respond, status, code) => {
+      expect(await reportsOf(respond, calling(run))).toEqual([[path, status, code]]);
+    });
+
+    it.each<[string, Respond, boolean]>([
+      ['the server is busy', async () => answer(503, { code: 'material_busy' }), false],
+      ['it is turned away with a web page', async () => new Response('<html>', { status: 403, headers: { 'content-type': 'text/html' } }), false],
+      ['the visitor leaves before an answer', hang, true],
+      ['the visitor leaves while it is read', partly(headers, () => {}), true],
+    ])('is not reported when %s', async (_what, respond, leaves) => {
+      expect(await reportsOf(respond, calling(run), { leaves })).toEqual([]);
+    });
+  });
+
+  // Any other abort reads as the visitor's, so a deadline without timeOut goes unreported.
+  it('every deadline on a request calls timeOut', () => {
+    const root = `${process.cwd()}/src`;
+    const callback = (rest: string) => {
+      let depth = 1; let end = 0;
+      for (; depth && end < rest.length; end += 1) depth += rest[end] === '(' ? 1 : rest[end] === ')' ? -1 : 0;
+      return rest.slice(0, end);
+    };
+    const silent = readdirSync(root, { recursive: true, encoding: 'utf8' })
+      .filter((file) => /\.tsx?$/.test(file) && !/\.test\.|test-utils/.test(file))
+      .filter((file) => readFileSync(`${root}/${file}`, 'utf8').split('setTimeout(').slice(1).some((rest) => callback(rest).includes('.abort()')));
+    expect(silent.sort()).toEqual([
+      'lib/api-server.ts', // on the server
+      'lib/api.ts', // reports its own; nobody waits for the call that wakes the backend
+      'lib/cold-email-draft.ts', 'lib/custom-imports.ts', // these wait for a lock
+      'lib/pdf-resources.ts', // static files
+    ]);
+  });
+
+  // These screens give up before the reader under them does.
+  const SAVED = 'private-import:deadbeef-aaaa-4bbb-8ccc-ddddeeeeffff';
+  it.each([
+    ['an opportunity', async () => (await import('./use-writing-target')).useWritingTarget, 'a-1', '/api/opportunities/a-1'],
+    ['a saved import for an email', async () => (await import('./use-private-email-target')).usePrivateEmailTarget, SAVED, '/api/private-import-targets/'],
+    ['a saved import for a résumé', async () => (await import('./use-private-resume-target')).usePrivateResumeTarget, SAVED, '/api/private-import-targets/'],
+  ] as const)('reports a screen that gives up on %s', async (_name, read, id, path) => {
+    const reports = await reportsOf(hang, () => {
+      let status = () => 'not mounted';
+      void (async () => {
+        const { setupOwner } = await import('./application-material.test-utils'); await setupOwner();
+        const use: (enabled: boolean, target: string) => { status: string } = await read();
+        const { result } = renderHook(() => use(true, id));
+        status = () => result.current.status;
+      })();
+      return () => status();
+    }, { elapse: 16_000 });
+    expect(reports).toEqual([[expect.stringContaining(path), 408, 'REQUEST_TIMEOUT']]);
   });
 });
 
@@ -295,16 +364,41 @@ describe('Supabase requests', () => {
   }
   afterEach(() => { vi.doUnmock('@supabase/supabase-js'); });
 
-  it('reports the last failed read of a page, and no write, retry or saved search', async () => {
+  it('reports a failed write, and a read once it has no attempts left', async () => {
     const { send, failures } = await client();
     vi.stubGlobal('fetch', vi.fn(async () => answer(503)));
-    await send(`${base}/rest/v1/favorites?device_id=eq.1`, { method: 'GET' });
-    await send(`${base}/rest/v1/favorites`, { method: 'POST' });
-    await send(`${base}/rest/v1/saved_searches`, { method: 'GET' });
-    await send(`${base}/auth/v1/user`, { method: 'GET' });
-    await send(`${base}/rest/v1/favorites`, { method: 'GET', headers: { 'X-Retry-Count': '3' } });
-    await vi.waitFor(() => expect(capture).toHaveBeenCalledTimes(1));
-    expect(failures()).toMatchObject([{ url: `${base}/rest/v1/favorites`, status: 503 }]);
+    const last = { 'X-Retry-Count': '3' };
+    for (const [path, method, headers] of [
+      ['/rest/v1/favorites?device_id=eq.1', 'GET', {}], ['/rest/v1/favorites?select=id', 'HEAD', {}],
+      ['/rest/v1/saved_searches', 'GET', last], ['/rest/v1/analytics_events', 'POST', {}],
+    ] as const) await send(base + path, { method, headers });
+    await new Promise((resolve) => { setTimeout(resolve, 20); });
+    expect(capture).not.toHaveBeenCalled();
+    const reported = [
+      ['/rest/v1/favorites', 'GET', last], ['/rest/v1/profiles', 'HEAD', last], ['/rest/v1/favorites', 'POST', {}], ['/rest/v1/saved_searches', 'POST', {}],
+      ['/rest/v1/rpc/read_renovation', 'POST', {}], ['/storage/v1/object/attachments/a.pdf', 'GET', {}],
+    ] as const;
+    for (const [path, method, headers] of reported) await send(base + path, { method, headers });
+    await vi.waitFor(() => expect(capture).toHaveBeenCalledTimes(reported.length));
+    expect(failures().map((failure) => [failure?.url, failure?.method, failure?.status])).toEqual(
+      reported.map(([path, method]) => [base + path, method, 503]));
+  });
+
+  it('reports a read that our deadline cut short once, however many attempts it took', async () => {
+    const { send, failures } = await client();
+    const { timeOut } = await import('./error-reporting');
+    vi.stubGlobal('fetch', vi.fn((_url: string, init: RequestInit) => new Promise((_resolve, reject) => {
+      if (init.signal?.aborted) reject(init.signal.reason);
+      init.signal?.addEventListener('abort', () => reject(init.signal?.reason));
+    })).mockImplementationOnce(async () => answer(503)));
+    const controller = new AbortController();
+    const attempt = (count: string) => send(`${base}/rest/v1/profiles`, { method: 'GET', signal: controller.signal, headers: { 'X-Retry-Count': count } });
+    await attempt('0');
+    const second = attempt('1');
+    timeOut(controller);
+    await expect(second).rejects.toThrow();
+    for (const count of ['2', '3']) await expect(attempt(count)).rejects.toThrow();
+    expect(failures()).toMatchObject([{ url: `${base}/rest/v1/profiles`, status: 408, code: 'REQUEST_TIMEOUT' }]);
   });
 
   // Without a session the pages show "Couldn't load" and send none of their reads.

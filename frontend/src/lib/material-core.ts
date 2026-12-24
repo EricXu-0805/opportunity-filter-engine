@@ -1,6 +1,7 @@
 import { APPLICATION_EVENT_UUID } from './application-ledger';
 import { contactRecord, contactTimestamp, validContactTarget } from './contact-ledger';
 import { isOwnerTokenValid, onLocalOwnerStateChange, OwnerMismatchError, type OwnerToken } from './identity-owner';
+import { reportUnfinished, timeOut } from './error-reporting';
 
 export const MATERIAL_MAX_BYTES = 50_000_000;
 export const MATERIAL_MIME = 'application/pdf' as const;
@@ -75,7 +76,7 @@ export async function withMaterialOperation<T>(owner: OwnerToken, signal: AbortS
   const retire = () => { if (!isOwnerTokenValid(origin, origin.uid)) controller.abort(); };
   const stopOwner = onLocalOwnerStateChange(retire);
   if (typeof window !== 'undefined') window.addEventListener('storage', retire);
-  const timer = setTimeout(() => { timedOut = true; controller.abort(new DOMException('', 'TimeoutError')); }, timeoutMs);
+  const timer = setTimeout(() => { timedOut = true; timeOut(controller); }, timeoutMs);
   const wait = <V,>(pending: Promise<V>): Promise<V> => new Promise((resolve, reject) => {
     const stop = () => { try { assertActive(); reject(new MaterialError('aborted')); } catch (error) { reject(error); } };
     if (controller.signal.aborted) { pending.catch(() => {}); stop(); return; }
@@ -86,7 +87,9 @@ export async function withMaterialOperation<T>(owner: OwnerToken, signal: AbortS
   try { assertActive(); const value = await run({ signal: controller.signal, assertActive, wait }); assertActive(); return value; }
   catch (error) {
     assertActive();
-    if (error instanceof MaterialError || error instanceof OwnerMismatchError) throw error;
+    const known = error instanceof MaterialError || error instanceof OwnerMismatchError;
+    if (!known || (error instanceof MaterialError && error.code === 'invalid_receipt')) reportUnfinished(controller.signal, error);
+    if (known) throw error;
     throw new MaterialError('unavailable');
   } finally {
     clearTimeout(timer); stopOwner(); signal?.removeEventListener('abort', cancel);

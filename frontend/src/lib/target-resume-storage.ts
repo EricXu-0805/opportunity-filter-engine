@@ -6,6 +6,7 @@ import {
   validateTargetResume, verifyTargetResumeSignatures,
   type TargetResumeV1, type LoadedTargetResume, type TargetResumeSaveResult,
 } from './target-resume';
+import { timeOut } from './error-reporting';
 
 export type { LoadedTargetResume, TargetResumeSaveResult } from './target-resume';
 export interface TargetResumeVersionSummary { revision: number; updated_at: string }
@@ -47,7 +48,7 @@ async function readWithin<T>(token: OwnerToken, options: TargetResumeReadOptions
   const abort = () => controller.abort();
   options.signal?.addEventListener('abort', abort, { once: true });
   if (options.signal?.aborted) controller.abort();
-  const timer = setTimeout(() => { timedOut = true; controller.abort(); }, duration);
+  const timer = setTimeout(() => { timedOut = true; timeOut(controller); }, duration);
   const wait = <V,>(value: PromiseLike<V>): Promise<V> => new Promise((resolve, reject) => {
     const clean = () => controller.signal.removeEventListener('abort', stop);
     const stop = () => { clean(); reject(interrupted()); };

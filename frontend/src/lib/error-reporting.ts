@@ -15,7 +15,7 @@ export type Capture = (error: unknown, handled: boolean) => void;
 export interface RequestFailure {
   method: string;
   url: string;
-  /** 0 for a connection that failed, 408 for our own deadline. */
+  /** 0 for a connection that failed or an answer that made no sense, 408 for our own deadline. */
   status: number;
   code: string;
   /** Read to recognize a busy or switched-off answer; never sent. */
@@ -26,6 +26,8 @@ let capture: Capture | null = null;
 let loading = false;
 let queue: Parameters<Capture>[] = [];
 const requestFailures = new WeakMap<object, RequestFailure>();
+/** The request a signal last covered, until a failure of it is reported. */
+const covered = new WeakMap<AbortSignal, Pick<RequestFailure, 'method' | 'url'>>();
 
 const onError = (event: ErrorEvent) => { if (event.error) reportError(event.error, false); };
 const onRejection = (event: PromiseRejectionEvent) => reportError(event.reason, false);
@@ -91,31 +93,56 @@ export function reportRequestFailure(error: unknown, failure: RequestFailure): v
   setTimeout(() => { if (navigator.onLine !== false) reportError(error); }, 1000);
 }
 
-/** fetch, for requests that do not go through api.ts: also reports a failed connection or a 5xx. */
+/**
+ * Abort for a deadline of ours. Every other abort is the visitor's, so this is
+ * what makes reportedFetch report the request it cuts short.
+ */
+export function timeOut(controller: AbortController): void {
+  controller.abort(new DOMException('', 'TimeoutError'));
+}
+
+/**
+ * Report what goes wrong after reportedFetch has handed over the headers: the
+ * answer broke off or made no sense, or our deadline passed while it was read.
+ */
+export function reportUnfinished(signal: AbortSignal, error: unknown, status = 0, code = 'INVALID_RESPONSE'): void {
+  const request = covered.get(signal);
+  if (!request) return;
+  covered.delete(signal);
+  reportRequestFailure(error, { ...request, status, code });
+}
+
+/** fetch, for requests that do not go through api.ts: also reports a failed connection, a 5xx or a timeOut. */
 export async function reportedFetch(
   input: RequestInfo | URL,
   init?: RequestInit,
   willRetry: (status: number) => boolean = () => false,
 ): Promise<Response> {
-  const failure = (status: number, code: string, detail?: unknown): RequestFailure => ({
-    method: init?.method ?? 'GET',
-    url: input instanceof Request ? input.url : String(input),
-    status, code, detail,
-  });
+  const request = { method: init?.method ?? 'GET', url: input instanceof Request ? input.url : String(input) };
+  const signal = init?.signal;
+  if (DSN && signal) {
+    covered.set(signal, request);
+    signal.addEventListener('abort', () => {
+      if (signal.reason?.name === 'TimeoutError') reportUnfinished(signal, new Error('REQUEST_TIMEOUT'), 408, 'REQUEST_TIMEOUT');
+    }, { once: true });
+  }
   let response: Response;
   try {
     response = await fetch(input, init);
   } catch (error) {
-    // Our own deadlines abort with a TimeoutError; any other abort is the visitor's.
-    if (init?.signal?.reason?.name === 'TimeoutError') reportRequestFailure(new Error('REQUEST_TIMEOUT'), failure(408, 'REQUEST_TIMEOUT'));
-    else if (!init?.signal?.aborted && !willRetry(0)) reportRequestFailure(error, failure(0, 'NETWORK_ERROR'));
+    if (!signal?.aborted && !willRetry(0)) {
+      if (signal) covered.delete(signal);
+      reportRequestFailure(error, { ...request, status: 0, code: 'NETWORK_ERROR' });
+    }
     throw error;
   }
-  if (DSN && response.status >= 500 && !willRetry(response.status)) {
-    void readDetail(response).then((detail) => {
+  if (DSN && !response.ok && !willRetry(response.status)) {
+    // A refusal is a finished answer, whatever its body says.
+    if (signal) covered.delete(signal);
+    if (response.status >= 500) void readDetail(response).then((detail) => {
       const code = detail && typeof detail === 'object' && 'code' in detail && typeof detail.code === 'string'
         ? detail.code : `HTTP_${response.status}`;
-      reportRequestFailure(new Error(code), failure(response.status, code, detail));
+      reportRequestFailure(new Error(code), { ...request, status: response.status, code, detail });
     });
   }
   return response;

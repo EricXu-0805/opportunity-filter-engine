@@ -12,6 +12,7 @@ import {
   type ErrorEvent,
   type EventHint,
   type Exception,
+  type ExhaustiveDataCollection,
   type StackFrame,
 } from '@sentry/browser';
 import { isFault, requestFailureOf, type Capture, type RequestFailure } from './error-reporting';
@@ -175,7 +176,8 @@ export function startClient(dsn: string): Capture {
     dsn,
     release: process.env.NEXT_PUBLIC_RELEASE_SHA || undefined,
     environment: process.env.NEXT_PUBLIC_RELEASE_ENV || 'development',
-    // The SDK collects every category that is not turned off here.
+    // The SDK collects every category that is not turned off here. A release that
+    // adds one fails the type check until it is decided on.
     dataCollection: {
       userInfo: false,
       cookies: false,
@@ -184,10 +186,12 @@ export function startClient(dsn: string): Capture {
       urlQueryParams: false,
       graphQL: { document: false, variables: false },
       genAI: { inputs: false, outputs: false },
+      mcp: { inputs: false, outputs: false },
       databaseQueryData: false,
       queues: false,
       stackFrameVariables: false,
-    },
+      frameContextLines: 0,
+    } satisfies ExhaustiveDataCollection,
     sendClientReports: false,
     // The default writes the host name into the error the page itself catches.
     enhanceFetchErrorMessages: false,

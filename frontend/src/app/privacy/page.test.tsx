@@ -71,7 +71,7 @@ describe('Privacy page', () => {
   it('says what an error report holds and what it leaves out', () => {
     const { container } = render(<PrivacyPage />);
     const row = [...container.querySelectorAll('tr')].find((tr) => tr.textContent?.startsWith('Sentry'))?.textContent ?? '';
-    for (const part of ['in your browser or on our server', 'error message and stack trace', 'without the query', 'recent requests', 'browser and operating-system version', 'app version', 'Request contents, cookies, and your account identity are not sent', 'not to record your IP address']) {
+    for (const part of ['in your browser or on our server', 'error message, its code and the stack trace', 'when it happened', 'without the query', 'times and results of the page\'s recent requests', 'user-agent (browser, operating system and sometimes device model)', 'app version', 'Request contents, cookies, and your account identity are not sent', 'not to record your IP address']) {
       expect(row).toContain(part);
     }
   });

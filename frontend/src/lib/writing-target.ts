@@ -1,5 +1,5 @@
 import { ApiError } from './api';
-import { reportedFetch } from './error-reporting';
+import { reportedFetch, reportUnfinished, timeOut } from './error-reporting';
 import { isPublicDetail } from './public-target-shape';
 import { PUBLIC_RELEASE_CACHE_VERSION } from './release-scope';
 import type { Opportunity } from './types';
@@ -45,9 +45,9 @@ export async function readWritingTarget(id: string,
   const controller = new AbortController();
   let timeout = false;
   let response: Response | undefined;
-  const abort = () => controller.abort(); // Never expose caller-provided reasons.
+  const abort = () => controller.abort(options.signal?.reason); // For reportedFetch; a caller never sees it.
   options.signal?.addEventListener('abort', abort, { once: true });
-  const timer = setTimeout(() => { timeout = true; controller.abort(new DOMException('', 'TimeoutError')); }, timeoutMs);
+  const timer = setTimeout(() => { timeout = true; timeOut(controller); }, timeoutMs);
   const assertActive = () => { if (controller.signal.aborted) throw timeout ? timedOut() : cancelled(); };
   const bounded = <T,>(operation: () => Promise<T>): Promise<T> => new Promise((resolve, reject) => {
     const stop = () => { clean(); reject(timeout ? timedOut() : cancelled()); };
@@ -88,6 +88,7 @@ export async function readWritingTarget(id: string,
     return value;
   } catch (error) {
     assertActive();
+    if (!(error instanceof ApiError) || error.code === 'INVALID_TARGET_RESPONSE') reportUnfinished(controller.signal, error);
     if (error instanceof ApiError) throw error;
     throw new ApiError(0, 'TARGET_READ_FAILED', 'The opportunity could not be checked. Please try again.', true);
   } finally {

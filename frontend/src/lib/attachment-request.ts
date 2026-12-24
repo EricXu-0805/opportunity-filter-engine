@@ -1,4 +1,5 @@
 import { isOwnerTokenValid, isTokenOwnerStillCurrent, OwnerMismatchError, type OwnerToken } from './identity-owner';
+import { timeOut } from './error-reporting';
 
 export const ATTACHMENT_REQUEST_TIMEOUT_MS = 30_000;
 export class AttachmentRequestError extends Error {
@@ -23,7 +24,7 @@ export async function runAttachmentRequest<T>(token: OwnerToken, options: Attach
   const abort = () => controller.abort();
   options.signal?.addEventListener('abort', abort, { once: true });
   if (options.signal?.aborted) abort();
-  const timer = setTimeout(() => { timedOut = true; abort(); }, ATTACHMENT_REQUEST_TIMEOUT_MS);
+  const timer = setTimeout(() => { timedOut = true; timeOut(controller); }, ATTACHMENT_REQUEST_TIMEOUT_MS);
   const check = () => {
     if (!isTokenOwnerStillCurrent(token)) throw new OwnerMismatchError();
     if (controller.signal.aborted) {
