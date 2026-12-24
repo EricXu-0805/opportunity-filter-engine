@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { input, scope, tombstone, wire } from './application-material.test-utils';
 import type { RequestFailure } from './error-reporting';
 import { TARGET_RESUME_EXPORT_HEADERS as EXPORT, TARGET_RESUME_EXPORT_MIME, TARGET_RESUME_EXPORT_TEMPLATE,
   type TargetResumeExportRequest } from './target-resume-export-protocol';
@@ -240,6 +241,7 @@ describe('failures the backend cannot see', () => {
     const visitor = new AbortController();
     const outcome = start(visitor.signal);
     for (let i = 0; i < 400 && !send.mock.calls.length; i += 1) await pause(5);
+    expect(send).toHaveBeenCalled();
     await pause(30); // a body arrives in real time
     if (leaves) visitor.abort();
     // The longest deadline is the email's 195 s; a lost connection waits another second.
@@ -295,22 +297,20 @@ describe('failures the backend cannot see', () => {
   });
 
   // What still hangs is the visitor's own machine: a file that cannot be read, a lock that another tab holds.
-  it.each<[string, () => Promise<[Respond, () => Promise<unknown>]>]>([
-    ['file is read', async () => {
-      const { file, input, scope, setupOwner, wire } = await import('./application-material.test-utils');
+  it.each<[string, Respond, () => Promise<unknown>]>([
+    ['file is read', async () => Response.json({ version: 1, record: wire() }), async () => {
+      const { file, setupOwner } = await import('./application-material.test-utils');
       const stuck = Object.assign(file(), { arrayBuffer: () => new Promise<never>(() => {}) });
-      return [async () => Response.json({ version: 1, record: wire() }), async () => (await import('./application-material-api'))
-        .uploadApplicationMaterial({ scope, input: input() }, stuck, { owner: await setupOwner() })];
+      return (await import('./application-material-api')).uploadApplicationMaterial({ scope, input: input() }, stuck, { owner: await setupOwner() });
     }],
     ['deletion is noted', async () => {
-      const { input, scope, setupOwner, tombstone, wire } = await import('./application-material.test-utils');
-      return [async () => {
-        vi.spyOn(navigator.locks, 'request').mockReturnValue(new Promise<never>(() => {}));
-        return Response.json({ version: 1, record: wire(tombstone) });
-      }, async () => (await import('./application-material-api')).deleteApplicationMaterial(scope, input(), { owner: await setupOwner() })];
+      vi.spyOn(navigator.locks, 'request').mockReturnValue(new Promise<never>(() => {}));
+      return Response.json({ version: 1, record: wire(tombstone) });
+    }, async () => {
+      const { setupOwner } = await import('./application-material.test-utils');
+      return (await import('./application-material-api')).deleteApplicationMaterial(scope, input(), { owner: await setupOwner() });
     }],
-  ])('does not blame a material request that was answered before the %s', async (_what, prepare) => {
-    const [respond, run] = await prepare();
+  ])('does not blame a material request that was answered before the %s', async (_what, respond, run) => {
     expect(await reportsOf(respond, calling(run))).toEqual([]);
   });
 
@@ -572,12 +572,13 @@ describe('Supabase requests', () => {
   it('reports a failed sign-in or session refresh, but not a connection lost during a refresh', async () => {
     const { send, failures } = await client();
     const [signup, refresh] = [`${base}/auth/v1/signup`, `${base}/auth/v1/token?grant_type=refresh_token`];
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch'); }));
+    await expect(send(refresh, { method: 'POST' })).rejects.toThrow();
     for (const [status, url] of [[503, signup], [429, `${base}/auth/v1/otp`], [503, refresh]] as const) {
       vi.stubGlobal('fetch', vi.fn(async () => answer(status)));
       await send(url, { method: 'POST' });
     }
     vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch'); }));
-    await expect(send(refresh, { method: 'POST' })).rejects.toThrow();
     await expect(send(signup, { method: 'POST' })).rejects.toThrow();
     await vi.waitFor(() => expect(capture).toHaveBeenCalledTimes(3), 3000);
     expect(failures()).toMatchObject([

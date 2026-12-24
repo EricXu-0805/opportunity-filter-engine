@@ -140,8 +140,8 @@ describe('scrubEvent', () => {
   it('keeps the digest and drops extension frames', () => {
     const frames = [{ filename: 'chrome-extension://abc/in.js' }, { filename: 'https://joinalab.com/_next/static/a.js?dpl=1', lineno: 3 }];
     const sent = scrubEvent({ type: undefined, exception: { values: [{ type: 'Error', value: 'x', stacktrace: { frames } }] } },
-      { originalException: Object.assign(new Error('x'), { digest: '3555487742' }) });
-    expect(sent?.tags).toEqual({ digest: '3555487742' });
+      { originalException: Object.assign(new Error('x'), { digest: '3555487742@E394' }) });
+    expect(sent?.tags).toEqual({ digest: '3555487742@E394' });
     expect(sent?.exception?.values?.[0].stacktrace?.frames).toEqual([expect.objectContaining({ filename: 'https://joinalab.com/_next/static/a.js', lineno: 3 })]);
   });
 });
