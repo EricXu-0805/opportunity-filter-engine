@@ -25,7 +25,7 @@ from src.contact_instructions import (
 )
 from src.normalizers.school_audience import SOURCE_DEFAULTS
 
-from .ucb_common import stated_crawl_delay
+from .ucb_common import robots_disallowed, stated_crawl_delay
 
 
 def _timestamp(value: object) -> datetime | None:
@@ -82,6 +82,8 @@ def _candidate_pages(records: list[dict], now: datetime, freshness: timedelta, r
         for page in pages:
             target = page.get("requested_source_url") or page.get("source_url")
             if not _url(target) or _identity(page.get("identity_name")) != _identity(record["pi_name"]):
+                continue
+            if robots_disallowed(target):
                 continue
             if stated_crawl_delay(target):
                 # This pass keeps no pace of its own between pages, so the unit
@@ -219,9 +221,15 @@ def refresh_faculty_condition_sources(
     rate_limited = False
     next_retry_at = None
     page_blocked = None
+    hop_shut = False
 
     def before_request(_url_requested):
-        nonlocal page_blocked
+        nonlocal page_blocked, hop_shut
+        if robots_disallowed(_url_requested):
+            # Only a redirect gets here: a page its host shuts out is no
+            # candidate. The hop is not followed, and the page has failed.
+            hop_shut = True
+            return False
         if rate_limited:
             page_blocked = "rate_limited"
         elif deadline is not None and time.monotonic() >= deadline:
@@ -249,6 +257,7 @@ def refresh_faculty_condition_sources(
             stats["stop_reason"] = "page_budget"
             break
         page_blocked = None
+        hop_shut = False
         before = stats["requests"]
         response = _safe_fetch(item["target"], before_request=before_request, on_response=on_response)
         if page_blocked and stats["requests"] == before:
@@ -260,7 +269,8 @@ def refresh_faculty_condition_sources(
         binding = dict(source_url=item["target"], requested_source_url=item["target"],
                        record_source_url=page["record_source_url"], identity_name=record["pi_name"])
         if response is None:
-            reason = "rate_limited" if rate_limited else page_blocked or "fetch_failed"
+            reason = ("rate_limited" if rate_limited
+                      else page_blocked or ("robots_disallowed" if hop_shut else "fetch_failed"))
             result = capture_failure(**binding, reason=reason, checked_at=clock().isoformat(),
                                      next_retry_at=next_retry_at.isoformat() if next_retry_at else None)
         else:

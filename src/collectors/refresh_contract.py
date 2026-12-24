@@ -583,13 +583,27 @@ def evaluate_refresh_summary(
             # ``last_success_at`` does not move, and ops opens an incident
             # that only a verified successful run resolves.
             baseline = info.get("suspicious_zero_baseline")
+            held = baseline if isinstance(baseline, int) else "existing"
+            if info.get("zero_reason") == "robots_disallowed":
+                # The same verdict for a zero the run chose: it asked for no
+                # roster address, because robots.txt shuts every one out.
+                degrade(
+                    SUSPICIOUS_ZERO_STATUS,
+                    key,
+                    f"not read (robots.txt), {held} record(s) kept",
+                    f"required source {key} was not read: its hosts' robots.txt "
+                    f"shuts out every roster address; the {held} record(s) the "
+                    "corpus holds for it are preserved untouched and the school "
+                    "still publishes, but this run did not see the source",
+                )
+                continue
             degrade(
                 SUSPICIOUS_ZERO_STATUS,
                 key,
                 f"0 records, previously {baseline}"
                 if isinstance(baseline, int) else "0 records",
                 f"required source {key} emitted zero records while the corpus "
-                f"holds {baseline if isinstance(baseline, int) else 'existing'} "
+                f"holds {held} "
                 "record(s) for it; those records are preserved untouched and "
                 "the school still publishes, but this run cannot claim to "
                 "have seen the source",

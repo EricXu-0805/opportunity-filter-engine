@@ -2435,6 +2435,45 @@ def test_a_crowded_configured_page_is_crawled_in_linear_time(monkeypatch, where,
     assert growth < 8, f"four times the markup took {growth:.1f} times as long"
 
 
+def test_a_configured_page_robots_txt_shuts_out_is_not_asked_for(monkeypatch):
+    from src.collectors import ucb_common
+
+    asked = []
+    pages = {_PAGE_A: crawled_page("body", "")}
+    import requests
+    monkeypatch.setattr(requests, "get", lambda url, **_: asked.append(url) or _Fetched(url, pages[url]))
+    monkeypatch.setitem(ucb_common.ROBOTS_RULES, "example.edu", {"disallow": ("/fellows",)})
+
+    records, evidence = cg.fetch_and_normalize_with_evidence(_TWO_SEEDS, deep=True)
+
+    assert asked == [_PAGE_A]
+    captures = {record["url"]: record["metadata"][CAPTURE_KEY] for record in records}
+    assert (captures[_PAGE_B]["status"], captures[_PAGE_B]["reason"]) == ("failed", "robots_disallowed")
+    assert captures[_PAGE_A]["status"] == "captured"
+    assert (evidence["seed_pages_loaded"], evidence["seed_pages_failed"]) == (1, 1)
+
+
+def test_a_link_robots_txt_shuts_out_is_not_followed_and_counts_as_a_page_not_read(monkeypatch):
+    """Like a link that answers 403: the crawl is not complete, so a program
+    found behind that link on an earlier run is not taken for gone."""
+    from src.collectors import ucb_common
+
+    asked = []
+    linked = "https://example.edu/private/apply"
+    pages = {_PAGE_A: crawled_page("body", f'<p><a href="{linked}">Summer Research Fellowship application</a></p>'),
+             _PAGE_B: crawled_page("body", "")}
+    import requests
+    monkeypatch.setattr(requests, "get", lambda url, **_: asked.append(url) or _Fetched(url, pages[url]))
+    monkeypatch.setitem(ucb_common.ROBOTS_RULES, "example.edu", {"disallow": ("/private/",)})
+    school = {**_TWO_SEEDS, "sources": [{**_TWO_SEEDS["sources"][0], "crawl": cg.RECURSIVE}]}
+
+    _records, evidence = cg.fetch_and_normalize_with_evidence(school, deep=True)
+
+    assert linked not in asked and set(asked) == {_PAGE_A, _PAGE_B}
+    assert (evidence["seed_pages_loaded"], evidence["seed_pages_failed"]) == (2, 0)
+    assert [error.rsplit(" ", 1)[-1] for error in evidence["degraded_page_errors"]] == [linked]
+
+
 @pytest.mark.parametrize("markup", [
     pytest.param("<div>" * (MAX_DEPTH + 1) + "x", id="too-deep"),
     pytest.param("<i></i>" * MAX_NODES, id="too-many-nodes"),

@@ -787,6 +787,18 @@ class TestScrapeLayer:
                              paginate={"param": "page", "start": 1, "max": 2})
         assert cov["partial_render_rows"] == 1
 
+    def test_a_later_page_robots_txt_shuts_out_is_not_asked_for_and_withholds_the_unit(self, monkeypatch):
+        # No pager link names page 1 here, so a page that merely failed to
+        # load would read as the end of the roster.
+        from src.collectors import ucb_common
+        monkeypatch.setitem(ucb_common.ROBOTS_RULES, "x.edu", {"disallow": ("/*?",)})
+        pages = {"https://x.edu/f": self._card("a", "Ann Alpha"),
+                 "https://x.edu/f?page=1": self._card("b", "Ben Beta")}
+        cov = self._coverage(monkeypatch, pages,
+                             paginate={"param": "page", "start": 1, "max": 5})
+        assert cov["raw_roster_rows"] == 1
+        assert cov["partial_render_rows"] == 1
+
     # A follow-up page that serves cards the walk already read (the site
     # ignored the page parameter, or a cache answered with another page) did
     # not show the people of the page it was asked for.
@@ -4434,6 +4446,9 @@ class TestUchicagoConfig:
                      "department": ["Microbiology"], "interests": [], "websites": []},
                 ]}
         monkeypatch.setattr("requests.get", lambda *a, **k: _Resp())
+        # The feed's host shuts every crawler out; lifted here to test the parser.
+        from src.collectors import ucb_common
+        monkeypatch.delitem(ucb_common.ROBOTS_RULES, "bsd-data.prod.uchicago.edu", raising=False)
         from src.collectors.schools.uchicago_faculty import SCHOOL as UC
         micro = next(d for d in UC["departments"] if d["short"] == "MICRO")
         people = fg._fetch_json_dir(micro)
@@ -4459,6 +4474,9 @@ class TestUchicagoConfig:
                      "interests": ["Materials Chemistry", "Physical Chemistry"]},
                 ]}
         monkeypatch.setattr("requests.get", lambda *a, **k: _Resp())
+        # The feed's host shuts every crawler out; lifted here to test the parser.
+        from src.collectors import ucb_common
+        monkeypatch.delitem(ucb_common.ROBOTS_RULES, "live-ucchem.pantheonsite.io", raising=False)
         from src.collectors.schools.uchicago_faculty import SCHOOL as UC
         chem = next(d for d in UC["departments"] if d["short"] == "CHEM")
         people = fg._fetch_json_dir(chem)
@@ -6379,3 +6397,185 @@ def test_a_left_out_card_that_is_its_own_link_is_noted_under_that_link(monkeypat
 
     assert [row["pi_name"] for row in rows] == ["Ann Alpha"]
     assert ledger["x"]["left_out_identities"] == {"section": ["x.edu/people/retired"]}
+
+
+# --- What a host's robots.txt shuts out ---------------------------------------
+
+def test_a_unit_whose_roster_address_robots_txt_shuts_out_is_not_attempted(monkeypatch):
+    from bs4 import BeautifulSoup
+
+    from src.collectors import ucb_common
+    from src.normalizers.deactivate_stale_faculty import unit_retirement_authority
+
+    asked: list[str] = []
+
+    people = {"f": "Ann Alpha", "g": "Ben Beta"}
+
+    def serve(url, **_kw):
+        asked.append(url)
+        return BeautifulSoup(f'<div class="c"><a class="n" href="/p/{url[-1]}">{people[url[-1]]}</a></div>',
+                             "html.parser")
+
+    monkeypatch.setattr("src.collectors.ucb_common.fetch_soup", serve)
+    monkeypatch.setattr(fg, "_render_soup", serve)
+    monkeypatch.setitem(ucb_common.ROBOTS_RULES, "closed.example.edu", {"disallow": ("/",)})
+
+    def unit(short, roster, shown=None):
+        return {"short": short, "name": f"Department of {short}", "majors": [],
+                "directory_url": shown or roster,
+                "scrape": {"url": roster, "selectors": {"card": "div.c", "name": ".n", "link": ".n"}}}
+
+    school = {"school_slug": "x", "source": "x_faculty", "organization": "X University",
+              "id_prefix": "x", "location": "Somewhere",
+              "departments": [unit("SHUT", "https://closed.example.edu/f"),
+                              unit("OPEN", "https://open.example.edu/f"),
+                              # The link shown with a unit is not an address its read asks for.
+                              unit("LINK", "https://open.example.edu/g", shown="https://closed.example.edu/g")]}
+    ledger: dict = {}
+    rows = fg.fetch_and_normalize(school, deep=True, unit_ledger=ledger)
+    assert asked == ["https://open.example.edu/f", "https://open.example.edu/g"]
+    assert sorted(row["id"].split("-")[2] for row in rows) == ["link", "open"]
+    shut = ledger["shut"]
+    assert (shut["fetch_status"], shut["failure_reason"]) == ("deferred", "robots_disallowed")
+    assert unit_retirement_authority(shut, 5)[0] is False
+
+    # A school whose every unit is shut out leaves no unit's counters behind.
+    alone: dict = {}
+    assert fg.fetch_and_normalize({**school, "departments": school["departments"][:1]},
+                                  deep=True, unit_ledger=alone) == []
+    assert fg._ACTIVE_COVERAGE is None and list(alone) == ["shut"]
+    assert ledger["open"]["fetch_status"] == ledger["link"]["fetch_status"] == "ok"
+
+
+def test_the_json_and_browser_readers_ask_for_nothing_robots_txt_shuts_out(monkeypatch):
+    import sys
+    import types
+
+    import requests
+
+    from src.collectors import ucb_common
+
+    started: list[str] = []
+    monkeypatch.setattr("requests.get", lambda url, **_kw: started.append(url))
+    browser = types.ModuleType("playwright.sync_api")
+    browser.sync_playwright = lambda: started.append("browser")
+    monkeypatch.setitem(sys.modules, "playwright", types.ModuleType("playwright"))
+    monkeypatch.setitem(sys.modules, "playwright.sync_api", browser)
+    monkeypatch.setitem(ucb_common.ROBOTS_RULES, "rules.example.edu", {"disallow": ("/*?",)})
+
+    assert fg._wp_get_json("https://rules.example.edu/wp-json/people?per_page=100") is None
+    assert fg._render_soup("https://rules.example.edu/people?view=all") is None
+    rows, _stated, failure = fg._walk_json_pages(
+        {"url": "https://rules.example.edu/api/people"}, {"param": "page"}, {}, requests)
+    assert (rows, failure) == ([], "robots_disallowed")
+    assert started == []
+
+
+def test_the_readers_that_call_requests_themselves_ask_for_nothing_robots_txt_shuts_out(monkeypatch):
+    """The address is judged as it would go out, query parameters included, and
+    an address the rules leave open is asked for exactly as before."""
+    from src.collectors import ucb_common
+
+    started: list[tuple] = []
+    monkeypatch.setattr("requests.get", lambda url, **kw: started.append(("get", url, kw)) or "answer")
+    monkeypatch.setattr("requests.post", lambda url, **kw: started.append(("post", url, kw)) or "answer")
+    monkeypatch.setitem(ucb_common.ROBOTS_RULES, "rules.example.edu", {"disallow": ("/*?", "/shut/")})
+
+    with pytest.raises(fg._RobotsShut):
+        fg._ask("get", "https://rules.example.edu/api/people", params={"page": 2})
+    with pytest.raises(fg._RobotsShut):
+        fg._ask("post", "https://rules.example.edu/shut/search", data={"q": "x"})
+    assert started == []
+
+    assert fg._ask("get", "https://rules.example.edu/api/people", timeout=5) == "answer"
+    assert fg._ask("post", "https://open.example.edu/search", data={"q": "x"}) == "answer"
+    assert started == [("get", "https://rules.example.edu/api/people", {"timeout": 5}),
+                       ("post", "https://open.example.edu/search", {"data": {"q": "x"}})]
+
+
+def test_a_reader_whose_address_is_built_at_run_time_reads_nothing_from_a_shut_host(monkeypatch):
+    from src.collectors import ucb_common
+
+    started: list[str] = []
+    monkeypatch.setattr("requests.get", lambda url, **_kw: started.append(url))
+    monkeypatch.setitem(ucb_common.ROBOTS_RULES, "profiles.digitalmeasures.com", {"disallow": ("/",)})
+
+    assert fg._fetch_digitalmeasures_profile(
+        "https://open.example.edu/profile?username=asample", {"client": "x", "report": "1"}) == ("", "")
+    assert started == []
+
+
+def test_the_roster_walk_sees_an_address_kept_in_a_set(monkeypatch):
+    from src.collectors import ucb_common
+
+    monkeypatch.setitem(ucb_common.ROBOTS_RULES, "closed.example.edu", {"disallow": ("/",)})
+
+    assert fg._robots_shut_roster(
+        {"short": "X", "scrape": {"pages": frozenset({"https://closed.example.edu/people"})}}
+    ) == "https://closed.example.edu/people"
+    assert fg._robots_shut_roster(
+        {"short": "X", "directory_url": "https://closed.example.edu/people",
+         "scrape": {"url": "https://open.example.edu/people"}}) is None
+
+
+@pytest.mark.parametrize("key", ["directory_url", "faculty", "id_names", "absence_holds",
+                                 "profile_id_names", "profile_enrich"])
+def test_an_address_that_is_no_roster_address_does_not_stop_the_unit(monkeypatch, key):
+    """The link shown with the unit, its curated people, its pins and holds
+    and its per-person profile block are not what the roster read asks for;
+    each profile request is checked when it is made."""
+    from src.collectors import ucb_common
+
+    monkeypatch.setitem(ucb_common.ROBOTS_RULES, "closed.example.edu", {"disallow": ("/",)})
+
+    assert fg._robots_shut_roster(
+        {"short": "X", key: {"somewhere": ["https://closed.example.edu/people/sample"]},
+         "scrape": {"url": "https://open.example.edu/people"}}) is None
+    assert fg._robots_shut_roster(
+        {"short": "X", "scrape": {"url": "https://open.example.edu/people",
+                                  "extra": {"somewhere": ["https://closed.example.edu/people/sample"]}}}
+    ) == "https://closed.example.edu/people/sample"
+
+
+def test_a_unit_whose_feed_address_robots_txt_shuts_out_is_stopped_before_it_asks(monkeypatch):
+    """The WordPress reader's address is not written in the config; it is put
+    together from the base and the post type."""
+    from src.collectors import ucb_common
+
+    monkeypatch.setitem(ucb_common.ROBOTS_RULES, "closed.example.edu", {"disallow": ("*/wp-json/*",)})
+    feed = {"type": "wp", "base": "https://closed.example.edu/", "post_type": "person", "query": "&group=3"}
+
+    assert fg._robots_shut_roster({"short": "X", "api": feed}) == (
+        "https://closed.example.edu/wp-json/wp/v2/person?per_page=100&page=1&group=3")
+    assert fg._robots_shut_roster({"short": "X", "api": {**feed, "base": "https://open.example.edu"}}) is None
+
+
+def test_no_read_in_the_faculty_reader_calls_requests_past_the_robots_guard():
+    """A new reader that calls ``requests.get`` or ``requests.post`` itself would
+    ask for an address without anyone looking at its host's rules. The three
+    functions named here check the address before they call."""
+    import ast
+    import inspect
+
+    guarded = {"_ask", "_wp_get_json", "_walk_json_pages"}
+    tree = ast.parse(inspect.getsource(fg))
+    direct = []
+    for func in ast.walk(tree):
+        if not isinstance(func, ast.FunctionDef | ast.AsyncFunctionDef) or func.name in guarded:
+            continue
+        for node in ast.walk(func):
+            if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                    and node.func.attr in {"get", "post", "request", "head"}
+                    and isinstance(node.func.value, ast.Name) and node.func.value.id == "requests"):
+                direct.append((func.name, node.lineno))
+    assert direct == []
+    for name in guarded - {"_ask"}:
+        assert "robots_disallowed(" in inspect.getsource(getattr(fg, name))
+    # A browser navigation is a request too.
+    browsers = {func.name for func in ast.walk(tree)
+                if isinstance(func, ast.FunctionDef) and not func.name.startswith("test")
+                and any(isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                        and node.func.attr == "goto" for node in ast.walk(func))}
+    assert browsers == {"_render_soup", "_render_paginated_soup", "_krieger_rows"}
+    for name in browsers:
+        assert "robots_disallowed(" in inspect.getsource(getattr(fg, name))

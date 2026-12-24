@@ -54,7 +54,7 @@ from src.program_windows import apply_program_window
 from .application_status import detect_application_status
 from .atomic_json import atomic_write_json
 from .import_document import ImportDocumentError, parse_import_html
-from .ucb_common import _readable_excerpt
+from .ucb_common import _readable_excerpt, robots_disallowed
 
 logger = logging.getLogger(__name__)
 
@@ -411,8 +411,11 @@ def _fetch(url: str, *, render: bool = False):
     with no signal, which is the failure the workflow's own comment describes.
 
     Either way the page is parsed within the import reader's limits, and one
-    past them raises ImportDocumentError.
+    past them raises ImportDocumentError. Nothing is asked of an address its
+    host's robots.txt shuts out.
     """
+    if robots_disallowed(url):
+        raise _CampusFetchError("robots_disallowed")
     if render:
         from .faculty_graph import _render_soup
 

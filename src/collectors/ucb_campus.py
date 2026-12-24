@@ -60,7 +60,7 @@ from .campus_graph import (
     _retired_as_unlisted,
     _waiting_for_a_read,
 )
-from .ucb_common import _readable_excerpt
+from .ucb_common import _readable_excerpt, robots_disallowed
 
 logger = logging.getLogger(__name__)
 
@@ -390,6 +390,9 @@ def _fetch(url: str):
         from bs4 import BeautifulSoup
     except Exception as e:  # noqa: BLE001
         logger.warning("Crawl deps unavailable (%s); seed-only mode", e)
+        return None
+    if robots_disallowed(url):
+        logger.info("Crawl: robots.txt shuts out %s; not asked for", url)
         return None
     try:
         resp = requests.get(url, timeout=_CRAWL_TIMEOUT, headers=HEADERS)

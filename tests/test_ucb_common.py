@@ -424,6 +424,232 @@ class TestStatedCrawlDelay:
         assert ucb_common.stated_crawl_delay("https://bush.tamu.edu/directory/") == 0.0
 
 
+# --- What a host's robots.txt shuts out ---------------------------------------
+
+class TestRobotsRules:
+    """No request is started for an address the host's robots.txt shuts out."""
+
+    import pytest as _pytest
+
+    @_pytest.fixture(autouse=True)
+    def _rules(self, monkeypatch):
+        from src.collectors import ucb_common
+        monkeypatch.setitem(ucb_common.ROBOTS_RULES, "closed.example.edu", {"disallow": ("/",)})
+        monkeypatch.setitem(ucb_common.ROBOTS_RULES, "rules.example.edu", {
+            "disallow": ("/*?", "/private/", "/files/*.pdf$", "/tie"),
+            "allow": ("/*?page=*", "/private/open/", "/tie")})
+
+    @_pytest.mark.parametrize(("url", "shut"), [
+        ("https://closed.example.edu/", True),
+        ("https://closed.example.edu", True),
+        ("https://CLOSED.example.edu/people/a", True),
+        ("https://open.example.edu/people/a", False),
+        ("https://rules.example.edu/people", False),
+        ("https://rules.example.edu/people?dept=x", True),
+        ("https://rules.example.edu/people?", True),
+        ("https://rules.example.edu/people#a?b", False),
+        # The longer rule decides, and "allow" wins a tie.
+        ("https://rules.example.edu/people?page=2", False),
+        ("https://rules.example.edu/people?dept=x&page=2", True),
+        ("https://rules.example.edu/private/a", True),
+        ("https://rules.example.edu/private/open/a", False),
+        ("https://rules.example.edu/tie", False),
+        # A rule is a prefix of the path, not a piece of it; "$" ends it.
+        ("https://rules.example.edu/about/private/a", False),
+        ("https://rules.example.edu/a/tie", False),
+        ("https://rules.example.edu/privateer", False),
+        ("https://rules.example.edu/files/a.pdf", True),
+        ("https://rules.example.edu/files/a.pdf.html", False),
+        ("not an address", False),
+        (None, False),
+    ])
+    def test_a_rule_is_read_the_way_robots_txt_reads_it(self, url, shut):
+        from src.collectors import ucb_common
+        assert ucb_common.robots_disallowed(url) is shut
+
+    def test_fetch_soup_starts_no_request_and_says_why(self, monkeypatch):
+        from src.collectors import ucb_common
+
+        def session():
+            raise AssertionError("a request was started")
+
+        monkeypatch.setattr(ucb_common.requests, "Session", session)
+        with ucb_common.observe_fetch_failure() as receipt:
+            assert ucb_common.fetch_soup("https://closed.example.edu/people") is None
+        assert receipt == {"reason": "robots_disallowed"}
+
+    def test_every_recorded_rule_is_a_path_on_a_lower_case_host(self):
+        from src.collectors import ucb_common
+        for table in (ucb_common.ROBOTS_RULES, ucb_common._ROBOTS_RULES_BY_DIGEST):
+            for host, rules in table.items():
+                assert host == host.lower() and "/" not in host
+                assert set(rules) <= {"disallow", "allow"} and rules.get("disallow")
+                # A rule starts at the root, or with "*" as two of the files write it.
+                assert all(rule.startswith(("/", "*/")) for kind in rules.values() for rule in kind)
+        assert all(len(key) == 16 and set(key) <= set("0123456789abcdef")
+                   for key in ucb_common._ROBOTS_RULES_BY_DIGEST)
+
+    def test_a_host_kept_by_its_digest_is_read_like_one_kept_by_name(self, monkeypatch):
+        import hashlib
+
+        from src.collectors import ucb_common
+        key = hashlib.sha256(b"sample-person.example.com").hexdigest()[:16]
+        monkeypatch.setitem(ucb_common._ROBOTS_RULES_BY_DIGEST, key, {"disallow": ("/private/",)})
+
+        assert ucb_common.robots_disallowed("https://Sample-Person.example.com/private/cv")
+        assert not ucb_common.robots_disallowed("https://sample-person.example.com/")
+        assert not ucb_common.robots_disallowed("https://other-person.example.com/private/cv")
+
+    def test_the_recorded_rules_shut_out_what_their_files_do(self):
+        from src.collectors import ucb_common
+        shut = ucb_common.robots_disallowed
+        assert shut("https://www.umass.edu/engineering/about/directory?s=")
+        assert not shut("https://www.umass.edu/engineering/about/directory")
+        assert shut("https://gsll.unc.edu/people/?s=x") and not shut("https://gsll.unc.edu/people/?paged=2")
+        assert shut("https://www.grinnell.edu/profiles/sample") and not shut("https://www.grinnell.edu/about")
+        assert shut("https://case.edu/artsci/node/12") and not shut("https://case.edu/artsci/people")
+
+    # One address each file shuts out and one it leaves open, for every host
+    # kept by name that is not shut whole (read from the files of 2026-12-23).
+    _BY_PATH = {
+        "cbs.umn.edu": ("/contacts?page=1", "/contacts"),
+        "gsll.unc.edu": ("/people/?s=x", "/people/?p=12"),
+        "sph.emory.edu": ("/faculty/index.html?page=2", "/faculty/index.html"),
+        "www.nursing.emory.edu": ("/faculty-and-research/directory?page=2", "/faculty-and-research/directory"),
+        "www.umass.edu": ("/biology/about/directory?page=1", "/biology/about/directory"),
+        "case.edu": ("/law/node/12", "/law/our-school/faculty-directory"),
+        "datascience.virginia.edu": ("/search?type=people", "/people"),
+        "gufaculty360.georgetown.edu": ("/s/global-search/sample", "/s/contact/sample"),
+        "informatics.ics.uci.edu": ("/people/faculty", "/about"),
+        "slavic.uchicago.edu": ("/profiles/sample", "/people"),
+        "www.bauer.uh.edu": ("/search/directory/index2.asp?dept=acct", "/search/directory/profile.asp?firstname=a"),
+        "www.grinnell.edu": ("/profiles/sample", "/academics/majors-concentrations/biology/faculty"),
+        "www.math.columbia.edu": ("/people/faculty-by-rank/", "/programs-math/"),
+        "www.stat.uci.edu": ("/people", "/research"),
+        # A roster's later pages, a JSON feed, a profile API.
+        "dornsife.usc.edu": ("/physics/faculty/page/2/", "/physics/faculty/"),
+        "roski.usc.edu": ("/people/faculty/page/2/", "/people/faculty/"),
+        "www.khoury.northeastern.edu": ("/people/page/2/", "/people/"),
+        "pharmacy.unc.edu": ("/wp-json/wp/v2/faculty?per_page=100&page=1", "/directory/"),
+        "sdis.unc.edu": ("/wp-json/wp/v2/person?per_page=100&page=1", "/people/"),
+        "profiles.stanford.edu": ("/proxy/api/cap/profiles/12345", "/sample-person"),
+        # Hosts that a few rows link as the person's own page.
+        "dova.uchicago.edu": ("/profiles/sample", "/people"),
+        "philosophy.berkeley.edu": ("/people/detail/53", "/people/detail/54"),
+        "scholar.google.com": ("/citations?hl=en&user=sample", "/citations?user=sample&hl=en"),
+        "www.usf.edu": ("/arts/documents/sample-cv.pdf", "/arts/art/people/faculty.aspx"),
+    }
+
+    def test_every_recorded_host_shuts_out_an_address_and_only_what_its_rules_cover(self):
+        from src.collectors import ucb_common
+        shut = ucb_common.robots_disallowed
+        recorded = {host: rules for host, rules in ucb_common.ROBOTS_RULES.items()
+                    if not host.endswith(".example.edu")}   # the two this class adds
+        whole = {host for host, rules in recorded.items() if rules == {"disallow": ("/",)}}
+        assert len(recorded) == 42 and len(whole) == 18
+        assert whole | set(self._BY_PATH) == set(recorded) and not whole & set(self._BY_PATH)
+        for host in whole:
+            assert shut(f"https://{host}/") and shut(f"https://{host}/people/sample?tab=1")
+        for host, (closed, opened) in self._BY_PATH.items():
+            assert shut(f"https://{host}{closed}"), host
+            assert not shut(f"https://{host}{opened}"), host
+        # Scholar lets a profile in by its user id and nothing else on that path.
+        assert shut("https://scholar.google.com/citations?user=sample&cstart=20")
+        assert shut("https://scholar.google.com/citations?user=sample@example.edu")
+        assert shut("https://scholar.google.com/citations?user=sample%40example.edu")
+
+    def test_the_hosts_kept_by_digest_are_seventeen_and_shut_whole_or_by_one_path(self):
+        from src.collectors import ucb_common
+        kept = ucb_common._ROBOTS_RULES_BY_DIGEST
+        assert len(kept) == 17 and not any(rules.get("allow") for rules in kept.values())
+        assert sum(rules == {"disallow": ("/",)} for rules in kept.values()) == 16
+
+    def test_the_other_collectors_ask_for_nothing_robots_txt_shuts_out(self, monkeypatch):
+        """The Illinois and Berkeley collectors make their own requests; each
+        looks at the same table first."""
+        from datetime import date
+
+        import requests
+
+        from src.collectors import faculty_graph, ucb_campus, uiuc_faculty
+
+        asked: list = []
+
+        def started(url, *_a, **_k):
+            # Several of these readers swallow any failure, so a request that
+            # began is counted here, not raised.
+            asked.append(url)
+            raise requests.exceptions.ConnectionError("no network in tests")
+
+        monkeypatch.setattr(requests, "get", started)
+        self._browser(monkeypatch, asked)
+        shut = "https://closed.example.edu/people/sample"
+
+        assert uiuc_faculty._fetch_soup(shut) is None
+        assert uiuc_faculty._scrape_individual_page_keywords(shut) == []
+        assert ucb_campus._fetch(shut) is None
+        assert faculty_graph._render_paginated_soup(shut, "page", 3, "div.card") is None
+
+        row = {"id": "faculty-uiuc-x-00000000", "source": "uiuc_faculty", "source_url": shut,
+               "metadata": {"is_active": True, "last_seen_at": "2026-01-01T00:00:00+00:00"}}
+        result = uiuc_faculty.deactivate_gone_profiles([row], today=date(2026, 12, 24), ask=started)
+        assert (result["probed"], result["deactivated"], result["kept"]) == (0, 0, {"robots_disallowed": 1})
+        assert row["metadata"]["is_active"] is True
+        assert asked == []
+
+        # The same readers do ask for an address the table leaves open.
+        opened = "https://open.example.edu/people/sample"
+        assert uiuc_faculty._fetch_soup(opened) is None
+        assert faculty_graph._render_paginated_soup(opened, "page", 3, "div.card") is None
+        assert asked == [opened, "browser"]
+
+    @staticmethod
+    def _browser(monkeypatch, asked):
+        """A browser that is counted when a reader starts it and then fails."""
+        import sys
+        import types
+
+        def start():
+            asked.append("browser")
+            raise RuntimeError("no browser in tests")
+
+        module = types.ModuleType("playwright.sync_api")
+        module.sync_playwright = start
+        monkeypatch.setitem(sys.modules, "playwright", types.ModuleType("playwright"))
+        monkeypatch.setitem(sys.modules, "playwright.sync_api", module)
+
+    def test_the_two_fixed_address_readers_ask_for_nothing_when_their_host_is_shut(self, monkeypatch):
+        import requests
+
+        from src.collectors import faculty_graph, ucb_common
+        from src.collectors.schools import wesleyan_faculty
+
+        asked: list = []
+
+        def started(url, *_a, **_k):
+            asked.append(url)
+            raise requests.exceptions.ConnectionError("no network in tests")
+
+        monkeypatch.setattr(requests, "get", started)
+        self._browser(monkeypatch, asked)
+        monkeypatch.setitem(ucb_common.ROBOTS_RULES, "krieger.jhu.edu", {"disallow": ("/",)})
+        monkeypatch.setattr(faculty_graph, "_KRIEGER_CACHE", {})
+        assert faculty_graph._krieger_rows() == []
+
+        kept = [{"id": "faculty-wesleyan-x-00000000"}]
+        monkeypatch.setattr(wesleyan_faculty.faculty_graph, "fetch_and_normalize", lambda *_a, **_k: kept)
+        monkeypatch.setitem(ucb_common.ROBOTS_RULES, "www.wesleyan.edu", {"disallow": ("/*?",)})
+        assert wesleyan_faculty.fetch_and_normalize(deep=True) is kept
+        assert asked == []
+
+        monkeypatch.delitem(ucb_common.ROBOTS_RULES, "www.wesleyan.edu")
+        monkeypatch.delitem(ucb_common.ROBOTS_RULES, "krieger.jhu.edu")
+        monkeypatch.setattr(faculty_graph, "_KRIEGER_CACHE", {})
+        wesleyan_faculty.fetch_and_normalize(deep=True)
+        assert faculty_graph._krieger_rows() == []
+        assert asked == [wesleyan_faculty._DIRECTORY_URL, "browser"]
+
+
 # --- 429 rate-limit circuit (W7a) -------------------------------------------
 
 class Test429Circuit:

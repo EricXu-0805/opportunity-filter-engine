@@ -122,6 +122,7 @@ from .ucb_common import (
     clear_contact_evidence,
     profile_page_matches_person,
     rate_limit_circuit_open,
+    robots_disallowed,
     stamp_bound_directory_contact,
     unique_bound_contact,
     unique_bound_container_contact,
@@ -1858,6 +1859,9 @@ def _render_soup(url: str, timeout_ms: int = 60000,
     ``bounded`` parses the page within the import reader's limits; one past
     them raises ImportDocumentError at once, without rendering it again.
     """
+    if robots_disallowed(url):
+        logger.info("faculty_graph: %s is shut out by its host's robots.txt; not rendered", url)
+        return None
     try:
         from bs4 import BeautifulSoup
         from playwright.sync_api import sync_playwright
@@ -1951,7 +1955,7 @@ def _render_paginated_soup(url: str, param: str = "page", max_pages: int = 12,
     one with cards, the soup carries ``_ofe_truncated`` so the unit retires
     nobody that run. Without ``next_sel`` every walk counts as truncated.
     """
-    if not card_sel:
+    if not card_sel or robots_disallowed(url):
         return None
     try:
         from bs4 import BeautifulSoup
@@ -2008,6 +2012,54 @@ def _render_paginated_soup(url: str, param: str = "page", max_pages: int = 12,
     return soup
 
 
+# Config keys whose addresses a unit read never asks for as its roster: the
+# link shown with the unit, curated people, name pins and holds, and the
+# per-person profile pass (each of its requests is checked on its own).
+_NOT_ROSTER_KEYS = frozenset({"directory_url", "faculty", "id_names", "absence_holds",
+                              "profile_id_names", "profile_enrich"})
+
+
+class _RobotsShut(Exception):
+    """An address its host's robots.txt shuts out: nothing was asked for."""
+
+
+def _ask(method: str, url: str, **kwargs):
+    """``requests.get`` / ``requests.post`` for the readers that call them
+    themselves. No request starts for an address robots.txt shuts out, judged
+    as it would go out (query parameters included); each caller already
+    treats an exception here as a read that failed."""
+    import requests
+
+    asked = requests.Request(method.upper(), url, params=kwargs.get("params")).prepare().url
+    if robots_disallowed(asked):
+        raise _RobotsShut(asked)
+    return getattr(requests, method)(url, **kwargs)
+
+
+def _wp_feed_url(cfg: dict, page: int) -> str:
+    """The address the WordPress reader asks for one page of a feed at."""
+    return (f"{cfg['base'].rstrip('/')}/wp-json/wp/v2/{cfg['post_type']}"
+            f"?per_page=100&page={page}{cfg.get('query', '')}")
+
+
+def _robots_shut_roster(node: object) -> str | None:
+    """An address in this unit's roster config that the host's robots.txt
+    shuts out, if there is one: the unit is then not attempted."""
+    if isinstance(node, dict):
+        if node.get("type") == "wp" and isinstance(node.get("base"), str) and node.get("post_type"):
+            # The WordPress reader builds its address from these fields.
+            feed = _wp_feed_url(node, 1)
+            if robots_disallowed(feed):
+                return feed
+        return next((hit for key, value in node.items() if key not in _NOT_ROSTER_KEYS
+                     if (hit := _robots_shut_roster(value))), None)
+    if isinstance(node, list | tuple | set | frozenset):
+        return next((hit for value in node if (hit := _robots_shut_roster(value))), None)
+    if isinstance(node, str) and re.fullmatch(r"https?://\S+", node) and robots_disallowed(node):
+        return node
+    return None
+
+
 def _scrape_directory(dept: dict, walks: dict | None = None,
                       held: frozenset[str] | None = None) -> list[dict]:
     """Best-effort parse of a department directory into faculty specs.
@@ -2045,13 +2097,12 @@ def _scrape_directory(dept: dict, walks: dict | None = None,
         # /ajax/show-more endpoint returns [{"data": "<cards html>"}] in one
         # call (Harvard HWP requires XHR headers + a Referer or Akamai 403s).
         try:
-            import requests
             from bs4 import BeautifulSoup
 
             from .ucb_common import HEADERS
             hdrs = {**HEADERS, "X-Requested-With": "XMLHttpRequest",
                     **cfg.get("ajax_headers", {})}
-            resp = requests.get(cfg["url"], headers=hdrs, timeout=30)
+            resp = _ask("get", cfg["url"], headers=hdrs, timeout=30)
             resp.raise_for_status()
             payload = resp.json()
             html = "".join(part.get("data", "") for part in payload
@@ -2225,6 +2276,11 @@ def _scrape_directory(dept: dict, walks: dict | None = None,
                     break
                 next_url = _paginated_url(base, pg, param, joined) if path_mode else (
                     f"{base}{'&' if '?' in base else '?'}{param}={vpre}{pg}")
+                if robots_disallowed(next_url):
+                    # The host's robots.txt keeps this page from us, linked or
+                    # not: whoever the roster lists past here was not read.
+                    not_read.add(pg)
+                    break
                 s2 = None
                 for _ in range(2):
                     if throttle:
@@ -2710,6 +2766,8 @@ def _wp_get_json(url: str, ua: str | None = None):
     except Exception:  # noqa: BLE001
         return None
     from .ucb_common import HEADERS
+    if robots_disallowed(url):
+        return None
     headers = {**HEADERS, "User-Agent": ua} if ua else HEADERS
     try:
         resp = requests.get(url, headers=headers, timeout=20)
@@ -2753,10 +2811,9 @@ def _fetch_digitalmeasures_profile(url: str, dm: dict) -> tuple[str, str]:
            f"?reportId={dm['report']}&identifierKey=username"
            f"&identifierValue={m.group(1)}")
     try:
-        import requests
 
         from .ucb_common import HEADERS
-        data = requests.get(api, headers=HEADERS, timeout=20).json()
+        data = _ask("get", api, headers=HEADERS, timeout=20).json()
     except Exception:  # noqa: BLE001
         return ("", "")
     items = data.get("items") if isinstance(data, dict) else None
@@ -3304,11 +3361,10 @@ def _fetch_wp_api(dept: dict) -> list[dict]:
     acf_fields = cfg.get("acf_fields") or {}
 
     records: list[dict] = []
-    query = cfg.get("query", "")
     for pg in range(1, 13):
         if _source_budget_spent():
             break
-        page_url = f"{base}/wp-json/wp/v2/{cfg['post_type']}?per_page=100&page={pg}{query}"
+        page_url = _wp_feed_url(cfg, pg)
         data = _wp_get_json(page_url, ua=ua) if ua else _wp_get_json(page_url)
         if not isinstance(data, list) or not data:
             break
@@ -3500,7 +3556,6 @@ def _fetch_seas_ajax(dept: dict) -> list[dict]:
     if not cfg or cfg.get("type") != "seas":
         return []
     try:
-        import requests
 
         from .ucb_common import HEADERS, fetch_soup
     except Exception:  # noqa: BLE001
@@ -3512,7 +3567,7 @@ def _fetch_seas_ajax(dept: dict) -> list[dict]:
     headers = {**HEADERS, "X-Requested-With": "XMLHttpRequest",
                "Referer": "https://samueli.ucla.edu/search-faculty/"}
     try:
-        resp = requests.post(
+        resp = _ask("post",
             _SEAS_ENDPOINT,
             headers=headers,
             data={"action": "load_seas_search_results", "category": category,
@@ -3579,7 +3634,6 @@ def _fetch_futurevu_ajax(dept: dict) -> list[dict]:
     if not cfg or cfg.get("type") != "futurevu":
         return []
     try:
-        import requests
 
         from .ucb_common import HEADERS
     except Exception:  # noqa: BLE001
@@ -3594,7 +3648,7 @@ def _fetch_futurevu_ajax(dept: dict) -> list[dict]:
     headers = {**HEADERS, "X-Requested-With": "XMLHttpRequest",
                "Referer": f"https://{host}/people/"}
     try:
-        resp = requests.get(f"https://{host}{_FUTUREVU_PATH}", headers=headers,
+        resp = _ask("get", f"https://{host}{_FUTUREVU_PATH}", headers=headers,
                             params=params, timeout=30)
         resp.raise_for_status()
         data = resp.json()
@@ -3656,14 +3710,13 @@ def _fetch_worx_ajax(dept: dict) -> list[dict]:
     if not cfg or cfg.get("type") != "worx":
         return []
     try:
-        import requests
 
         from .ucb_common import HEADERS
     except Exception:  # noqa: BLE001
         return []
     endpoint = cfg["endpoint"]
     try:
-        resp = requests.post(
+        resp = _ask("post",
             endpoint,
             data={"action": endpoint, "template": "full", "maxpages": "0",
                   "department": str(cfg.get("department", "")), "query": ""},
@@ -3731,10 +3784,6 @@ def _fetch_algolia(dept: dict) -> list[dict]:
     cfg = dept.get("algolia")
     if not cfg:
         return []
-    try:
-        import requests
-    except Exception:  # noqa: BLE001
-        return []
     url = f"https://{cfg['app_id'].lower()}-dsn.algolia.net/1/indexes/{cfg['index']}/query"
     headers = {
         "X-Algolia-Application-Id": cfg["app_id"],
@@ -3742,7 +3791,7 @@ def _fetch_algolia(dept: dict) -> list[dict]:
         "Content-Type": "application/json",
     }
     try:
-        resp = requests.post(
+        resp = _ask("post",
             url, headers=headers,
             json={"query": "", "hitsPerPage": cfg.get("hits", 1000),
                   "filters": cfg.get("filters", "")},
@@ -3799,10 +3848,6 @@ def _fetch_cola(dept: dict) -> list[dict]:
     cfg = dept.get("cola")
     if not cfg:
         return []
-    try:
-        import requests
-    except Exception:  # noqa: BLE001
-        return []
     from .ucb_common import HEADERS
     base = cfg["base"].rstrip("/")
     params = {"filter[division]": cfg["division"],
@@ -3810,7 +3855,7 @@ def _fetch_cola(dept: dict) -> list[dict]:
     if cfg.get("categoryitem_id"):
         params["filter[categoryitem]"] = cfg["categoryitem_id"]
     try:
-        resp = requests.get(f"{base}/persons", params=params,
+        resp = _ask("get", f"{base}/persons", params=params,
                             headers=HEADERS, timeout=25)
         resp.raise_for_status()
         data = resp.json().get("data", [])
@@ -4047,10 +4092,10 @@ def _fetch_json_dir(dept: dict, walks: dict | None = None,
         if str(cfg.get("method", "get")).lower() == "post":
             # Some campus HR feeds only answer form POSTs (UCSD's EAH directory
             # returns an empty body to a GET of the same URL).
-            resp = requests.post(cfg["url"], data=cfg.get("data"),
+            resp = _ask("post", cfg["url"], data=cfg.get("data"),
                                  headers=hdrs, timeout=25)
         else:
-            resp = requests.get(cfg["url"], headers=hdrs, timeout=25)
+            resp = _ask("get", cfg["url"], headers=hdrs, timeout=25)
         resp.raise_for_status()
         recs = resp.json()
     except Exception:  # noqa: BLE001
@@ -4140,6 +4185,9 @@ def _walk_json_pages(cfg: dict, pag: dict, hdrs: dict, requests) -> tuple[list, 
     failure = None
     for page in range(pag.get("start", 1), pag.get("max", 50) + 1):
         sep = "&" if "?" in cfg["url"] else "?"
+        if robots_disallowed(f"{cfg['url']}{sep}{param}={page}"):
+            failure = "robots_disallowed"
+            break
         try:
             resp = requests.get(f"{cfg['url']}{sep}{param}={page}",
                                 headers=hdrs, timeout=25)
@@ -4562,10 +4610,6 @@ def _fetch_faculty180(dept: dict) -> list[dict]:
     cfg = dept.get("faculty180")
     if not cfg:
         return []
-    try:
-        import requests
-    except Exception:  # noqa: BLE001
-        return []
     from .ucb_common import HEADERS
 
     base = cfg["base"].rstrip("/")
@@ -4580,7 +4624,7 @@ def _fetch_faculty180(dept: dict) -> list[dict]:
     seen_pids: set = set()
     for page in range(1, cfg.get("max_pages", 20) + 1):
         try:
-            resp = requests.post(
+            resp = _ask("post",
                 endpoint,
                 headers=headers,
                 data={"action": "faculty_search_ajax", "searchpage": str(page),
@@ -5540,7 +5584,6 @@ def _apply_research_join(dept: dict, specs: list[dict]) -> None:
         _join_lab_cards(cfg, specs)
         return
     try:
-        import requests
 
         from .ucb_common import HEADERS
     except Exception:  # noqa: BLE001
@@ -5566,7 +5609,7 @@ def _apply_research_join(dept: dict, specs: list[dict]) -> None:
     url, next_re = cfg["url"], cfg.get("next_re")
     for _hop in range(cfg.get("max_pages", 12)):
         try:
-            resp = requests.get(url, headers=HEADERS, timeout=25)
+            resp = _ask("get", url, headers=HEADERS, timeout=25)
             resp.raise_for_status()
             page = resp.text
         except Exception:  # noqa: BLE001
@@ -5628,14 +5671,13 @@ def _coa_roster(org: str) -> list:
     if org in _COA_ROSTER_CACHE:
         return _COA_ROSTER_CACHE[org]
     try:
-        import requests
 
         from .ucb_common import HEADERS
     except Exception:  # noqa: BLE001
         return []
     rows: list = []
     try:
-        resp = requests.post(
+        resp = _ask("post",
             f"{_COA_BASE}/api/pi/2021/api/Directory/ListStaffDirectory",
             # The API 500s on the default Accept: text/html — force JSON.
             headers={**HEADERS, "Content-Type": "application/x-www-form-urlencoded",
@@ -5719,10 +5761,9 @@ def _poly_feed() -> dict:
         return _POLY_FEED_CACHE["d"]
     data: dict = {}
     try:
-        import requests
 
         from .ucb_common import HEADERS
-        resp = requests.get(_POLY_URL, headers={**HEADERS, "Accept": "application/vnd.api+json"},
+        resp = _ask("get", _POLY_URL, headers={**HEADERS, "Accept": "application/vnd.api+json"},
                             timeout=45)
         resp.raise_for_status()
         j = resp.json()
@@ -5823,6 +5864,9 @@ def _krieger_rows() -> list:
     if "rows" in _KRIEGER_CACHE:
         return _KRIEGER_CACHE["rows"]
     rows: list = []
+    if robots_disallowed(_KRIEGER_URL):
+        _KRIEGER_CACHE["rows"] = rows
+        return rows
     try:
         from playwright.sync_api import sync_playwright
 
@@ -6421,6 +6465,19 @@ def _fetch_and_normalize(school: dict, deep: bool, unit_ledger: dict | None) -> 
                     fetch_status="deferred", parse_status="deferred",
                     failure_reason="source_budget_spent",
                 )
+            continue
+        if deep and (shut := _robots_shut_roster(dept)):
+            # Not read, like a unit the run clock skipped: its stored rows
+            # stay as they are and nobody is retired on this run's evidence.
+            logger.info("faculty_graph: %s is not read: its host's robots.txt shuts out %s",
+                        dept.get("short"), shut)
+            if unit_ledger is not None and _unit_short:
+                unit_ledger[_unit_short] = _unit_observation(
+                    school, dept, [], _unit_started,
+                    fetch_status="deferred", parse_status="deferred",
+                    failure_reason="robots_disallowed",
+                )
+            _ACTIVE_COVERAGE = None
             continue
         # Copies, not the config dicts themselves: the provenance tag (and the
         # profile-enrich pass) mutate specs, and curated seeds are shared

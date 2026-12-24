@@ -635,9 +635,11 @@ def fetch_and_normalize(deep: bool = True,
     records = faculty_graph.fetch_and_normalize(SCHOOL, deep=deep, unit_ledger=unit_ledger)
     if not deep or not records or faculty_graph._source_budget_spent():
         return records
+    params = {"title": "professor", "type": "faculty", "searchtype": "people"}
+    if faculty_graph.robots_disallowed(requests.Request("GET", _DIRECTORY_URL, params=params).prepare().url):
+        return records
     try:
-        response = requests.get(_DIRECTORY_URL, params={"title": "professor", "type": "faculty", "searchtype": "people"},
-                                timeout=(4, 12), allow_redirects=False)
+        response = requests.get(_DIRECTORY_URL, params=params, timeout=(4, 12), allow_redirects=False)
         if response.status_code != 200:
             logger.warning("Wesleyan directory returned HTTP %s; retaining stored sightings", response.status_code)
             return records

@@ -184,6 +184,25 @@ def test_a_host_with_a_stated_crawl_delay_is_left_to_the_unit_that_reads_it(monk
     assert (stats["scraped"], stats["skipped_crawl_delay"]) == (1, 3)
 
 
+def test_a_page_its_hosts_robots_txt_shuts_out_is_not_asked_for(monkeypatch):
+    from src.collectors import ucb_common
+
+    calls: list[str] = []
+
+    def fake_get(url, **kwargs):
+        calls.append(url)
+        raise pi_enricher.requests.ConnectionError("down")
+
+    monkeypatch.setattr(pi_enricher.requests, "get", fake_get)
+    monkeypatch.setattr(pi_enricher.time, "sleep", lambda s: None)
+    monkeypatch.setitem(ucb_common.ROBOTS_RULES, "bush.tamu.edu", {"disallow": ("/people/",)})
+    opps = [_fac("tamu_faculty", f"https://bush.tamu.edu/{path}/sample-person/", school="tamu")
+            for path in ("people", "directory")]
+    stats = enrich_opportunities(opps)
+    assert calls == [opps[1]["url"]]
+    assert (stats["scraped"], stats["skipped_robots"]) == (1, 1)
+
+
 @pytest.mark.parametrize(("source", "directory"), [
     ("colby_faculty", "https://www.colby.edu/people/people-directory"),
     ("haverford_faculty", "https://www.haverford.edu/users"),

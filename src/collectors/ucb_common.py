@@ -39,6 +39,7 @@ import unicodedata
 from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import UTC, date, datetime
+from functools import cache
 from pathlib import Path
 from urllib.parse import parse_qsl, urljoin, urlsplit
 
@@ -661,6 +662,123 @@ def stated_crawl_delay(url: str) -> float:
     return HOST_CRAWL_DELAY.get((urlsplit(url).hostname or "").lower(), 0.0)
 
 
+# What a host's robots.txt asks every crawler ("User-agent: *") to stay out
+# of, where that covers an address a refresh asked for. Each file was read
+# whole on 2026-12-23 and checked against every roster address in the configs
+# and every active row's profile link. No request is started for an address
+# these rules shut out: fetch_soup refuses it, a unit whose own roster address
+# is shut out is not attempted, a roster's later pages count as not read, and
+# the PI pass and the condition refresh pass it by. A rule is read the way
+# robots.txt is: a path prefix, "*" for any run of characters, "$" for the
+# end; the longest rule that matches decides, and "allow" wins a tie.
+ROBOTS_RULES: dict[str, dict[str, tuple[str, ...]]] = {
+    # The whole site.
+    "api.uh.edu": {"disallow": ("/",)},
+    "asu.academia.edu": {"disallow": ("/",)},
+    "bsd-data.prod.uchicago.edu": {"disallow": ("/",)},
+    "directory.ufhealth.org": {"disallow": ("/",)},
+    "live-ucchem.pantheonsite.io": {"disallow": ("/",)},
+    "math.la.asu.edu": {"disallow": ("/",)},
+    "profiles.hopkinsmedicine.org": {"disallow": ("/",)},
+    "www.design.iastate.edu": {"disallow": ("/",)},
+    "www.ese.caltech.edu": {"disallow": ("/",)},
+    "www.mce.caltech.edu": {"disallow": ("/",)},
+    "www.mede.caltech.edu": {"disallow": ("/",)},
+    "www.ocean.washington.edu": {"disallow": ("/",)},
+    # Any address with a query string.
+    "cbs.umn.edu": {"disallow": ("/*?*",)},
+    "gsll.unc.edu": {"disallow": ("/*?",), "allow": ("/*?p=*", "/*?paged=*", "/*?sitemap=")},
+    "sph.emory.edu": {"disallow": ("/*?",)},
+    "www.nursing.emory.edu": {"disallow": ("/*?",)},
+    "www.umass.edu": {"disallow": ("/*?",)},
+    # A path.
+    "case.edu": {"disallow": ("/*/node/*",)},
+    "datascience.virginia.edu": {"disallow": ("/search?*",)},
+    "gufaculty360.georgetown.edu": {"disallow": ("/s/global-search",)},
+    "informatics.ics.uci.edu": {"disallow": ("/people",)},
+    "slavic.uchicago.edu": {"disallow": ("/profiles/",)},
+    "www.bauer.uh.edu": {"disallow": ("/search/directory/index2.asp?search=*",
+                                      "/search/directory/index2.asp?dept=*",
+                                      "/search/directory/index2.asp?name=*")},
+    "www.grinnell.edu": {"disallow": ("/profiles/",)},
+    "www.math.columbia.edu": {"disallow": ("/people/",)},
+    "www.stat.uci.edu": {"disallow": ("/people",)},
+    # Addresses a read builds as it goes: a roster's later pages, a JSON feed,
+    # a profile API (19 units).
+    "dornsife.usc.edu": {"disallow": ("/*/page/",)},
+    "roski.usc.edu": {"disallow": ("/*/page/",)},
+    "www.khoury.northeastern.edu": {"disallow": ("/people/page/",)},
+    "pharmacy.unc.edu": {"disallow": ("*/wp-json/*",)},
+    "sdis.unc.edu": {"disallow": ("*/wp-json/*",)},
+    "profiles.stanford.edu": {"disallow": ("/proxy",)},
+    # Hosts where a rule shuts out the page some rows give as the person's own
+    # (34 rows on 27 hosts: these ten and the seventeen kept by digest below).
+    # Three of them carry a roster too, at an address their rules leave open.
+    "dova.uchicago.edu": {"disallow": ("/profiles/",)},
+    "idahostate.academia.edu": {"disallow": ("/",)},
+    "nlp.cs.nyu.edu": {"disallow": ("/",)},
+    "philosophy.berkeley.edu": {"disallow": ("/people/detail/53",)},
+    "scholar.google.com": {"disallow": ("/citations?", "/citations?*cstart=", "/citations?user=*%40",
+                                        "/citations?user=*@"),
+                           "allow": ("/citations?user=",)},
+    "urldefense.com": {"disallow": ("/",)},
+    "uwapress.uw.edu": {"disallow": ("/",)},
+    "www.imdb.com": {"disallow": ("/",)},
+    "www.linkedin.com": {"disallow": ("/",)},
+    "www.usf.edu": {"disallow": ("/*.pdf$",)},
+}
+
+# Seventeen more of those hosts are a person's own site or portfolio page, most
+# with the person's name in the host. They are kept under the first sixteen hex
+# digits of the SHA-256 of the host name, so that this file does not list them.
+_ROBOTS_RULES_BY_DIGEST: dict[str, dict[str, tuple[str, ...]]] = {
+    "e77aceef44253a10": {"disallow": ("/",)},
+    "8b24e84d8d41336b": {"disallow": ("/",)},
+    "6c47f6f911609b5b": {"disallow": ("/",)},
+    "2eb494cbd8fc9a50": {"disallow": ("/",)},
+    "19938af2a8659774": {"disallow": ("/",)},
+    "c64a936f54cb57fb": {"disallow": ("/",)},
+    "bdb6477115fc4152": {"disallow": ("/",)},
+    "417380161fb00c41": {"disallow": ("/",)},
+    "66a33a8fd08d9212": {"disallow": ("/",)},
+    "3eb842edb36d1fd9": {"disallow": ("/",)},
+    "f1ccf4dad48e7ea9": {"disallow": ("/",)},
+    "d422b723e64d1be1": {"disallow": ("/",)},
+    "3204382cf7908b08": {"disallow": ("/",)},
+    "7398092be5ff62f3": {"disallow": ("/myncbi",)},
+    "01311af578172012": {"disallow": ("/",)},
+    "ea109f7759ece80c": {"disallow": ("/",)},
+    "bd5594270725bd37": {"disallow": ("/",)},
+}
+
+
+@cache
+def _robots_rule(rule: str) -> re.Pattern:
+    body = re.escape(rule).replace(r"\*", ".*")
+    return re.compile(body[:-2] + "$" if body.endswith(r"\$") else body)
+
+
+def robots_disallowed(url: object) -> bool:
+    """Whether the host's robots.txt, as ROBOTS_RULES records it, shuts this address out."""
+    if not isinstance(url, str):
+        return False
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return False
+    host = (parts.hostname or "").lower()
+    rules = ROBOTS_RULES.get(host) or _ROBOTS_RULES_BY_DIGEST.get(
+        hashlib.sha256(host.encode()).hexdigest()[:16])
+    if not rules:
+        return False
+    target = (parts.path or "/") + (f"?{parts.query}" if "?" in url.partition("#")[0] else "")
+
+    def longest(kind: str) -> int:
+        return max((len(rule) for rule in rules.get(kind, ()) if _robots_rule(rule).match(target)), default=-1)
+
+    return longest("disallow") > longest("allow")
+
+
 @contextmanager
 def _crawl_turn(host: str):
     """Wait out the host's stated crawl delay, then time the request made inside."""
@@ -838,6 +956,9 @@ def fetch_soup(url: str, ua: str | None = None, insecure: bool = False,
     capture is kept; one past them raises ImportDocumentError instead of None.
     """
     host = (urlsplit(url).hostname or "").lower()
+    if robots_disallowed(url):
+        logger.info(f"Skipping {url}: the host's robots.txt shuts it out")
+        return _fetch_failed("robots_disallowed")
     if host in _rate_limited_hosts:
         logger.info(f"Skipping {url}: rate-limit circuit open for {host}")
         return _fetch_failed("rate_limit_circuit_open")
