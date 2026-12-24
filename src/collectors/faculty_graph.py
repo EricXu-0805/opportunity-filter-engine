@@ -2129,6 +2129,15 @@ def _robots_shut_roster(node: object) -> str | None:
     return None
 
 
+def _challenge_answer(soup, sel: dict) -> bool:
+    """Whether the page handed back for a roster is the site's challenge: AWS
+    WAF answers a plain request with one under a 202 and Anubis under a 200,
+    which parse as a page with nobody on it. It is the site refusing the
+    read. A served roster can carry a challenge platform's script, so a page
+    showing cards is a roster."""
+    return challenge_page(soup) and not (sel.get("card") and soup.select_one(sel["card"]))
+
+
 def _scrape_directory(dept: dict, walks: dict | None = None,
                       held: frozenset[str] | None = None) -> list[dict]:
     """Best-effort parse of a department directory into faculty specs.
@@ -2262,6 +2271,13 @@ def _scrape_directory(dept: dict, walks: dict | None = None,
             _ACTIVE_COVERAGE["_directory_fetch_failure"] = receipt["reason"]
     else:
         soup = fetch(base)
+    if soup is not None and _challenge_answer(soup, sel):
+        logger.info("faculty_graph: %s directory %s answered with a challenge page", dept.get("short"), base)
+        remember_refusal(base, "challenge_page", challenge=True)
+        refusal["reason"] = "challenge_page"
+        if _ACTIVE_COVERAGE is not None:
+            _ACTIVE_COVERAGE["_directory_fetch_failure"] = "challenge_page"
+        soup = None
     if soup is None:
         if cfg.get("render") and _ACTIVE_COVERAGE is not None:
             # The site's answer when it refused the page. Otherwise the renderer
@@ -2273,6 +2289,11 @@ def _scrape_directory(dept: dict, walks: dict | None = None,
             # own unread page still withholds authority to retire anyone absent.
             _cover("partial_render_rows")
             alternate_page = fetch(alternate["url"])
+            if alternate_page is not None and _challenge_answer(alternate_page, alternate["selectors"]):
+                logger.info("faculty_graph: %s supplemental roster %s answered with a challenge page",
+                            dept.get("short"), alternate["url"])
+                remember_refusal(alternate["url"], "challenge_page", challenge=True)
+                alternate_page = None
             if alternate_page is not None:
                 if _ACTIVE_COVERAGE is not None:
                     _ACTIVE_COVERAGE["supplemental_roster_url"] = alternate["url"]
@@ -6297,18 +6318,19 @@ def _roster_name(text: str) -> tuple[str, str]:
     return _clean_name(" ".join(head.split())), " ".join(f"{notes} {suffix} {rest}".split())
 
 
-def _listed_people(container, bold_names: bool = False) -> list[tuple[str, str, str]]:
-    """``(section, name, rank text)`` for each person a faculty list names.
-    The layouts are hand-edited, so a line that does not read as a person is
-    left out rather than guessed at. A rank is read from the person's own line,
+def _listed_people(container, bold_names: bool = False) -> list[tuple[tuple[str, ...], str, str]]:
+    """``(headings, name, rank text)`` for each person a faculty list names:
+    the headings above them, outermost first (an empty heading tag is one, and
+    says nothing). The layouts are hand-edited, so a line that does not read
+    as a person is left out rather than guessed at. A rank is read from the person's own line,
     or from the line after a bold name; a plain name with its rank on the next
     line (a layout neither catalogue uses) would be judged by its heading alone.
 
     ``bold_names`` says the list prints each name in bold on a line of its
     own. Without it such a line is always a group's heading."""
-    people: list[tuple[str, str, str]] = []
+    people: list[tuple[tuple[str, ...], str, str]] = []
     heads: dict[str, str] = {}
-    section = ""
+    section: tuple[str, ...] = ()
     lines = _roster_lines(container)
     i = 0
     while i < len(lines):
@@ -6318,7 +6340,7 @@ def _listed_people(container, bold_names: bool = False) -> list[tuple[str, str, 
             level, text = parts[0][1], parts[1][1]
             heads = {k: v for k, v in heads.items() if k < level}
             heads[level] = text
-            section = " / ".join(heads[k] for k in sorted(heads))
+            section = tuple(heads[k] for k in sorted(heads))
             continue
         bold = " ".join(text for is_bold, text in parts if is_bold)
         plain = " ".join(text for is_bold, text in parts if not is_bold)
@@ -6329,7 +6351,7 @@ def _listed_people(container, bold_names: bool = False) -> list[tuple[str, str, 
             # too short or too long to be a name. It sits below the tag
             # headings, which still say what group its people are in.
             heads["h7"] = bold
-            section = " / ".join(heads[k] for k in sorted(heads))
+            section = tuple(heads[k] for k in sorted(heads))
             continue
         if bold:
             # A bold name, its rank on the same line or the next.
@@ -6358,6 +6380,12 @@ def _stored_active_rows(school: dict) -> dict[str, list[dict]]:
     return by_unit
 
 
+def _attesting_now() -> datetime:
+    """The moment an attesting roster is read (UTC, no zone): it decides which
+    edition is the year in progress and dates the rows the list names."""
+    return datetime.now(UTC).replace(tzinfo=None)
+
+
 def _attesting_page(url: str):
     """One page of an attesting roster: a plain request, held to robots.txt."""
     from .ucb_common import fetch_soup
@@ -6375,9 +6403,11 @@ def _attested_rows(dept: dict, stored: list[dict]) -> list[dict]:
     (``_one_person``) and it is no other stored person's as well. A page that
     does not state the academic year in progress names nobody."""
     cfg = dept["attesting_roster"]
-    today = datetime.now(UTC).replace(tzinfo=None)
+    today = _attesting_now()
+    ladder = cfg["ladder_filter"]
     listed: list[tuple[str, str, str]] = []
     read = None
+    unplaced: set = set()
     # ``throttle`` spaces the list's pages out: every unit of a school asks the same host.
     throttle = cfg.get("throttle", 0)
     for url in cfg["urls"]:
@@ -6397,16 +6427,33 @@ def _attested_rows(dept: dict, stored: list[dict]) -> list[dict]:
                            url, "has no faculty list" if edition else "does not state the academic year in progress")
             continue
         read = read or url
-        for section, name, rank in _listed_people(container, cfg.get("bold_names", False)):
-            basis = f"{section} {rank}".strip()
-            if basis and _passes_ladder(basis, cfg.get("ladder_filter")):
+        for headings, name, rank in _listed_people(container, cfg.get("bold_names", False)):
+            # The group a person is in is the heading nearest above them or
+            # their own rank text: one of the two has to state a ladder rank.
+            # A dropped rank in any heading above them takes them out, and
+            # below an empty heading tag the group is not stated at all.
+            group = f"{headings[-1] if headings else ''} {rank}".strip()
+            whole = f"{' / '.join(headings)} {rank}".strip()
+            if not _passes_ladder(whole, {"drop": ladder.get("drop")}):
+                continue
+            unstated = bool(headings) and not headings[-1]
+            if not unstated and group and _passes_ladder(group, ladder):
                 listed.append((name, url, edition))
+            elif unstated or (whole and _passes_ladder(whole, ladder)):
+                unplaced.add(_person_words(name))
     if read is None:
         return []
     if _ACTIVE_COVERAGE is not None:
         _ACTIVE_COVERAGE["supplemental_roster_url"] = read
         if primary_failure := _ACTIVE_COVERAGE.get("_directory_fetch_failure"):
             _ACTIVE_COVERAGE["primary_roster_failure"] = primary_failure
+    unplaced -= {_person_words(name) for name, _, _ in listed}
+    if unplaced:
+        # The list's layout may have changed: these people are not dated by it.
+        logger.warning("faculty_graph: %s attesting roster lists %d people below an empty heading, or under a ladder "
+                       "heading with another heading between; they are not named this run", dept.get("short"), len(unplaced))
+        if _ACTIVE_COVERAGE is not None:
+            _ACTIVE_COVERAGE["attesting_unplaced"] = len(unplaced)
     attested = []
     for row in stored:
         hits = [hit for hit in listed if _one_person([row.get("pi_name"), hit[0]])]

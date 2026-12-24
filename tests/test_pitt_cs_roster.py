@@ -40,6 +40,41 @@ def test_college_roster_updates_the_original_id_and_cannot_retire_unlisted_facul
     assert observation["cs"]["live_roster_count"] == 0
 
 
+_CHALLENGE = ('<html><body><div id="challenge-container"></div>'
+              '<script src="https://0123abcd.edge.token.awswaf.com/0123abcd/challenge.js"></script></body></html>')
+
+
+def test_a_college_roster_answered_with_a_challenge_page_is_not_read_either(monkeypatch):
+    read = []
+    monkeypatch.setattr(ucb_common, "fetch_soup", lambda url: read.append(url) or BeautifulSoup(_CHALLENGE, "html.parser"))
+    observation = {}
+    assert faculty_graph.fetch_and_normalize({**SCHOOL, "departments": [CS]}, deep=True, unit_ledger=observation) == []
+
+    assert read == [CS["directory_url"], COLLEGE]
+    unit = observation["cs"]
+    assert (unit["fetch_status"], unit["failure_reason"]) == ("failed", "challenge_page")
+    assert "supplemental_roster_url" not in unit["coverage"] and unit["coverage"]["partial_render_rows"] == 1
+    assert ucb_common._plain_answers.get("www.sci.pitt.edu") == "challenge_page", "the college's host has given its answer too"
+
+
+def test_a_college_roster_that_loads_a_challenge_platforms_script_is_still_the_roster(monkeypatch):
+    roster = """<html><head><script src="/cdn-cgi/challenge-platform/h/g/scripts/jsd/main.js"></script></head><body><main>
+        <div class="view-content"><div class="views-row">
+        <div class="views-field-title"><a href="/people/alex-example">Alex Example</a></div>
+        <div class="views-field-field-title"><div class="field-content">Associate Professor</div></div>
+        </div></div></main></body></html>"""
+    pages = {CS["directory_url"]: _CHALLENGE, COLLEGE: roster}
+    monkeypatch.setattr(ucb_common, "fetch_soup", lambda url: BeautifulSoup(pages[url], "html.parser"))
+    observation = {}
+    result = faculty_graph.fetch_and_normalize({**SCHOOL, "departments": [CS]}, deep=True, unit_ledger=observation)
+
+    assert [r["pi_name"] for r in result] == ["Alex Example"]
+    unit = observation["cs"]
+    assert unit["coverage"]["supplemental_roster_url"] == COLLEGE
+    assert unit["coverage"]["primary_roster_failure"] == "challenge_page"
+    assert not ucb_common._plain_answers.get("www.sci.pitt.edu"), "the college's host served its roster"
+
+
 def test_healthy_department_uses_its_own_listing(monkeypatch):
     department = """<div class="views-row"><div class="views-field-field-person-img">
         <a href="/people/full-time-faculty/michael-miller-yoder-0">View Profile</a></div>

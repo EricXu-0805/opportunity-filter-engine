@@ -48,6 +48,7 @@ from ..evidence import (
     is_research_clause_fragment,
     record_kind,
     source_last_seen_at,
+    source_page_seen_at,
     source_verified_at,
     stamp_inferred,
 )
@@ -1900,8 +1901,7 @@ def _carry_forward_enrichment(existing: dict, incoming: dict) -> None:
             )
 
 
-def _observed_at(record: dict) -> datetime | None:
-    raw = source_last_seen_at(record)
+def _clock(raw) -> datetime | None:
     if not isinstance(raw, str):
         return None
     try:
@@ -1909,6 +1909,27 @@ def _observed_at(record: dict) -> datetime | None:
     except ValueError:
         return None
     return seen if seen.tzinfo is None else seen.astimezone(UTC).replace(tzinfo=None)
+
+
+def _observed_at(record: dict) -> datetime | None:
+    return _clock(source_last_seen_at(record))
+
+
+def _keep_page_sighting(row: dict, page: str | None) -> None:
+    """After a carry, on a row a list dated (a course catalogue naming the
+    person): ``page``, the newest read of the person's own page on either
+    row, stays on record under the list's day. A page read on that day or
+    later dates the row itself, and the list is left behind."""
+    meta = row.get("metadata") or {}
+    observation, seen = meta.get("listing_observation"), meta.get("last_seen_at")
+    if not (page and isinstance(observation, dict) and isinstance(seen, str)
+            and observation.get("checked_on") == seen[:10]):
+        return
+    if _clock(page).date().isoformat() >= observation["checked_on"]:
+        meta["last_seen_at"] = page
+        del meta["listing_observation"]
+    else:
+        meta["listing_observation"] = {**observation, "page_seen_at": page}
 
 
 def _lift_emeritus(metadata: dict) -> None:
@@ -1982,8 +2003,11 @@ def _carry_newest_liveness(survivor: dict, dropped: dict) -> None:
     newer = _observed_at(dropped)
     if newer is None:
         return
+    pages = [raw for raw in (source_page_seen_at(survivor), source_page_seen_at(dropped)) if _clock(raw)]
+    page = max(pages, key=_clock, default=None)
     current = _observed_at(survivor)
     if current is not None and current >= newer:
+        _keep_page_sighting(survivor, page)
         return
     meta = survivor.setdefault("metadata", {})
     meta["last_seen_at"] = dropped["metadata"]["last_seen_at"]
@@ -1991,6 +2015,7 @@ def _carry_newest_liveness(survivor: dict, dropped: dict) -> None:
     meta.pop("listing_observation", None)
     if "listing_observation" in dropped["metadata"]:
         meta["listing_observation"] = dropped["metadata"]["listing_observation"]
+    _keep_page_sighting(survivor, page)
     if faculty_verification_scope(survivor) == "curated":
         meta["verification_scope"] = "curated"
         meta["listing_seen_on_source"] = True

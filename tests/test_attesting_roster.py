@@ -9,7 +9,7 @@ record stays the failed read. Every name here is invented.
 
 import json
 from copy import deepcopy
-from datetime import date
+from datetime import UTC, date, datetime
 
 import pytest
 from bs4 import BeautifulSoup
@@ -20,6 +20,9 @@ from src.evidence import source_page_seen_at
 from src.normalizers.deactivate_stale_faculty import unit_retirement_authority
 
 _ATTESTING_PAGE = faculty_graph._attesting_page
+_ATTESTING_NOW = faculty_graph._attesting_now
+# The lists in these tests are the 2026-2027 edition, and the engine asks the clock which year is in progress.
+TODAY = datetime(2027, 3, 2, 12)
 OWN = "https://www.example.edu/biology/faculty"
 LIST = "https://catalog.example.edu/programs/biology/"
 ROSTER = {
@@ -67,6 +70,22 @@ RANKED = """
 """
 
 
+@pytest.fixture(autouse=True)
+def a_day_of_the_2026_2027_year(monkeypatch):
+    monkeypatch.setattr(faculty_graph, "_attesting_now", lambda: TODAY)
+
+
+def test_the_list_is_read_on_the_utc_day(monkeypatch):
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            assert tz is UTC, "the machine's own zone does not decide the day"
+            return datetime(2027, 9, 1, 1, 30, tzinfo=UTC)
+
+    monkeypatch.setattr(faculty_graph, "datetime", Clock)
+    assert _ATTESTING_NOW() == datetime(2027, 9, 1, 1, 30)
+
+
 @pytest.fixture
 def read(monkeypatch):
     """The pages the run may read, by address; returns the addresses asked, in order."""
@@ -112,7 +131,9 @@ def test_an_edition_counts_only_while_it_is_the_year_in_progress(label, today, e
 # --- the hand-edited layouts ------------------------------------------------
 
 def _people(body: str, bold_names: bool = False) -> list[tuple[str, str, str]]:
-    return faculty_graph._listed_people(_page(body).select_one("#facultytextcontainer"), bold_names)
+    """The people a list names, the headings above each written "outer / inner"."""
+    listed = faculty_graph._listed_people(_page(body).select_one("#facultytextcontainer"), bold_names)
+    return [(" / ".join(headings), name, rank) for headings, name, rank in listed]
 
 
 def test_names_under_rank_headings_are_read_from_lists_and_line_breaks():
@@ -220,7 +241,7 @@ def test_a_stored_person_the_list_names_is_dated_and_nothing_else_changes(read):
     for copy, row in zip(got, before, strict=False):
         observation = copy["metadata"].pop("listing_observation")
         seen = copy["metadata"].pop("last_seen_at")
-        assert seen[:10] == observation["checked_on"]
+        assert seen[:10] == observation["checked_on"] == "2027-03-02"
         assert observation["source"] == LIST and observation["edition"] == "2026-2027"
         assert observation["page_seen_at"] == row["metadata"].pop("last_seen_at"), "the day the page was last read is kept"
         assert copy == row, "the address, the page, the title and the day the fields were read stay as stored"
@@ -276,6 +297,38 @@ def test_a_bold_line_that_is_no_name_does_not_lift_the_people_after_it_out_of_th
             "<p><strong>Robin Okafor</strong><br/>Assistant Professor of Biology</p>")
     assert _attest(read, [_row("Robin Okafor")], body, roster=BOLD) == []
     assert _attest(read, [_row("Robin Okafor")], body.replace("Visiting Faculty", "Faculty"), roster=BOLD) != []
+
+
+@pytest.mark.parametrize("body, named", [
+    # The nearest heading states no ladder rank, whatever the one above it says.
+    ("<h2>Faculty</h2><p><strong>Staff</strong></p><p>Dana Ellis</p>", []),
+    ("<h2>Faculty</h2><h3>Laboratory Staff</h3><ul><li>Dana Ellis</li></ul>", []),
+    # The person's own rank text states it.
+    ("<h2>Faculty</h2><p><strong>Staff</strong></p><p>Dana Ellis, Professor of Biology</p>", ["Dana Ellis"]),
+    ("<h2>Faculty</h2><h3>Associate Professors</h3><ul><li>Dana Ellis</li></ul>", ["Dana Ellis"]),
+    # A dropped rank two headings up.
+    ("<h2>Adjunct Faculty</h2><h3>Example Museum</h3><p><strong>Professors</strong></p><p>Dana Ellis</p>", []),
+    # A heading is taken whole, a slash of its own included.
+    ("<h3>Lecturers / Preceptors</h3><ul><li>Dana Ellis</li></ul>", ["Dana Ellis"]),
+    ("<h2>Staff</h2><h3>Lecturers / Preceptors</h3><ul><li>Dana Ellis</li></ul>", ["Dana Ellis"]),
+])
+def test_the_nearest_heading_or_the_rank_states_the_group_and_a_dropped_rank_above_still_drops(read, body, named):
+    assert [r["pi_name"] for r in _attest(read, [_row("Dana Ellis")], body)] == named
+
+
+@pytest.mark.parametrize("tag", ["<h3></h3>", "<h3> \xa0</h3>", "<h4><span></span></h4>"])
+def test_an_empty_heading_tag_ends_the_group_above_it_and_names_none(read, tag):
+    # The people below it are in no stated group, whichever group came before.
+    body = f"<h2>Faculty</h2><p><strong>Professors Emeriti</strong></p><p>Lee Castellan</p>{tag}<p>Dana Ellis</p>"
+    assert _people(body) == [("Faculty / Professors Emeriti", "Lee Castellan", ""), ("Faculty / ", "Dana Ellis", "")]
+    assert _attest(read, [_row("Dana Ellis")], body) == []
+    # A group's label can follow it in a form that is not read as a heading.
+    body = f"<h3>Professors</h3><ul><li>Dana Ellis</li></ul>{tag}<p>Emeriti</p><p>Lee Castellan</p>"
+    assert [r["pi_name"] for r in _attest(read, [_row("Dana Ellis"), _row("Lee Castellan")], body)] == ["Dana Ellis"]
+    # Nor does their own rank text say which group the tag opened: it can have ended the emeriti.
+    for above in ("<h2>Faculty</h2>", "<h3>Professors Emeriti</h3>"):
+        body = f"<h3>Professors</h3><ul><li>Dana Ellis</li></ul>{above}{tag}<p>Lee Castellan, Professor of Biology</p>"
+        assert [r["pi_name"] for r in _attest(read, [_row("Dana Ellis"), _row("Lee Castellan")], body)] == ["Dana Ellis"]
 
 
 def test_a_name_with_no_heading_and_no_rank_states_no_group_and_is_not_attested(read):
@@ -460,6 +513,68 @@ def test_a_unit_whose_own_page_reads_does_not_ask_the_list(read, stored):
     assert "listing_observation" not in emitted[0]["metadata"]
 
 
+@pytest.mark.parametrize("render", [False, True], ids=["plain", "rendered"])
+def test_a_page_answered_with_a_challenge_asks_the_list(read, stored, monkeypatch, render):
+    # The browser path hands back no challenge page; if one came through, it is the same refusal.
+    pages, asked = read
+    rows = [_row("Dana Ellis")]
+    stored(rows)
+    pages[LIST] = _page(RANKED)
+    pages[OWN] = challenge = BeautifulSoup(
+        '<div id="challenge-container"></div>'
+        '<script src="https://0123abcd.edge.token.awswaf.com/0123abcd/challenge.js"></script>', "html.parser")
+    monkeypatch.setattr(ucb_common, "fetch_soup", lambda url, **kwargs: asked.append(url) or challenge)
+    dept = DEPT if render else {**DEPT, "scrape": {k: v for k, v in DEPT["scrape"].items() if k != "render"}}
+    emitted, ledger = _run({**SCHOOL, "departments": [dept]}, ids=[rows[0]["id"]])
+    assert asked == [OWN, LIST] and [r["id"] for r in emitted] == [rows[0]["id"]]
+    unit = ledger["biol"]
+    assert (unit["failure_reason"], unit["attested_count"]) == ("challenge_page", 1)
+    assert unit["coverage"]["primary_roster_failure"] == "challenge_page"
+    assert ucb_common.plain_request_refused(OWN) == "challenge_page"
+
+
+def test_people_under_a_ladder_heading_with_another_heading_between_are_counted_on_the_units_record(read, stored, caplog):
+    pages, _ = read
+    rows = [_row("Dana Ellis"), _row("Robin Okafor"), _row("Lee Castellan")]
+    stored(rows)
+    pages[LIST] = _page("<h2>Faculty</h2><ul><li>Dana Ellis</li></ul><h3>Example Campus</h3><ul><li>Robin Okafor</li>"
+                        "<li>Morgan Vance</li></ul><h3>Emeriti</h3><ul><li>Lee Castellan</li></ul>"
+                        "<h2>Staff</h2><ul><li>Tracy Halloran</li></ul>")
+    with caplog.at_level("WARNING"):
+        emitted, ledger = _run(ids=[r["id"] for r in rows])
+    assert [r["pi_name"] for r in emitted] == ["Dana Ellis"]
+    # The two under the campus heading. The emeritus is left out by rank and the staff member is under no ladder heading.
+    assert ledger["biol"]["coverage"]["attesting_unplaced"] == 2
+    assert "attesting roster lists 2 people below an empty heading, or under a ladder heading" in caplog.text
+
+    caplog.clear()
+    pages[LIST] = _page(RANKED)
+    with caplog.at_level("WARNING"):
+        _, ledger = _run(ids=[r["id"] for r in rows])
+    assert "attesting_unplaced" not in ledger["biol"]["coverage"] and "ladder heading" not in caplog.text
+
+
+@pytest.mark.parametrize("second, unplaced", [
+    # Below an empty heading tag, whatever is above it and whatever their own line says.
+    ("<h3>Professors</h3><ul><li>Dana Ellis</li></ul><h3></h3><ul><li>Tracy Halloran</li><li>Morgan Vance, Professor of Biology</li></ul>", 3),
+    # A person is counted once, on however many of the list's pages.
+    ("<h2>Faculty</h2><h3>Example Campus</h3><ul><li>Robin Okafor</li><li>Robin Okafor</li></ul>", 1),
+    # And not at all when another page of the list names them.
+    ("<h2>Professors</h2><ul><li>Robin Okafor</li></ul>", None),
+])
+def test_the_people_left_out_are_counted_once_each_and_not_when_another_page_names_them(read, stored, second, unplaced):
+    pages, _ = read
+    rows = [_row("Dana Ellis"), _row("Robin Okafor")]
+    stored(rows)
+    more = "https://catalog.example.edu/programs/biochemistry/"
+    pages[LIST] = _page("<h2>Faculty</h2><ul><li>Dana Ellis</li></ul><h3>Example Campus</h3><ul><li>Robin Okafor</li></ul>")
+    pages[more] = _page(second)
+    dept = {**DEPT, "attesting_roster": {**ROSTER, "urls": [LIST, more]}}
+    emitted, ledger = _run({**SCHOOL, "departments": [dept]}, ids=[r["id"] for r in rows])
+    assert sorted(r["pi_name"] for r in emitted) == (["Dana Ellis"] if unplaced else ["Dana Ellis", "Robin Okafor"])
+    assert ledger["biol"]["coverage"].get("attesting_unplaced") == unplaced
+
+
 def test_a_list_that_cannot_be_read_leaves_the_unit_as_a_failed_read(read, stored):
     _, asked = read
     stored([_row("Dana Ellis")])
@@ -571,25 +686,59 @@ def test_a_stored_row_that_was_read_takes_the_place_of_a_named_copy(read, stored
 
 # --- the sighting that is carried takes its list with it --------------------
 
-def test_a_carried_sighting_takes_the_list_that_made_it():
+def test_a_carried_sighting_takes_the_list_that_made_it_and_keeps_the_page_read():
     from src.collectors.uiuc_faculty import _carry_newest_liveness
 
     observation = {"name": "Dana Ellis", "source": LIST, "edition": "2026-2027", "checked_on": "2026-12-24"}
-    kept, dropped = _row("Dana Ellis"), _row("Dana Ellis", last_seen_at="2026-12-24T07:00:00", listing_observation=observation)
+    named = {"last_seen_at": "2026-12-24T07:00:05", "listing_observation": observation}
+    page_read = "2026-11-30T07:00:00"  # _row's own sighting
+
+    # The list's day goes to the row kept, with the day that row's page was read.
+    kept, dropped = _row("Dana Ellis"), _row("Dana Ellis", **named)
     _carry_newest_liveness(kept, dropped)
-    assert kept["metadata"]["last_seen_at"] == "2026-12-24T07:00:00"
-    assert kept["metadata"]["listing_observation"] == observation
+    assert kept["metadata"]["last_seen_at"] == "2026-12-24T07:00:05"
+    assert kept["metadata"]["listing_observation"] == {**observation, "page_seen_at": page_read}
+    assert source_page_seen_at(kept) == page_read and dropped["metadata"]["listing_observation"] == observation
+
+    # The row kept is the named one: the other row's page read is the one on record.
+    kept, dropped = _row("Dana Ellis", **named), _row("Dana Ellis")
+    _carry_newest_liveness(kept, dropped)
+    assert kept["metadata"]["last_seen_at"] == "2026-12-24T07:00:05"
+    assert kept["metadata"]["listing_observation"] == {**observation, "page_seen_at": page_read}
+
+    # Of two page reads the newer is kept.
+    older = {**observation, "page_seen_at": "2026-10-01T07:00:00"}
+    kept, dropped = _row("Dana Ellis", last_seen_at="2026-12-24T07:00:05", listing_observation=older), _row("Dana Ellis")
+    _carry_newest_liveness(kept, dropped)
+    assert source_page_seen_at(kept) == page_read
+    kept = _row("Dana Ellis", last_seen_at="2026-12-24T07:00:05", listing_observation={**observation, "page_seen_at": page_read})
+    _carry_newest_liveness(kept, _row("Dana Ellis", last_seen_at="2026-10-01T07:00:00"))
+    assert source_page_seen_at(kept) == page_read
+
+    # A page read on the list's day dates the row, in either order, and the list is left behind.
+    for kept, dropped in ((_row("Dana Ellis", last_seen_at="2026-12-24T07:00:01"), _row("Dana Ellis", **named)),
+                          (_row("Dana Ellis", **named), _row("Dana Ellis", last_seen_at="2026-12-24T07:00:01"))):
+        _carry_newest_liveness(kept, dropped)
+        assert kept["metadata"]["last_seen_at"] == "2026-12-24T07:00:01"
+        assert "listing_observation" not in kept["metadata"]
 
     # A newer sighting from the department's own page leaves the old list behind.
-    kept, dropped = _row("Dana Ellis", listing_observation=observation), _row("Dana Ellis", last_seen_at="2026-12-26T07:00:00")
+    kept, dropped = _row("Dana Ellis", **named), _row("Dana Ellis", last_seen_at="2026-12-26T07:00:00")
     _carry_newest_liveness(kept, dropped)
     assert kept["metadata"]["last_seen_at"] == "2026-12-26T07:00:00"
     assert "listing_observation" not in kept["metadata"]
 
-    # An older one carries nothing.
-    kept, dropped = _row("Dana Ellis", last_seen_at="2026-12-24T07:00:00", listing_observation=observation), _row("Dana Ellis")
+    # A row dated by its own page is left as it is, an old list record and all.
+    kept = _row("Dana Ellis", last_seen_at="2026-12-24T07:00:05", listing_observation={**observation, "checked_on": "2026-12-20"})
+    before = deepcopy(kept)
+    _carry_newest_liveness(kept, _row("Dana Ellis"))
+    assert kept == before
+
+    # Neither row's page was ever read: there is no day to keep.
+    bare = {"last_seen_at": None}
+    kept, dropped = _row("Dana Ellis", **bare), _row("Dana Ellis", **named)
     _carry_newest_liveness(kept, dropped)
-    assert kept["metadata"]["listing_observation"] == observation
+    assert kept["metadata"]["listing_observation"] == observation and source_page_seen_at(kept) is None
 
 
 # --- the two schools --------------------------------------------------------

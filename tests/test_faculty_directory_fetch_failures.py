@@ -187,6 +187,66 @@ def test_a_unit_on_a_host_that_refuses_the_plain_request_is_not_rendered(monkeyp
     assert stored["metadata"]["is_active"] is True and report["newly_deactivated"] == 0
 
 
+_AWS_WAF_PAGE = (b'<html><body><div id="challenge-container"></div>'
+                 b'<script src="https://0123abcd.edge.token.awswaf.com/0123abcd/challenge.js"></script></body></html>')
+_ANUBIS_PAGE = (b"<html><head><title>Making sure you're not a bot!</title></head><body>"
+                b'<script id="anubis_challenge" type="application/json">{}</script></body></html>')
+
+
+def _plain_roster(monkeypatch, status, body, paginate=None):
+    """A unit read with a plain request, and the session that answers it."""
+    dept = next(d for d in SCHOOL["departments"] if d["short"].lower() == "ansci")
+    assert not dept["scrape"].get("render")
+    if paginate:
+        dept = dict(dept, scrape={**dept["scrape"], "paginate": paginate})
+    response = requests.Response()
+    response.status_code, response.url, response._content = status, dept["scrape"]["url"], body
+    session = Mock()
+    session.get.return_value = response
+    monkeypatch.setattr(ucb_common.requests, "Session", lambda: session)
+    monkeypatch.setattr(ucb_common.time, "sleep", lambda delay: None)
+    return dept, session
+
+
+@pytest.mark.parametrize("paginate", [None, {"param": "page", "max": 4}], ids=["one page", "paged"])
+@pytest.mark.parametrize("status, body", [(202, _AWS_WAF_PAGE), (200, _ANUBIS_PAGE)], ids=["aws-waf", "anubis"])
+def test_a_plain_roster_answered_with_a_challenge_page_is_a_refused_read(monkeypatch, status, body, paginate):
+    """On 2026-12-24 Cornell's Arts & Sciences hosts began answering the plain
+    request with an AWS WAF challenge, a 202 that parses as a page: 23 units
+    read "page received, nobody on it". It is the site's refusal, and no
+    further page of the roster is asked for."""
+    dept, session = _plain_roster(monkeypatch, status, body, paginate)
+
+    ledger = {}
+    assert fg.fetch_and_normalize(dict(SCHOOL, departments=[dept]), deep=True, unit_ledger=ledger) == []
+
+    assert session.get.call_count == 1
+    unit = ledger["ansci"]
+    assert (unit["fetch_status"], unit["parse_status"]) == ("failed", "zero_rows")
+    assert unit["failure_reason"] == unit["directory_fetch_failure"] == "challenge_page"
+    other_page = dept["scrape"]["url"].rsplit("/", 1)[0] + "/staff"
+    assert ucb_common.plain_request_refused(other_page) == "challenge_page", "a challenge is the host's answer for the run"
+    stored, report = _stored_person_after_the_pass(SCHOOL, dept, ledger)
+    assert unit_retirement_authority(unit, 1) == (False, "fetch_failed")
+    assert stored["metadata"]["is_active"] is True and report["newly_deactivated"] == 0
+
+
+def test_a_roster_that_loads_a_challenge_platforms_script_is_still_a_roster(monkeypatch):
+    # A served page can carry the script for its own forms: the cards say it is the roster.
+    page = (b'<html><head><script src="/cdn-cgi/challenge-platform/h/g/scripts/jsd/main.js"></script></head><body><table>'
+            b'<tr><td class="views-field-title"><a href="/people/alex-example">Alex Example</a></td><td>Professor</td></tr>'
+            b"</table></body></html>")
+    dept, _ = _plain_roster(monkeypatch, 200, page)
+
+    ledger = {}
+    emitted = fg.fetch_and_normalize(dict(SCHOOL, departments=[dept]), deep=True, unit_ledger=ledger)
+
+    assert [r["pi_name"] for r in emitted] == ["Alex Example"]
+    unit = ledger["ansci"]
+    assert (unit["fetch_status"], unit["parse_status"], unit["observed_count"]) == ("ok", "ok", 1)
+    assert "directory_fetch_failure" not in unit and ucb_common._plain_answers == {}
+
+
 def test_units_that_read_one_refused_page_ask_its_host_once(monkeypatch):
     from src.collectors.schools.colby_faculty import SCHOOL as COLBY
 
