@@ -17,6 +17,7 @@ from src.collectors import faculty_graph, ucb_common
 from src.collectors.schools import columbia_faculty, haverford_faculty
 from src.normalizers.deactivate_stale_faculty import unit_retirement_authority
 
+_ATTESTING_PAGE = faculty_graph._attesting_page
 OWN = "https://www.example.edu/biology/faculty"
 LIST = "https://catalog.example.edu/programs/biology/"
 ROSTER = {
@@ -67,11 +68,7 @@ def read(monkeypatch):
     """The pages the run may read, by address; returns the addresses asked, in order."""
     pages, asked = {}, []
 
-    def fetch_soup(url, *args, **kwargs):
-        asked.append(url)
-        return pages.get(url)
-
-    monkeypatch.setattr(ucb_common, "fetch_soup", fetch_soup)
+    monkeypatch.setattr(faculty_graph, "_attesting_page", lambda url: asked.append(url) or pages.get(url))
     monkeypatch.setattr(faculty_graph, "_render_soup", lambda url, **kwargs: asked.append(url) or pages.get(url))
     return pages, asked
 
@@ -320,6 +317,50 @@ def test_a_unit_whose_page_returns_nobody_emits_the_people_its_list_names(read, 
         assert kept[field] == rows[0][field]
     assert kept["metadata"]["last_verified"] == "2026-11-30T07:00:00"
     assert unlisted == rows[1] and retired == rows[2]
+
+
+def test_a_page_that_was_read_and_lists_nobody_stays_a_zero(read, stored):
+    # The department's own page answered: an empty parse is its own failure
+    # to look into, and the list would cover it up.
+    pages, asked = read
+    rows = [_row("Dana Ellis")]
+    stored(rows)
+    pages[OWN] = BeautifulSoup("<main>Faculty</main>", "html.parser")
+    pages[LIST] = _page(RANKED)
+    emitted, ledger = _run(ids=[rows[0]["id"]])
+    assert emitted == [] and asked == [OWN]
+    unit = ledger["biol"]
+    assert unit["fetch_status"] == "ok" and unit["parse_status"] == "zero_rows"
+    assert "supplemental_roster_url" not in unit["coverage"]
+
+
+def test_a_unit_with_curated_people_keeps_them_and_does_not_ask_the_list(read, stored):
+    pages, asked = read
+    stored([_row("Dana Ellis")])
+    pages[LIST] = _page(RANKED)
+    curated = {**DEPT, "faculty": [faculty_graph.faculty("Sam Whitlock", title="Professor of Biology",
+                                                         url="https://www.example.edu/users/swhitlock")]}
+    emitted, _ = _run({**SCHOOL, "departments": [curated]})
+    assert [r["pi_name"] for r in emitted] == ["Sam Whitlock"] and asked == [OWN]
+
+
+def test_a_run_with_no_ledger_asks_for_nothing(read, stored):
+    # Without the ledger nothing records that the unit may retire nobody.
+    pages, asked = read
+    stored([_row("Dana Ellis")])
+    pages[LIST] = _page(RANKED)
+    assert faculty_graph.fetch_and_normalize(SCHOOL, deep=True) == [] and asked == [OWN]
+
+
+def test_the_list_is_asked_for_through_the_request_robots_txt_governs(monkeypatch):
+    asked = []
+    monkeypatch.setattr(ucb_common, "fetch_soup", lambda url: asked.append(url) or "page")
+    assert _ATTESTING_PAGE(LIST) == "page" and asked == [LIST]
+
+
+def test_a_test_that_borrows_a_units_config_reads_no_list():
+    # tests/conftest.py: the two schools' catalogues are not asked from a test.
+    assert faculty_graph._attesting_page is not _ATTESTING_PAGE and faculty_graph._attesting_page(LIST) is None
 
 
 def test_a_unit_whose_own_page_reads_does_not_ask_the_list(read, stored):

@@ -6218,8 +6218,8 @@ def _fetch_sitemap_directory(dept: dict) -> list[dict]:
 
 # An attesting roster: another official list of a unit's faculty (a college
 # catalogue's department page) that names people and carries no profile link
-# or address. Read only when the unit's own sources returned nobody, it can
-# say a stored person is still listed; it mints no row and retires nobody.
+# or address. Read only when the unit's own read failed, it can say a stored
+# person is still listed; it mints no row and retires nobody.
 _EDITION_YEARS = re.compile(r"\b(20\d\d)\s*[-–—]\s*(20\d\d)\b")
 # A bold line that is a group's heading rather than a person.
 _ROSTER_HEADING_WORD = re.compile(
@@ -6347,6 +6347,13 @@ def _stored_active_rows(school: dict) -> dict[str, list[dict]]:
     return by_unit
 
 
+def _attesting_page(url: str):
+    """One page of an attesting roster: a plain request, held to robots.txt."""
+    from .ucb_common import fetch_soup
+
+    return fetch_soup(url)
+
+
 def _attested_rows(dept: dict, stored: list[dict]) -> list[dict]:
     """Copies of the unit's stored rows that its attesting roster names today,
     each with the day and the list that names it. Nothing else on a copy
@@ -6356,8 +6363,6 @@ def _attested_rows(dept: dict, stored: list[dict]) -> list[dict]:
     A stored person is named when exactly one spelling on the list is theirs
     (``_one_person``) and it is no other stored person's as well. A page that
     does not state the academic year in progress names nobody."""
-    from .ucb_common import fetch_soup
-
     cfg = dept["attesting_roster"]
     today = datetime.now(UTC).replace(tzinfo=None)
     listed: list[tuple[str, str, str]] = []
@@ -6369,7 +6374,7 @@ def _attested_rows(dept: dict, stored: list[dict]) -> list[dict]:
             break
         if throttle:
             time.sleep(throttle)
-        soup = fetch_soup(url)
+        soup = _attesting_page(url)
         if soup is None:
             logger.info("faculty_graph: %s attesting roster %s was not read", dept.get("short"), url)
             continue
@@ -6837,10 +6842,12 @@ def _fetch_and_normalize(school: dict, deep: bool, unit_ledger: dict | None) -> 
             # json_dir roster (UCSD Physics) has no scrape block to hang the
             # pass on, but its people still have profile endpoints to follow.
             specs = _apply_profile_enrich(specs, dept.get("profile_enrich"))
-            if not specs and dept.get("attesting_roster"):
-                # The unit's own sources returned nobody. Another official
-                # list can still name its stored people; whoever it leaves
-                # out was not looked for, so the unit retires nobody.
+            if (not specs and dept.get("attesting_roster") and _ACTIVE_COVERAGE is not None
+                    and _ACTIVE_COVERAGE.get("_directory_fetch_failure")):
+                # The unit's own read failed. Another official list can still
+                # name its stored people; whoever it leaves out was not looked
+                # for, so the unit retires nobody. A page that was read and
+                # lists nobody is not this: its zero rows stay a zero.
                 _cover("partial_render_rows")
                 if stored_rows is None:
                     stored_rows = _stored_active_rows(school)

@@ -78,3 +78,16 @@ def no_plain_request_before_a_render(monkeypatch):
     monkeypatch.setattr(ucb_common, "_plain_answers", {})
     monkeypatch.setattr(ucb_common, "_plain_silences", {})
     monkeypatch.setattr(ucb_common, "_page_refusals", {})
+
+
+@pytest.fixture(autouse=True)
+def no_attesting_roster_read(monkeypatch):
+    """A unit whose own read failed asks its attesting roster, a course catalogue on another host
+    (faculty_graph._attesting_page).
+
+    No test reaches the network for that: the page is not read, which names nobody. A test of the
+    rule itself gives the pages through ``_attesting_page``.
+    """
+    from src.collectors import faculty_graph
+
+    monkeypatch.setattr(faculty_graph, "_attesting_page", lambda _url: None)
