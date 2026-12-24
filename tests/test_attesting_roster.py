@@ -10,6 +10,7 @@ record stays the failed read. Every name here is invented.
 import json
 from copy import deepcopy
 from datetime import UTC, date, datetime
+from unittest.mock import Mock
 
 import pytest
 from bs4 import BeautifulSoup
@@ -206,6 +207,13 @@ def test_a_bold_name_takes_the_line_after_it_as_its_title(body):
     ]
 
 
+def test_a_bold_name_with_a_heading_below_it_has_no_title_and_the_heading_stands():
+    body = ("<h2>Faculty</h2><p><strong>Dana Ellis</strong></p>"
+            "<h2>Emeritus Faculty</h2><p><strong>Morgan Vance</strong><br/>Professor Emeritus of Biology</p>")
+    assert _people(body, bold_names=True) == [
+        ("Faculty", "Dana Ellis", ""), ("Emeritus Faculty", "Morgan Vance", "Professor Emeritus of Biology")]
+
+
 def test_a_newline_in_preformatted_text_ends_a_name():
     body = "<h2>Professors</h2><ul><li>\n<pre>Dana Ellis</pre>\n<pre><span>Robin Okafor\nMorgan Vance</span></pre>\n</li><li>Tracy\nHalloran</li></ul>"
     assert _people(body) == [("Professors", name, "") for name in ("Dana Ellis", "Robin Okafor", "Morgan Vance", "Tracy Halloran")]
@@ -331,6 +339,122 @@ def test_an_empty_heading_tag_ends_the_group_above_it_and_names_none(read, tag):
         assert [r["pi_name"] for r in _attest(read, [_row("Dana Ellis"), _row("Lee Castellan")], body)] == ["Dana Ellis"]
 
 
+@pytest.mark.parametrize("empty", ["<h2></h2>", "<h3>\u200b</h3>", "<h3>\u2014</h3>", "<h3> - </h3>", "<h3>____</h3>"])
+@pytest.mark.parametrize("below", [
+    "<h4>Professors</h4><ul><li>Dana Ellis</li></ul>",
+    "<p><strong>Professors</strong></p><p>Dana Ellis</p>",
+    "<p><strong>Main Campus</strong></p><p>Dana Ellis, Professor of Biology</p>",
+    "<p>Dana Ellis, Professor of Biology</p>",
+])
+def test_a_heading_that_says_nothing_leaves_everyone_below_it_unnamed_whatever_heading_follows(read, stored, empty, below):
+    # It may have opened the emeriti: a heading under it, or a rank, does not say which group it is.
+    body = f"<h2>Professors</h2><ul><li>Robin Okafor</li></ul>{empty}{below}"
+    assert [r["pi_name"] for r in _attest(read, [_row("Dana Ellis"), _row("Robin Okafor")], body)] == ["Robin Okafor"]
+    stored([_row("Dana Ellis"), _row("Robin Okafor")])
+    _, ledger = _run()
+    assert ledger["biol"]["coverage"]["attesting_unplaced"] == 1
+
+
+@pytest.mark.parametrize("separator, unplaced", [
+    ("<hr/>", 2),
+    ("<p>Emeriti</p>", 2),
+    ("<p><em>Professors Emeriti</em></p>", 2),
+    ("<p>Faculty on leave in 2026-2027</p>", 2),
+    # A heading tag is read for what it says: these two are emeriti, not people left out.
+    ("<h1>Emeriti</h1>", None),
+])
+def test_a_rule_or_a_group_label_in_plain_text_ends_the_group_above_it_and_states_none(read, stored, separator, unplaced):
+    body = (f"<h2>Professors</h2><ul><li>Robin Okafor</li></ul>{separator}"
+            "<p>Dana Ellis, Professor of Biology</p><ul><li>Lee Castellan</li></ul>")
+    rows = [_row("Dana Ellis"), _row("Lee Castellan"), _row("Robin Okafor")]
+    assert [r["pi_name"] for r in _attest(read, rows, body)] == ["Robin Okafor"]
+    stored(rows)
+    _, ledger = _run()
+    assert ledger["biol"]["coverage"].get("attesting_unplaced") == unplaced
+
+
+@pytest.mark.parametrize("heading", ["<h2>Lecturers</h2>", "<p><strong>Lecturers</strong></p>"])
+@pytest.mark.parametrize("separator", ["<hr/>", "<p>Emeriti</p>"])
+def test_the_next_heading_states_a_group_again(read, separator, heading):
+    body = f"<h2>Professors</h2><ul><li>Robin Okafor</li></ul>{separator}<p>Lee Castellan</p>{heading}<p>Dana Ellis</p>"
+    rows = [_row("Dana Ellis"), _row("Lee Castellan"), _row("Robin Okafor")]
+    assert [r["pi_name"] for r in _attest(read, rows, body)] == ["Dana Ellis", "Robin Okafor"]
+
+
+def test_a_person_whose_line_states_a_rank_and_a_sentence_are_no_group_label():
+    body = ("<h2>Professors</h2><p>Dana Ellis (Associate Professor)</p><p>Robin Okafor, Professor of Biology</p>"
+            "<p>The faculty below teach in the program part of the year</p><p>Members are listed by rank.</p><p>Lee Castellan</p>")
+    assert [(headings, name) for headings, name, _ in _people(body)] == [
+        ("Professors", "Dana Ellis"), ("Professors", "Robin Okafor"), ("Professors", "Lee Castellan")]
+    # A line that opens in bold is not read as a person or as a label, as before.
+    body = "<h2>Professors</h2><p><strong>Chair:</strong> Robin Okafor, Professor of Biology</p><p>Lee Castellan</p>"
+    assert [(headings, name) for headings, name, _ in _people(body)] == [("Professors", "Lee Castellan")]
+
+
+@pytest.mark.parametrize("words, label", [
+    ("Faculty on leave in the spring", True),
+    ("Faculty on leave in the spring term", False),
+    ("Faculty on leave!", False),
+    ("Who are the visiting faculty?", False),
+])
+def test_a_group_label_is_six_words_at_most_and_ends_like_no_sentence(words, label):
+    body = f"<h2>Professors</h2><p>Robin Okafor</p><p>{words}</p><p>Lee Castellan</p>"
+    assert _people(body) == [("Professors", "Robin Okafor", ""), ("Professors / " if label else "Professors", "Lee Castellan", "")]
+
+
+@pytest.mark.parametrize("entry, heading", [
+    # A title below a name that has a note beside it, in the name's paragraph, in its own, in the next cell.
+    ("<p><strong>Robin Okafor</strong> (on leave)<br/>Associate Professor of Biology</p>", "Faculty"),
+    ("<p><strong>Robin Okafor</strong> (on leave)</p><p>Associate Professor of Biology</p>", "Faculty"),
+    ("<table><tr><td><strong>Robin Okafor</strong>*</td><td>Associate Professor of Biology</td></tr></table>", "Faculty"),
+    # A second title, and a title below a blank line.
+    ("<p><strong>Robin Okafor</strong><br/>Associate Professor of Biology<br/>Assistant Professor of Chemistry</p>", "Faculty"),
+    ("<p><strong>Robin Okafor</strong></p><p>Associate Professor of Biology</p><p>Lecturer in Chemistry</p>", "Faculty"),
+    ("<p><strong>Robin Okafor</strong><br/><br/>Associate Professor of Biology<br/>Visiting Lecturer</p>", "Faculty"),
+    # A bold line that is no name is a heading over the people below it, and it says something.
+    ("<p><strong>Okafor, Robin</strong><br/>Associate Professor of Biology<br/>Lecturer in Chemistry</p>", "Faculty / Okafor, Robin"),
+    # What may be a group's label reads the same as a title: it is not one here, as before.
+    ("<p><strong>Robin Okafor</strong><br/>Professor of Biology</p><p>Emeriti</p>", "Faculty"),
+])
+def test_where_names_are_bold_a_plain_line_is_an_entrys_text_and_no_group_label(entry, heading):
+    body = f"<h2>Faculty</h2>{entry}<p><strong>Lee Castellan</strong><br/>Assistant Professor of Biology</p>"
+    assert _people(body, bold_names=True)[-1] == (heading, "Lee Castellan", "Assistant Professor of Biology")
+
+
+@pytest.mark.parametrize("bold_names, entry, read", [
+    # The two halves run together, as before: a name with no comma before its rank is no person,
+    (False, "<ul><li>Dana Ellis<hr/>Professor Emeritus of Biology</li></ul>", []),
+    # and a bold name keeps the rank that takes it out.
+    (True, "<p><strong>Dana Ellis</strong><hr/>Professor Emeritus of Biology</p>",
+     [("Professors", "Dana Ellis", "Professor Emeritus of Biology")]),
+    # A rule below a line that has ended is one between two lines.
+    (False, "<p>Dana Ellis<br/>\n<hr/>Robin Okafor</p>", [("Professors", "Dana Ellis", ""), ("Professors / ", "Robin Okafor", "")]),
+    (False, "<ul><li>Dana Ellis</li></ul>\n<hr/>\n<p>Robin Okafor</p>",
+     [("Professors", "Dana Ellis", ""), ("Professors / ", "Robin Okafor", "")]),
+])
+def test_a_rule_that_cuts_a_line_is_not_read_and_one_between_two_lines_is(bold_names, entry, read):
+    assert _people(f"<h2>Professors</h2>{entry}", bold_names) == read
+
+
+@pytest.mark.parametrize("entry", [
+    # A rule below the name's line, in its paragraph or between two, does not part a name from its title,
+    "<p><strong>Dana Ellis</strong><br/><hr/>Professor Emeritus of Biology</p>",
+    "<p><strong>Dana Ellis</strong></p><hr/><p>Professor Emeritus of Biology</p>",
+])
+def test_where_names_are_bold_no_rule_is_read_as_before(entry):
+    lee = "<p><strong>Lee Castellan</strong><br/>Assistant Professor of Biology</p>"
+    assert _people(f"<h2>Faculty</h2>{entry}<hr/>{lee}", bold_names=True) == [
+        ("Faculty", "Dana Ellis", "Professor Emeritus of Biology"),
+        # and one between two entries sets nobody apart: each states their own title.
+        ("Faculty", "Lee Castellan", "Assistant Professor of Biology")]
+
+
+def test_a_top_level_heading_tag_is_a_heading():
+    body = "<h2>Professors</h2><p>Robin Okafor</p><h1>Lecturers</h1><p>Dana Ellis</p><h2>Emeriti</h2><p>Lee Castellan</p>"
+    assert [(headings, name) for headings, name, _ in _people(body)] == [
+        ("Professors", "Robin Okafor"), ("Lecturers", "Dana Ellis"), ("Lecturers / Emeriti", "Lee Castellan")]
+
+
 def test_a_name_with_no_heading_and_no_rank_states_no_group_and_is_not_attested(read):
     assert _attest(read, [_row("Dana Ellis")], "<ul><li>Dana Ellis</li></ul>") == []
 
@@ -349,6 +473,44 @@ def test_a_list_name_that_fits_two_stored_people_attests_neither(read):
 def test_two_list_spellings_that_fit_one_stored_person_attest_nobody(read):
     body = "<h2>Professors</h2><ul><li>Dana Ellis Okafor</li><li>Dana Ellis Vance</li><li>Morgan Vance</li></ul>"
     assert [r["pi_name"] for r in _attest(read, [_row("Dana Ellis"), _row("Morgan Vance")], body)] == ["Morgan Vance"]
+
+
+def test_a_stored_person_who_fits_a_spelling_the_list_does_not_place_is_not_named(read, stored):
+    # With both spellings under the ladder heading neither is named: a rule between them does not say which is theirs.
+    rows = [_row("Dana Ellis"), _row("Robin Okafor")]
+    listed = "<h2>Professors</h2><ul><li>Robin Okafor</li><li>Dana Ellis</li></ul>"
+    for second in ("<ul><li>Robin Okafor Vance</li></ul>", "<hr/><p>Robin Okafor Vance</p>"):
+        assert [r["pi_name"] for r in _attest(read, rows, listed + second)] == ["Dana Ellis"]
+    stored(rows)
+    _, ledger = _run()
+    assert ledger["biol"]["coverage"]["attesting_unplaced"] == 1
+    # The same spelling above the rule and below it is one person, and is named.
+    assert [r["pi_name"] for r in _attest(read, rows, listed + "<hr/><p>Robin Okafor</p>")] == ["Dana Ellis", "Robin Okafor"]
+
+
+@pytest.mark.parametrize("roster, placed, unplaced", [
+    (ROSTER, "<h2>Professors</h2><ul><li>{}</li></ul>", "<h2>Professors</h2><hr/><p>{}</p>"),
+    (BOLD, "<h2>Faculty</h2><p><strong>{}</strong><br/>Professor of Biology</p>",
+     "<h2>____</h2><h3>Faculty</h3><p><strong>{}</strong><br/>Professor of Biology</p>"),
+])
+def test_a_spelling_the_list_does_not_place_counts_where_names_are_bold_and_across_the_lists_pages(
+        read, roster, placed, unplaced):
+    pages, _ = read
+    urls = [LIST, "https://catalog.example.edu/programs/astronomy/"]
+
+    def named(*bodies):
+        pages.update(zip(urls, map(_page, bodies), strict=False))
+        got = faculty_graph._attested_rows(
+            {**DEPT, "attesting_roster": {**roster, "urls": urls[:len(bodies)]}}, [_row("Robin Okafor")])
+        return [(r["pi_name"], r["metadata"]["listing_observation"]["source"]) for r in got]
+
+    here, there = placed.format("Robin Okafor"), unplaced.format("Robin Okafor Vance")
+    assert named(here) == [("Robin Okafor", urls[0])]
+    assert named(here + there) == []
+    assert named(here, there) == []
+    assert named(there, here) == []
+    # The same spelling the list places on another page is one person, and is named there.
+    assert named(unplaced.format("Robin Okafor"), here) == [("Robin Okafor", urls[1])]
 
 
 def test_one_person_listed_twice_is_attested_once(read):
@@ -545,7 +707,7 @@ def test_people_under_a_ladder_heading_with_another_heading_between_are_counted_
     assert [r["pi_name"] for r in emitted] == ["Dana Ellis"]
     # The two under the campus heading. The emeritus is left out by rank and the staff member is under no ladder heading.
     assert ledger["biol"]["coverage"]["attesting_unplaced"] == 2
-    assert "attesting roster lists 2 people below an empty heading, or under a ladder heading" in caplog.text
+    assert "attesting roster lists 2 people whose group is not stated (below an empty heading, a rule or" in caplog.text
 
     caplog.clear()
     pages[LIST] = _page(RANKED)
@@ -582,6 +744,209 @@ def test_a_list_that_cannot_be_read_leaves_the_unit_as_a_failed_read(read, store
     assert emitted == [] and asked == [OWN, LIST]
     assert ledger["biol"]["fetch_status"] == "failed"
     assert "supplemental_roster_url" not in ledger["biol"]["coverage"]
+
+
+ANUBIS = BeautifulSoup("<html><head><title>Making sure you're not a bot!</title></head><body>"
+                       '<script id="anubis_challenge" type="application/json">{}</script><p>Loading...</p></body></html>',
+                       "html.parser")
+AWS_WAF = BeautifulSoup('<html><body><div id="challenge-container"></div>'
+                        '<script src="https://0123abcd.edge.token.awswaf.com/0123abcd/challenge.js"></script></body></html>',
+                        "html.parser")
+
+
+@pytest.mark.parametrize("challenge", [ANUBIS, AWS_WAF], ids=["anubis", "aws-waf"])
+def test_a_list_answered_with_a_challenge_page_is_refused_and_its_host_is_not_asked_again(read, stored, caplog, challenge):
+    pages, asked = read
+    second = "https://catalog.example.edu/programs/astronomy/"
+    pages[LIST] = challenge
+    pages[second] = _page("<h2>Professors</h2><ul><li>Dana Ellis</li></ul>")
+    roster = {**ROSTER, "urls": [LIST, second]}
+    chem = {**CHEM, "attesting_roster": {**ROSTER, "urls": ["https://catalog.example.edu/programs/chemistry/"]}}
+    stored([_row("Dana Ellis")])
+    with caplog.at_level("INFO"):
+        emitted, ledger = _run({**SCHOOL, "departments": [{**DEPT, "attesting_roster": roster}, chem]})
+
+    # The second page of the list and the next unit's list are on the host that refused.
+    assert emitted == [] and asked == [OWN, LIST, chem["scrape"]["url"]]
+    refused = [r for r in caplog.records if r.levelname == "WARNING" and "was refused (challenge_page)" in r.getMessage()]
+    assert len(refused) == 1 and "academic year" not in caplog.text
+    assert ucb_common.refusal_on_record(second) == "challenge_page"
+    assert [unit["fetch_status"] for unit in ledger.values()] == ["failed", "failed"]
+    # Each unit's record says its list was refused, which a list with nobody on it does not.
+    assert [unit["coverage"].get("attesting_roster_refusal") for unit in ledger.values()] == ["challenge_page"] * 2
+    assert all("supplemental_roster_url" not in unit["coverage"] for unit in ledger.values())
+
+
+def test_a_list_that_loads_a_challenge_platforms_script_is_still_the_list(read):
+    pages, _ = read
+    page = _page("<h2>Professors</h2><ul><li>Dana Ellis</li></ul>")
+    page.html.append(BeautifulSoup('<script src="/cdn-cgi/challenge-platform/h/g/scripts/jsd/main.js"></script>', "html.parser"))
+    assert ucb_common.challenge_page(page)
+    pages[LIST] = page
+    assert [r["pi_name"] for r in faculty_graph._attested_rows(DEPT, [_row("Dana Ellis")])] == ["Dana Ellis"]
+    assert ucb_common.refusal_on_record(LIST) is None
+
+
+@pytest.mark.parametrize("served, says", [
+    ('<div id="edition">2026-2027 Catalog</div><p>Courses</p>', "has no faculty list"),
+    ('<div id="facultytextcontainer"><h2>Professors</h2><ul><li>Dana Ellis</li></ul></div>',
+     "does not state the academic year in progress"),
+])
+def test_a_served_page_missing_its_list_or_its_edition_that_loads_the_script_is_no_refusal(read, caplog, served, says):
+    pages, _ = read
+    pages[LIST] = BeautifulSoup(
+        f'<html>{served}<script src="/cdn-cgi/challenge-platform/h/g/scripts/jsd/main.js"></script></html>', "html.parser")
+    assert faculty_graph._attested_rows(DEPT, [_row("Dana Ellis")]) == []
+    assert says in caplog.text and ucb_common.refusal_on_record(LIST) is None
+
+
+def test_the_list_and_the_edition_say_a_page_was_served_whatever_its_title_and_marks(read, caplog):
+    pages, _ = read
+    page = _page("<h2>Professors</h2><ul><li>Dana Ellis</li></ul>")
+    page.html.insert(0, BeautifulSoup("<head><title>Just a moment...</title></head>", "html.parser"))
+    assert ucb_common.challenge_shell(page)
+    pages[LIST] = page
+    assert [r["pi_name"] for r in faculty_graph._attested_rows(DEPT, [_row("Dana Ellis")])] == ["Dana Ellis"]
+    # The edition alone says so too: the page has no faculty list, and that is what the log says.
+    pages[LIST] = BeautifulSoup('<html><head><title>Making sure you\'re not a bot!</title></head><div id="edition">2026-2027 '
+                                'Catalog</div><script id="anubis_challenge" type="application/json">{}</script></html>',
+                                "html.parser")
+    assert ucb_common.challenge_shell(pages[LIST])
+    assert faculty_graph._attested_rows(DEPT, [_row("Dana Ellis")]) == []
+    assert "has no faculty list" in caplog.text and ucb_common.refusal_on_record(LIST) is None
+
+
+def test_a_units_record_says_its_list_was_refused(read, stored):
+    pages, _ = read
+    pages[LIST] = ANUBIS
+    stored([_row("Dana Ellis")])
+    _, ledger = _run()
+    assert ledger["biol"]["coverage"]["attesting_roster_refusal"] == "challenge_page"
+    pages[LIST] = _page("<h2>Professors</h2><ul><li>Robin Okafor</li></ul>")
+    ucb_common._plain_answers.clear()
+    _, ledger = _run()
+    assert "attesting_roster_refusal" not in ledger["biol"]["coverage"], "a list that was read and names nobody was not refused"
+
+
+@pytest.mark.parametrize("status", [401, 403])
+def test_a_list_host_that_answers_403_is_on_record_at_its_second_page_and_then_not_asked(monkeypatch, status):
+    import requests
+
+    def answer(url, **kwargs):
+        response = requests.Response()
+        response.status_code, response.url, response._content = status, url, b""
+        return response
+
+    asked = []
+    session = Mock()
+    session.get.side_effect = lambda url, **kwargs: asked.append(url) or answer(url)
+    monkeypatch.setattr(ucb_common.requests, "Session", lambda: session)
+    monkeypatch.setattr(ucb_common.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(faculty_graph, "_attesting_page", _ATTESTING_PAGE)
+    pages = [f"https://catalog.example.edu/programs/{slug}/" for slug in ("biology", "biochemistry", "chemistry", "physics")]
+    for short, urls in (("BIOL", pages[:2]), ("CHEM", pages[2:3]), ("PHYS", pages[3:])):
+        assert faculty_graph._attested_rows({"short": short, "attesting_roster": {**ROSTER, "urls": urls}}, []) == []
+    # One page's 403 can be its own; the second says it is the host's.
+    assert asked == pages[:2]
+    assert ucb_common.refusal_on_record(pages[3]) == f"http_{status}"
+    # The page that was refused is not asked for again either.
+    monkeypatch.setattr(ucb_common, "_plain_answers", {})
+    assert faculty_graph._attested_rows({"short": "BIOL", "attesting_roster": {**ROSTER, "urls": pages[:1]}}, []) == []
+    assert asked == pages[:2]
+
+
+def _list_host(monkeypatch, answers):
+    """The catalogue host answering each page as ``answers`` says: a status, and headers or a body with it."""
+    import requests
+
+    def answer(url, **kwargs):
+        status, headers, body = answers(url)
+        response = requests.Response()
+        response.status_code, response.url, response._content = status, url, body
+        response.headers.update(headers)
+        return response
+
+    asked = []
+    session = Mock()
+    session.get.side_effect = lambda url, **kwargs: asked.append(url) or answer(url)
+    monkeypatch.setattr(ucb_common.requests, "Session", lambda: session)
+    monkeypatch.setattr(ucb_common.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(faculty_graph, "_attesting_page", _ATTESTING_PAGE)
+    return asked
+
+
+def test_a_403_that_carries_a_challenge_header_is_the_hosts_answer_at_the_first_page(monkeypatch, caplog):
+    asked = _list_host(monkeypatch, lambda url: (403, {"cf-mitigated": "challenge"}, b""))
+    pages = [f"https://catalog.example.edu/programs/{slug}/" for slug in ("biology", "biochemistry", "chemistry")]
+    for short, urls in (("BIOL", pages[:2]), ("CHEM", pages[2:])):
+        assert faculty_graph._attested_rows({"short": short, "attesting_roster": {**ROSTER, "urls": urls}}, []) == []
+    assert asked == pages[:1] and ucb_common.refusal_on_record(pages[2]) == "http_403"
+    assert caplog.text.count("was refused (http_403)") == 1
+
+
+def test_a_challenge_header_under_another_status_is_the_hosts_answer_too(monkeypatch, caplog):
+    # AWS WAF's challenge can come under a 405: the same answer under a 202 has a page, and is read as one.
+    asked = _list_host(monkeypatch, lambda url: (405, {"x-amzn-waf-action": "captcha"}, b""))
+    pages = [f"https://catalog.example.edu/programs/{slug}/" for slug in ("biology", "biochemistry", "chemistry")]
+    for short, urls in (("BIOL", pages[:2]), ("CHEM", pages[2:])):
+        assert faculty_graph._attested_rows({"short": short, "attesting_roster": {**ROSTER, "urls": urls}}, []) == []
+    assert asked == pages[:1] and ucb_common.refusal_on_record(pages[2]) == "challenge_page"
+    assert caplog.text.count("was refused (challenge_page)") == 1
+    # The status alone is no refusal.
+    ucb_common._plain_answers.clear()
+    asked = _list_host(monkeypatch, lambda url: (405, {}, b""))
+    assert faculty_graph._attested_rows({"short": "BIOL", "attesting_roster": {**ROSTER, "urls": pages[:2]}}, []) == []
+    assert asked == pages[:2] and ucb_common.refusal_on_record(pages[2]) is None
+
+
+def test_a_second_403_puts_the_list_host_on_record_whatever_it_served_in_between(monkeypatch):
+    listing = str(_page("<h2>Professors</h2><ul><li>Dana Ellis</li></ul>")).encode()
+    pages = [f"https://catalog.example.edu/programs/{slug}/" for slug in ("biology", "biochemistry", "chemistry", "physics")]
+    asked = _list_host(monkeypatch, lambda url: (200, {}, listing) if url == pages[1] else (403, {}, b""))
+    got = faculty_graph._attested_rows({"short": "BIOL", "attesting_roster": {**ROSTER, "urls": pages}}, [_row("Dana Ellis")])
+    assert [r["pi_name"] for r in got] == ["Dana Ellis"]
+    assert asked == pages[:3] and ucb_common.refusal_on_record(pages[3]) == "http_403"
+
+
+def test_a_list_page_that_fails_some_other_way_is_not_a_refusal(monkeypatch):
+    import requests
+
+    def answer(url, **kwargs):
+        response = requests.Response()
+        response.status_code, response.url, response._content = 404, url, b""
+        return response
+
+    session = Mock()
+    session.get.side_effect = answer
+    monkeypatch.setattr(ucb_common.requests, "Session", lambda: session)
+    monkeypatch.setattr(ucb_common.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(faculty_graph, "_attesting_page", _ATTESTING_PAGE)
+    assert faculty_graph._attested_rows({**DEPT, "attesting_roster": {**ROSTER, "urls": [LIST, LIST + "more/"]}}, []) == []
+    assert ucb_common.refusal_on_record(LIST) is None and ucb_common.refusal_on_record(LIST + "more/") is None
+
+
+def test_a_list_on_a_host_another_reader_was_refused_by_is_not_asked_and_costs_the_run_clock_nothing(read, stored, monkeypatch):
+    pages, asked = read
+    pages[LIST] = _page("<h2>Professors</h2><ul><li>Dana Ellis</li></ul>")
+    # As the render gate leaves it when a unit's own page on that host answers 403 with a challenge header.
+    ucb_common.remember_refusal("https://catalog.example.edu/departments/", "http_403", challenge=True)
+    stored([_row("Dana Ellis")])
+    spent = faculty_graph._source_budget_spent
+    monkeypatch.setattr(faculty_graph, "_source_budget_spent",
+                        lambda delay=0: pytest.fail("the clock was asked for a page that is not requested") if delay else spent())
+    emitted, ledger = _run({**SCHOOL, "departments": [{**DEPT, "attesting_roster": {**ROSTER, "throttle": 1}}]})
+    assert emitted == [] and asked == [OWN]
+    assert ledger["biol"]["coverage"]["attesting_roster_refusal"] == "http_403"
+
+
+def test_a_list_on_two_hosts_still_reads_the_one_that_did_not_refuse(read):
+    pages, asked = read
+    other = "https://bulletin.example.edu/biology/"
+    pages[other] = _page("<h2>Professors</h2><ul><li>Dana Ellis</li></ul>")
+    ucb_common.remember_refusal(LIST, "challenge_page", challenge=True)
+    roster = {**ROSTER, "urls": [LIST, other]}
+    got = faculty_graph._attested_rows({**DEPT, "attesting_roster": roster}, [_row("Dana Ellis")])
+    assert asked == [other] and [r["pi_name"] for r in got] == ["Dana Ellis"]
 
 
 def test_a_list_its_host_shuts_out_is_not_requested_and_names_nobody(read, stored, monkeypatch):
