@@ -216,9 +216,14 @@ describe('failures the backend cannot see', () => {
     signal?.addEventListener('abort', () => reject(signal.reason));
   });
   /** The first part of an answer, then whatever `then` does. */
-  const partly = (headers: Record<string, string>, then: (body: ReadableStreamDefaultController) => void) => async () => new Response(new ReadableStream({
-    start(body) { body.enqueue(new TextEncoder().encode('{"a":')); }, pull: then,
-  }), { headers });
+  const partly = (headers: Record<string, string>, then: (body: ReadableStreamDefaultController) => void, status = 200): Respond => async (signal) =>
+    new Response(new ReadableStream({
+      start(body) {
+        body.enqueue(new TextEncoder().encode('{"a":'));
+        signal?.addEventListener('abort', () => body.error(signal.reason));
+      },
+      pull: then,
+    }), { headers, status });
   const JSON_HEADERS = { 'content-type': 'application/json' };
   const PDF_HEADERS = { 'content-type': TARGET_RESUME_EXPORT_MIME.pdf, [EXPORT.request]: 'r', [EXPORT.document]: 'd',
     [EXPORT.projection]: 'e', [EXPORT.template]: TARGET_RESUME_EXPORT_TEMPLATE };
@@ -272,6 +277,7 @@ describe('failures the backend cannot see', () => {
       ['loses its connection', lost, 0, 'NETWORK_ERROR'],
       ['gets no answer in time', hang, 408, 'REQUEST_TIMEOUT'],
       ['gets the headers and no more in time', partly(headers, () => {}), 408, 'REQUEST_TIMEOUT'],
+      ['fails, and its answer never ends', partly(JSON_HEADERS, () => {}, 503), 503, 'HTTP_503'],
       ['breaks off after the headers', partly(headers, (body) => body.error(new TypeError('network error'))), 0, 'INVALID_RESPONSE'],
       ['is answered with a web page', stream('<html>', 'text/html'), 0, 'INVALID_RESPONSE'],
     ])('is reported once when it %s', async (_what, respond, status, code) => {
@@ -352,6 +358,83 @@ describe('reportedFetch', () => {
   });
 });
 
+describe('timeOut', () => {
+  const never = new Promise<never>(() => {});
+  type Reporting = typeof import('./error-reporting');
+  const reports = ({ requestFailureOf }: Reporting) => capture.mock.calls.map(([error]) => requestFailureOf(error)?.url ?? String(error));
+  /** What is reported when the deadline of a signal passes, after `start` has used it. */
+  async function reportsOf(start: (controller: AbortController, reporting: Reporting) => unknown) {
+    const reporting = await load();
+    const controller = new AbortController();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    await start(controller, reporting);
+    reporting.timeOut(controller);
+    await vi.advanceTimersByTimeAsync(1_500); // a lost connection waits a second
+    vi.useRealTimers();
+    await new Promise((resolve) => { setTimeout(resolve, 20); });
+    return reports(reporting);
+  }
+  const BY_ITSELF = 'Error: REQUEST_TIMEOUT';
+
+  it('is reported by itself when it cuts no request short', async () => {
+    expect(await reportsOf(() => {})).toEqual([BY_ITSELF]);
+  });
+
+  it('is still reported by itself after another one that did', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => never));
+    expect(await reportsOf((_controller, { reportedFetch, timeOut }) => {
+      const earlier = new AbortController();
+      void reportedFetch('/api/x', { signal: earlier.signal });
+      timeOut(earlier);
+    })).toEqual(['/api/x', BY_ITSELF]);
+  });
+
+  it.each<[string, (controller: AbortController) => void]>([
+    ['the visitor has left', (controller) => controller.abort()],
+    ['the visitor is offline', () => { vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false); }],
+  ])('is not reported when %s', async (_when, start) => {
+    expect(await reportsOf(start)).toEqual([]);
+  });
+
+  it.each<[string, () => Promise<Response>]>([
+    ['was answered with a 500', async () => answer(500)],
+    ['lost its connection', async () => { throw new TypeError('Failed to fetch'); }],
+    ['was cut off', async () => new Response('{"a":')],
+  ])('is not a second report of a request that %s', async (_how, respond) => {
+    vi.stubGlobal('fetch', vi.fn(respond));
+    expect(await reportsOf(async ({ signal }, { reportedFetch, reportUnfinished }) => {
+      const read = reportedFetch('/api/x', { signal }).then((response) => response.json());
+      await read.catch((error: unknown) => reportUnfinished(signal, error));
+    })).toEqual(['/api/x']);
+  });
+
+  // The step that hangs takes no signal: deleting a file, or waiting for another tab's lock.
+  it('does not blame the request that was answered before it', async () => {
+    const reporting = await load();
+    vi.stubGlobal('fetch', vi.fn(async () => answer(200)));
+    const { setupOwner } = await import('./application-material.test-utils');
+    const { ATTACHMENT_REQUEST_TIMEOUT_MS, runAttachmentRequest } = await import('./attachment-request');
+    const { awaitProfileRead } = await import('./profile-read-abort');
+    const token = await setupOwner();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const deleted = runAttachmentRequest(token, {}, async ({ signal, wait }) => {
+      await wait(reporting.reportedFetch('/list', { signal }));
+      await wait(never);
+    });
+    const [, reason] = await Promise.all([vi.advanceTimersByTimeAsync(ATTACHMENT_REQUEST_TIMEOUT_MS), deleted.catch((error: unknown) => error)]);
+    expect(reason).toMatchObject({ code: 'timeout' });
+    vi.useRealTimers();
+
+    const controller = new AbortController();
+    const { signal } = controller;
+    await awaitProfileRead(reporting.reportedFetch('/profiles', { signal }), signal);
+    const locked = awaitProfileRead(never, signal);
+    reporting.timeOut(controller);
+    await expect(locked).rejects.toThrow();
+    await vi.waitFor(() => expect(reports(reporting)).toEqual([BY_ITSELF, BY_ITSELF]));
+  });
+});
+
 describe('Supabase requests', () => {
   const base = 'https://db.test';
   async function client() {
@@ -399,6 +482,23 @@ describe('Supabase requests', () => {
     await expect(second).rejects.toThrow();
     for (const count of ['2', '3']) await expect(attempt(count)).rejects.toThrow();
     expect(failures()).toMatchObject([{ url: `${base}/rest/v1/profiles`, status: 408, code: 'REQUEST_TIMEOUT' }]);
+  });
+
+  // PostgREST answers both with a 5xx, but after a refusal the page says what is wrong.
+  it('leaves out what our own SQL refuses, and names a fault by its code', async () => {
+    const { send, failures } = await client();
+    const respond = async (status: number, code: string, message: string) => {
+      vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ code, message, details: null, hint: null }), { status })));
+      await send(`${base}/rest/v1/rpc/append_outcome_note`, { method: 'POST' });
+    };
+    const migrations = `${process.cwd()}/../supabase/migrations`;
+    const refusals = readdirSync(migrations).flatMap((file) => [...readFileSync(`${migrations}/${file}`, 'utf8')
+      .matchAll(/RAISE EXCEPTION '([^']+)' USING ERRCODE ?= ?'(P0002|40\d{3}|5\d{4})'/g)]);
+    expect(refusals.map(([, message]) => message)).toEqual(expect.arrayContaining(['private_target_unavailable', 'target_resume_quota_exceeded']));
+    for (const [, message, code] of refusals) await respond(500, code, message);
+    await respond(500, '57014', 'canceling statement due to statement timeout');
+    await respond(503, 'PGRST002', 'Could not query the database for the schema cache. Retrying.');
+    await vi.waitFor(() => expect(failures().map((failure) => failure?.code)).toEqual(['57014', 'PGRST002']));
   });
 
   // Without a session the pages show "Couldn't load" and send none of their reads.

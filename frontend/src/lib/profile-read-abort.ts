@@ -1,3 +1,5 @@
+import { answered } from './error-reporting';
+
 /** Cancellation for profile reads only: never expose a caller-provided reason. */
 export function assertProfileReadActive(signal?: AbortSignal): void {
   if (signal?.aborted) throw new DOMException('Profile read cancelled', 'AbortError');
@@ -16,7 +18,7 @@ export function awaitProfileRead<T>(pending: PromiseLike<T>, signal?: AbortSigna
     if (signal.aborted) { void promise.catch(() => {}); stop(); return; }
     signal.addEventListener('abort', stop, { once: true });
     promise.then(
-      value => { signal.removeEventListener('abort', stop); resolve(value); },
+      value => { signal.removeEventListener('abort', stop); answered(signal); resolve(value); },
       error => { signal.removeEventListener('abort', stop); reject(error); },
     );
   });

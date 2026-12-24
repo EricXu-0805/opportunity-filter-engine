@@ -26,8 +26,9 @@ let capture: Capture | null = null;
 let loading = false;
 let queue: Parameters<Capture>[] = [];
 const requestFailures = new WeakMap<object, RequestFailure>();
-/** The request a signal last covered, until a failure of it is reported. */
-const covered = new WeakMap<AbortSignal, Pick<RequestFailure, 'method' | 'url'>>();
+/** The request each signal last covered, or null once a failure of it is reported. Gone when it is answered. */
+const covered = new WeakMap<AbortSignal, Pick<RequestFailure, 'method' | 'url'> | null>();
+let deadlineNamed = false;
 
 const onError = (event: ErrorEvent) => { if (event.error) reportError(event.error, false); };
 const onRejection = (event: PromiseRejectionEvent) => reportError(event.reason, false);
@@ -72,6 +73,10 @@ export function reportError(error: unknown, handled = true): void {
 // _EXPECTED_503 in backend/lib/observability.py; some routes have only the text.
 const EXPECTED_503 = /busy|overloaded|lane_full|not.configured|disabled|paused/i;
 
+// PostgREST answers 500 to some refusals our own SQL raises, such as P0002 for a
+// record that is gone. Ours have an identifier for a message; Postgres writes a sentence.
+const SQL_REFUSAL = /^[a-z]+(?:_[a-z]+)+$/;
+
 export function isFault({ status, code, detail }: Pick<RequestFailure, 'status' | 'code' | 'detail'>): boolean {
   if (status !== 0 && status !== 408 && status < 500) return false;
   if (navigator.onLine === false) return false;
@@ -95,10 +100,20 @@ export function reportRequestFailure(error: unknown, failure: RequestFailure): v
 
 /**
  * Abort for a deadline of ours. Every other abort is the visitor's, so this is
- * what makes reportedFetch report the request it cuts short.
+ * what makes reportedFetch report the request it cuts short. Sign-in and uploads
+ * to storage take no signal: their deadline is reported by itself, and its stack
+ * tells which one it was.
  */
 export function timeOut(controller: AbortController): void {
+  if (controller.signal.aborted) return;
+  deadlineNamed = false;
   controller.abort(new DOMException('', 'TimeoutError'));
+  if (!deadlineNamed && navigator.onLine !== false) reportError(new Error('REQUEST_TIMEOUT'));
+}
+
+/** What this signal covered was read to its end, so a later deadline is not about it. */
+export function answered(signal: AbortSignal): void {
+  covered.delete(signal);
 }
 
 /**
@@ -108,7 +123,7 @@ export function timeOut(controller: AbortController): void {
 export function reportUnfinished(signal: AbortSignal, error: unknown, status = 0, code = 'INVALID_RESPONSE'): void {
   const request = covered.get(signal);
   if (!request) return;
-  covered.delete(signal);
+  covered.set(signal, null);
   reportRequestFailure(error, { ...request, status, code });
 }
 
@@ -123,7 +138,9 @@ export async function reportedFetch(
   if (DSN && signal) {
     covered.set(signal, request);
     signal.addEventListener('abort', () => {
-      if (signal.reason?.name === 'TimeoutError') reportUnfinished(signal, new Error('REQUEST_TIMEOUT'), 408, 'REQUEST_TIMEOUT');
+      if (signal.reason?.name !== 'TimeoutError' || !covered.has(signal)) return;
+      deadlineNamed = true;
+      reportUnfinished(signal, new Error('REQUEST_TIMEOUT'), 408, 'REQUEST_TIMEOUT');
     }, { once: true });
   }
   let response: Response;
@@ -131,23 +148,29 @@ export async function reportedFetch(
     response = await fetch(input, init);
   } catch (error) {
     if (!signal?.aborted && !willRetry(0)) {
-      if (signal) covered.delete(signal);
+      if (signal) covered.set(signal, null);
       reportRequestFailure(error, { ...request, status: 0, code: 'NETWORK_ERROR' });
     }
     throw error;
   }
-  if (DSN && !response.ok && !willRetry(response.status)) {
+  if (!DSN || response.ok || willRetry(response.status)) return response;
+  if (response.status < 500) {
     // A refusal is a finished answer, whatever its body says.
-    if (signal) covered.delete(signal);
-    if (response.status >= 500) void readDetail(response).then((detail) => {
-      const code = detail && typeof detail === 'object' && 'code' in detail && typeof detail.code === 'string'
-        ? detail.code : `HTTP_${response.status}`;
-      reportRequestFailure(new Error(code), { ...request, status: response.status, code, detail });
-    });
+    if (signal) answered(signal);
+    return response;
   }
+  if (signal) covered.set(signal, null);
+  void readBody(response).then((body) => {
+    if (SQL_REFUSAL.test(String(body.message))) return;
+    const { detail } = body;
+    // FastAPI puts the code in `detail`, PostgREST at the top.
+    const { code: named } = (detail && typeof detail === 'object' ? detail : body) as { code?: unknown };
+    const code = typeof named === 'string' ? named : `HTTP_${response.status}`;
+    reportRequestFailure(new Error(code), { ...request, status: response.status, code, detail });
+  });
   return response;
 }
 
-async function readDetail(response: Response): Promise<unknown> {
-  try { return (await response.clone().json())?.detail; } catch { return undefined; }
+async function readBody(response: Response): Promise<Record<string, unknown>> {
+  try { return (await response.clone().json()) ?? {}; } catch { return {}; }
 }
