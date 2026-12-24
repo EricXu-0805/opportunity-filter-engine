@@ -582,12 +582,13 @@ class TestRobotsRules:
             raise requests.exceptions.ConnectionError("no network in tests")
 
         monkeypatch.setattr(requests, "get", started)
+        self._browser(monkeypatch, asked)
         shut = "https://closed.example.edu/people/sample"
 
         assert uiuc_faculty._fetch_soup(shut) is None
         assert uiuc_faculty._scrape_individual_page_keywords(shut) == []
         assert ucb_campus._fetch(shut) is None
-        assert faculty_graph._render_paginated_soup(shut, "div.card", "page") is None
+        assert faculty_graph._render_paginated_soup(shut, "page", 3, "div.card") is None
 
         row = {"id": "faculty-uiuc-x-00000000", "source": "uiuc_faculty", "source_url": shut,
                "metadata": {"is_active": True, "last_seen_at": "2026-01-01T00:00:00+00:00"}}
@@ -597,8 +598,25 @@ class TestRobotsRules:
         assert asked == []
 
         # The same readers do ask for an address the table leaves open.
-        assert uiuc_faculty._fetch_soup("https://open.example.edu/people/sample") is None
-        assert asked == ["https://open.example.edu/people/sample"]
+        opened = "https://open.example.edu/people/sample"
+        assert uiuc_faculty._fetch_soup(opened) is None
+        assert faculty_graph._render_paginated_soup(opened, "page", 3, "div.card") is None
+        assert asked == [opened, "browser"]
+
+    @staticmethod
+    def _browser(monkeypatch, asked):
+        """A browser that is counted when a reader starts it and then fails."""
+        import sys
+        import types
+
+        def start():
+            asked.append("browser")
+            raise RuntimeError("no browser in tests")
+
+        module = types.ModuleType("playwright.sync_api")
+        module.sync_playwright = start
+        monkeypatch.setitem(sys.modules, "playwright", types.ModuleType("playwright"))
+        monkeypatch.setitem(sys.modules, "playwright.sync_api", module)
 
     def test_the_two_fixed_address_readers_ask_for_nothing_when_their_host_is_shut(self, monkeypatch):
         import requests
@@ -613,6 +631,7 @@ class TestRobotsRules:
             raise requests.exceptions.ConnectionError("no network in tests")
 
         monkeypatch.setattr(requests, "get", started)
+        self._browser(monkeypatch, asked)
         monkeypatch.setitem(ucb_common.ROBOTS_RULES, "krieger.jhu.edu", {"disallow": ("/",)})
         monkeypatch.setattr(faculty_graph, "_KRIEGER_CACHE", {})
         assert faculty_graph._krieger_rows() == []
@@ -624,8 +643,11 @@ class TestRobotsRules:
         assert asked == []
 
         monkeypatch.delitem(ucb_common.ROBOTS_RULES, "www.wesleyan.edu")
+        monkeypatch.delitem(ucb_common.ROBOTS_RULES, "krieger.jhu.edu")
+        monkeypatch.setattr(faculty_graph, "_KRIEGER_CACHE", {})
         wesleyan_faculty.fetch_and_normalize(deep=True)
-        assert asked == [wesleyan_faculty._DIRECTORY_URL]
+        assert faculty_graph._krieger_rows() == []
+        assert asked == [wesleyan_faculty._DIRECTORY_URL, "browser"]
 
 
 # --- 429 rate-limit circuit (W7a) -------------------------------------------
