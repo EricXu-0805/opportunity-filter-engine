@@ -3,9 +3,11 @@
 Michigan's department directories are Cloudflare-protected (403 to a stdlib
 scraper), so this began as a hand-verified seed set. It now runs the engine's
 two-layer model: the curated seed is the always-on, offline-safe floor, and a
-best-effort **render-mode scrape** (headless Chromium clears the 403, the same
-trick Princeton uses) discovers the *full* department roster on top of it in
-deep mode. Seed and scrape de-dup by id (dept+name) / email / URL, so the
+best-effort **render-mode scrape** discovered the *full* department roster on
+top of it in deep mode, by sitting through the 403's challenge in headless
+Chromium. The engine does not render a page its host refuses, so a department
+whose host still answers 403 is read from the seed alone and its other stored
+rows are kept. Seed and scrape de-dup by id (dept+name) / email / URL, so the
 hand-verified professors keep their curated keywords and the scrape only adds
 net-new faculty; a failed scrape degrades silently to the seed.
 
@@ -48,8 +50,10 @@ from .. import faculty_graph
 from ..faculty_graph import faculty
 
 # ---- Live-scrape selectors (deep mode; verified via headless render Jul 2026) ---
-# All Michigan directories are Cloudflare-walled, so every scrape runs in render
-# mode. Keep ladder faculty (the PIs an undergraduate would research with); the
+# The Michigan directories answer a plain request with Cloudflare's challenge
+# (403, ``cf-mitigated: challenge``, read 2026-12-24). Every scrape block
+# carries ``render`` from when a headless browser sat through it, and is not
+# read while that holds. Keep ladder faculty (the PIs an undergraduate would research with); the
 # directories also list lecturers, research scientists, and emeriti.
 _LADDER = {"require": r"\bprofessor\b", "drop": r"\bemerit"}
 

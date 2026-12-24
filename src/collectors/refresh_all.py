@@ -335,12 +335,13 @@ from .ucb_cee_faculty import fetch_and_normalize as fetch_ucb_cee
 from .ucb_chem_faculty import fetch_and_normalize as fetch_ucb_chem
 from .ucb_classics_faculty import fetch_and_normalize as fetch_ucb_classics
 from .ucb_common import (
-    _null_shared_contact_emails as _null_ucb_shared_contact_emails,
-)
-from .ucb_common import (
+    REFUSAL_REASONS,
     collapse_ucb_joint_appointments,
     rejected_certificate_report,
     reset_certificate_circuit,
+)
+from .ucb_common import (
+    _null_shared_contact_emails as _null_ucb_shared_contact_emails,
 )
 from .ucb_common import merge_into_processed as merge_ucb_cee
 from .ucb_common import merge_into_processed as merge_ucb_chem
@@ -1828,9 +1829,9 @@ def refresh_all(
                 info["status"] = source_health.SUSPICIOUS_ZERO
                 info["suspicious_zero_baseline"] = baseline
                 units = info.get("stale_unit_ledger")
-                if isinstance(units, dict) and units and all(
-                        isinstance(unit, dict) and unit.get("failure_reason") == "robots_disallowed"
-                        for unit in units.values()):
+                reasons = ({unit.get("failure_reason") if isinstance(unit, dict) else None
+                            for unit in units.values()} if isinstance(units, dict) else set())
+                if reasons == {"robots_disallowed"}:
                     # Nothing went wrong and nothing will change next week:
                     # every roster address of this source is one its host's
                     # robots.txt shuts out, so the run asked for none. The
@@ -1842,6 +1843,19 @@ def refresh_all(
                         "%s was not read: robots.txt shuts out every roster "
                         "address of its %d unit(s); its %d active record(s) "
                         "are kept as they are", name, len(units), baseline,
+                    )
+                elif reasons and reasons <= REFUSAL_REASONS | {"robots_disallowed"}:
+                    # The same zero, chosen by the site: every unit was
+                    # answered with a 401, a 403 or a challenge page (or is
+                    # shut out by robots.txt), and a refused page is not read
+                    # some other way. A warning, not an error: a request the
+                    # collector builds wrongly can be refused too.
+                    info["zero_reason"] = "refused"
+                    logger.warning(
+                        "%s was not read: the site refuses the request at every "
+                        "roster address of its %d unit(s) (%s); its %d active "
+                        "record(s) are kept as they are", name, len(units),
+                        ", ".join(sorted(reasons)), baseline,
                     )
                 else:
                     logger.error(
@@ -1906,6 +1920,9 @@ def refresh_all(
                         f"not read: robots.txt shuts out every roster address "
                         f"({info.get('suspicious_zero_baseline')} active record(s) kept)"
                         if info.get("zero_reason") == "robots_disallowed" else
+                        f"not read: the site refuses the request at every roster address "
+                        f"({info.get('suspicious_zero_baseline')} active record(s) kept)"
+                        if info.get("zero_reason") == "refused" else
                         f"emitted 0 records against a baseline of "
                         f"{info.get('suspicious_zero_baseline')} active record(s)"
                     )

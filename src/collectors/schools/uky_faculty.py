@@ -4,7 +4,7 @@ Full university-wide coverage across the five colleges the catalog spans —
 Engineering, Arts & Sciences, Gatton Business & Economics, Martin-Gatton
 Agriculture/Food/Environment, and Communication & Information. Five markup
 families; four are plain server-rendered 200s through the proxy, the fifth
-(CI) sits behind a JS bot wall and is recovered headless.
+(CI) sits behind a JS bot wall and is not read while it does.
 
 * **College of Engineering — one shared Drupal "people-list" table.**
   All seven engineering departments render from ONE base
@@ -59,10 +59,12 @@ families; four are plain server-rendered 200s through the proxy, the fifth
   academic departments (Agricultural Economics; Animal & Food Sciences;
   Biosystems & Agricultural Engineering; Forestry & Natural Resources).
 
-* **College of Communication & Information — headless render (JS bot wall).**
-  ``ci.uky.edu`` serves a JS challenge ("Making sure you're not a bot!") to a
-  plain request, so both the listing and the profiles are fetched through the
-  headless browser (cron-safe: refresh-data installs Playwright). The college
+* **College of Communication & Information — not read (JS bot wall).**
+  ``ci.uky.edu`` answers a plain request with Anubis's proof-of-work challenge
+  (200, ``script#anubis_challenge``, read 2026-12-24), and the engine does not
+  render a page its host refuses. The units keep the ``render`` config from
+  when the listing and the profiles were fetched through the headless browser,
+  so they read again if the wall comes down. The college
   directory is a Drupal AJAX View at ``/about/directory`` filtered by
   ``?field_directory_type_value=faculty&field_department_target_id=<id>``; each
   ``div.mb-5.col-6.col-lg-3`` card holds a ``strong > a`` name link
@@ -260,10 +262,11 @@ def _cafe(short: str, name: str, majors: list[str], code: str) -> dict:
     }
 
 
-# ---- College of Communication & Information: headless render -----------------
-# ci.uky.edu is bot-walled; the college directory is a Drupal AJAX View. Render
-# the filtered listing (wait for the card grid past the challenge + AJAX), then
-# render each profile in the env-gated pass to read the personal mailto.
+# ---- College of Communication & Information: render units, not read ----------
+# ci.uky.edu answered a plain request with Anubis's challenge on 2026-12-24,
+# so these four units read nothing while it does. The college directory is a
+# Drupal AJAX View: the filtered listing is rendered (waiting for the card
+# grid's AJAX), then each profile, to read the personal mailto.
 _CI_SEL = {
     "card": "div.mb-5.col-6.col-lg-3",
     "name": "strong a[href*='/about/directory/']",
@@ -293,7 +296,7 @@ _CI_BASE = ("https://ci.uky.edu/about/directory"
 
 
 def _ci(short: str, name: str, majors: list[str], dept_id: int) -> dict:
-    """A CI unit recovered headless from the college's Drupal AJAX directory."""
+    """A CI unit: a ``render`` read of the college's Drupal AJAX directory."""
     url = _CI_BASE.format(id=dept_id)
     return {
         "short": short, "name": name, "majors": majors, "directory_url": url,
@@ -372,7 +375,7 @@ SCHOOL: dict = {
               ["Biosystems Engineering"], "primary_47_secondary_652"),
         _cafe("FNR", "Department of Forestry and Natural Resources",
               ["Forestry and Natural Resources"], "primary_42_secondary_705"),
-        # ---- College of Communication & Information (headless render) ------
+        # ---- College of Communication & Information (render units) ---------
         _ci("COMM", "Department of Communication",
             ["Communication"], 18),
         _ci("JAM", "School of Journalism and Media",

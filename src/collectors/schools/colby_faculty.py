@@ -2,8 +2,10 @@
 
 Colby is a top-tier US liberal arts college (~2,200 undergraduates, no graduate
 school) in Waterville, Maine. Its entire public site sits behind Cloudflare,
-which answers every plain HTTP request with a 403 challenge, so the roster is
-read through the headless render (``render``). The sole roster surface is the
+which answers every plain HTTP request with a 403 challenge. The engine does
+not render a page its host refuses, so while that holds no department is read
+and the stored rows are kept; ``render`` is from when a headless browser sat
+through the challenge. The sole roster surface is the
 college-wide People Directory at ``colby.edu/people/people-directory/``, an
 Inertia.js page that ships every person as JSON in ``#app[data-page]``
 (``props.people``: name, business title, department, profile slug) and shows

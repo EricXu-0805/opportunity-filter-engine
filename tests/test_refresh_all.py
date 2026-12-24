@@ -1112,12 +1112,53 @@ def test_a_source_robots_txt_shuts_out_entirely_is_a_zero_under_its_own_reason(m
     assert saved[chem["id"]]["metadata"]["last_seen_at"] == chem["metadata"]["last_seen_at"]
 
 
+def _refused(unit, reason):
+    # As the engine writes a unit whose roster the site refused.
+    return {**_not_read(unit, reason), "fetch_status": "failed", "parse_status": "zero_rows",
+            "directory_fetch_failure": reason}
+
+
+def test_a_source_whose_site_refuses_every_roster_address_is_a_zero_under_its_own_reason(monkeypatch, tmp_path, caplog):
+    """A 403 or a challenge page at every unit is the site's answer, and a
+    refused page is not read some other way: the rows stay and age, and the
+    collector is not blamed."""
+    from src.collectors import source_health
+
+    chem = _seed_faculty("umich_faculty", "faculty-umich-chem-0000cccc", 60)
+    bio = _seed_faculty("umich_faculty", "faculty-umich-bio-0000dddd", 3)
+    processed = _stub_with_processed_file(monkeypatch, tmp_path, [chem, bio])
+
+    def fetch(unit_ledger):
+        unit_ledger["chem"] = _refused("chem", "http_403")
+        unit_ledger["bio"] = _refused("bio", "challenge_page")
+        unit_ledger["stats"] = _not_read("stats", "robots_disallowed")
+        return []
+
+    monkeypatch.setattr(refresh_all, "fetch_umich_faculty", fetch)
+    with caplog.at_level(logging.INFO):
+        summary = refresh_all.refresh_all(deep=True, schools={"umich"})
+
+    info = summary["sources"]["umich_faculty"]
+    assert (info["status"], info["zero_reason"], info["suspicious_zero_baseline"]) == ("suspicious_zero", "refused", 2)
+    said = [r for r in caplog.records if "umich_faculty" in r.getMessage()]
+    [refusal] = [r for r in said if "the site refuses the request at every roster address" in r.getMessage()]
+    assert refusal.levelno == logging.WARNING and "2 active record(s) are kept" in refusal.getMessage()
+    assert not [r for r in said if r.levelno >= logging.ERROR]
+    assert summary["release"]["publishable"] == ["umich"]
+    row = source_health.load_ledger(tmp_path / "source_health.json")["sources"]["umich_faculty"]
+    assert row["failure_reason"].startswith("not read: the site refuses the request at every roster address")
+    saved = {r["id"]: r for r in json.loads(processed.read_text(encoding="utf-8"))}
+    assert {i: r["metadata"]["is_active"] for i, r in saved.items()} == {chem["id"]: True, bio["id"]: True}
+    assert saved[chem["id"]]["metadata"]["last_seen_at"] == chem["metadata"]["last_seen_at"]
+
+
 def test_a_zero_with_one_unit_that_failed_for_another_reason_is_still_an_error(monkeypatch, tmp_path, caplog):
     chem = _seed_faculty("umich_faculty", "faculty-umich-chem-0000cccc", 3)
     _stub_with_processed_file(monkeypatch, tmp_path, [chem])
 
     def fetch(unit_ledger):
         unit_ledger["chem"] = _not_read("chem", "robots_disallowed")
+        unit_ledger["stats"] = _not_read("stats", "http_403")
         unit_ledger["bio"] = _not_read("bio", "source_budget_spent")
         return []
 

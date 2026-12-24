@@ -1397,6 +1397,19 @@ class TestUcbShardIsolation:
         assert verdict["ready"] is True and verdict["publishable"] == ["ucb"]
         assert verdict["status"] == "degraded"
 
+    def test_a_source_whose_site_refuses_it_degrades_in_its_own_words(self):
+        verdict = _ucb_summary(ucb_eecs_faculty={
+            "status": "suspicious_zero", "fetched": 0, "suspicious_zero_baseline": 144,
+            "zero_class": "suspicious_zero", "zero_reason": "refused"})
+        zero = [d for d in verdict["degradations"] if d["kind"] == "suspicious_zero"]
+        assert [d["source"] for d in zero] == ["ucb_eecs_faculty"]
+        assert zero[0]["detail"] == "not read (the site refuses the request), 144 record(s) kept"
+        said = [w for w in verdict["warnings"] if "ucb_eecs_faculty" in w]
+        assert said and all("its site refuses the request at every roster address" in w for w in said)
+        assert not any("emitted zero records" in w or "robots.txt" in w for w in said)
+        assert verdict["ready"] is True and verdict["publishable"] == ["ucb"]
+        assert verdict["status"] == "degraded"
+
     def test_every_short_department_is_reported_individually(self):
         """One incident per source, so a second one going short is visible."""
         verdict = _ucb_summary()

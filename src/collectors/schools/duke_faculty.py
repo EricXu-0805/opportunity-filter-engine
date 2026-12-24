@@ -17,7 +17,8 @@ Two directory themes:
   the handful of legacy dept-page emeritus links that can't be enriched.
 
 * **School of Medicine (basic sciences)** — a Drupal Views + Duke-Scholars theme
-  (Cloudflare -> render): ``.views-row`` cards with name + ``/profile`` link and
+  (``render`` units; their hosts served a plain request on 2026-12-24):
+  ``.views-row`` cards with name + ``/profile`` link and
   the rank on the listing; email comes from the gated per-profile pass.
 
 * **Trinity humanities** — the same ``.member-card`` + Scholars theme as the
@@ -83,7 +84,8 @@ def _trinity(short: str, name: str, majors: list[str], host: str) -> dict:
 
 
 # Duke School of Medicine basic-science departments share a Drupal Views + Duke-
-# Scholars theme (Cloudflare -> render): a ``.views-row`` card with the name +
+# Scholars theme (``render`` units; their hosts served a plain request on
+# 2026-12-24): a ``.views-row`` card with the name +
 # ``/profile/<slug>`` link in ``h3.views-field-title a`` and the rank on the
 # listing. Email lives on the profile, recovered by the gated per-profile pass
 # (title is already on the listing, so weekly runs ladder-filter without it).
@@ -228,11 +230,14 @@ SCHOOL: dict = {
             "majors": ["Environmental Science", "Environmental Policy",
                        "Earth & Climate Sciences", "Marine Science & Conservation"],
             "directory_url": "https://nicholas.duke.edu/people/faculty",
-            # Whole subdomain is behind an Anubis proof-of-work bot wall: a plain fetch
-            # returns a 5.8KB "not a bot" challenge for every path, and /faculty is a 404
-            # stub -- the real listing is /people/faculty. render_wait="networkidle"
-            # clears the challenge (domcontentloaded fires too early); the Drupal Views
-            # grid then exposes .node--type-person cards (name in
+            # /faculty is a 404 stub -- the real listing is /people/faculty. When
+            # this unit was added the whole subdomain sat behind an Anubis
+            # proof-of-work bot wall (a plain fetch got a 5.8KB "not a bot"
+            # challenge for every path) and render_wait="networkidle" was set to
+            # wait the challenge out. On 2026-12-24 the host answered a plain
+            # request with the page itself; if the challenge comes back the
+            # unit is not read. The Drupal Views
+            # grid exposes .node--type-person cards (name in
             # .field--name-node-title h2 a, rank in .field--name-field-employment-position).
             # No email on the listing; ships name+rank+dept (see profile_enrich note).
             "scrape": {
@@ -247,10 +252,11 @@ SCHOOL: dict = {
                 },
                 "ladder_filter": {"require": r"\bprofessor\b",
                                   "drop": r"\bemerit|\badjunct|\bvisiting|\blecturer"},
-                # Optional email recovery: the profile carries a public mailto, but each
-                # profile sits behind the SAME Anubis wall, so the pass must render every
-                # one (render_wait networkidle) ~39s/profile => ~45-70min for ~70 faculty.
-                # Enable only for the deliberate one-shot enrichment run:
+                # Optional email recovery: the profile carries a public mailto. The pass
+                # below was written to render each profile through the same Anubis wall
+                # (~39s/profile => ~45-70min for ~70 faculty); a profile whose host
+                # answers with the challenge is not read, so it applies only while
+                # the host serves plain requests. Left off:
                 # "profile_enrich": {"always": True, "render": True,
                 #                    "render_wait": "networkidle",
                 #                    "email_selector": "a[href^='mailto:']"},

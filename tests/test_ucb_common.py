@@ -17,6 +17,11 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
+import pytest
+import requests
+from bs4 import BeautifulSoup
+
+from src.collectors import ucb_common
 from src.collectors.ucb_common import _is_person_name, normalize_faculty
 
 _CONFIG = {
@@ -631,7 +636,6 @@ class TestRobotsRules:
             raise requests.exceptions.ConnectionError("no network in tests")
 
         monkeypatch.setattr(requests, "get", started)
-        monkeypatch.setattr(requests.Session, "get", lambda _session, url, **_k: started(url))
         self._browser(monkeypatch, asked)
         monkeypatch.setitem(ucb_common.ROBOTS_RULES, "krieger.jhu.edu", {"disallow": ("/",)})
         monkeypatch.setattr(faculty_graph, "_KRIEGER_CACHE", {})
@@ -646,11 +650,9 @@ class TestRobotsRules:
         monkeypatch.delitem(ucb_common.ROBOTS_RULES, "www.wesleyan.edu")
         monkeypatch.delitem(ucb_common.ROBOTS_RULES, "krieger.jhu.edu")
         monkeypatch.setattr(faculty_graph, "_KRIEGER_CACHE", {})
-        monkeypatch.setattr(ucb_common.time, "sleep", lambda _s: None)
         wesleyan_faculty.fetch_and_normalize(deep=True)
         assert faculty_graph._krieger_rows() == []
-        # Krieger asks plainly first, and starts no browser for a page it was not served.
-        assert asked == [wesleyan_faculty._DIRECTORY_URL, *[faculty_graph._KRIEGER_URL] * ucb_common._MAX_RETRIES]
+        assert asked == [wesleyan_faculty._DIRECTORY_URL, "browser"]
 
 
 # --- 429 rate-limit circuit (W7a) -------------------------------------------
@@ -1325,3 +1327,190 @@ def test_profile_email_prefers_berkeley_over_a_lookalike_domain():
         "html.parser",
     )
     assert extract_email_from_profile(soup, {}) == "pi@eecs.berkeley.edu"
+
+
+# --- a plain request before a render ----------------------------------------
+
+# conftest gives every test a stub for it; this is the function itself.
+_real_plain_answer = ucb_common._plain_answer
+
+_CLOUDFLARE_SHELL = ("<html><head><title>Just a moment...</title></head><body>"
+                     "<script src='/cdn-cgi/challenge-platform/h/b/orchestrate/chl_page/v1'></script></body></html>")
+_AWS_WAF_SCRIPT = "<script src='https://0123456789ab.fedcba987654.us-east-1.token.awswaf.com/0123456789ab/challenge.js'></script>"
+_AWS_WAF_SHELL = ("<html><head><title></title><script>window.awsWafCookieDomainList = [];</script>" + _AWS_WAF_SCRIPT
+                  + "</head><body><div id='challenge-container'></div><noscript>JavaScript is disabled.</noscript></body></html>")
+# A served page that loads AWS WAF's script for its own forms.
+_AWS_WAF_INTEGRATED = ("<html><head><title>Faculty</title>" + _AWS_WAF_SCRIPT + "</head><body><h1>Faculty</h1>"
+                       "<div class='person'>Alex Example</div></body></html>")
+_ANUBIS_SHELL = ("<html><head><title>Checking your browser</title>"
+                 "<script id='anubis_challenge' type='application/json'>{}</script></head><body></body></html>")
+_ANUBIS_TITLE = "<html><head><title>Making sure you're not a bot!</title></head><body><main></main></body></html>"
+_ANUBIS_CURLY = _ANUBIS_TITLE.replace("'", "\u2019")
+_ORDINARY = ("<html><head><title>Faculty</title><script src='/assets/app.js'></script></head>"
+             "<body><p>Our site is protected by awswaf.com rules; just a moment of reading.</p></body></html>")
+
+
+class _Plain:
+    def __init__(self, status, headers=None, body=""):
+        self.status_code, self.headers, self.content = status, headers or {}, body.encode()
+
+
+class TestPlainRequestBeforeARender:
+    @pytest.mark.parametrize("html, challenge", [
+        (_CLOUDFLARE_SHELL, True), (_AWS_WAF_SHELL, True), (_ANUBIS_SHELL, True), (_ANUBIS_TITLE, True),
+        (_ANUBIS_CURLY, True), (_ORDINARY, False), (_AWS_WAF_INTEGRATED, False),
+    ], ids=["cloudflare", "aws-waf", "anubis by its script", "anubis by its title",
+            "anubis by its title, typeset apostrophe", "ordinary page", "served page with the aws-waf script"])
+    def test_a_challenge_page_is_told_from_content(self, html, challenge):
+        assert ucb_common.challenge_page(BeautifulSoup(html, "html.parser")) is challenge
+
+    @pytest.mark.parametrize("status, headers, reason", [
+        (403, {}, "http_403"),
+        (401, {}, "http_401"),
+        (200, {"cf-mitigated": "challenge"}, "challenge_page"),
+        (202, {"x-amzn-waf-action": "challenge"}, "challenge_page"),
+        (405, {"x-amzn-waf-action": "captcha"}, "challenge_page"),
+        (200, {}, None), (202, {}, None), (404, {}, None), (429, {}, None), (503, {}, None),
+        (200, {"x-amzn-waf-action": "allow"}, None),
+    ])
+    def test_a_refusal_is_read_off_the_status_and_headers(self, status, headers, reason):
+        assert ucb_common.refusal_headers(status, headers) == reason
+
+    @staticmethod
+    def _answers(monkeypatch, answer):
+        asked = []
+        monkeypatch.setattr(ucb_common, "_plain_answer", lambda url: asked.append(url) or answer)
+        return asked
+
+    @pytest.mark.parametrize("answer, reason", [
+        (_Plain(403, {"cf-mitigated": "challenge"}, _CLOUDFLARE_SHELL), "http_403"),
+        (_Plain(202, {"x-amzn-waf-action": "challenge"}, _AWS_WAF_SHELL), "challenge_page"),
+        (_Plain(200, {}, _CLOUDFLARE_SHELL), "challenge_page"),
+        (_Plain(202, {}, _AWS_WAF_SHELL), "challenge_page"),
+        (_Plain(200, {}, _ORDINARY), None),
+        (_Plain(404, {}, _ORDINARY), None),
+        (_Plain(503, {}, ""), None),
+    ])
+    def test_a_host_answers_once_a_run(self, monkeypatch, answer, reason):
+        asked = self._answers(monkeypatch, answer)
+        assert ucb_common.plain_request_refused("https://people.example.edu/faculty") == reason
+        assert ucb_common.plain_request_refused("https://people.example.edu/faculty/page/2") == reason
+        assert asked == ["https://people.example.edu/faculty"]
+        # Another host is its own question.
+        ucb_common.plain_request_refused("https://www.example.edu/faculty")
+        assert asked[1:] == ["https://www.example.edu/faculty"]
+
+    def test_a_bare_403_is_one_pages_answer_until_a_second_page_gets_one(self, monkeypatch):
+        asked = self._answers(monkeypatch, _Plain(403, {}, "Forbidden"))
+        first, second, third = (f"https://people.example.edu/{page}" for page in "abc")
+        assert ucb_common.plain_request_refused(first) == "http_403"
+        ucb_common.remember_refusal(first, "http_403", challenge=False)  # the same page twice is still one page
+        assert ucb_common.plain_request_refused(first) == "http_403" and asked == [first], "a page is asked once"
+        # One forbidden page does not speak for the host: the next is its own question.
+        assert ucb_common.plain_request_refused(second) == "http_403" and asked == [first, second]
+        assert ucb_common.plain_request_refused(third) == "http_403" and asked == [first, second]
+
+    def test_one_forbidden_page_on_a_host_that_serves_the_rest(self, monkeypatch):
+        closed, served = "https://people.example.edu/private", "https://people.example.edu/faculty"
+        asked = []
+
+        def answer(url):
+            asked.append(url)
+            return _Plain(403, {}, "Forbidden") if url == closed else _Plain(200, {}, _ORDINARY)
+
+        monkeypatch.setattr(ucb_common, "_plain_answer", answer)
+        assert ucb_common.plain_request_refused(closed) == "http_403"
+        assert ucb_common.plain_request_refused(served) is None
+        assert ucb_common.plain_request_refused(closed) == "http_403"
+        assert ucb_common.plain_request_refused(served + "/page/2") is None
+        assert asked == [closed, served]
+
+    def test_a_refusal_the_browser_met_is_the_pages_on_a_host_that_has_served(self, monkeypatch):
+        asked = self._answers(monkeypatch, _Plain(200, {}, _ORDINARY))
+        first, second, third, fourth = (f"https://people.example.edu/{page}" for page in "abcd")
+        assert ucb_common.plain_request_refused(first) is None
+        ucb_common.remember_refusal(first, "http_403", challenge=False)
+        assert ucb_common.plain_request_refused(first) == "http_403" and ucb_common.plain_request_refused(second) is None
+        ucb_common.remember_refusal(second, "http_403", challenge=False)
+        assert ucb_common.plain_request_refused(second) == "http_403"
+        assert ucb_common.plain_request_refused(third) is None, "two dead links do not close a site that is being read"
+        # A challenge is the host's answer at once, whatever it served before.
+        ucb_common.remember_refusal(third, "challenge_page", challenge=True)
+        assert ucb_common.plain_request_refused(fourth) == "challenge_page"
+        assert asked == [first]
+
+    def test_two_pages_refused_to_the_browser_close_a_host_that_has_served_nothing(self, monkeypatch):
+        asked = self._answers(monkeypatch, None)
+        first, second, third = (f"https://people.example.edu/{page}" for page in "abc")
+        assert ucb_common.plain_request_refused(first) is None, "the plain request got no answer"
+        ucb_common.remember_refusal(first, "http_403", challenge=False)
+        ucb_common.remember_refusal(second, "http_403", challenge=False)
+        assert ucb_common.plain_request_refused(third) == "http_403" and asked == [first]
+
+    def test_no_answer_refuses_nothing_and_is_asked_again_once(self, monkeypatch):
+        asked = self._answers(monkeypatch, None)
+        for page in "abc":
+            assert ucb_common.plain_request_refused(f"https://people.example.edu/{page}") is None
+        # A host that drops plain requests does not cost each of its pages a timeout.
+        assert asked == ["https://people.example.edu/a", "https://people.example.edu/b"]
+        assert ucb_common.plain_request_refused("https://other.example.edu/a") is None
+        assert asked[-1] == "https://other.example.edu/a"
+
+    def test_a_large_page_is_not_parsed_for_a_challenge(self, monkeypatch):
+        self._answers(monkeypatch, _Plain(200, {}, _CLOUDFLARE_SHELL + "<p>x</p>" * 10000))
+        assert ucb_common.plain_request_refused("https://people.example.edu/faculty") is None
+
+    def test_nothing_is_asked_of_a_shut_or_rate_limited_host(self, monkeypatch):
+        asked = self._answers(monkeypatch, _Plain(200, {}, _ORDINARY))
+        monkeypatch.setitem(ucb_common.ROBOTS_RULES, "people.example.edu", {"disallow": ("/",)})
+        assert ucb_common.plain_request_refused("https://people.example.edu/faculty") == "robots_disallowed"
+        monkeypatch.setattr(ucb_common, "_rate_limited_hosts", {"www.example.edu"})
+        assert ucb_common.plain_request_refused("https://www.example.edu/faculty") == "rate_limit_circuit_open"
+        assert asked == []
+
+    def test_robots_and_the_rate_limit_are_named_before_a_remembered_refusal(self, monkeypatch):
+        page = "https://people.example.edu/faculty"
+        self._answers(monkeypatch, _Plain(403, {"cf-mitigated": "challenge"}, _CLOUDFLARE_SHELL))
+        assert ucb_common.plain_request_refused(page) == "http_403"
+        monkeypatch.setattr(ucb_common, "_rate_limited_hosts", {"people.example.edu"})
+        assert ucb_common.plain_request_refused(page) == "rate_limit_circuit_open"
+        monkeypatch.setitem(ucb_common.ROBOTS_RULES, "people.example.edu", {"disallow": ("/",)})
+        assert ucb_common.plain_request_refused(page) == "robots_disallowed"
+
+    def test_the_plain_request_is_one_request_with_the_collectors_headers(self, monkeypatch):
+        sent = []
+
+        def get(url, **kwargs):
+            sent.append((url, kwargs))
+            return _Plain(200, {}, _ORDINARY)
+
+        monkeypatch.setattr(requests, "get", get)
+        answer = _real_plain_answer("https://people.example.edu/faculty")
+        assert answer.status_code == 200
+        [(url, kwargs)] = sent
+        assert url == "https://people.example.edu/faculty"
+        assert kwargs["headers"] is ucb_common.HEADERS and kwargs["verify"] == ucb_common._ca_bundle()
+        assert kwargs["timeout"] == ucb_common._TIMEOUT
+
+    @pytest.mark.parametrize("error", [requests.exceptions.ConnectionError("no route"),
+                                       requests.exceptions.Timeout("no answer in time")],
+                             ids=["unreachable", "timeout"])
+    def test_a_plain_request_that_gets_no_answer_is_none(self, monkeypatch, error):
+        def get(url, **kwargs):
+            raise error
+
+        monkeypatch.setattr(requests, "get", get)
+        assert _real_plain_answer("https://people.example.edu/faculty") is None
+
+    def test_the_plain_request_takes_its_turn_under_the_hosts_crawl_delay(self, monkeypatch):
+        host, slept = "people.example.edu", []
+        answered = ucb_common.time.monotonic() - 3
+        monkeypatch.setitem(ucb_common.HOST_CRAWL_DELAY, host, 10)
+        monkeypatch.setitem(ucb_common._host_last_answer, host, answered)
+        monkeypatch.setattr(ucb_common.time, "sleep", slept.append)
+        monkeypatch.setattr(requests, "get", lambda url, **kwargs: _Plain(200, {}, _ORDINARY))
+
+        assert _real_plain_answer(f"https://{host}/faculty").status_code == 200
+        [wait] = slept
+        assert 6 < wait <= 7
+        assert ucb_common._host_last_answer[host] >= answered + 3, "its answer starts the next wait"

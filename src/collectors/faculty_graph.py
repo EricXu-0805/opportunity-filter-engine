@@ -115,13 +115,20 @@ from ..evidence import (
 from .import_document import ImportDocumentError, parse_import_html
 from .ucb_common import (
     _RETIRED_TITLE_RE,
+    _fetch_failed,
     _is_person_name,
     _strip_nav_furniture,
     apply_record_contact_claim,
+    challenge_headers,
+    challenge_page,
     clear_contact_claim,
     clear_contact_evidence,
+    observe_fetch_failure,
+    plain_request_refused,
     profile_page_matches_person,
     rate_limit_circuit_open,
+    refusal_headers,
+    remember_refusal,
     robots_disallowed,
     stamp_bound_directory_contact,
     unique_bound_contact,
@@ -1823,20 +1830,51 @@ def _card_print(card) -> str:
     return " ".join([*card.get_text(" ", strip=True).split(), *hrefs])
 
 
-def _is_cf_interstitial(soup) -> bool:
-    """True when a rendered page is still Cloudflare's challenge shell, not content.
+def _render_refusal(url: str, reason: str) -> None:
+    logger.info("faculty_graph: %s is not rendered: %s", url, reason)
+    _fetch_failed(reason)
 
-    Cloudflare returns its interstitial with HTTP 200 and non-empty HTML ("Just a
-    moment…" + a ``/cdn-cgi/challenge-platform/`` script) and only swaps in the real
-    DOM after the JS challenge passes and reloads. Capturing ``page.content()`` too
-    early yields this shell — zero cards, no error — so the render must be retried.
-    """
-    title = (soup.title.get_text() if soup.title else "").strip().lower()
-    if "just a moment" in title or "attention required" in title:
-        return True
-    return bool(soup.select_one(
-        "#challenge-running, #cf-challenge-running, "
-        "script[src*='challenge-platform'], script[src*='/cdn-cgi/challenge']"))
+
+def _render_refused(url: str) -> bool:
+    """Whether the page is refused to a plain request, which ends the read
+    before a browser is started (see ``plain_request_refused``)."""
+    reason = plain_request_refused(url)
+    if reason:
+        _render_refusal(url, reason)
+    return bool(reason)
+
+
+def _navigation_refused(url: str, response) -> bool:
+    """Whether the browser's own request for the page was refused. Remembered,
+    so a caller that asks for the page again starts no second browser."""
+    reason = refusal_headers(response.status, response.headers) if response is not None else None
+    if reason:
+        remember_refusal(url, reason, challenge=challenge_headers(response.headers))
+        _render_refusal(url, reason)
+    return bool(reason)
+
+
+def _loaded_html(page) -> str | None:
+    """What the page holds right after it loaded. None while it is navigating
+    again (a redirect stub; the browser cannot read a page in that state)."""
+    try:
+        return page.content()
+    except Exception:  # noqa: BLE001 — read again after the settle
+        return None
+
+
+def _challenge_shown(url: str, html: str | None, bounded: bool = False) -> bool:
+    """Whether the page the browser holds is a challenge page (a few kilobytes;
+    a longer document is not parsed for this). Remembered for the host."""
+    if not html or len(html) > 65536:
+        return False
+    from bs4 import BeautifulSoup
+
+    if not challenge_page(parse_import_html(html) if bounded else BeautifulSoup(html, "html.parser")):
+        return False
+    remember_refusal(url, "challenge_page", challenge=True)
+    _render_refusal(url, "challenge_page")
+    return True
 
 
 def _render_soup(url: str, timeout_ms: int = 60000,
@@ -1845,12 +1883,18 @@ def _render_soup(url: str, timeout_ms: int = 60000,
                  total_budget_s: float = 240.0, bounded: bool = False):
     """Fetch a URL through a headless-Chromium browser and return a BeautifulSoup.
 
-    The escape hatch for directories a plain ``requests`` GET can't read: pages
-    rendered client-side (the cards exist only after JS runs) and sites behind
-    Cloudflare's bot wall (a real browser passes the JS challenge that 403s a
-    bare request). Opt-in per department via ``scrape["render"] = True``; a slow
-    client-rendered roster whose cards land only after its XHRs finish can opt
-    into ``scrape["render_wait"] = "networkidle"`` (UCI cs.ics.uci.edu).
+    For pages rendered client-side: the cards exist only after JS runs. Opt-in
+    per department via ``scrape["render"] = True``; a slow client-rendered
+    roster whose cards land only after its XHRs finish can opt into
+    ``scrape["render_wait"] = "networkidle"`` (UCI cs.ics.uci.edu).
+
+    It is not a way past a site that refuses the request. A host that answers
+    the plain request with a 403 or a challenge page is not rendered
+    (``plain_request_refused``). A refusal of the browser's own request, or a
+    challenge page in what it loaded, ends the read before the settle wait, and
+    so does one that has taken the page's place by the end of it; none is
+    retried. The caller's ``observe_fetch_failure`` receipt carries the site's
+    answer.
 
     Playwright is imported lazily so the module still imports where Playwright/
     Chromium isn't installed; there it returns ``None`` and the caller degrades
@@ -1861,6 +1905,8 @@ def _render_soup(url: str, timeout_ms: int = 60000,
     """
     if robots_disallowed(url):
         logger.info("faculty_graph: %s is shut out by its host's robots.txt; not rendered", url)
+        return None
+    if _render_refused(url):
         return None
     try:
         from bs4 import BeautifulSoup
@@ -1873,16 +1919,12 @@ def _render_soup(url: str, timeout_ms: int = 60000,
             "(pip install playwright && python -m playwright install chromium)", url,
         )
         return None
-    # Headless navigation is flaky (transient goto timeouts, slow card grids, and
-    # Cloudflare interstitials that 200 with a challenge shell before reloading the
-    # real DOM), so retry up to three times, backing off the settle each round. A
-    # render "succeeds" only when it yields a non-challenge page that actually has
-    # the caller's ``expect_selector`` cards — capturing the interstitial or an
-    # un-hydrated grid forces another attempt rather than returning empty.
-    # Per-URL wall-clock cap across ALL attempts: a directory whose challenge
-    # never clears otherwise eats 3 full goto+settle+selector rounds (~11 min
-    # observed on carey.jhu.edu, 2026-08-07) — attempt 1 always runs, retries
-    # only while budget remains.
+    # Headless navigation is flaky (transient goto timeouts, slow card grids), so
+    # retry up to three times, backing off the settle each round. A render
+    # "succeeds" only when it yields a page that actually has the caller's
+    # ``expect_selector`` cards — an un-hydrated grid forces another attempt
+    # rather than returning empty. Per-URL wall-clock cap across ALL attempts:
+    # attempt 1 always runs, retries only while budget remains.
     render_deadline = time.monotonic() + total_budget_s
     soup = None
     for attempt in (1, 2, 3):
@@ -1892,37 +1934,47 @@ def _render_soup(url: str, timeout_ms: int = 60000,
                 "attempt %d; giving up", total_budget_s, url, attempt - 1,
             )
             break
+        refused = False
         try:
             with sync_playwright() as p:
                 browser = p.chromium.launch(headless=True)
                 try:
                     page = browser.new_context(user_agent=HEADERS["User-Agent"]).new_page()
-                    page.goto(url, wait_until=wait_until, timeout=timeout_ms)
-                    # Let client-side card grids / Cloudflare interstitials settle.
-                    page.wait_for_timeout(settle_ms)
-                    # Block until the expected cards render (CF cleared + JS done);
-                    # a timeout just falls through to the interstitial check below.
-                    if expect_selector:
-                        try:
-                            page.wait_for_selector(expect_selector, timeout=20000)
-                        except Exception:  # noqa: BLE001 — handled by the retry guard
-                            pass
-                    html = page.content()
-                    final_url = page.url
-                    observed_at = datetime.now(UTC).isoformat()
+                    response = page.goto(url, wait_until=wait_until, timeout=timeout_ms)
+                    refused = _navigation_refused(url, response) or _challenge_shown(url, _loaded_html(page), bounded)
+                    if not refused:
+                        # Let client-side card grids settle.
+                        page.wait_for_timeout(settle_ms)
+                        # Block until the expected cards render; a timeout just
+                        # falls through to the retry guard below.
+                        if expect_selector:
+                            try:
+                                page.wait_for_selector(expect_selector, timeout=20000)
+                            except Exception:  # noqa: BLE001 — handled by the retry guard
+                                pass
+                        html = page.content()
+                        final_url = page.url
+                        observed_at = datetime.now(UTC).isoformat()
                 finally:
                     browser.close()
+            if refused:
+                return None
             cand = None
             if html:
                 cand = parse_import_html(html) if bounded else BeautifulSoup(html, "html.parser")
-            if cand is not None and not _is_cf_interstitial(cand) and (
+            if cand is not None and challenge_page(cand):
+                # It took the page's place during the settle.
+                remember_refusal(url, "challenge_page", challenge=True)
+                _render_refusal(url, "challenge_page")
+                return None
+            if cand is not None and (
                     not expect_selector or cand.select(expect_selector)):
                 cand._ofe_fetch_metadata = {"requested_url": url, "final_url": final_url, "checked_at": observed_at}
                 cand._ofe_requested_url, cand._ofe_final_url, cand._ofe_observed_at = url, final_url, observed_at
                 soup = cand
                 break
             logger.info("faculty_graph: render for %s unresolved (attempt %d: "
-                        "challenge shell or no '%s' cards); retrying",
+                        "no '%s' cards); retrying",
                         url, attempt, expect_selector or "?")
             settle_ms = min(settle_ms + 4000, 14000)
         except ImportDocumentError:
@@ -1930,6 +1982,9 @@ def _render_soup(url: str, timeout_ms: int = 60000,
         except Exception as e:  # noqa: BLE001 — degrade to None like fetch_soup
             logger.warning("faculty_graph: render fetch failed for %s (attempt %d): %s",
                            url, attempt, e)
+            if refused:
+                # The browser failed to close after the site refused the page.
+                return None
     return soup
 
 
@@ -1955,7 +2010,7 @@ def _render_paginated_soup(url: str, param: str = "page", max_pages: int = 12,
     one with cards, the soup carries ``_ofe_truncated`` so the unit retires
     nobody that run. Without ``next_sel`` every walk counts as truncated.
     """
-    if not card_sel or robots_disallowed(url):
+    if not card_sel or robots_disallowed(url) or _render_refused(url):
         return None
     try:
         from bs4 import BeautifulSoup
@@ -1983,8 +2038,13 @@ def _render_paginated_soup(url: str, param: str = "page", max_pages: int = 12,
                     if _source_budget_spent():
                         break
                     target = url if pg == 1 else f"{url}#q=&alpha=&{param}={pg}"
-                    page.goto(target, wait_until="domcontentloaded", timeout=timeout_ms)
+                    response = page.goto(target, wait_until="domcontentloaded", timeout=timeout_ms)
+                    if pg == 1 and (_navigation_refused(url, response) or _challenge_shown(url, _loaded_html(page))):
+                        return None
                     page.wait_for_timeout(3500 if pg == 1 else 2500)
+                    if pg == 1 and _challenge_shown(url, _loaded_html(page)):
+                        # It took the page's place during the settle.
+                        return None
                     fresh = fresh_cards()
                     if not fresh and more:
                         # The page before promised this one: give its grid one
@@ -2069,9 +2129,9 @@ def _scrape_directory(dept: dict, walks: dict | None = None,
     timeout, or markup drift) so deep mode never breaks the curated layer.
 
     ``scrape["render"] = True`` routes fetches through a headless browser
-    (:func:`_render_soup`) instead of a plain request — for JS-rendered grids and
-    Cloudflare-walled directories. All the CSS selectors below work unchanged on
-    the rendered HTML.
+    (:func:`_render_soup`) instead of a plain request — for JS-rendered grids. A
+    directory whose host refuses the plain request is not rendered. All the CSS
+    selectors below work unchanged on the rendered HTML.
 
     When the directory paginates (``scrape["paginate"]``), follow ``?<param>=N``
     (``/<param>/N/`` with ``"mode": "path"``, ``/<param>N`` with ``"mode":
@@ -2121,9 +2181,10 @@ def _scrape_directory(dept: dict, walks: dict | None = None,
     if cfg.get("render"):
         # A slow client-rendered roster can request networkidle (its cards land
         # only after late XHRs); default stays domcontentloaded for speed. A
-        # longer ``render_settle`` clears the tougher Cloudflare/Turnstile walls
-        # that a datacenter IP (CI) hits — and it must apply to the paginated
-        # follow-ups too, not just the base page, or pages 2..N collect nothing.
+        # longer ``render_settle`` gives a slow grid time to hydrate (several
+        # were set to wait out a Cloudflare challenge; a challenged page is no
+        # longer read) — and it must apply to the paginated follow-ups too,
+        # not just the base page, or pages 2..N collect nothing.
         rw = cfg.get("render_wait", "domcontentloaded")
         _settle = cfg.get("render_settle", 3500)
         def fetch(u, _rw=rw, _s=_settle):
@@ -2157,15 +2218,18 @@ def _scrape_directory(dept: dict, walks: dict | None = None,
     sf = cfg.get("section_filter")
     ff = cfg.get("field_filter")
     pag = cfg.get("paginate")
+    # What the site answered when it refused a render (see _render_soup).
+    refusal: dict = {}
     if cfg.get("render") and pag and pag.get("mode") == "hash":
         # Client-side hash-router grids (AEM "Michigan LSA" people pages) render
         # only ~12 cards per page and advance solely on an in-page hashchange — a
         # fresh load with the fragment pre-set never bootstraps past page 1. Walk
         # every page inside one render session (below) instead of the fetch-per-URL
         # loop, which can't drive a same-document router.
-        soup = _render_paginated_soup(base, pag.get("param", "page"),
-                                      pag.get("max", 12), sel.get("card", ""),
-                                      next_sel=pag.get("next", ""))
+        with observe_fetch_failure() as refusal:
+            soup = _render_paginated_soup(base, pag.get("param", "page"),
+                                          pag.get("max", 12), sel.get("card", ""),
+                                          next_sel=pag.get("next", ""))
         if getattr(soup, "_ofe_truncated", False):
             # Same rule as the fetch-per-URL walk below: a roster page the walk
             # did not read withholds the unit's retirements for the run.
@@ -2174,17 +2238,15 @@ def _scrape_directory(dept: dict, walks: dict | None = None,
                            "roster's last page; the unit retires nobody this run",
                            dept.get("short"))
     elif cfg.get("render"):
-        # Wait for the card selector so a Cloudflare-walled dept retries past the
-        # interstitial instead of parsing the challenge shell (empty result). A
-        # slower CF subdomain can request a longer initial settle (``render_settle``)
-        # so its challenge clears before the first card check (JHU BME's bme.jhu.edu).
-        soup = _render_soup(base, wait_until=rw, expect_selector=sel.get("card"),
-                            settle_ms=cfg.get("render_settle", 3500))
+        # Wait for the card selector so a grid that has not hydrated is tried
+        # again instead of parsed empty. A slow one can ask for a longer
+        # initial settle (``render_settle``).
+        with observe_fetch_failure() as refusal:
+            soup = _render_soup(base, wait_until=rw, expect_selector=sel.get("card"),
+                                settle_ms=cfg.get("render_settle", 3500))
     elif _ACTIVE_COVERAGE is not None:
         # Scope the receipt to the directory itself. A later profile read or
         # a transient failure followed by a successful retry cannot supply it.
-        from .ucb_common import observe_fetch_failure
-
         with observe_fetch_failure() as receipt:
             soup = fetch(base)
         if soup is None and receipt.get("reason"):
@@ -2193,9 +2255,10 @@ def _scrape_directory(dept: dict, walks: dict | None = None,
         soup = fetch(base)
     if soup is None:
         if cfg.get("render") and _ACTIVE_COVERAGE is not None:
-            # The renderer returned no usable page. It does not expose an HTTP
-            # status, so keep this distinct from both a 403 and a parsed empty page.
-            _ACTIVE_COVERAGE["_directory_fetch_failure"] = "rendered_directory_unavailable"
+            # The site's answer when it refused the page. Otherwise the renderer
+            # returned no usable page and exposes no HTTP status, which is kept
+            # distinct from both a 403 and a parsed empty page.
+            _ACTIVE_COVERAGE["_directory_fetch_failure"] = refusal.get("reason") or "rendered_directory_unavailable"
         if alternate := cfg.get("supplemental_roster"):
             # This roster can attest to present appointments. The department's
             # own unread page still withholds authority to retire anyone absent.
@@ -2238,9 +2301,9 @@ def _scrape_directory(dept: dict, walks: dict | None = None,
             # retires whoever the unit no longer lists. So a page that was not
             # read withholds the unit's retirement authority for the run
             # (``partial_render_rows``) instead of retiring the people on it:
-            #   * a render that came back None: a render returns a document for
-            #     any HTTP status, so None is Cloudflare's shell, a timeout or
-            #     an empty document after every retry;
+            #   * a render that came back None: the site refused the page (a
+            #     401, a 403 or a challenge page), or it timed out or was an
+            #     empty document after every retry;
             #   * a document with no text at all, or Cloudflare's shell;
             #   * a page that showed no new cards before a page that did;
             #   * a page that the roster's own pager links to (on the configured
@@ -2314,7 +2377,7 @@ def _scrape_directory(dept: dict, walks: dict | None = None,
                         s2, getattr(s2, "_ofe_final_url", None) or next_url,
                         roots, param, vpre, path_mode, joined)
                 elif (s2 is None and cfg.get("render")) or (s2 is not None and (
-                        _is_cf_interstitial(s2) or not s2.get_text(strip=True))):
+                        challenge_page(s2) or not s2.get_text(strip=True))):
                     not_read.add(pg)
                 fresh = [] if s2 is None or elsewhere else [
                     p for p in _parse_cards(s2, sel, base, lf, flip, link_f, sf, ff, contact_page_url=next_url)
@@ -2349,7 +2412,7 @@ def _scrape_directory(dept: dict, walks: dict | None = None,
             if cfg.get("pre_delay"):
                 time.sleep(cfg["pre_delay"])
             _es = fetch(_extra_url) or fetch(_extra_url)
-            if _es is None or _is_cf_interstitial(_es) or not _es.get_text(strip=True):
+            if _es is None or challenge_page(_es) or not _es.get_text(strip=True):
                 _cover("partial_render_rows")
                 logger.warning("faculty_graph: %s roster page %s was not read; the "
                                "unit retires nobody this run", dept.get("short"), _extra_url)
@@ -2928,9 +2991,9 @@ def _apply_profile_enrich(people: list[dict], enr: dict | None) -> list[dict]:
     e.g. UCSD Physics ``/api/profile/<user>/<dept>``). ``ladder_recheck``
     re-gates on rank AFTER titles exist (the listing-time gate saw only the
     "Professor" default). ``render: True`` fetches each profile through the
-    headless browser instead of a plain GET — for schools whose profile pages
-    sit behind the same bot wall as the listing (Princeton dept subdomains,
-    umich), where the listing omits the email/research the profile carries.
+    headless browser instead of a plain GET, for profile pages that need
+    JavaScript. A profile whose host refuses the plain request is not read
+    (Princeton dept subdomains, umich, where the key was set for the wall).
     ``profile_url_re`` refuses any target the pattern does not match, for
     rosters that link to professors' own websites rather than to the
     university's profile pages. ``rank_from_card: N`` (beside ``title_selector``
@@ -3127,14 +3190,12 @@ def _enrich_profile(
     # The page's capture is kept, so it is parsed within the import reader's
     # limits; a profile past them fails alone, as an unreachable one does.
     if enrich.get("render"):
-        # Profile pages sit behind the same bot wall as the listing (Princeton
-        # dept subdomains, umich) — a plain GET 403s, so route the per-profile
-        # fetch through the headless browser too. Returns None where Playwright/
-        # Chromium is absent, degrading exactly like an unreachable fetch_soup.
-        # ``render_wait`` mirrors the scrape block's knob: some walls (Duke's
-        # Anubis proof-of-work interstitial on nicholas.duke.edu) only clear once
-        # the challenge JS finishes and reloads, which "networkidle" waits for but
-        # the "domcontentloaded" default fires too early on.
+        # The per-profile fetch goes through the headless browser. It returns
+        # None for a profile whose host refuses the plain request (Princeton
+        # dept subdomains, umich) and where Playwright/Chromium is absent,
+        # degrading exactly like an unreachable fetch_soup. ``render_wait``
+        # mirrors the scrape block's knob: "networkidle" for a page whose
+        # content lands after the "domcontentloaded" default has fired.
         try:
             soup = _render_soup(url, wait_until=enrich.get("render_wait", "domcontentloaded"), bounded=True)
         except ImportDocumentError as error:
@@ -3930,8 +3991,9 @@ def _fetch_cola(dept: dict) -> list[dict]:
 #     # or, when the microsite host isn't resolvable, pull a stable link from a list:
 #     "link_list": {"field": "websites", "match_key": "name",
 #                   "match_value": "Research Network Profile", "url_key": "url"},
-# A page that carries its roster as JSON in an element attribute, behind a wall
-# only a browser passes (Colby's People Directory, an Inertia.js page):
+# A page that carries its roster as JSON in an element attribute and is read
+# through the browser (Colby's People Directory, an Inertia.js page; not read
+# while its host refuses the plain request):
 #     "url": "https://www.colby.edu/people/people-directory/",
 #     "render": True, "attr_json": {"selector": "#app[data-page]", "attr": "data-page"},
 #     "records_key": "props.people",
@@ -4019,8 +4081,9 @@ def _fetch_json_dir(dept: dict, walks: dict | None = None,
             recs, failure = walks[key]
         else:
             if cfg.get("render"):
-                recs, failure = _rendered_attr_json(cfg["url"], attr["selector"], attr["attr"],
-                                                    cfg.get("records_key")), None
+                with observe_fetch_failure() as refusal:
+                    recs = _rendered_attr_json(cfg["url"], attr["selector"], attr["attr"], cfg.get("records_key"))
+                failure = refusal.get("reason")
             else:
                 recs, failure = _flight_json_rows(cfg["url"], cfg["flight_key"])
             if walks is not None:
@@ -5852,11 +5915,10 @@ def _fetch_poly_jsonapi(dept: dict) -> list[dict]:
 # The table is fetched ONCE per refresh (cached) and sliced for every KSAS dept.
 # HEADLESS ONLY — never a visible/headful browser on a user machine.
 #
-# The browser is there for the table's JavaScript and for nothing else. The
-# page is asked for with a plain request first, and a site that refuses that
-# (krieger.jhu.edu answers 403 with ``cf-mitigated: challenge``) is not read:
-# a browser that sat through the challenge would be getting past the site's
-# own refusal. The same holds if the browser itself is shown the challenge.
+# The browser is there for the table's JavaScript and for nothing else: a
+# site that refuses the plain request (krieger.jhu.edu answers 403 with
+# ``cf-mitigated: challenge``) is not read, as in ``_render_soup``, and
+# neither is a page on which the browser itself is shown the challenge.
 
 _KRIEGER_URL = "https://krieger.jhu.edu/people/faculty-directory/"
 _KRIEGER_CACHE: dict = {}
@@ -5866,9 +5928,10 @@ def _krieger_rows() -> list:
     """Fetch (and cache) all Krieger directory rows via headless Chromium + the
     DataTables JS API. Each row is a list of 4 cell-HTML strings.
 
-    No rows, and ``_KRIEGER_CACHE["failure"]`` says why, when the plain request
-    is refused or fails, when the browser is shown a challenge page, and when
-    the browser itself fails before it has read the table.
+    No rows, and ``_KRIEGER_CACHE["failure"]`` says why, when the site refuses
+    the plain request or the browser's own, when the browser is shown a
+    challenge page, and when the browser itself fails before it has read the
+    table.
     """
     if "rows" in _KRIEGER_CACHE:
         return _KRIEGER_CACHE["rows"]
@@ -5876,21 +5939,14 @@ def _krieger_rows() -> list:
     _KRIEGER_CACHE["rows"] = rows
     if robots_disallowed(_KRIEGER_URL):
         return rows
-    from .ucb_common import HEADERS, fetch_soup, observe_fetch_failure
-
-    with observe_fetch_failure() as receipt:
-        plain = fetch_soup(_KRIEGER_URL)
-    if plain is None or _is_cf_interstitial(plain):
-        # fetch_soup gives no reason for a failure it has no name for (a
-        # redirect loop, a body that will not decode); that is not a challenge.
-        _KRIEGER_CACHE["failure"] = receipt.get("reason") or (
-            "fetch_failed" if plain is None else "challenge_page")
-        logger.info("faculty_graph: the Krieger directory is not read: the plain request "
-                    "ended with %s", _KRIEGER_CACHE["failure"])
-        return rows
+    with observe_fetch_failure() as refusal:
+        if _render_refused(_KRIEGER_URL):
+            _KRIEGER_CACHE["failure"] = refusal["reason"]
+            return rows
     try:
-        from bs4 import BeautifulSoup
         from playwright.sync_api import sync_playwright
+
+        from .ucb_common import HEADERS
     except ImportError:
         _KRIEGER_CACHE["failure"] = "rendered_directory_unavailable"
         return rows
@@ -5899,10 +5955,11 @@ def _krieger_rows() -> list:
             browser = p.chromium.launch(headless=True)  # headless ONLY
             try:
                 page = browser.new_context(user_agent=HEADERS["User-Agent"]).new_page()
-                page.goto(_KRIEGER_URL, wait_until="domcontentloaded", timeout=60000)
-                if _is_cf_interstitial(BeautifulSoup(page.content(), "html.parser")):
-                    _KRIEGER_CACHE["failure"] = "challenge_page"
-                    return rows
+                response = page.goto(_KRIEGER_URL, wait_until="domcontentloaded", timeout=60000)
+                with observe_fetch_failure() as refusal:
+                    if _navigation_refused(_KRIEGER_URL, response) or _challenge_shown(_KRIEGER_URL, _loaded_html(page)):
+                        _KRIEGER_CACHE["failure"] = refusal["reason"]
+                        return rows
                 found = page.evaluate(
                     "() => (window.jQuery && jQuery('#tablepress-54').length)"
                     " ? jQuery('#tablepress-54').DataTable().rows().data().toArray() : []")
@@ -5960,8 +6017,9 @@ def _sitemap_collect(cfg: dict) -> list[str]:
     listing, but the site's sitemap enumerates every ``/faculty/<slug>`` profile
     page. This walks the configured sitemap URLs (or a ``sitemap_pages`` template
     for paginated sitemaps), following nested ``<loc>``-of-sitemaps one level, and
-    returns the page URLs matching ``include`` (minus ``exclude``). Cloudflare-
-    walled sitemaps set ``render: True`` to fetch through the headless browser.
+    returns the page URLs matching ``include`` (minus ``exclude``). ``render:
+    True`` fetches the sitemap through the headless browser; one whose host
+    refuses the plain request is not read.
 
     Divisions with no XML sitemap but a rendered "all faculty" listing instead set
     ``list_pages`` (or ``list_pages_template`` for pagination): each HTML page is
@@ -5970,9 +6028,15 @@ def _sitemap_collect(cfg: dict) -> list[str]:
     """
     render = cfg.get("render", False)
 
+    def refused(reason: str | None) -> None:
+        if reason and _ACTIVE_COVERAGE is not None:
+            _ACTIVE_COVERAGE["_directory_fetch_failure"] = reason
+
     def fetch_xml(u: str) -> str:
         if render:
-            s = _render_soup(u, wait_until="domcontentloaded", settle_ms=2500)
+            with observe_fetch_failure() as refusal:
+                s = _render_soup(u, wait_until="domcontentloaded", settle_ms=2500)
+            refused(refusal.get("reason"))
             return str(s) if s is not None else ""
         try:
             from .ucb_common import fetch_soup
@@ -6001,7 +6065,9 @@ def _sitemap_collect(cfg: dict) -> list[str]:
         lp_render = cfg.get("list_render", render)
         for lp in list_pages:
             if lp_render:
-                s = _render_soup(lp, wait_until="domcontentloaded", settle_ms=cfg.get("list_settle", 5000))
+                with observe_fetch_failure() as refusal:
+                    s = _render_soup(lp, wait_until="domcontentloaded", settle_ms=cfg.get("list_settle", 5000))
+                refused(refusal.get("reason"))
             else:
                 try:
                     from .ucb_common import fetch_soup
@@ -6076,19 +6142,27 @@ def _fetch_sitemap_directory(dept: dict) -> list[dict]:
     name_sel, title_sel, email_sel = sel.get("name"), sel.get("title"), sel.get("email")
     lf = cfg.get("ladder_filter")
     prof_render = cfg.get("profile_render", cfg.get("render", False))
-    # A longer settle clears the tougher Cloudflare/Turnstile walls that a
-    # datacenter IP (CI) hits — required for e.g. publichealth.jhu.edu profiles.
+    # A longer settle gives a slow profile time to hydrate. It was set for
+    # publichealth.jhu.edu to wait out a challenge; a challenged page is no
+    # longer read.
     settle = cfg.get("render_settle", 3500)
     import time
     throttle = cfg.get("throttle", 0.0)
     specs: list[dict] = []
+    refused = None
+    read = 0
     for u in urls:
         if _source_budget_spent():
             break
-        soup = (_render_soup(u, expect_selector=name_sel, settle_ms=settle)
-                if prof_render else fetch_soup(u))
+        if prof_render:
+            with observe_fetch_failure() as refusal:
+                soup = _render_soup(u, expect_selector=name_sel, settle_ms=settle)
+            refused = refused or refusal.get("reason")
+        else:
+            soup = fetch_soup(u)
         if soup is None:
             continue
+        read += 1
         n_el = soup.select_one(name_sel) if name_sel else None
         name = re.sub(r"\s+", " ", n_el.get_text(" ", strip=True)).strip() if n_el else ""
         if not name or not profile_page_matches_person(
@@ -6127,6 +6201,10 @@ def _fetch_sitemap_directory(dept: dict) -> list[dict]:
         specs.append(spec)
         if throttle:
             time.sleep(throttle)
+    if not read and refused and _ACTIVE_COVERAGE is not None:
+        # The sitemap was served and no profile was: a failed read under the
+        # site's answer, not a roster with nobody on it.
+        _ACTIVE_COVERAGE["_directory_fetch_failure"] = refused
     return specs
 
 

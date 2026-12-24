@@ -18,18 +18,14 @@ listing renders all cards on one page (no pager observed on cs.ucdavis.edu's
 — they live on the profile page, recovered by the monthly OFE_ENRICH_PROFILES
 pass.
 
-WAF / best-effort caveat (verified live 2026-07-21): every ucdavis.edu
-subdomain sits behind a STRICT Cloudflare *managed challenge* that 403s a bare
-request and only clears for a real browser with good IP reputation. This means
-``render`` (headless Chromium) is mandatory — but unlike the repo's other
-render schools (umich/princeton/ucsd, whose lighter bot-fight a plain headless
-clears every time), UC Davis hard-challenges datacenter IPs. Weekly CI refresh
-is therefore BEST-EFFORT: some runs will collect nothing, and the corpus's
-14-day grace + upsert (not deactivation) is what keeps the roster from
-churning when a run is blocked. The initial corpus was collected locally
-during an unflagged window. Do NOT add stealth/anti-detection tooling to force
-the challenge — that circumvents a deliberately-deployed access control (cf.
-the UCSD REAL Portal decision).
+WAF caveat (verified live 2026-07-21): every ucdavis.edu subdomain sits behind
+a STRICT Cloudflare *managed challenge* that 403s a bare request and only
+clears for a real browser with good IP reputation. The engine does not render
+a page its host refuses, so while that holds no unit on those subdomains is
+read; ``render`` is from when a headless browser was sent at the challenge.
+Do NOT add stealth/anti-detection tooling to force the challenge — that
+circumvents a deliberately-deployed access control (cf. the UCSD REAL Portal
+decision).
 
 Deferred (2026-07-21 sitemap recon): math, biology-college department variants
 (plb, plantsciences), esp, lawr, and the professional schools (Vet Med, Law,
@@ -72,8 +68,9 @@ def _ucd(short: str, name: str, majors: list[str], sub: str,
     return {"short": short, "name": name, "majors": majors,
             "directory_url": url,
             "scrape": {"url": url, "render": True,
-                       # CF managed challenge needs a longer initial settle than
-                       # the 3.5s default before the real DOM replaces the shell.
+                       # Was set to wait out the managed challenge. A challenged
+                       # page is not read now; the settle only gives a slow grid
+                       # more time.
                        "render_settle": 9000,
                        "selectors": _UCD_SELECTORS,
                        "ladder_filter": _UCD_LADDER}}

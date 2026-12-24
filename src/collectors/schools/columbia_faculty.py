@@ -2,10 +2,10 @@
 
 Columbia fronts its shared "Columbia Sites" Drupal platform (fas/gsas/
 engineering + most department hosts) with a Cloudflare *managed challenge* —
-plain requests get 403 regardless of UA/headers, but the engine's headless
-render clears it (verified live on physics.columbia.edu; the wall re-arms
-under burst pressure, so the render settle + profile throttle matter).
-Coverage splits in three, all live-verified 2026-07-12/13:
+plain requests get 403 regardless of UA/headers. The engine's headless render
+used to sit through it; it does not render a page its host refuses, so the
+units on those hosts read nothing while the wall is up and their stored rows
+are kept. Coverage splits in three, all live-verified 2026-07-12/13:
 
 * **Static hosts (no challenge)** — departments on the CUIT WordPress farm,
   Squarespace, or self-hosted servers; six themes: Economics (WP Divi
@@ -24,10 +24,11 @@ Coverage splits in three, all live-verified 2026-07-12/13:
   "Professor Emeritus" (physics) to "Full-time Faculty" (english) to
   "Current" (chem), so the shared ladder gate keys on group semantics.
   Listings are single-page everywhere (no pager). Emails are never on the
-  listing; the gated profile pass renders each profile (same wall) and reads
-  ``field--name-field-cu-email-address`` (+ research interests + real title).
+  listing; the gated profile pass is set to render each profile (same wall,
+  so not read while it is up) for ``field--name-field-cu-email-address``
+  (+ research interests + real title).
 
-* **stat.columbia.edu** — curl-403 but render clears it; a self-hosted WP
+* **stat.columbia.edu** — answers 403, so not read (as above); a self-hosted WP
   Connections directory whose cards carry name, bare-text rank AND a real
   mailto, so it lands emailed with no profile pass.
 
@@ -86,9 +87,9 @@ _CU_LADDER = {
 }
 
 # Gated per-profile pass (OFE_ENRICH_PROFILES=1): profiles sit behind the same
-# challenge, so it renders each one. Serial + throttled — concurrent renders
-# re-arm the wall. Recovers the real title (the listing carried a group label),
-# public email, and the research-interests line.
+# challenge, so it is set to render each one and reads nothing while the host
+# answers 403. Serial + throttled. It recovered the real title (the listing
+# carried a group label), public email, and the research-interests line.
 _CU_ENRICH = {
     "render": True,
     "email_selector": ".field--name-field-cu-email-address a[href^='mailto:']",
@@ -102,7 +103,8 @@ _CU_ENRICH = {
 
 def _cusite(short: str, name: str, majors: list[str], host: str,
             path: str = "/content/faculty", *, ladder: dict | None = None) -> dict:
-    """A Columbia Sites platform department (headless render past the CF wall)."""
+    """A Columbia Sites platform department (render mode; not read while its
+    host answers 403)."""
     url = f"https://{host}{path}"
     return {"short": short, "name": name, "majors": majors, "directory_url": url,
             "scrape": {"url": url, "selectors": _CU_SELECTORS,
@@ -233,7 +235,7 @@ SCHOOL: dict = {
                 "ladder_filter": _LADDER,
             },
         },
-        # ---- Columbia Sites platform (render past the Cloudflare challenge) --
+        # ---- Columbia Sites platform (render; not read while the host answers 403)
         # Arts & Sciences: Humanities
         _cusite("ARTH", "Department of Art History and Archaeology",
                 ["Art History", "Architecture"], "arthistory.columbia.edu"),

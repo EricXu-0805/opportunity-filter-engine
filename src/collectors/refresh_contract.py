@@ -597,6 +597,19 @@ def evaluate_refresh_summary(
                     "still publishes, but this run did not see the source",
                 )
                 continue
+            if info.get("zero_reason") == "refused":
+                # And for a zero the site chose: every roster address was
+                # answered with a 403 or a challenge page.
+                degrade(
+                    SUSPICIOUS_ZERO_STATUS,
+                    key,
+                    f"not read (the site refuses the request), {held} record(s) kept",
+                    f"required source {key} was not read: its site refuses the "
+                    f"request at every roster address; the {held} record(s) the "
+                    "corpus holds for it are preserved untouched and the school "
+                    "still publishes, but this run did not see the source",
+                )
+                continue
             degrade(
                 SUSPICIOUS_ZERO_STATUS,
                 key,

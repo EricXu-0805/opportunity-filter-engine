@@ -4,11 +4,10 @@ Haverford is a top liberal-arts college (~1,400 undergraduates, no graduate
 school) and a member of the Tri-College Consortium with Bryn Mawr and
 Swarthmore. Its entire public site is a single Drupal build behind a
 Cloudflare **managed challenge** (``cf-mitigated: challenge``) — plain curl
-gets a "Just a moment..." interstitial (HTTP 403) on every page — but a
-headless Chromium render clears the challenge in one settle and returns the
-real page, so every department scrape runs with ``render: True``. No stealth
-or evasion is used; the challenge is an ordinary interactive one that a normal
-browser render passes.
+gets a "Just a moment..." interstitial (HTTP 403) on every page. Every
+department scrape carries ``render: True`` from when a headless Chromium render
+sat through the challenge. The engine does not render a page its host refuses,
+so while the wall is up no department is read and the stored rows are kept.
 
 Live-verified 2026-07-23 (headless render): every academic department
 publishes a "Faculty & Staff" page on ONE shared college-wide component at

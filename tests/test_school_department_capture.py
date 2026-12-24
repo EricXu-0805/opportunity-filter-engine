@@ -1323,7 +1323,10 @@ class TestJhuBmeFollowUpFailure:
         entry, report, active = self._second_run(monkeypatch, served)
         assert entry["retirement_authorized"] is False
         assert entry["completeness_status"] == "partial"
-        assert entry["coverage"]["partial_render_rows"] == len(served)
+        # A block page is the host's answer for the rest of the run, so the
+        # page after it is not asked for either.
+        blocked = _CLOUDFLARE_BLOCK in served.values()
+        assert entry["coverage"]["partial_render_rows"] == (2 if blocked else len(served))
         assert report["newly_deactivated"] == 0
         assert report["units_blocked_partial_fetch"] == 1
         assert [w["reason"] for w in report["units_withheld"]] == [

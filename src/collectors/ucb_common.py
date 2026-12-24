@@ -915,6 +915,134 @@ def _mark_fetched_soup_observation(
     return soup
 
 
+def challenge_page(soup) -> bool:
+    """True when a page is a site's bot challenge rather than content.
+
+    Cloudflare answers with its interstitial ("Just a moment…" and a
+    ``/cdn-cgi/challenge-platform/`` script), which a browser replaces with the
+    real page once the script passes. AWS WAF answers 202 with a page that is
+    a ``#challenge-container`` and ``challenge.js`` from ``*.awswaf.com``
+    (cornell.edu and hamilton.edu, read 2026-12-24); a served page can load
+    that script for its own forms, so the script alone does not say it. Anubis
+    serves a proof-of-work page whose data sits in ``script#anubis_challenge``
+    (ci.uky.edu, read 2026-12-24, under the title "Checking Your Browser"; the
+    template's own title is "Making sure you're not a bot!").
+    """
+    title = (soup.title.get_text() if soup.title else "").strip().lower()
+    if "just a moment" in title or "attention required" in title or (
+            "making sure you" in title and "not a bot" in title):
+        return True
+    if soup.select_one("#challenge-running, #cf-challenge-running, "
+                       "script[src*='challenge-platform'], script[src*='/cdn-cgi/challenge'], "
+                       "script#anubis_challenge"):
+        return True
+    return bool(soup.select_one("#challenge-container") and soup.select_one("script[src*='.awswaf.com/']"))
+
+
+#: The failure reasons that are a site refusing the request.
+REFUSAL_REASONS = frozenset({"http_401", "http_403", "challenge_page"})
+
+
+def challenge_headers(headers) -> bool:
+    """The header Cloudflare or AWS WAF puts on a challenge."""
+    return bool(headers.get("cf-mitigated")) or (
+        headers.get("x-amzn-waf-action") or "").lower() in {"challenge", "captcha"}
+
+
+def refusal_headers(status: int | None, headers) -> str | None:
+    """What an answer's status and headers say of a refusal: a 401 or 403, or
+    a challenge header."""
+    if status in (401, 403):
+        return f"http_{status}"
+    return "challenge_page" if challenge_headers(headers) else None
+
+
+# A headless browser is for pages that need JavaScript to show their content.
+# It is not a way past a site that has refused the request: a 403, or a
+# challenge page that a browser would sit through and a plain client cannot.
+# So before a page is rendered it is asked for with a plain request, and one
+# that is refused is not rendered; a host that has given its answer is not
+# asked again that run (``plain_request_refused``). Read 2026-12-24, one plain
+# request to each of the 142 hosts a render unit reads that robots.txt does
+# not shut: 90 answered 403 with ``cf-mitigated: challenge``, 6 answered 202
+# with AWS WAF's challenge and 1 answered 200 with Anubis's.
+# In-memory only, like the 429 circuit: one process is one refresh run.
+_plain_answers: dict[str, str | None] = {}
+_page_refusals: dict[str, str] = {}
+_plain_silences: dict[str, int] = {}
+
+
+def remember_refusal(url: str, reason: str, *, challenge: bool) -> None:
+    """Keep a refusal for the rest of the run, so the page is not asked for again.
+
+    A challenge is the host's answer to the client, whatever the page, and
+    holds for all of them. A bare 401 or 403 can be one page's own (a profile
+    taken down), so it holds for that page. It becomes the host's answer at
+    the second page that gets one, unless the host has answered a plain
+    request this run without refusing it: two dead links do not close a site
+    that is being read.
+    """
+    host = (urlsplit(url).hostname or "").lower()
+    # Two plain requests that got no answer are on record as None as well,
+    # and are not the host answering.
+    served = host in _plain_answers and _plain_answers[host] is None and _plain_silences.get(host, 0) < 2
+    again = any(page != url and (urlsplit(page).hostname or "").lower() == host for page in _page_refusals)
+    if challenge or (again and not served):
+        _plain_answers[host] = reason
+    else:
+        _page_refusals[url] = reason
+
+
+def _plain_answer(url: str):
+    """The site's answer to one plain request for the page, or None when none came."""
+    host = (urlsplit(url).hostname or "").lower()
+    try:
+        with _crawl_turn(host):
+            return requests.get(url, headers=HEADERS, timeout=_TIMEOUT, verify=_ca_bundle())
+    except requests.exceptions.RequestException as error:
+        logger.info(f"No plain answer from {host} before rendering {url}: {type(error).__name__}")
+        return None
+
+
+def plain_request_refused(url: str) -> str | None:
+    """Why this page is refused to a plain request, or None when it is not.
+
+    The answer is the host's for the rest of the run, except a bare 401 or 403,
+    which is the page's (see ``remember_refusal``).
+
+    Any other answer, a 404 or a 5xx included, is not a refusal (a
+    client-rendered site can answer 404 with its real page: www.physics.uci.edu
+    did on 2026-12-24), and neither is no answer at all. A host that gave none
+    is asked again for its next page, once: one that drops plain requests
+    would otherwise cost every page it renders the full timeout.
+    """
+    host = (urlsplit(url).hostname or "").lower()
+    if robots_disallowed(url):
+        return "robots_disallowed"
+    if host in _rate_limited_hosts:
+        return "rate_limit_circuit_open"
+    if url in _page_refusals:
+        return _page_refusals[url]
+    if host in _plain_answers:
+        return _plain_answers[host]
+    resp = _plain_answer(url)
+    if resp is None:
+        _plain_silences[host] = _plain_silences.get(host, 0) + 1
+        if _plain_silences[host] >= 2:
+            _plain_answers[host] = None
+        return None
+    refused = refusal_headers(resp.status_code, resp.headers)
+    challenge = challenge_headers(resp.headers)
+    # A challenge page is a few kilobytes; a roster is not parsed twice for this.
+    if refused is None and len(resp.content) <= 65536 and challenge_page(BeautifulSoup(resp.content, "html.parser")):
+        refused, challenge = "challenge_page", True
+    if refused is None:
+        _plain_answers[host] = None
+    else:
+        remember_refusal(url, refused, challenge=challenge)
+    return refused
+
+
 _fetch_failure_receipt: ContextVar[dict | None] = ContextVar("fetch_failure_receipt", default=None)
 
 

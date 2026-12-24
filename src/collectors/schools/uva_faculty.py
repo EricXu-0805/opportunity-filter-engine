@@ -35,17 +35,17 @@ Live-verified 2026-07-19. UVA splits cleanly into four markup families:
 
 * ``eng_people`` — the School of Engineering & Applied Science (SEAS) is
   consolidated on ONE Cloudflare-challenged site (engineering.virginia.edu);
-  the per-dept subdomains and the standalone CS site all redirect here. The
-  Turnstile interstitial requires headless render (``render: True``), after
-  which each dept's ``/department/<slug>/people`` view exposes
+  the per-dept subdomains and the standalone CS site all redirect here. It
+  answers a plain request with the Turnstile interstitial, so it is not read
+  (``render: True`` is from when a headless browser sat through it). Each
+  dept's ``/department/<slug>/people`` view exposes
   ``.people_list_item`` cards (name ``.contact_block_name_link_label`` →
   ``/faculty/<slug>``, rank ``.people_list_item_title``). The people view
   mixes staff and courtesy cross-appointments in with the faculty, so the
   ladder_filter require-gate on rank is load-bearing here; the engine's
   url-based dedup collapses professors who appear on several dept pages
   (courtesy appointments) to their first-seen department. Email lives only on
-  the (also-challenged) profile pages, so the profile pass runs with
-  ``render: True`` when enrichment is enabled.
+  the (also-challenged) profile pages.
 
 Professional schools + interdisciplinary programs added 2026-07-20 through four
 more markup families, all live-verified this pass:
@@ -68,8 +68,10 @@ more markup families, all live-verified this pass:
 * ``scrape`` + ``render`` + ``paginate`` — the School of Data Science (Nuxt SSR
   ``/search?t=people``, ten ``.teaser--search`` cards per ``?page=N``, a
   ``field_filter`` on the role label keeps "Faculty") and the School of
-  Education & Human Development (Drupal directory behind an Akamai 403 to plain
-  HTTP but reachable through headless Chromium; the ``?type=11`` facet scopes to
+  Education & Human Development (Drupal directory that answers a plain request
+  403 with ``cf-mitigated: challenge``, read 2026-12-24, so not read;
+  ``render`` is from when it was reached through headless
+  Chromium; the ``?type=11`` facet scopes to
   Faculty, ``?page=N`` 0-indexed pagination, rank in ``ul.positions``).
 * ``people_view`` — the Program in Fundamental Neuroscience and the American
   Studies core-faculty page render the shared A&S Drupal through the
@@ -163,7 +165,7 @@ def _teaser(short: str, name: str, majors: list[str], url: str, *,
     }
 
 
-# ---- eng_people (SEAS, Cloudflare-challenged → render) ---------------------
+# ---- eng_people (SEAS, Cloudflare-challenged; not read while it is) --------
 _ENG_SEL = {
     "card": ".people_list_item",
     "name": ".contact_block_name_link_label",
@@ -174,7 +176,7 @@ _ENG_SEL = {
 # per-profile RENDER enrich would headless-render ~200 pages at up to 60s each
 # (pathologically slow, and Turnstile fails most). Keep a cheap plain-HTTP email
 # probe (fails fast on the challenge shell); SEAS ships title-only when it does
-# not resolve. The dept LISTING render (one page per dept) still runs.
+# not resolve.
 _ENG_ENRICH = {
     "email_selector": "a[href^='mailto:']",
     "email_drop": _EMAIL_DROP,
@@ -470,8 +472,9 @@ SCHOOL: dict = {
             },
         },
         # ---- School of Education and Human Development ----------------------
-        # Drupal directory behind an Akamai 403 to plain HTTP but reachable via
-        # headless Chromium; the ?type=11 facet scopes to Faculty, paginated
+        # Drupal directory that answers a plain request 403 with
+        # ``cf-mitigated: challenge`` (read 2026-12-24), so not read while
+        # that holds; the ?type=11 facet scopes to Faculty, paginated
         # (?page=N, 0-indexed). Rank lives in ul.positions → ladder gate drops
         # the emeriti/leadership-only rows.
         {
