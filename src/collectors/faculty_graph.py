@@ -116,6 +116,7 @@ from ..evidence import (
 from .import_document import ImportDocumentError, parse_import_html
 from .ucb_common import (
     _RETIRED_TITLE_RE,
+    REFUSAL_REASONS,
     _fetch_failed,
     _is_person_name,
     _strip_nav_furniture,
@@ -125,12 +126,12 @@ from .ucb_common import (
     challenge_shell,
     clear_contact_claim,
     clear_contact_evidence,
-    host_refusal_on_record,
     observe_fetch_failure,
     plain_request_refused,
     profile_page_matches_person,
     rate_limit_circuit_open,
     refusal_headers,
+    refusal_on_record,
     remember_refusal,
     robots_disallowed,
     stamp_bound_directory_contact,
@@ -6253,7 +6254,7 @@ _ROSTER_HEADING_WORD = re.compile(
     r"|researchers?|support|leave|memori\w*|adjuncts?|visiting|scholars?|affiliat\w*|postdoc\w*|members?)\b",
     re.IGNORECASE)
 _ROSTER_BLOCKS = frozenset({"p", "li", "div", "ul", "ol", "section", "td", "tr", "table", "blockquote", "pre"})
-_ROSTER_HEADINGS = ("h2", "h3", "h4", "h5", "h6")
+_ROSTER_HEADINGS = ("h1", "h2", "h3", "h4", "h5", "h6")
 
 
 def _edition_in_force(label: str, today: date) -> str | None:
@@ -6274,7 +6275,9 @@ def _roster_lines(container) -> list[tuple[str, list[tuple[bool, str]]]]:
     """A hand-edited faculty list as lines: ``("head", ...)`` for a heading,
     else ``("line", [(bold, text), ...])`` for the text between two breaks
     (a ``<br>``, a newline inside ``<pre>``, or the edge of a paragraph, list
-    item or block)."""
+    item or block). A rule (``<hr>``) is a heading below the tag headings
+    that says nothing: what follows it is set apart, and it does not say as
+    what."""
     from bs4 import NavigableString, Tag
 
     lines: list[tuple[str, list[tuple[bool, str]]]] = []
@@ -6299,6 +6302,9 @@ def _roster_lines(container) -> list[tuple[str, list[tuple[bool, str]]]]:
                     lines.append(("head", [(False, child.name), (False, " ".join(child.get_text(" ").split()))]))
                 elif child.name == "br":
                     flush()
+                elif child.name == "hr":
+                    flush()
+                    lines.append(("head", [(False, "h7"), (False, "")]))
                 elif child.name in _ROSTER_BLOCKS:
                     flush()
                     walk(child, bold, pre or child.name == "pre")
@@ -6326,9 +6332,12 @@ def _listed_people(container, bold_names: bool = False) -> list[tuple[tuple[str,
     """``(headings, name, rank text)`` for each person a faculty list names:
     the headings above them, outermost first (an empty heading tag is one, and
     says nothing). The layouts are hand-edited, so a line that does not read
-    as a person is left out rather than guessed at. A rank is read from the person's own line,
-    or from the line after a bold name; a plain name with its rank on the next
-    line (a layout neither catalogue uses) would be judged by its heading alone.
+    as a person is left out rather than guessed at. A short one in plain text
+    that carries a group word ("Emeriti", "Visiting Faculty") may be a group's
+    label, so it is a heading that says nothing; a sentence is not one. A rank
+    is read from the person's own line, or from the line after a bold name; a
+    plain name with its rank on the next line (a layout neither catalogue
+    uses) has that rank read as such a label.
 
     ``bold_names`` says the list prints each name in bold on a line of its
     own. Without it such a line is always a group's heading."""
@@ -6368,6 +6377,12 @@ def _listed_people(container, bold_names: bool = False) -> list[tuple[tuple[str,
             name, rank = _roster_name(plain)
         if _is_person_name(name) and 2 <= len(name.split()) <= 6 and not _ROSTER_HEADING_WORD.search(name):
             people.append((section, name, rank))
+        elif (not bold and _ROSTER_HEADING_WORD.search(plain) and len(plain.split()) <= 6
+              and not plain.endswith((".", "!", "?"))):
+            # Its words are not trusted to name the group: the group above
+            # has ended and none is stated.
+            heads["h7"] = ""
+            section = tuple(heads[k] for k in sorted(heads))
     return people
 
 
@@ -6415,25 +6430,39 @@ def _attested_rows(dept: dict, stored: list[dict]) -> list[dict]:
     # ``throttle`` spaces the list's pages out: every unit of a school asks the same host.
     throttle = cfg.get("throttle", 0)
     for url in cfg["urls"]:
+        # Before the run clock: a page that is not asked for costs it nothing.
+        if refused := refusal_on_record(url):
+            logger.info("faculty_graph: %s attesting roster %s is not asked for: %s is on record for this run",
+                        dept.get("short"), url, refused)
+            if _ACTIVE_COVERAGE is not None:
+                _ACTIVE_COVERAGE["attesting_roster_refusal"] = refused
+            continue
         if _source_budget_spent(delay=throttle):
             break
-        if refused := host_refusal_on_record(url):
-            logger.info("faculty_graph: %s attesting roster %s is not asked for: its host answered %s this run",
-                        dept.get("short"), url, refused)
-            continue
         if throttle:
             time.sleep(throttle)
-        soup = _attesting_page(url)
-        if soup is not None and (challenge_shell(soup) or (
-                challenge_page(soup) and soup.select_one(cfg["container"]) is None)):
-            # The list's host refusing the read, and its answer for every unit that asks it.
-            logger.info("faculty_graph: %s attesting roster %s answered with a challenge page", dept.get("short"), url)
-            remember_refusal(url, "challenge_page", challenge=True)
-            soup = None
+        with observe_fetch_failure() as receipt:
+            soup = _attesting_page(url)
+        refused = receipt.get("reason") if soup is None and receipt.get("reason") in REFUSAL_REASONS else None
+        label = soup.select_one(cfg["edition"]) if soup is not None else None
+        if label is None and soup is not None and challenge_page(soup) and soup.select_one(cfg["container"]) is None:
+            # A challenge page has neither the edition nor the list. A served
+            # page can load a challenge platform's script and has them.
+            refused = "challenge_page"
+        if refused:
+            # The list's host refusing the read. A challenge is its answer to
+            # every unit that asks it. A 401 or 403 is at the second page that
+            # gets one, whatever the host served in between: a list is not
+            # worth a third refusal.
+            logger.warning("faculty_graph: %s attesting roster %s was refused (%s); it names nobody this run",
+                           dept.get("short"), url, refused)
+            remember_refusal(url, refused, challenge=refused == "challenge_page")
+            if _ACTIVE_COVERAGE is not None:
+                _ACTIVE_COVERAGE["attesting_roster_refusal"] = refused
+            continue
         if soup is None:
             logger.info("faculty_graph: %s attesting roster %s was not read", dept.get("short"), url)
             continue
-        label = soup.select_one(cfg["edition"])
         edition = _edition_in_force(label.get_text(" ", strip=True) if label else "", today.date())
         container = soup.select_one(cfg["container"])
         if edition is None or container is None:
@@ -6445,13 +6474,14 @@ def _attested_rows(dept: dict, stored: list[dict]) -> list[dict]:
             # The group a person is in is the heading nearest above them or
             # their own rank text: one of the two has to state a ladder rank.
             # A dropped rank in any heading above them takes them out, and
-            # below a heading that says nothing (an empty tag, a dash) at any
-            # level the group is not stated at all.
+            # below a heading that says nothing (an empty tag, a dash, a rule,
+            # a group's label in plain text) at any level the group is not
+            # stated at all.
             group = f"{headings[-1] if headings else ''} {rank}".strip()
             whole = f"{' / '.join(headings)} {rank}".strip()
             if not _passes_ladder(whole, {"drop": ladder.get("drop")}):
                 continue
-            unstated = any(not re.search(r"\w", heading) for heading in headings)
+            unstated = any(not re.search(r"[^\W_]", heading) for heading in headings)
             if not unstated and group and _passes_ladder(group, ladder):
                 listed.append((name, url, edition))
             elif unstated or (whole and _passes_ladder(whole, ladder)):

@@ -999,10 +999,10 @@ def remember_refusal(url: str, reason: str, *, challenge: bool) -> None:
         _page_refusals[url] = reason
 
 
-def host_refusal_on_record(url: str) -> str | None:
-    """The refusal the page's host has given this run, if it has given one.
-    Nothing is asked for."""
-    return _plain_answers.get((urlsplit(url).hostname or "").lower())
+def refusal_on_record(url: str) -> str | None:
+    """The refusal this run has on record for the page or for its host, if
+    there is one. Nothing is asked for."""
+    return _page_refusals.get(url) or _plain_answers.get((urlsplit(url).hostname or "").lower())
 
 
 def _plain_answer(url: str):

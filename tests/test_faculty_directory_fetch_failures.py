@@ -254,7 +254,12 @@ def test_a_roster_that_loads_a_challenge_platforms_script_is_still_a_roster(monk
     (b'<html><head><title>Checking Your Browser</title></head><body><p>Loading...</p>'
      b'<script id="anubis_challenge" type="application/json">{}</script></body></html>', "challenge_page"),
     (b'<html><head><title>Just a moment...</title></head><body><p>Verifying you are human.</p></body></html>', "challenge_page"),
-], ids=["anubis", "anubis under the site's title", "interstitial"])
+    # The element Cloudflare runs its challenge in, under a title of the site's.
+    (b'<html><head><title>Example University</title></head><body><div id="challenge-running"></div>'
+     b'<p>Checking your browser.</p></body></html>', "challenge_page"),
+    (b'<html><head><title>Example University</title></head><body><div id="cf-challenge-running"></div>'
+     b'<p>Checking your browser.</p></body></html>', "challenge_page"),
+], ids=["anubis", "anubis under the site's title", "interstitial", "running element", "running element, older id"])
 def test_a_card_selector_as_plain_as_a_paragraph_does_not_make_a_challenge_page_a_roster(monkeypatch, body, reason):
     """Three units read their people from the page's paragraphs, and a
     challenge page has paragraphs of its own."""
@@ -268,7 +273,7 @@ def test_a_card_selector_as_plain_as_a_paragraph_does_not_make_a_challenge_page_
     assert (unit["fetch_status"], unit["parse_status"]) == ("failed", "zero_rows")
     assert unit["failure_reason"] == unit["directory_fetch_failure"] == reason
     assert unit["coverage"]["raw_roster_rows"] == unit["coverage"]["unparsed_rows"] == 0, "its paragraphs are not roster rows"
-    assert ucb_common.host_refusal_on_record(dept["scrape"]["url"]) == reason
+    assert ucb_common.refusal_on_record(dept["scrape"]["url"]) == reason
 
 
 def test_a_refused_roster_withholds_retirements_when_another_reader_of_the_unit_counts_every_row(monkeypatch):
