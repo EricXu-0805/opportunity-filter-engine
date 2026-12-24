@@ -192,9 +192,19 @@ jobs:
             echo "OPERATOR_EMAIL not set — no digest recipient, nothing to send"
             exit 0
           fi
+          # /api/admin/orders is behind the `payments` release feature and
+          # answers 404 to everyone while the release contract has it off, so
+          # there is nothing to read (and from 2026-12-23 that 404 failed this
+          # run every night). The contract is in this checkout. One the step
+          # cannot read fails it here instead of passing for "off".
+          PAYMENTS=$(python3 -c "from backend.lib.release_scope import RELEASE_SCOPE; print('on' if RELEASE_SCOPE['payments'] else 'off')")
+          if [ "$PAYMENTS" = "off" ]; then
+            echo "payments is outside the release (backend/lib/release_scope.py): /api/admin/orders is closed, no orders to read"
+            exit 0
+          fi
           BODY=$(curl -sSf --retry 3 -H "X-Admin-Token: $ADMIN_TOKEN" \
                  "${{ secrets.BACKEND_URL }}/api/admin/orders?status=awaiting_confirm&since_hours=31&limit=50") || {
-            echo "::error::could not read the claimed orders; the line above has the HTTP status. A 401 means ADMIN_TOKEN no longer matches the backend's."
+            echo "::error::could not read the claimed orders; the line above has the HTTP status. A 401 means ADMIN_TOKEN no longer matches the backend's; a 404 means the backend has payments switched off (OFE_PAYMENTS_ENABLED) or runs a build from before payments was released (release_sha in /api/health)."
             exit 1
           }
           COUNT=$(echo "$BODY" | python3 -c "import sys,json; print(json.load(sys.stdin).get('count', 0))")
