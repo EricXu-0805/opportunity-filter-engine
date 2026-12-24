@@ -6282,7 +6282,9 @@ def _roster_lines(container) -> list[tuple[str, list[tuple[bool, str]]]]:
             elif isinstance(child, Tag):
                 if child.name in _ROSTER_HEADINGS:
                     flush()
-                    lines.append(("head", [(False, child.name), (False, " ".join(child.get_text(" ").split()))]))
+                    # An empty heading tag names no group and ends none.
+                    if text := " ".join(child.get_text(" ").split()):
+                        lines.append(("head", [(False, child.name), (False, text)]))
                 elif child.name == "br":
                     flush()
                 elif child.name in _ROSTER_BLOCKS:
@@ -6369,6 +6371,12 @@ def _stored_active_rows(school: dict) -> dict[str, list[dict]]:
     return by_unit
 
 
+def _attesting_now() -> datetime:
+    """The moment an attesting roster is read (UTC, no zone): it decides which
+    edition is the year in progress and dates the rows the list names."""
+    return datetime.now(UTC).replace(tzinfo=None)
+
+
 def _attesting_page(url: str):
     """One page of an attesting roster: a plain request, held to robots.txt."""
     from .ucb_common import fetch_soup
@@ -6386,7 +6394,8 @@ def _attested_rows(dept: dict, stored: list[dict]) -> list[dict]:
     (``_one_person``) and it is no other stored person's as well. A page that
     does not state the academic year in progress names nobody."""
     cfg = dept["attesting_roster"]
-    today = datetime.now(UTC).replace(tzinfo=None)
+    today = _attesting_now()
+    ladder = cfg["ladder_filter"]
     listed: list[tuple[str, str, str]] = []
     read = None
     # ``throttle`` spaces the list's pages out: every unit of a school asks the same host.
@@ -6409,8 +6418,12 @@ def _attested_rows(dept: dict, stored: list[dict]) -> list[dict]:
             continue
         read = read or url
         for section, name, rank in _listed_people(container, cfg.get("bold_names", False)):
-            basis = f"{section} {rank}".strip()
-            if basis and _passes_ladder(basis, cfg.get("ladder_filter")):
+            # The group a person is in is the heading nearest above them or
+            # their own rank text: one of the two has to state a ladder rank.
+            # A dropped rank in any heading above them takes them out.
+            group = f"{section.rpartition(' / ')[2]} {rank}".strip()
+            if (group and _passes_ladder(group, ladder)
+                    and _passes_ladder(f"{section} {rank}", {"drop": ladder.get("drop")})):
                 listed.append((name, url, edition))
     if read is None:
         return []
