@@ -247,6 +247,59 @@ def test_a_roster_that_loads_a_challenge_platforms_script_is_still_a_roster(monk
     assert "directory_fetch_failure" not in unit and ucb_common._plain_answers == {}
 
 
+@pytest.mark.parametrize("body, reason", [
+    (_ANUBIS_PAGE.replace(b"<body>", b'<body><p>Loading...</p><p><a href="/people/">Why am I seeing this?</a></p>'),
+     "challenge_page"),
+    # A site can give Anubis's page a title of its own.
+    (b'<html><head><title>Checking Your Browser</title></head><body><p>Loading...</p>'
+     b'<script id="anubis_challenge" type="application/json">{}</script></body></html>', "challenge_page"),
+    (b'<html><head><title>Just a moment...</title></head><body><p>Verifying you are human.</p></body></html>', "challenge_page"),
+], ids=["anubis", "anubis under the site's title", "interstitial"])
+def test_a_card_selector_as_plain_as_a_paragraph_does_not_make_a_challenge_page_a_roster(monkeypatch, body, reason):
+    """Three units read their people from the page's paragraphs, and a
+    challenge page has paragraphs of its own."""
+    dept, session = _plain_roster(monkeypatch, 200, body)
+    dept = dict(dept, scrape={**dept["scrape"], "selectors": {"card": "p", "name": "a[href*='/people/']"}})
+
+    ledger = {}
+    assert fg.fetch_and_normalize(dict(SCHOOL, departments=[dept]), deep=True, unit_ledger=ledger) == []
+
+    unit = ledger["ansci"]
+    assert (unit["fetch_status"], unit["parse_status"]) == ("failed", "zero_rows")
+    assert unit["failure_reason"] == unit["directory_fetch_failure"] == reason
+    assert unit["coverage"]["raw_roster_rows"] == unit["coverage"]["unparsed_rows"] == 0, "its paragraphs are not roster rows"
+    assert ucb_common.host_refusal_on_record(dept["scrape"]["url"]) == reason
+
+
+def test_a_refused_roster_withholds_retirements_when_another_reader_of_the_unit_counts_every_row(monkeypatch):
+    """A unit can read a roster page and a feed that states its total. With
+    the page refused, the feed's rows are all accounted for, which says
+    nothing of a person only the page lists."""
+    dept, _ = _plain_roster(monkeypatch, 403, b"")
+    dept = dict(dept, json_dir={
+        "url": "https://feed.example.edu/people", "records_key": "results", "name_fields": ["name"],
+        "paginate": {"param": "page", "count_key": "pageCount", "max": 4},
+        "total_key": "total", "total_distinct_key": "email"})
+    school = dict(SCHOOL, departments=[dept])
+    feed = Mock()
+    feed.json.return_value = {"pageCount": 1, "total": 1, "results": [
+        {"name": "Blair Sample", "title": "Professor", "email": "blair@example.edu",
+         "url": "https://people.example.edu/blair-sample"}]}
+    monkeypatch.setattr(requests, "get", lambda *a, **k: feed)
+
+    ledger = {}
+    emitted = fg.fetch_and_normalize(school, deep=True, unit_ledger=ledger)
+
+    assert [r["pi_name"] for r in emitted] == ["Blair Sample"]
+    unit = ledger["ansci"]
+    assert (unit["fetch_status"], unit["parse_status"]) == ("ok", "ok")
+    assert unit["directory_fetch_failure"] == "http_403"
+    assert unit["coverage"]["raw_roster_rows"] == unit["coverage"]["parsed_faculty_rows"] == 1
+    stored, report = _stored_person_after_the_pass(school, dept, ledger, emitted)
+    assert unit_retirement_authority(unit, 2) == (False, "blocked_partial_render_rows")
+    assert stored["metadata"]["is_active"] is True and report["newly_deactivated"] == 0
+
+
 def test_units_that_read_one_refused_page_ask_its_host_once(monkeypatch):
     from src.collectors.schools.colby_faculty import SCHOOL as COLBY
 

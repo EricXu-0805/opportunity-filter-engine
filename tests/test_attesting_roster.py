@@ -331,6 +331,22 @@ def test_an_empty_heading_tag_ends_the_group_above_it_and_names_none(read, tag):
         assert [r["pi_name"] for r in _attest(read, [_row("Dana Ellis"), _row("Lee Castellan")], body)] == ["Dana Ellis"]
 
 
+@pytest.mark.parametrize("empty", ["<h2></h2>", "<h3>\u200b</h3>", "<h3>\u2014</h3>", "<h3> - </h3>"])
+@pytest.mark.parametrize("below", [
+    "<h4>Professors</h4><ul><li>Dana Ellis</li></ul>",
+    "<p><strong>Professors</strong></p><p>Dana Ellis</p>",
+    "<p><strong>Main Campus</strong></p><p>Dana Ellis, Professor of Biology</p>",
+    "<p>Dana Ellis, Professor of Biology</p>",
+])
+def test_a_heading_that_says_nothing_leaves_everyone_below_it_unnamed_whatever_heading_follows(read, stored, empty, below):
+    # It may have opened the emeriti: a heading under it, or a rank, does not say which group it is.
+    body = f"<h2>Professors</h2><ul><li>Robin Okafor</li></ul>{empty}{below}"
+    assert [r["pi_name"] for r in _attest(read, [_row("Dana Ellis"), _row("Robin Okafor")], body)] == ["Robin Okafor"]
+    stored([_row("Dana Ellis"), _row("Robin Okafor")])
+    _, ledger = _run()
+    assert ledger["biol"]["coverage"]["attesting_unplaced"] == 1
+
+
 def test_a_name_with_no_heading_and_no_rank_states_no_group_and_is_not_attested(read):
     assert _attest(read, [_row("Dana Ellis")], "<ul><li>Dana Ellis</li></ul>") == []
 
@@ -582,6 +598,44 @@ def test_a_list_that_cannot_be_read_leaves_the_unit_as_a_failed_read(read, store
     assert emitted == [] and asked == [OWN, LIST]
     assert ledger["biol"]["fetch_status"] == "failed"
     assert "supplemental_roster_url" not in ledger["biol"]["coverage"]
+
+
+ANUBIS = BeautifulSoup("<html><head><title>Making sure you're not a bot!</title></head><body>"
+                       '<script id="anubis_challenge" type="application/json">{}</script><p>Loading...</p></body></html>',
+                       "html.parser")
+AWS_WAF = BeautifulSoup('<html><body><div id="challenge-container"></div>'
+                        '<script src="https://0123abcd.edge.token.awswaf.com/0123abcd/challenge.js"></script></body></html>',
+                        "html.parser")
+
+
+@pytest.mark.parametrize("challenge", [ANUBIS, AWS_WAF], ids=["anubis", "aws-waf"])
+def test_a_list_answered_with_a_challenge_page_is_refused_and_its_host_is_not_asked_again(read, stored, caplog, challenge):
+    pages, asked = read
+    second = "https://catalog.example.edu/programs/astronomy/"
+    pages[LIST] = challenge
+    pages[second] = _page("<h2>Professors</h2><ul><li>Dana Ellis</li></ul>")
+    roster = {**ROSTER, "urls": [LIST, second]}
+    chem = {**CHEM, "attesting_roster": {**ROSTER, "urls": ["https://catalog.example.edu/programs/chemistry/"]}}
+    stored([_row("Dana Ellis")])
+    with caplog.at_level("INFO"):
+        emitted, ledger = _run({**SCHOOL, "departments": [{**DEPT, "attesting_roster": roster}, chem]})
+
+    # The second page of the list and the next unit's list are on the host that refused.
+    assert emitted == [] and asked == [OWN, LIST, chem["scrape"]["url"]]
+    assert "answered with a challenge page" in caplog.text and "academic year" not in caplog.text
+    assert ucb_common.host_refusal_on_record(second) == "challenge_page"
+    assert [unit["fetch_status"] for unit in ledger.values()] == ["failed", "failed"]
+    assert all("supplemental_roster_url" not in unit["coverage"] for unit in ledger.values())
+
+
+def test_a_list_that_loads_a_challenge_platforms_script_is_still_the_list(read):
+    pages, _ = read
+    page = _page("<h2>Professors</h2><ul><li>Dana Ellis</li></ul>")
+    page.html.append(BeautifulSoup('<script src="/cdn-cgi/challenge-platform/h/g/scripts/jsd/main.js"></script>', "html.parser"))
+    assert ucb_common.challenge_page(page)
+    pages[LIST] = page
+    assert [r["pi_name"] for r in faculty_graph._attested_rows(DEPT, [_row("Dana Ellis")])] == ["Dana Ellis"]
+    assert ucb_common.host_refusal_on_record(LIST) is None
 
 
 def test_a_list_its_host_shuts_out_is_not_requested_and_names_nobody(read, stored, monkeypatch):

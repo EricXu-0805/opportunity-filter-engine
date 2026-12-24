@@ -928,15 +928,21 @@ def challenge_page(soup) -> bool:
     (ci.uky.edu, read 2026-12-24, under the title "Checking Your Browser"; the
     template's own title is "Making sure you're not a bot!").
     """
+    if challenge_shell(soup) or soup.select_one(
+            "script[src*='challenge-platform'], script[src*='/cdn-cgi/challenge']"):
+        return True
+    return bool(soup.select_one("#challenge-container") and soup.select_one("script[src*='.awswaf.com/']"))
+
+
+def challenge_shell(soup) -> bool:
+    """True for the marks of ``challenge_page`` that a served page does not
+    carry: the interstitial's title, the element Cloudflare runs it in, and
+    Anubis's data. The rest are scripts a site can load on its own pages."""
     title = (soup.title.get_text() if soup.title else "").strip().lower()
     if "just a moment" in title or "attention required" in title or (
             "making sure you" in title and "not a bot" in title):
         return True
-    if soup.select_one("#challenge-running, #cf-challenge-running, "
-                       "script[src*='challenge-platform'], script[src*='/cdn-cgi/challenge'], "
-                       "script#anubis_challenge"):
-        return True
-    return bool(soup.select_one("#challenge-container") and soup.select_one("script[src*='.awswaf.com/']"))
+    return bool(soup.select_one("#challenge-running, #cf-challenge-running, script#anubis_challenge"))
 
 
 #: The failure reasons that are a site refusing the request.
@@ -991,6 +997,12 @@ def remember_refusal(url: str, reason: str, *, challenge: bool) -> None:
         _plain_answers[host] = reason
     else:
         _page_refusals[url] = reason
+
+
+def host_refusal_on_record(url: str) -> str | None:
+    """The refusal the page's host has given this run, if it has given one.
+    Nothing is asked for."""
+    return _plain_answers.get((urlsplit(url).hostname or "").lower())
 
 
 def _plain_answer(url: str):

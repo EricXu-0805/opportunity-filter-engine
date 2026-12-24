@@ -122,8 +122,10 @@ from .ucb_common import (
     apply_record_contact_claim,
     challenge_headers,
     challenge_page,
+    challenge_shell,
     clear_contact_claim,
     clear_contact_evidence,
+    host_refusal_on_record,
     observe_fetch_failure,
     plain_request_refused,
     profile_page_matches_person,
@@ -2134,8 +2136,10 @@ def _challenge_answer(soup, sel: dict) -> bool:
     WAF answers a plain request with one under a 202 and Anubis under a 200,
     which parse as a page with nobody on it. It is the site refusing the
     read. A served roster can carry a challenge platform's script, so a page
-    showing cards is a roster."""
-    return challenge_page(soup) and not (sel.get("card") and soup.select_one(sel["card"]))
+    showing cards is a roster, unless it has what only a challenge page has:
+    a card selector as plain as ``p`` matches Anubis's own page."""
+    return challenge_shell(soup) or (
+        challenge_page(soup) and not (sel.get("card") and soup.select_one(sel["card"])))
 
 
 def _scrape_directory(dept: dict, walks: dict | None = None,
@@ -6413,9 +6417,19 @@ def _attested_rows(dept: dict, stored: list[dict]) -> list[dict]:
     for url in cfg["urls"]:
         if _source_budget_spent(delay=throttle):
             break
+        if refused := host_refusal_on_record(url):
+            logger.info("faculty_graph: %s attesting roster %s is not asked for: its host answered %s this run",
+                        dept.get("short"), url, refused)
+            continue
         if throttle:
             time.sleep(throttle)
         soup = _attesting_page(url)
+        if soup is not None and (challenge_shell(soup) or (
+                challenge_page(soup) and soup.select_one(cfg["container"]) is None)):
+            # The list's host refusing the read, and its answer for every unit that asks it.
+            logger.info("faculty_graph: %s attesting roster %s answered with a challenge page", dept.get("short"), url)
+            remember_refusal(url, "challenge_page", challenge=True)
+            soup = None
         if soup is None:
             logger.info("faculty_graph: %s attesting roster %s was not read", dept.get("short"), url)
             continue
@@ -6431,12 +6445,13 @@ def _attested_rows(dept: dict, stored: list[dict]) -> list[dict]:
             # The group a person is in is the heading nearest above them or
             # their own rank text: one of the two has to state a ladder rank.
             # A dropped rank in any heading above them takes them out, and
-            # below an empty heading tag the group is not stated at all.
+            # below a heading that says nothing (an empty tag, a dash) at any
+            # level the group is not stated at all.
             group = f"{headings[-1] if headings else ''} {rank}".strip()
             whole = f"{' / '.join(headings)} {rank}".strip()
             if not _passes_ladder(whole, {"drop": ladder.get("drop")}):
                 continue
-            unstated = bool(headings) and not headings[-1]
+            unstated = any(not re.search(r"\w", heading) for heading in headings)
             if not unstated and group and _passes_ladder(group, ladder):
                 listed.append((name, url, edition))
             elif unstated or (whole and _passes_ladder(whole, ladder)):
@@ -6550,6 +6565,10 @@ def _unit_observation(school: dict, dept: dict, produced: list[dict],
             # An earlier page can supply real people even when the directory
             # never returned the remaining pages.
             fetch_status = "partial"
+        elif cov.get("raw_roster_rows") and not cov.get("partial_render_rows"):
+            # The rows counted are another reader's: the roster that failed
+            # was not read, so nobody absent from them is retired.
+            cov["partial_render_rows"] = 1
         if fetch_status != "ok":
             failure_reason = directory_failure
     document_identities: list = []
