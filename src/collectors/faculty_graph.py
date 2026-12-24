@@ -6271,14 +6271,14 @@ def _edition_in_force(label: str, today: date) -> str | None:
     return f"{first}-{second}"
 
 
-def _roster_lines(container) -> list[tuple[str, list[tuple[bool, str]]]]:
+def _roster_lines(container, rules: bool = True) -> list[tuple[str, list[tuple[bool, str]]]]:
     """A hand-edited faculty list as lines: ``("head", ...)`` for a heading,
     else ``("line", [(bold, text), ...])`` for the text between two breaks
     (a ``<br>``, a newline inside ``<pre>``, or the edge of a paragraph, list
-    item or block). A rule (``<hr>``) between two lines is a heading below
-    the tag headings that says nothing: what follows it is set apart, and it
-    does not say as what. One that cuts a line is not read: the two halves
-    can be a name and its own rank."""
+    item or block). With ``rules``, a rule (``<hr>``) between two lines is a
+    heading below the tag headings that says nothing: what follows it is set
+    apart, and it does not say as what. One that cuts a line is not read: the
+    two halves can be a name and its own rank."""
     from bs4 import NavigableString, Tag
 
     lines: list[tuple[str, list[tuple[bool, str]]]] = []
@@ -6304,7 +6304,7 @@ def _roster_lines(container) -> list[tuple[str, list[tuple[bool, str]]]]:
                 elif child.name == "br":
                     flush()
                 elif child.name == "hr":
-                    if not any(text.strip() for _, text in current):
+                    if rules and not any(text.strip() for _, text in current):
                         flush()
                         lines.append(("head", [(False, "h7"), (False, "")]))
                 elif child.name in _ROSTER_BLOCKS:
@@ -6344,11 +6344,12 @@ def _listed_people(container, bold_names: bool = False) -> list[tuple[tuple[str,
     ``bold_names`` says the list prints each name in bold on a line of its
     own. Without it such a line is always a group's heading. With it each
     entry states its own title in plain text below the name, and a plain line
-    cannot be told from one: none is read as a label."""
+    cannot be told from one: none is read as a label, and no rule is read
+    either, since one can stand between a name and its title."""
     people: list[tuple[tuple[str, ...], str, str]] = []
     heads: dict[str, str] = {}
     section: tuple[str, ...] = ()
-    lines = _roster_lines(container)
+    lines = _roster_lines(container, rules=not bold_names)
     i = 0
     while i < len(lines):
         kind, parts = lines[i]
@@ -6423,14 +6424,15 @@ def _attested_rows(dept: dict, stored: list[dict]) -> list[dict]:
     address and research were not read.
 
     A stored person is named when exactly one spelling on the list is theirs
-    (``_one_person``) and it is no other stored person's as well. A page that
-    does not state the academic year in progress names nobody."""
+    (``_one_person``) and it is no other stored person's as well. A spelling
+    whose group the list does not state counts as one of theirs too. A page
+    that does not state the academic year in progress names nobody."""
     cfg = dept["attesting_roster"]
     today = _attesting_now()
     ladder = cfg["ladder_filter"]
     listed: list[tuple[str, str, str]] = []
     read = None
-    unplaced: set = set()
+    unplaced: dict = {}
     # ``throttle`` spaces the list's pages out: every unit of a school asks the same host.
     throttle = cfg.get("throttle", 0)
     for url in cfg["urls"]:
@@ -6493,14 +6495,15 @@ def _attested_rows(dept: dict, stored: list[dict]) -> list[dict]:
             if not unstated and group and _passes_ladder(group, ladder):
                 listed.append((name, url, edition))
             elif unstated or (whole and _passes_ladder(whole, ladder)):
-                unplaced.add(_person_words(name))
+                unplaced[_person_words(name)] = name
     if read is None:
         return []
     if _ACTIVE_COVERAGE is not None:
         _ACTIVE_COVERAGE["supplemental_roster_url"] = read
         if primary_failure := _ACTIVE_COVERAGE.get("_directory_fetch_failure"):
             _ACTIVE_COVERAGE["primary_roster_failure"] = primary_failure
-    unplaced -= {_person_words(name) for name, _, _ in listed}
+    for name, _, _ in listed:
+        unplaced.pop(_person_words(name), None)
     if unplaced:
         # The list's layout may have changed: these people are not dated by it.
         logger.warning("faculty_graph: %s attesting roster lists %d people whose group is not stated (below an empty "
@@ -6512,6 +6515,10 @@ def _attested_rows(dept: dict, stored: list[dict]) -> list[dict]:
     for row in stored:
         hits = [hit for hit in listed if _one_person([row.get("pi_name"), hit[0]])]
         if not hits or len({_person_words(name) for name, _, _ in hits}) != 1:
+            continue
+        if any(_one_person([row.get("pi_name"), name]) for name in unplaced.values()):
+            # Another spelling that fits them stands where the list states no
+            # group: with both under a ladder heading neither would be named.
             continue
         if any(other is not row and _one_person([other.get("pi_name"), hits[0][0]]) for other in stored):
             continue

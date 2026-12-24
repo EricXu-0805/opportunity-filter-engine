@@ -436,11 +436,17 @@ def test_a_rule_that_cuts_a_line_is_not_read_and_one_between_two_lines_is(bold_n
     assert _people(f"<h2>Professors</h2>{entry}", bold_names) == read
 
 
-def test_where_names_are_bold_a_rule_still_ends_the_group():
-    body = ("<h2>Faculty</h2><p><strong>Robin Okafor</strong><br/>Professor of Biology</p><hr/>"
-            "<p><strong>Lee Castellan</strong><br/>Assistant Professor of Biology</p>")
-    assert [(headings, name) for headings, name, _ in _people(body, bold_names=True)] == [
-        ("Faculty", "Robin Okafor"), ("Faculty / ", "Lee Castellan")]
+@pytest.mark.parametrize("entry", [
+    # A rule below the name's line, in its paragraph or between two, does not part a name from its title,
+    "<p><strong>Dana Ellis</strong><br/><hr/>Professor Emeritus of Biology</p>",
+    "<p><strong>Dana Ellis</strong></p><hr/><p>Professor Emeritus of Biology</p>",
+])
+def test_where_names_are_bold_no_rule_is_read_as_before(entry):
+    lee = "<p><strong>Lee Castellan</strong><br/>Assistant Professor of Biology</p>"
+    assert _people(f"<h2>Faculty</h2>{entry}<hr/>{lee}", bold_names=True) == [
+        ("Faculty", "Dana Ellis", "Professor Emeritus of Biology"),
+        # and one between two entries sets nobody apart: each states their own title.
+        ("Faculty", "Lee Castellan", "Assistant Professor of Biology")]
 
 
 def test_a_top_level_heading_tag_is_a_heading():
@@ -467,6 +473,19 @@ def test_a_list_name_that_fits_two_stored_people_attests_neither(read):
 def test_two_list_spellings_that_fit_one_stored_person_attest_nobody(read):
     body = "<h2>Professors</h2><ul><li>Dana Ellis Okafor</li><li>Dana Ellis Vance</li><li>Morgan Vance</li></ul>"
     assert [r["pi_name"] for r in _attest(read, [_row("Dana Ellis"), _row("Morgan Vance")], body)] == ["Morgan Vance"]
+
+
+def test_a_stored_person_who_fits_a_spelling_the_list_does_not_place_is_not_named(read, stored):
+    # With both spellings under the ladder heading neither is named: a rule between them does not say which is theirs.
+    rows = [_row("Dana Ellis"), _row("Robin Okafor")]
+    listed = "<h2>Professors</h2><ul><li>Robin Okafor</li><li>Dana Ellis</li></ul>"
+    for second in ("<ul><li>Robin Okafor Vance</li></ul>", "<hr/><p>Robin Okafor Vance</p>"):
+        assert [r["pi_name"] for r in _attest(read, rows, listed + second)] == ["Dana Ellis"]
+    stored(rows)
+    _, ledger = _run()
+    assert ledger["biol"]["coverage"]["attesting_unplaced"] == 1
+    # The same spelling above the rule and below it is one person, and is named.
+    assert [r["pi_name"] for r in _attest(read, rows, listed + "<hr/><p>Robin Okafor</p>")] == ["Dana Ellis", "Robin Okafor"]
 
 
 def test_one_person_listed_twice_is_attested_once(read):
