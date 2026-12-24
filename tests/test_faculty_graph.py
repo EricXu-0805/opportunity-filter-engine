@@ -6992,6 +6992,17 @@ def test_two_pages_refused_to_the_browser_close_a_host_that_answers_no_plain_req
     assert did.count("goto") == 2 and asked == pages[:2]
 
 
+def test_a_host_that_served_after_one_silence_is_not_closed_by_forbidden_pages(monkeypatch):
+    pages = [f"{_RENDERED}/{page}" for page in "abcd"]
+    asked = _plain_answers(monkeypatch, lambda url: None if url == pages[0] else _PlainAnswer(200, _GRID_PAGE))
+    did = _render_browser(monkeypatch, _GRID_PAGE, 403)
+
+    for page in pages:
+        assert _rendered(lambda page=page: fg._render_soup(page)) == (None, "http_403")
+    # One request went unanswered and the next was served: the host is being read.
+    assert did.count("goto") == 4 and asked == pages[:2]
+
+
 _STAFF_PROFILE = ("<html><head><title>Sam Sample</title></head><body><h1>Sam Sample</h1>"
                   "<p class='rank'>Office Manager</p></body></html>")
 
