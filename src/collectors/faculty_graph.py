@@ -1502,7 +1502,9 @@ def _parse_cards(soup, sel: dict, base_url: str, ladder_filter: dict | None = No
     """
     people: list[dict] = []
     leadership = sel.get("leadership_title_re")
-    rank_filter = ladder_filter or {}
+    # ``leadership_ranks`` names the ranks for a unit that has no card-level
+    # gate because its gate runs after the profile pass (``rank_from_card``).
+    rank_filter = ladder_filter or sel.get("leadership_ranks") or {}
     rank_patterns = [rank_filter[key] for key in ("require", "drop") if rank_filter.get(key)]
     academic_rank = re.compile("|".join(rank_patterns), re.I) if leadership and rank_patterns else None
     if _ACTIVE_COVERAGE is not None:
@@ -1554,7 +1556,14 @@ def _parse_cards(soup, sel: dict, base_url: str, ladder_filter: dict | None = No
         # by ``<br>``/nbsp (e.g. Purdue Chemistry's "Ryan&#160;\n Altman") comes
         # back from get_text with embedded newlines/double-spaces that would leak
         # into pi_name and trip the data-quality name checks.
-        name = re.sub(r"\s+", " ", name_el.get_text(" ", strip=True)).strip()
+        named = name_el
+        if sel.get("name_drop"):
+            # A badge inside the name node that is no part of the name (Penn
+            # State Nursing prints the credentials in a span inside the link).
+            named = deepcopy(name_el)
+            for extra in named.select(sel["name_drop"]):
+                extra.decompose()
+        name = re.sub(r"\s+", " ", named.get_text(" ", strip=True)).strip()
         if sel.get("name_last"):
             # Directories that split the name across two cells (a first-name and
             # a last-name column, e.g. UCI Chemistry's Drupal table): the ``name``
