@@ -9,9 +9,9 @@
     },
     "arizona": {
       "listing_count": 4,
-      "faculty_contact_count": 1478,
+      "faculty_contact_count": 1479,
       "unreviewed_count": 0,
-      "total_count": 1482
+      "total_count": 1483
     },
     "asu": {
       "listing_count": 6,
@@ -147,9 +147,9 @@
     },
     "cornell": {
       "listing_count": 4,
-      "faculty_contact_count": 1582,
+      "faculty_contact_count": 1584,
       "unreviewed_count": 0,
-      "total_count": 1586
+      "total_count": 1588
     },
     "dartmouth": {
       "listing_count": 7,
@@ -303,9 +303,9 @@
     },
     "nd": {
       "listing_count": 7,
-      "faculty_contact_count": 1261,
+      "faculty_contact_count": 1259,
       "unreviewed_count": 0,
-      "total_count": 1268
+      "total_count": 1266
     },
     "neu": {
       "listing_count": 7,
@@ -429,9 +429,9 @@
     },
     "syracuse": {
       "listing_count": 4,
-      "faculty_contact_count": 822,
+      "faculty_contact_count": 821,
       "unreviewed_count": 0,
-      "total_count": 826
+      "total_count": 825
     },
     "tamu": {
       "listing_count": 7,
@@ -507,9 +507,9 @@
     },
     "udel": {
       "listing_count": 3,
-      "faculty_contact_count": 1027,
+      "faculty_contact_count": 1026,
       "unreviewed_count": 0,
-      "total_count": 1030
+      "total_count": 1029
     },
     "uf": {
       "listing_count": 5,
@@ -519,9 +519,9 @@
     },
     "uga": {
       "listing_count": 5,
-      "faculty_contact_count": 2123,
+      "faculty_contact_count": 2121,
       "unreviewed_count": 0,
-      "total_count": 2128
+      "total_count": 2126
     },
     "uiowa": {
       "listing_count": 3,
@@ -609,9 +609,9 @@
     },
     "utexas": {
       "listing_count": 22,
-      "faculty_contact_count": 2215,
+      "faculty_contact_count": 2194,
       "unreviewed_count": 0,
-      "total_count": 2237
+      "total_count": 2216
     },
     "utk": {
       "listing_count": 4,
@@ -633,9 +633,9 @@
     },
     "vanderbilt": {
       "listing_count": 3,
-      "faculty_contact_count": 1147,
+      "faculty_contact_count": 1148,
       "unreviewed_count": 0,
-      "total_count": 1150
+      "total_count": 1151
     },
     "vassar": {
       "listing_count": 6,
@@ -645,9 +645,9 @@
     },
     "vt": {
       "listing_count": 7,
-      "faculty_contact_count": 1852,
+      "faculty_contact_count": 1851,
       "unreviewed_count": 0,
-      "total_count": 1859
+      "total_count": 1858
     },
     "washu": {
       "listing_count": 6,
@@ -692,5 +692,5 @@
       "total_count": 1241
     }
   },
-  "national_count": 5686
+  "national_count": 5676
 }
