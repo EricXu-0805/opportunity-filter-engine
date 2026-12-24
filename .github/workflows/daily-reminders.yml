@@ -204,7 +204,7 @@ jobs:
           fi
           BODY=$(curl -sSf --retry 3 -H "X-Admin-Token: $ADMIN_TOKEN" \
                  "${{ secrets.BACKEND_URL }}/api/admin/orders?status=awaiting_confirm&since_hours=31&limit=50") || {
-            echo "::error::could not read the claimed orders; the line above has the HTTP status. A 401 means ADMIN_TOKEN no longer matches the backend's; a 404 means the backend has payments switched off (OFE_PAYMENTS_ENABLED)."
+            echo "::error::could not read the claimed orders; the line above has the HTTP status. A 401 means ADMIN_TOKEN no longer matches the backend's; a 404 means the backend has payments switched off (OFE_PAYMENTS_ENABLED) or runs a build from before payments was released (release_sha in /api/health)."
             exit 1
           }
           COUNT=$(echo "$BODY" | python3 -c "import sys,json; print(json.load(sys.stdin).get('count', 0))")

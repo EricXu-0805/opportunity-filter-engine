@@ -479,6 +479,8 @@ def _run_step(step: dict, tmp_path: Path, curl: str, *, payments: bool = True) -
     fake.chmod(0o755)
     contract = tmp_path / "checkout" / "backend" / "lib" / "release_scope.py"
     contract.parent.mkdir(parents=True, exist_ok=True)
+    for package in (contract.parent.parent, contract.parent):
+        (package / "__init__.py").touch()
     contract.write_text(f"RELEASE_SCOPE = {{'payments': {payments}}}\n", encoding="utf-8")
     script = re.sub(r"\$\{\{.*?\}\}", "https://backend.example", str(step["run"]))
     env = {"PATH": f"{fake.parent}:{os.environ['PATH']}", "ADMIN_TOKEN": "admin-token-value",
@@ -508,27 +510,42 @@ def test_the_orders_digest_reads_nothing_while_payments_is_outside_the_release(t
     payments off. From 2026-12-23 that 404 failed the run every night: the
     operator was mailed an alert and the dead man's switch got no check-in."""
     from backend.lib.release_scope import RELEASE_SCOPE
+    from backend.main import _release_feature_for_path
 
-    assert "payments" in RELEASE_SCOPE, "the step reads this key"
+    # What the skip rests on: the route is closed by this feature and no other.
+    assert _release_feature_for_path("/api/admin/orders") == "payments"
     step = _named_step("daily-reminders.yml", "New-orders digest")
+    refused = 'echo "curl: (22) The requested URL returned error: 404" >&2; exit 22'
     asked = tmp_path / "asked"
-    closed = _run_step(step, tmp_path, f'touch "{asked}"; echo "curl: (22) The requested URL returned error: 404" >&2; exit 22',
-                       payments=False)
+    closed = _run_step(step, tmp_path, f'touch "{asked}"; {refused}', payments=False)
     assert closed.returncode == 0, closed.stdout + closed.stderr
     assert not asked.exists(), "nothing is asked of a route the release closes"
     assert "payments" in closed.stdout
 
     # Released, the same 404 is a broken read again.
-    released = _run_step(step, tmp_path, 'echo "curl: (22) The requested URL returned error: 404" >&2; exit 22')
+    released = _run_step(step, tmp_path, refused)
     assert released.returncode != 0 and "::error::" in released.stdout + released.stderr
 
-    # A contract the step cannot read is not taken for "off".
+    # A contract the step cannot read is not taken for "off": the step stops
+    # there, before it asks.
+    unread = _run_step(step, tmp_path, f'touch "{asked}"; echo \'{{"count": 0}}\'')
+    assert unread.returncode == 0 and asked.exists(), "the contract is read, then the route"
+    asked.unlink()
     (tmp_path / "checkout" / "backend" / "lib" / "release_scope.py").unlink()
-    unread = subprocess.run(["bash", "-e", "-c", re.sub(r"\$\{\{.*?\}\}", "https://backend.example", str(step["run"]))],
-                            env={"PATH": os.environ["PATH"], "ADMIN_TOKEN": "t", "RESEND_API_KEY": "k",
-                                 "OPERATOR_EMAIL": "op@example.com"},
-                            capture_output=True, text=True, timeout=30, check=False, cwd=tmp_path / "checkout")
-    assert unread.returncode != 0, unread.stdout + unread.stderr
+    script = re.sub(r"\$\{\{.*?\}\}", "https://backend.example", str(step["run"]))
+    unread = subprocess.run(["bash", "-e", "-c", script], cwd=tmp_path / "checkout", capture_output=True,
+                            text=True, timeout=30, check=False,
+                            env={"PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}", "ADMIN_TOKEN": "t",
+                                 "RESEND_API_KEY": "k", "OPERATOR_EMAIL": "op@example.com"})
+    assert unread.returncode != 0 and not asked.exists(), unread.stdout + unread.stderr
+    assert "release_scope" in unread.stderr
+
+    # The runner has no dependencies installed: the step's own line must read
+    # the real contract on a bare interpreter.
+    [line] = re.findall(r'python3 -c "([^"]*release_scope[^"]*)"', str(step["run"]))
+    bare = subprocess.run([sys.executable, "-S", "-c", line], cwd=_REPO, capture_output=True, text=True,
+                          timeout=30, check=False, env={"PATH": os.environ["PATH"]})
+    assert (bare.returncode, bare.stdout.strip()) == (0, "on" if RELEASE_SCOPE["payments"] else "off"), bare.stderr
 
 
 def test_one_failed_admin_read_does_not_stop_the_digests():
