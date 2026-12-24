@@ -52,13 +52,12 @@ plain Chrome UA anywhere except the College of Education — see deferred):
   ``research-areas`` / ``areas-of-concentration`` / ``specializations``);
   emails live only on profile pages → dept-level profile_enrich.
 
-* Smeal College of Business PHP directory (``directory.smeal.psu.edu/faculty/
-  ?dept=<slug>`` per department; the root page shows letter A only). Cards
-  are "Last, First" + mailto but NO academic title, and staff ride the same
-  listing — so the ladder gate can only run after an always-on per-profile
-  title pass (``p.dir-titles`` + ``ladder_recheck``; ~234 extra fetches per
-  deep run, the recon-documented N+1 cost of this family). Profile research
-  is prose — not scraped.
+* Smeal College of Business directory (``smeal.psu.edu/directory/faculty``,
+  a Next.js page since December 2026): one request carries everyone in the
+  college in the page's flight payload, each with a department code, a
+  context (Faculty / Staff / Doctoral), a status (ACT / EMR) and the title,
+  so the six departments read it once between them and no profile is asked
+  for. Profile research is prose — not scraped.
 
 * College of Agricultural Sciences Plone mega-page (``agsci.psu.edu/
   directory/faculty``: 471 bios, 1.5 MB, one URL) with name, full title
@@ -282,28 +281,74 @@ def _la(short: str, name: str, majors: list[str], base: str, faculty_term: int,
     }
 
 
-# ---- Smeal College of Business PHP directory -------------------------------
-# No academic title on the listing and staff share it, so the ladder gate
-# runs AFTER an always-on per-profile title pass (p.dir-titles).
-_SMEAL_ENRICH = {
-    "always": True,
-    "title_selector": "p.dir-titles",
-    "throttle": 0.15,
-    "ladder_recheck": {"require": r"\bprofessor\b|\blecturer\b|\binstructor\b",
-                       "drop": r"emerit|visiting"},
+# ---- Smeal College of Business directory -----------------------------------
+# The college directory is one page that carries everyone (faculty, staff,
+# doctoral students, emeriti) in its Next.js payload, each with their
+# department codes, so the six units read it once between them. (The real
+# estate institute is no unit of its own: the page lists its people under
+# Risk Management, and a unit that reads nobody keeps the other five from
+# retiring anyone.)
+_SMEAL_URL = "https://smeal.psu.edu/directory/faculty"
+
+
+# The new directory writes some names another way (a given name for a
+# nickname, a middle name spelled out). Each entry maps a name as the page
+# writes it today to the name the stored record's id was made from, so the
+# person keeps their record. Each pair shares one address.
+_SMEAL_STORED_NAMES: dict[str, dict[str, str]] = {
+    "ACCTG": {
+        "Edward R. Jenkins": "Ed R. Jenkins",
+        "Lawrence Friedken": "Larry Friedken",
+        "Michelle L. Curling": "Shelley L. Curling",
+        "Schalyn Sohn": "Sohn, CPA, Schalyn",
+        "Sidd Bhambhwani": "Siddharth Bhambhwani",
+    },
+    "FIN": {
+        "John Lunn": "Jason Lunn",
+        "Richard Bundro": "Rich Bundro",
+        "Robert Everett": "Bob Everett",
+    },
+    "MGMT": {
+        "John B. Leve": "Brad B. Leve",
+        "Ronald Johnson": "Ron Johnson",
+    },
+    "MKTG": {
+        "John Andrew Petersen": "J. Andrew Petersen",
+        "Joseph Jason Bell": "Jason Jason Bell",
+        "Margaret G. Meloy": "Meg G. Meloy",
+        "Wreetabrata Kar": "Wreeto Kar",
+    },
+    "RM": {
+        "Amanda Hammell": "Mandy Hammell",
+    },
+    "SCIS": {
+        "Andrew Lukoff": "Andy Lukoff",
+        "Ho Cheung Brian Lee": "Brian Lee",
+        "Mauricio Maldonado Guillen": "Mauricio Ernesto Maldonado Guillen",
+        "Stephen F. Tracey": "Steve F. Tracey",
+        "V. Daniel Guide": "Dan Guide",
+    },
 }
 
 
 def _smeal(short: str, name: str, majors: list[str], dept: str) -> dict:
-    url = f"https://directory.smeal.psu.edu/faculty/?dept={dept}"
-    return {"short": short, "name": name, "majors": majors, "directory_url": url,
-            "scrape": {"url": url,
-                       "selectors": {"card": "div.media-body",
-                                     "name": "strong.media-heading a",
-                                     "link": "strong.media-heading a",
-                                     "email": "a[href^='mailto:']"},
-                       "name_flip": True,
-                       "profile_enrich": _SMEAL_ENRICH}}
+    return {"short": short, "name": name, "majors": majors, "directory_url": _SMEAL_URL,
+            "id_names": _SMEAL_STORED_NAMES[short],
+            "json_dir": {"url": _SMEAL_URL, "flight_key": "people",
+                         "name_fields": ["card.name"],
+                         "title_field": "card.role.title",
+                         "link_field": "directoryUrl", "link_base": "https://smeal.psu.edu",
+                         "filter_field": "departmentCodesLower", "filter_value": dept.lower(),
+                         "status_field": "context", "status_value": "Faculty",
+                         # EMR: emeritus, under the title held before.
+                         "field_filters": [{"field": "status", "include": r"^ACT$",
+                                            "rank": True}],
+                         # What the page prints for a faculty member it
+                         # states no title for.
+                         "no_title": "faculty",
+                         "ladder_filter": {
+                             "require": r"\bprofessor\b|\blecturer\b|\binstructor\b",
+                             "drop": r"emerit|visiting"}}}
 
 
 SCHOOL: dict = {
@@ -398,9 +443,9 @@ SCHOOL: dict = {
         _smeal("MKTG", "Department of Marketing (Smeal)", ["Marketing"], "mktg"),
         _smeal("SCIS", "Department of Supply Chain and Information Systems (Smeal)",
                ["Supply Chain and Information Systems"], "scis"),
-        _smeal("RM", "Department of Risk Management (Smeal)", ["Risk Management"], "rm"),
-        _smeal("BIRES", "Borrelli Institute for Real Estate Studies (Smeal)",
-               ["Real Estate"], "BIRES"),
+        # The real estate faculty are listed here.
+        _smeal("RM", "Department of Risk Management (Smeal)",
+               ["Risk Management", "Real Estate"], "rm"),
         # ---- College of Agricultural Sciences (central bio directory) -------
         {
             "short": "AG", "name": "College of Agricultural Sciences",
