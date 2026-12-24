@@ -40,6 +40,20 @@ def test_college_roster_updates_the_original_id_and_cannot_retire_unlisted_facul
     assert observation["cs"]["live_roster_count"] == 0
 
 
+def test_a_college_roster_answered_with_a_challenge_page_is_not_read_either(monkeypatch):
+    challenge = ('<html><body><div id="challenge-container"></div>'
+                 '<script src="https://0123abcd.edge.token.awswaf.com/0123abcd/challenge.js"></script></body></html>')
+    read = []
+    monkeypatch.setattr(ucb_common, "fetch_soup", lambda url: read.append(url) or BeautifulSoup(challenge, "html.parser"))
+    observation = {}
+    assert faculty_graph.fetch_and_normalize({**SCHOOL, "departments": [CS]}, deep=True, unit_ledger=observation) == []
+
+    assert read == [CS["directory_url"], COLLEGE]
+    unit = observation["cs"]
+    assert (unit["fetch_status"], unit["failure_reason"]) == ("failed", "challenge_page")
+    assert "supplemental_roster_url" not in unit["coverage"] and unit["retirement_authorized"] is False
+
+
 def test_healthy_department_uses_its_own_listing(monkeypatch):
     department = """<div class="views-row"><div class="views-field-field-person-img">
         <a href="/people/full-time-faculty/michael-miller-yoder-0">View Profile</a></div>

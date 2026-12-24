@@ -2270,6 +2270,7 @@ def _scrape_directory(dept: dict, walks: dict | None = None,
         # challenge platform's script, so a page showing cards is a roster.
         logger.info("faculty_graph: %s directory %s answered with a challenge page", dept.get("short"), base)
         remember_refusal(base, "challenge_page", challenge=True)
+        refusal["reason"] = "challenge_page"
         if _ACTIVE_COVERAGE is not None:
             _ACTIVE_COVERAGE["_directory_fetch_failure"] = "challenge_page"
         soup = None
@@ -2284,7 +2285,7 @@ def _scrape_directory(dept: dict, walks: dict | None = None,
             # own unread page still withholds authority to retire anyone absent.
             _cover("partial_render_rows")
             alternate_page = fetch(alternate["url"])
-            if alternate_page is not None:
+            if alternate_page is not None and not challenge_page(alternate_page):
                 if _ACTIVE_COVERAGE is not None:
                     _ACTIVE_COVERAGE["supplemental_roster_url"] = alternate["url"]
                     if primary_failure := _ACTIVE_COVERAGE.get("_directory_fetch_failure"):
@@ -6282,9 +6283,7 @@ def _roster_lines(container) -> list[tuple[str, list[tuple[bool, str]]]]:
             elif isinstance(child, Tag):
                 if child.name in _ROSTER_HEADINGS:
                     flush()
-                    # An empty heading tag names no group and ends none.
-                    if text := " ".join(child.get_text(" ").split()):
-                        lines.append(("head", [(False, child.name), (False, text)]))
+                    lines.append(("head", [(False, child.name), (False, " ".join(child.get_text(" ").split()))]))
                 elif child.name == "br":
                     flush()
                 elif child.name in _ROSTER_BLOCKS:
@@ -6310,18 +6309,19 @@ def _roster_name(text: str) -> tuple[str, str]:
     return _clean_name(" ".join(head.split())), " ".join(f"{notes} {suffix} {rest}".split())
 
 
-def _listed_people(container, bold_names: bool = False) -> list[tuple[str, str, str]]:
-    """``(section, name, rank text)`` for each person a faculty list names.
-    The layouts are hand-edited, so a line that does not read as a person is
-    left out rather than guessed at. A rank is read from the person's own line,
+def _listed_people(container, bold_names: bool = False) -> list[tuple[tuple[str, ...], str, str]]:
+    """``(headings, name, rank text)`` for each person a faculty list names:
+    the headings above them, outermost first (an empty heading tag is one, and
+    says nothing). The layouts are hand-edited, so a line that does not read
+    as a person is left out rather than guessed at. A rank is read from the person's own line,
     or from the line after a bold name; a plain name with its rank on the next
     line (a layout neither catalogue uses) would be judged by its heading alone.
 
     ``bold_names`` says the list prints each name in bold on a line of its
     own. Without it such a line is always a group's heading."""
-    people: list[tuple[str, str, str]] = []
+    people: list[tuple[tuple[str, ...], str, str]] = []
     heads: dict[str, str] = {}
-    section = ""
+    section: tuple[str, ...] = ()
     lines = _roster_lines(container)
     i = 0
     while i < len(lines):
@@ -6331,7 +6331,7 @@ def _listed_people(container, bold_names: bool = False) -> list[tuple[str, str, 
             level, text = parts[0][1], parts[1][1]
             heads = {k: v for k, v in heads.items() if k < level}
             heads[level] = text
-            section = " / ".join(heads[k] for k in sorted(heads))
+            section = tuple(heads[k] for k in sorted(heads))
             continue
         bold = " ".join(text for is_bold, text in parts if is_bold)
         plain = " ".join(text for is_bold, text in parts if not is_bold)
@@ -6342,7 +6342,7 @@ def _listed_people(container, bold_names: bool = False) -> list[tuple[str, str, 
             # too short or too long to be a name. It sits below the tag
             # headings, which still say what group its people are in.
             heads["h7"] = bold
-            section = " / ".join(heads[k] for k in sorted(heads))
+            section = tuple(heads[k] for k in sorted(heads))
             continue
         if bold:
             # A bold name, its rank on the same line or the next.
@@ -6397,7 +6397,7 @@ def _attested_rows(dept: dict, stored: list[dict]) -> list[dict]:
     today = _attesting_now()
     ladder = cfg["ladder_filter"]
     listed: list[tuple[str, str, str]] = []
-    read = None
+    read, unplaced = None, 0
     # ``throttle`` spaces the list's pages out: every unit of a school asks the same host.
     throttle = cfg.get("throttle", 0)
     for url in cfg["urls"]:
@@ -6417,20 +6417,31 @@ def _attested_rows(dept: dict, stored: list[dict]) -> list[dict]:
                            url, "has no faculty list" if edition else "does not state the academic year in progress")
             continue
         read = read or url
-        for section, name, rank in _listed_people(container, cfg.get("bold_names", False)):
+        for headings, name, rank in _listed_people(container, cfg.get("bold_names", False)):
             # The group a person is in is the heading nearest above them or
             # their own rank text: one of the two has to state a ladder rank.
             # A dropped rank in any heading above them takes them out.
-            group = f"{section.rpartition(' / ')[2]} {rank}".strip()
-            if (group and _passes_ladder(group, ladder)
-                    and _passes_ladder(f"{section} {rank}", {"drop": ladder.get("drop")})):
+            group = f"{headings[-1] if headings else ''} {rank}".strip()
+            whole = f"{' / '.join(headings)} {rank}".strip()
+            if not _passes_ladder(whole, {"drop": ladder.get("drop")}):
+                continue
+            if group and _passes_ladder(group, ladder):
                 listed.append((name, url, edition))
+            elif whole and _passes_ladder(whole, ladder):
+                # A ladder rank further up the page and none beside the person.
+                unplaced += 1
     if read is None:
         return []
     if _ACTIVE_COVERAGE is not None:
         _ACTIVE_COVERAGE["supplemental_roster_url"] = read
         if primary_failure := _ACTIVE_COVERAGE.get("_directory_fetch_failure"):
             _ACTIVE_COVERAGE["primary_roster_failure"] = primary_failure
+    if unplaced:
+        # The list's layout may have changed: these people are not dated by it.
+        logger.warning("faculty_graph: %s attesting roster lists %d people under a ladder heading with another "
+                       "heading between; they are not named this run", dept.get("short"), unplaced)
+        if _ACTIVE_COVERAGE is not None:
+            _ACTIVE_COVERAGE["attesting_unplaced"] = unplaced
     attested = []
     for row in stored:
         hits = [hit for hit in listed if _one_person([row.get("pi_name"), hit[0]])]

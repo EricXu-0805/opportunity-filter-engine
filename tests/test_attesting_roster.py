@@ -9,7 +9,7 @@ record stays the failed read. Every name here is invented.
 
 import json
 from copy import deepcopy
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime
 
 import pytest
 from bs4 import BeautifulSoup
@@ -75,9 +75,15 @@ def a_day_of_the_2026_2027_year(monkeypatch):
     monkeypatch.setattr(faculty_graph, "_attesting_now", lambda: TODAY)
 
 
-def test_the_list_is_read_on_todays_date():
-    assert _ATTESTING_NOW().tzinfo is None
-    assert abs(_ATTESTING_NOW() - datetime.now(UTC).replace(tzinfo=None)) < timedelta(minutes=1)
+def test_the_list_is_read_on_the_utc_day(monkeypatch):
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            assert tz is UTC, "the machine's own zone does not decide the day"
+            return datetime(2027, 9, 1, 1, 30, tzinfo=UTC)
+
+    monkeypatch.setattr(faculty_graph, "datetime", Clock)
+    assert _ATTESTING_NOW() == datetime(2027, 9, 1, 1, 30)
 
 
 @pytest.fixture
@@ -125,7 +131,9 @@ def test_an_edition_counts_only_while_it_is_the_year_in_progress(label, today, e
 # --- the hand-edited layouts ------------------------------------------------
 
 def _people(body: str, bold_names: bool = False) -> list[tuple[str, str, str]]:
-    return faculty_graph._listed_people(_page(body).select_one("#facultytextcontainer"), bold_names)
+    """The people a list names, the headings above each written "outer / inner"."""
+    listed = faculty_graph._listed_people(_page(body).select_one("#facultytextcontainer"), bold_names)
+    return [(" / ".join(headings), name, rank) for headings, name, rank in listed]
 
 
 def test_names_under_rank_headings_are_read_from_lists_and_line_breaks():
@@ -300,16 +308,26 @@ def test_a_bold_line_that_is_no_name_does_not_lift_the_people_after_it_out_of_th
     ("<h2>Faculty</h2><h3>Associate Professors</h3><ul><li>Dana Ellis</li></ul>", ["Dana Ellis"]),
     # A dropped rank two headings up.
     ("<h2>Adjunct Faculty</h2><h3>Example Museum</h3><p><strong>Professors</strong></p><p>Dana Ellis</p>", []),
+    # A heading is taken whole, a slash of its own included.
+    ("<h3>Lecturers / Preceptors</h3><ul><li>Dana Ellis</li></ul>", ["Dana Ellis"]),
+    ("<h2>Staff</h2><h3>Lecturers / Preceptors</h3><ul><li>Dana Ellis</li></ul>", ["Dana Ellis"]),
 ])
 def test_the_nearest_heading_or_the_rank_states_the_group_and_a_dropped_rank_above_still_drops(read, body, named):
     assert [r["pi_name"] for r in _attest(read, [_row("Dana Ellis")], body)] == named
 
 
 @pytest.mark.parametrize("tag", ["<h3></h3>", "<h3> \xa0</h3>", "<h4><span></span></h4>"])
-def test_an_empty_heading_tag_ends_no_group(read, tag):
+def test_an_empty_heading_tag_ends_the_group_above_it_and_names_none(read, tag):
+    # The people below it are in no stated group, whichever group came before.
     body = f"<h2>Faculty</h2><p><strong>Professors Emeriti</strong></p><p>Lee Castellan</p>{tag}<p>Dana Ellis</p>"
-    assert _people(body) == [("Faculty / Professors Emeriti", "Lee Castellan", ""), ("Faculty / Professors Emeriti", "Dana Ellis", "")]
+    assert _people(body) == [("Faculty / Professors Emeriti", "Lee Castellan", ""), ("Faculty / ", "Dana Ellis", "")]
     assert _attest(read, [_row("Dana Ellis")], body) == []
+    # A group's label can follow it in a form that is not read as a heading.
+    body = f"<h3>Professors</h3><ul><li>Dana Ellis</li></ul>{tag}<p>Emeriti</p><p>Lee Castellan</p>"
+    assert [r["pi_name"] for r in _attest(read, [_row("Dana Ellis"), _row("Lee Castellan")], body)] == ["Dana Ellis"]
+    # Their own rank text still states the group.
+    body = f"<h2>Faculty</h2>{tag}<p>Dana Ellis, Professor of Biology</p>"
+    assert [r["pi_name"] for r in _attest(read, [_row("Dana Ellis")], body)] == ["Dana Ellis"]
 
 
 def test_a_name_with_no_heading_and_no_rank_states_no_group_and_is_not_attested(read):
@@ -494,18 +512,45 @@ def test_a_unit_whose_own_page_reads_does_not_ask_the_list(read, stored):
     assert "listing_observation" not in emitted[0]["metadata"]
 
 
-def test_a_plain_page_answered_with_a_challenge_asks_the_list(read, stored, monkeypatch):
+@pytest.mark.parametrize("render", [False, True], ids=["plain", "rendered"])
+def test_a_page_answered_with_a_challenge_asks_the_list(read, stored, monkeypatch, render):
+    # The browser path hands back no challenge page; if one came through, it is the same refusal.
     pages, asked = read
     rows = [_row("Dana Ellis")]
     stored(rows)
     pages[LIST] = _page(RANKED)
-    challenge = BeautifulSoup('<div id="challenge-container"></div>'
-                              '<script src="https://0123abcd.edge.token.awswaf.com/0123abcd/challenge.js"></script>', "html.parser")
+    pages[OWN] = challenge = BeautifulSoup(
+        '<div id="challenge-container"></div>'
+        '<script src="https://0123abcd.edge.token.awswaf.com/0123abcd/challenge.js"></script>', "html.parser")
     monkeypatch.setattr(ucb_common, "fetch_soup", lambda url, **kwargs: asked.append(url) or challenge)
-    plain = {**DEPT, "scrape": {k: v for k, v in DEPT["scrape"].items() if k != "render"}}
-    emitted, ledger = _run({**SCHOOL, "departments": [plain]}, ids=[rows[0]["id"]])
+    dept = DEPT if render else {**DEPT, "scrape": {k: v for k, v in DEPT["scrape"].items() if k != "render"}}
+    emitted, ledger = _run({**SCHOOL, "departments": [dept]}, ids=[rows[0]["id"]])
     assert asked == [OWN, LIST] and [r["id"] for r in emitted] == [rows[0]["id"]]
-    assert (ledger["biol"]["failure_reason"], ledger["biol"]["attested_count"]) == ("challenge_page", 1)
+    unit = ledger["biol"]
+    assert (unit["failure_reason"], unit["attested_count"]) == ("challenge_page", 1)
+    assert unit["coverage"]["primary_roster_failure"] == "challenge_page"
+    assert ucb_common.plain_request_refused(OWN) == "challenge_page"
+
+
+def test_people_under_a_ladder_heading_with_another_heading_between_are_counted_on_the_units_record(read, stored, caplog):
+    pages, _ = read
+    rows = [_row("Dana Ellis"), _row("Robin Okafor"), _row("Lee Castellan")]
+    stored(rows)
+    pages[LIST] = _page("<h2>Faculty</h2><ul><li>Dana Ellis</li></ul><h3>Example Campus</h3><ul><li>Robin Okafor</li>"
+                        "<li>Morgan Vance</li></ul><h3>Emeriti</h3><ul><li>Lee Castellan</li></ul>"
+                        "<h2>Staff</h2><ul><li>Tracy Halloran</li></ul>")
+    with caplog.at_level("WARNING"):
+        emitted, ledger = _run(ids=[r["id"] for r in rows])
+    assert [r["pi_name"] for r in emitted] == ["Dana Ellis"]
+    # The two under the campus heading. The emeritus is left out by rank and the staff member is under no ladder heading.
+    assert ledger["biol"]["coverage"]["attesting_unplaced"] == 2
+    assert "attesting roster lists 2 people under a ladder heading" in caplog.text
+
+    caplog.clear()
+    pages[LIST] = _page(RANKED)
+    with caplog.at_level("WARNING"):
+        _, ledger = _run(ids=[r["id"] for r in rows])
+    assert "attesting_unplaced" not in ledger["biol"]["coverage"] and "ladder heading" not in caplog.text
 
 
 def test_a_list_that_cannot_be_read_leaves_the_unit_as_a_failed_read(read, stored):
