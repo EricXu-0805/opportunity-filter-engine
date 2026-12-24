@@ -460,6 +460,20 @@ def test_a_unit_whose_own_page_reads_does_not_ask_the_list(read, stored):
     assert "listing_observation" not in emitted[0]["metadata"]
 
 
+def test_a_plain_page_answered_with_a_challenge_asks_the_list(read, stored, monkeypatch):
+    pages, asked = read
+    rows = [_row("Dana Ellis")]
+    stored(rows)
+    pages[LIST] = _page(RANKED)
+    challenge = BeautifulSoup('<div id="challenge-container"></div>'
+                              '<script src="https://0123abcd.edge.token.awswaf.com/0123abcd/challenge.js"></script>', "html.parser")
+    monkeypatch.setattr(ucb_common, "fetch_soup", lambda url, **kwargs: asked.append(url) or challenge)
+    plain = {**DEPT, "scrape": {k: v for k, v in DEPT["scrape"].items() if k != "render"}}
+    emitted, ledger = _run({**SCHOOL, "departments": [plain]}, ids=[rows[0]["id"]])
+    assert asked == [OWN, LIST] and [r["id"] for r in emitted] == [rows[0]["id"]]
+    assert (ledger["biol"]["failure_reason"], ledger["biol"]["attested_count"]) == ("challenge_page", 1)
+
+
 def test_a_list_that_cannot_be_read_leaves_the_unit_as_a_failed_read(read, stored):
     _, asked = read
     stored([_row("Dana Ellis")])

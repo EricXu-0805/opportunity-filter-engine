@@ -2262,6 +2262,17 @@ def _scrape_directory(dept: dict, walks: dict | None = None,
             _ACTIVE_COVERAGE["_directory_fetch_failure"] = receipt["reason"]
     else:
         soup = fetch(base)
+    if (soup is not None and challenge_page(soup)
+            and not (sel.get("card") and soup.select_one(sel["card"]))):
+        # The host answered the plain request with its challenge (AWS WAF does
+        # with a 202, Anubis with a 200), which parses as a page with nobody
+        # on it. It is the site refusing the read. A served roster can carry a
+        # challenge platform's script, so a page showing cards is a roster.
+        logger.info("faculty_graph: %s directory %s answered with a challenge page", dept.get("short"), base)
+        remember_refusal(base, "challenge_page", challenge=True)
+        if _ACTIVE_COVERAGE is not None:
+            _ACTIVE_COVERAGE["_directory_fetch_failure"] = "challenge_page"
+        soup = None
     if soup is None:
         if cfg.get("render") and _ACTIVE_COVERAGE is not None:
             # The site's answer when it refused the page. Otherwise the renderer
