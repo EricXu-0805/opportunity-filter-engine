@@ -117,6 +117,26 @@ def _listed(health, now):
     return {f"{u['school']}/{u['unit']}": u for u in sh.unread_faculty_units(health, now)["units"]}
 
 
+def test_rows_a_course_catalogue_dates_do_not_take_their_refused_unit_off_the_list(monkeypatch):
+    # The catalogue names eleven of the twelve every week and dates their rows. Their department's page is still refused.
+    health = _health(monkeypatch)
+    week = [MONDAY + timedelta(days=7 * n) for n in range(3)]
+    refused = {"chem": _entry(fetch="failed", reason="http_403")}
+
+    def named(when):
+        rows = _rows("chem", 11, when) + _rows("chem", 12, week[0])[11:]
+        for row in rows[:11]:
+            row["metadata"]["listing_observation"] = {"checked_on": when.date().isoformat(), "page_seen_at": week[0].isoformat()}
+        return rows
+
+    _run(health, week[1], refused, named(week[1]))
+    _run(health, week[2], refused, named(week[2]))
+    assert _listed(health, week[2]) == {"example/chem": {
+        "school": "example", "source": SOURCE, "unit": "chem", "active_rows": 12,
+        "last_seen_at": week[0].isoformat(), "days": 14, "runs": 2, "since": week[1].isoformat(),
+        "reason": "fetch_failed", "detail": "http_403"}}
+
+
 def test_a_unit_is_listed_after_two_runs_that_read_nobody_and_dropped_when_read_again(monkeypatch):
     health = _health(monkeypatch)
     week = [MONDAY + timedelta(days=7 * n) for n in range(5)]
@@ -526,6 +546,25 @@ def test_seeding_replays_saved_reports_oldest_first_over_the_rows_held_today(mon
     once = json.dumps(health)
     assert cli.seed_unit_reads(health, reports, shards) == 3
     assert json.dumps(health) == once
+
+
+def test_seeding_gives_rows_only_a_course_catalogue_dated_from_the_day_they_were_stored(monkeypatch):
+    # Stored in the third week and named by the catalogue in the fourth: no run ever read their page.
+    from scripts import source_freshness_report as cli
+
+    health = _health(monkeypatch)
+    week = [MONDAY + timedelta(days=7 * n) for n in range(4)]
+    refused = {"chem": _entry(fetch="failed", reason="http_403")}
+    reports = [{"source_health": {"generated_at": when.isoformat()},
+                "sources": {SOURCE: {"status": "ok", "fetched": 1, "stale_unit_ledger": refused}}} for when in week]
+    rows = _rows("chem", 4, week[3])
+    for row in rows:
+        row["metadata"]["first_seen_at"] = (week[2] + timedelta(days=1)).isoformat()
+        row["metadata"]["listing_observation"] = {"checked_on": week[3].date().isoformat()}
+    assert cli.seed_unit_reads(health, reports, {"example": rows}) == 4
+    assert health["sources"][SOURCE]["faculty_unit_reads"]["unread"] == {"chem": {
+        "active_rows": 4, "last_seen_at": None, "reason": "fetch_failed", "detail": "http_403",
+        "runs": 1, "since": week[3].isoformat()}}
 
 
 def _seedable(monkeypatch, tmp_path):

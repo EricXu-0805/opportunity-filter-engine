@@ -1170,8 +1170,8 @@ def _named_by_another_list(monkeypatch, processed, rows):
 def test_a_refused_source_whose_rows_another_list_names_is_still_the_zero_it_is(monkeypatch, tmp_path, caplog):
     """Another official list dated the stored rows and no roster page of the
     source was read: the rows take the sighting, and the source stays refused,
-    with no success recorded, so the school still reads as not refreshed."""
-    from datetime import UTC, datetime
+    its last success where it was, so the school reads as not refreshed."""
+    from datetime import UTC, datetime, timedelta
 
     from src.collectors import source_health
 
@@ -1179,6 +1179,13 @@ def test_a_refused_source_whose_rows_another_list_names_is_still_the_zero_it_is(
     bio = _seed_faculty("umich_faculty", "faculty-umich-bio-0000dddd", 3)
     processed = _stub_with_processed_file(monkeypatch, tmp_path, [chem, bio])
     copies, today = _named_by_another_list(monkeypatch, processed, [chem, bio])
+    # The source read its rosters a week ago, so nothing but this run's zero makes the school stale.
+    health = source_health.empty_ledger()
+    last_read = source_health.record_attempt(
+        health, source="umich_faculty", school="umich", outcome=source_health.SUCCESS_NONZERO, emitted=2, baseline=2,
+        now=datetime.now(UTC) - timedelta(days=7))["last_success_at"]
+    source_health.save_ledger(health, tmp_path / "source_health.json")
+    assert source_health.public_school_freshness(health, datetime.now(UTC), {"umich_faculty"})["umich"]["status"] != "stale"
 
     def fetch(unit_ledger):
         unit_ledger["chem"] = {**_refused("chem", "http_403"), "attested_count": 1}
@@ -1194,9 +1201,10 @@ def test_a_refused_source_whose_rows_another_list_names_is_still_the_zero_it_is(
     assert (info["status"], info["zero_reason"], info["zero_class"]) == ("suspicious_zero", "refused", "suspicious_zero")
     [refusal] = [r for r in caplog.records if "the site refuses the request at every roster address" in r.getMessage()]
     assert "2 of them dated by another official list" in refusal.getMessage()
+    assert "umich_faculty: 0 fetched, 0 new, 2 updated" in caplog.text
     ledger = source_health.load_ledger(tmp_path / "source_health.json")
     row = ledger["sources"]["umich_faculty"]
-    assert (row["status"], row["current_count"], row.get("last_success_at")) == ("suspicious_zero", 0, None)
+    assert (row["status"], row["current_count"], row["last_success_at"]) == ("suspicious_zero", 0, last_read)
     assert row["consecutive_failures"] == 1
     assert source_health.public_school_freshness(ledger, datetime.now(UTC), {"umich_faculty"})["umich"]["status"] == "stale"
     assert info.get("unit_ledger_authorized_units") is None, "a source that was not read retires nobody"

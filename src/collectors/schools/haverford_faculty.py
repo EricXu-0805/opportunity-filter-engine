@@ -163,6 +163,8 @@ for _unit in SCHOOL["departments"]:
     _unit["attesting_roster"] = {
         "urls": [f"{_CATALOG}/{slug}/" for slug in _CATALOG_PAGES[_unit["short"]]],
         "container": "#facultytextcontainer",
+        # Each person is a bold name on a line of its own, the title on the next.
+        "bold_names": True,
         "throttle": 1.0,
         "edition": "#site-title",
         "ladder_filter": _LADDER,

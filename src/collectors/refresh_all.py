@@ -1487,7 +1487,7 @@ def refresh_all(
                 summary["sources"][source_name] = info
                 summary["total_new"] += added
                 summary["total_updated"] += updated
-                logger.info(f"{source_name}: {len(new_opps)} fetched, {added} new, {updated} updated")
+                logger.info(f"{source_name}: {info['fetched']} fetched, {added} new, {updated} updated")
             except Exception as e:
                 logger.error(f"{source_name} collection failed: {e}")
                 summary["sources"][source_name] = {"status": "error", "error": str(e)}

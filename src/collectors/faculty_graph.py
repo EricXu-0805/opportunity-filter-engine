@@ -110,6 +110,7 @@ from ..evidence import (
     is_retired_title,
     is_trainee_title,
     legacy_file_roster,
+    source_page_seen_at,
     stamp_inferred,
 )
 from .import_document import ImportDocumentError, parse_import_html
@@ -6296,12 +6297,15 @@ def _roster_name(text: str) -> tuple[str, str]:
     return _clean_name(" ".join(head.split())), " ".join(f"{notes} {suffix} {rest}".split())
 
 
-def _listed_people(container) -> list[tuple[str, str, str]]:
+def _listed_people(container, bold_names: bool = False) -> list[tuple[str, str, str]]:
     """``(section, name, rank text)`` for each person a faculty list names.
     The layouts are hand-edited, so a line that does not read as a person is
     left out rather than guessed at. A rank is read from the person's own line,
     or from the line after a bold name; a plain name with its rank on the next
-    line (a layout neither catalogue uses) would be judged by its heading alone."""
+    line (a layout neither catalogue uses) would be judged by its heading alone.
+
+    ``bold_names`` says the list prints each name in bold on a line of its
+    own. Without it such a line is always a group's heading."""
     people: list[tuple[str, str, str]] = []
     heads: dict[str, str] = {}
     section = ""
@@ -6318,13 +6322,14 @@ def _listed_people(container) -> list[tuple[str, str, str]]:
             continue
         bold = " ".join(text for is_bold, text in parts if is_bold)
         plain = " ".join(text for is_bold, text in parts if not is_bold)
-        if bold and not plain and (_ROSTER_HEADING_WORD.search(bold)
+        if bold and not plain and (not bold_names or _ROSTER_HEADING_WORD.search(bold)
                                    or not 2 <= len(_roster_name(bold)[0].split()) <= 6):
             # "Professors" in bold on a line of its own: a heading with no
-            # tag. So is one too short or too long to be a name: whoever
-            # follows it is not in the group above it.
-            heads = {"h2": bold}
-            section = bold
+            # tag. Where names are bold, one that carries a group word or is
+            # too short or too long to be a name. It sits below the tag
+            # headings, which still say what group its people are in.
+            heads["h7"] = bold
+            section = " / ".join(heads[k] for k in sorted(heads))
             continue
         if bold:
             # A bold name, its rank on the same line or the next.
@@ -6392,7 +6397,7 @@ def _attested_rows(dept: dict, stored: list[dict]) -> list[dict]:
                            url, "has no faculty list" if edition else "does not state the academic year in progress")
             continue
         read = read or url
-        for section, name, rank in _listed_people(container):
+        for section, name, rank in _listed_people(container, cfg.get("bold_names", False)):
             basis = f"{section} {rank}".strip()
             if basis and _passes_ladder(basis, cfg.get("ladder_filter")):
                 listed.append((name, url, edition))
@@ -6412,9 +6417,12 @@ def _attested_rows(dept: dict, stored: list[dict]) -> list[dict]:
         name, url, edition = hits[0]
         copy = deepcopy(row)
         metadata = copy.setdefault("metadata", {})
+        observation = {"name": name, "source": url, "edition": edition, "checked_on": today.date().isoformat()}
+        # The day the row's own page was last read stays on record under the list's day.
+        if page_seen := source_page_seen_at(row):
+            observation["page_seen_at"] = page_seen
         metadata["last_seen_at"] = today.isoformat()
-        metadata["listing_observation"] = {"name": name, "source": url, "edition": edition,
-                                           "checked_on": today.date().isoformat()}
+        metadata["listing_observation"] = observation
         attested.append(copy)
     logger.info("faculty_graph: %s attesting roster names %d of %d stored people (%d listed)",
                 dept.get("short"), len(attested), len(stored), len({_person_words(n) for n, _, _ in listed}))
@@ -6890,9 +6898,10 @@ def _fetch_and_normalize(school: dict, deep: bool, unit_ledger: dict | None) -> 
             if holders:
                 stored = rec["id"] in _RUN_START_IDS
                 holder_stored = any(r["id"] in _RUN_START_IDS for r in holders.values())
-                # A named copy was not read, and holds its place against no
-                # stored row.
-                outranked = any(r["id"] in _RUN_START_IDS and id(r) not in attested for r in holders.values())
+                # A named copy was not read: it gives way to any stored row,
+                # and a stored row gives way only to one that was read.
+                outranked = any(r["id"] in _RUN_START_IDS and (named or id(r) not in attested)
+                                for r in holders.values())
                 if not stored or outranked:
                     if holder_stored and not stored:
                         read_not_emitted.append(rec)
@@ -6905,8 +6914,8 @@ def _fetch_and_normalize(school: dict, deep: bool, unit_ledger: dict | None) -> 
                     displaced.add(id(r))
                     if unit_of[id(r)] == _unit_short:
                         read_not_emitted.append(r)
-                    elif unit_ledger is not None and unit_of[id(r)] in unit_ledger:
-                        unit_ledger[unit_of[id(r)]]["attested_count" if id(r) in attested else "observed_count"] -= 1
+                    elif unit_ledger is not None and unit_of[id(r)] in unit_ledger and id(r) not in attested:
+                        unit_ledger[unit_of[id(r)]]["observed_count"] -= 1
                     r_ek, r_uk = keys_of[id(r)]
                     if r_ek:
                         by_email[r_ek] = rec
@@ -6933,11 +6942,13 @@ def _fetch_and_normalize(school: dict, deep: bool, unit_ledger: dict | None) -> 
             # retirement ledger's identity contract intact.
             unit_ledger[_unit_short]["live_roster_count"] = len(live_roster_ids)
             unit_ledger[_unit_short]["retained_only_count"] = len(retained_ids - live_roster_ids)
-            if named_here := sum(id(r) in attested for r in records[_mark:]):
-                # Emitted, and no part of what the unit observed.
-                unit_ledger[_unit_short]["attested_count"] = named_here
         _ACTIVE_COVERAGE = None
     emitted = [r for r in records if id(r) not in displaced]
+    if unit_ledger is not None:
+        # The named copies emitted, by unit: no part of what a unit observed,
+        # and counted once the school's dedup has settled which are emitted.
+        for unit, count in Counter(unit_of[id(r)] for r in emitted if id(r) in attested).items():
+            unit_ledger[unit]["attested_count"] = count
     if backfill:
         backfill.apply(school, emitted, listing_urls)
     return emitted

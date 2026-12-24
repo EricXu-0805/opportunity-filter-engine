@@ -790,7 +790,9 @@ def corpus_freshness_report(now: datetime | None = None) -> dict:
     stamp a collector writes only when it really re-observed that record. A
     run that executed and fetched nothing moves no stamp, so an attempted
     refresh cannot raise this number — which is the property the whole gate
-    depends on.
+    depends on. A stamp another list wrote (a course catalogue naming the
+    person, ``source_page_seen_at``) is not one: the record's page was not
+    read, and the record counts by the page sighting it carried before.
 
     Deactivated records are excluded from BOTH sides of the ratio. They are
     not stale data being served; they are data the pipeline has already
@@ -818,7 +820,7 @@ def corpus_freshness_report(now: datetime | None = None) -> dict:
         DAILY_NATIONAL_SOURCES,
         NATIONAL_SHARD,
     )
-    from src.evidence import source_last_seen_at  # noqa: PLC0415
+    from src.evidence import source_page_seen_at  # noqa: PLC0415
     from src.normalizers.deactivate_stale_faculty import (  # noqa: PLC0415
         FACULTY_SOURCES,
     )
@@ -842,7 +844,7 @@ def corpus_freshness_report(now: datetime | None = None) -> dict:
             row["faculty_active"] += faculty
             weekly = record.get("source") not in DAILY_NATIONAL_SOURCES
             row["weekly_active"] += weekly
-            seen = _parse_stamp(source_last_seen_at(record))
+            seen = _parse_stamp(source_page_seen_at(record))
             if seen is not None and (row["last_seen_at"] is None
                                      or seen > row["last_seen_at"]):
                 row["last_seen_at"] = seen

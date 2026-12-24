@@ -55,7 +55,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from ..evidence import source_last_seen_at
+from ..evidence import source_page_seen_at
 
 logger = logging.getLogger(__name__)
 
@@ -659,10 +659,12 @@ def record_faculty_sightings(ledger: dict, opps: list[dict], attempted_at: datet
     A row is re-observed when a source sighting dates it on one of the 14 UTC
     days that end with the day of the attempt (the retirement grace window):
     on a weekly schedule, by that run or the one before it. A row with no
-    sighting is not. Whole days, because the window's far edge is the run two
-    weeks earlier: measured from this attempt's own time of day, that run's
-    rows would count on a week this run started earlier than it did and not
-    on a week it started later, and runs start hours apart.
+    sighting is not. The sighting is a read of the source's own page: a row
+    another list dated since (a course catalogue naming the person) counts by
+    the page sighting it carried before. Whole days, because the window's far
+    edge is the run two weeks earlier: measured from this attempt's own time
+    of day, that run's rows would count on a week this run started earlier
+    than it did and not on a week it started later, and runs start hours apart.
 
     The counts describe the rows the run publishes, so ``opps`` is the corpus
     after its retirement passes. Only sources attempted at ``attempted_at``
@@ -682,7 +684,7 @@ def record_faculty_sightings(ledger: dict, opps: list[dict], attempted_at: datet
         if count is None or (opp.get("metadata") or {}).get("is_active") is False:
             continue
         count["active"] += 1
-        seen = _parse(source_last_seen_at(opp))
+        seen = _parse(source_page_seen_at(opp))
         if seen is not None and seen.astimezone(UTC).date() >= first_day:
             count["reobserved"] += 1
     for source, count in counts.items():
@@ -780,8 +782,10 @@ def record_faculty_unit_reads(ledger: dict, sources: dict, opps: list[dict], att
     the ledger's reason for this run (:func:`_unit_reads`), ``runs``: how
     many consecutive runs of the source, the first of them at ``since``, read
     nobody for it, and the newest source sighting its rows carry from before
-    that count began. A unit the run read has no entry, nor has one without
-    active rows, nor one half or more of whose rows carry a sighting from the
+    that count began. A sighting here is a read of the source's own page: a
+    row another list dated since (a course catalogue naming the person) has
+    the page sighting it carried before. A unit the run read has no entry,
+    nor has one without active rows, nor one half or more of whose rows carry a sighting from the
     day of the run. Half or more of them sighted on or after the day the count
     began starts it again: someone read the unit between two runs. Fewer are
     people another unit lists too, and they neither hide a roster that reads
@@ -814,7 +818,7 @@ def record_faculty_unit_reads(ledger: dict, sources: dict, opps: list[dict], att
             continue
         stat = stats[source].setdefault(unit, [0, [], None])
         stat[0] += 1
-        seen = _parse(source_last_seen_at(opp))
+        seen = _parse(source_page_seen_at(opp))
         if seen is not None:
             stat[1].append(seen.astimezone(UTC))
         stat[2] = stat[2] or files.get(source, {}).get(str(opp.get("id")).rpartition("-")[0])

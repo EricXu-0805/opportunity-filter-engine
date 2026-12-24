@@ -16,6 +16,7 @@ from bs4 import BeautifulSoup
 
 from src.collectors import faculty_graph, source_health, ucb_common
 from src.collectors.schools import columbia_faculty, haverford_faculty
+from src.evidence import source_page_seen_at
 from src.normalizers.deactivate_stale_faculty import unit_retirement_authority
 
 _ATTESTING_PAGE = faculty_graph._attesting_page
@@ -27,6 +28,8 @@ ROSTER = {
     "edition": "#edition",
     "ladder_filter": {"require": r"\bfaculty\b|professor|lecturer", "drop": r"emerit|adjunct|visiting|memori"},
 }
+# A list that prints each name in bold on a line of its own, the title on the next.
+BOLD = {**ROSTER, "bold_names": True}
 DEPT = {
     "short": "BIOL", "name": "Department of Biology", "majors": ["Biology"], "directory_url": OWN,
     "scrape": {"url": OWN, "render": True,
@@ -108,8 +111,8 @@ def test_an_edition_counts_only_while_it_is_the_year_in_progress(label, today, e
 
 # --- the hand-edited layouts ------------------------------------------------
 
-def _people(body: str) -> list[tuple[str, str, str]]:
-    return faculty_graph._listed_people(_page(body).select_one("#facultytextcontainer"))
+def _people(body: str, bold_names: bool = False) -> list[tuple[str, str, str]]:
+    return faculty_graph._listed_people(_page(body).select_one("#facultytextcontainer"), bold_names)
 
 
 def test_names_under_rank_headings_are_read_from_lists_and_line_breaks():
@@ -130,11 +133,28 @@ def test_a_bold_line_of_its_own_is_a_heading_and_bulleted_paragraphs_are_names()
     ]
 
 
-@pytest.mark.parametrize("heading", ["Retired", "Visiting Scholars", "Affiliated Members",
-                                     "Also Teaching in the Department of Biology This Year"])
-def test_a_bold_line_that_is_no_name_ends_the_group_above_it(heading):
+@pytest.mark.parametrize("heading", ["Retired", "Visiting Scholars", "Courtesy Appointments", "Example Studies Department",
+                                     "Jordan Avery", "Also Teaching in the Department of Biology This Year"])
+def test_where_names_are_plain_a_bold_line_of_its_own_is_a_heading_whatever_it_says(heading):
+    # Bold is the heading style there: a heading of a few capitalised words reads like a name and is none.
     body = f"<p><strong>Professors</strong></p><p>Dana Ellis</p><p><strong>{heading}</strong></p><p>Robin Okafor</p><p>Morgan Vance</p>"
     assert _people(body) == [("Professors", "Dana Ellis", ""), (heading, "Robin Okafor", ""), (heading, "Morgan Vance", "")]
+
+
+@pytest.mark.parametrize("heading", ["Retired", "Visiting Scholars", "Affiliated Members",
+                                     "Also Teaching in the Department of Biology This Year"])
+def test_where_names_are_bold_a_bold_line_that_is_no_name_is_a_heading(heading):
+    body = ("<h2>Faculty</h2><p><strong>Dana Ellis</strong><br/>Professor of Biology</p>"
+            f"<p><strong>{heading}</strong></p><p><strong>Robin Okafor</strong><br/>Professor of Biology</p>")
+    assert _people(body, bold_names=True) == [("Faculty", "Dana Ellis", "Professor of Biology"),
+                                              (f"Faculty / {heading}", "Robin Okafor", "Professor of Biology")]
+
+
+def test_a_bold_heading_sits_under_the_tag_heading_above_it_and_ends_at_the_next():
+    body = ("<h2>Visiting Faculty</h2><p><strong>Fall Term</strong></p><p>Dana Ellis</p>"
+            "<p><strong>Spring Term</strong></p><p>Robin Okafor</p><h2>Professors</h2><p>Morgan Vance</p>")
+    assert _people(body) == [("Visiting Faculty / Fall Term", "Dana Ellis", ""),
+                             ("Visiting Faculty / Spring Term", "Robin Okafor", ""), ("Professors", "Morgan Vance", "")]
 
 
 def test_a_name_and_its_title_on_one_line_split_at_the_first_comma():
@@ -158,7 +178,7 @@ def test_a_name_and_its_title_on_one_line_split_at_the_first_comma():
     "<h2>Emeritus Faculty</h2><strong>Morgan Vance</strong><br/>Professor Emeritus of Biology<br/><br/></div>",
 ])
 def test_a_bold_name_takes_the_line_after_it_as_its_title(body):
-    assert _people(body) == [
+    assert _people(body, bold_names=True) == [
         ("Faculty", "Dana Ellis", "Associate Professor of Biology"),
         ("Faculty", "Robin Okafor", "The Lee and Pat Castellan Professor of Biology"),
         ("Emeritus Faculty", "Morgan Vance", "Professor Emeritus of Biology"),
@@ -202,7 +222,7 @@ def test_a_stored_person_the_list_names_is_dated_and_nothing_else_changes(read):
         seen = copy["metadata"].pop("last_seen_at")
         assert seen[:10] == observation["checked_on"]
         assert observation["source"] == LIST and observation["edition"] == "2026-2027"
-        row["metadata"].pop("last_seen_at")
+        assert observation["page_seen_at"] == row["metadata"].pop("last_seen_at"), "the day the page was last read is kept"
         assert copy == row, "the address, the page, the title and the day the fields were read stay as stored"
     assert got[1]["metadata"] is not rows[1]["metadata"]
 
@@ -213,6 +233,33 @@ def test_the_list_spelling_is_kept_as_the_evidence(read):
     assert got[0]["pi_name"] == "Robin R. Okafor"
 
 
+def test_a_row_named_again_keeps_the_day_its_page_was_last_read(read):
+    first = _attest(read, [_row("Dana Ellis")])[0]
+    again = _attest(read, [first])[0]
+    assert again["metadata"]["listing_observation"]["page_seen_at"] == "2026-11-30T07:00:00"
+    never = _row("Dana Ellis")
+    del never["metadata"]["last_seen_at"]
+    assert "page_seen_at" not in _attest(read, [never])[0]["metadata"]["listing_observation"]
+
+
+@pytest.mark.parametrize("metadata, expected", [
+    ({"last_seen_at": "2026-12-18T09:00:00"}, "2026-12-18T09:00:00"),
+    # A list named the person that day: the page sighting from before it, when there was one.
+    ({"last_seen_at": "2026-12-18T09:00:00",
+      "listing_observation": {"checked_on": "2026-12-18", "page_seen_at": "2026-11-30T07:00:00"}}, "2026-11-30T07:00:00"),
+    ({"last_seen_at": "2026-12-18T09:00:00", "listing_observation": {"checked_on": "2026-12-18"}}, None),
+    # The page was read on a later day than the list's.
+    ({"last_seen_at": "2026-12-18T09:00:00",
+      "listing_observation": {"checked_on": "2026-12-11", "page_seen_at": "2026-11-30T07:00:00"}}, "2026-12-18T09:00:00"),
+    ({}, None),
+])
+def test_the_page_sighting_is_the_one_from_before_a_list_named_the_row(metadata, expected):
+    row = _row("Dana Ellis")
+    del row["metadata"]["last_seen_at"]
+    row["metadata"].update(metadata)
+    assert source_page_seen_at(row) == expected
+
+
 def test_emeriti_and_adjuncts_on_the_list_are_not_attested(read):
     assert _attest(read, [_row("Lee Castellan"), _row("Pat Lindqvist")]) == []
 
@@ -220,7 +267,15 @@ def test_emeriti_and_adjuncts_on_the_list_are_not_attested(read):
 def test_a_title_that_names_a_dropped_rank_is_not_attested_under_any_heading(read):
     body = ("<h2>Faculty</h2><p><strong>Dana Ellis</strong><br/>Visiting Assistant Professor of Biology</p>"
             "<p><strong>Robin Okafor</strong><br/>Professor of Biology</p>")
-    assert [r["pi_name"] for r in _attest(read, [_row("Dana Ellis"), _row("Robin Okafor")], body)] == ["Robin Okafor"]
+    assert [r["pi_name"] for r in _attest(read, [_row("Dana Ellis"), _row("Robin Okafor")], body, roster=BOLD)] == ["Robin Okafor"]
+
+
+def test_a_bold_line_that_is_no_name_does_not_lift_the_people_after_it_out_of_their_group(read):
+    # "Ellis, Dana" in bold is no name the list can use. It is a heading under "Visiting Faculty", not in its place.
+    body = ("<h2>Visiting Faculty</h2><p><strong>Ellis, Dana</strong></p>"
+            "<p><strong>Robin Okafor</strong><br/>Assistant Professor of Biology</p>")
+    assert _attest(read, [_row("Robin Okafor")], body, roster=BOLD) == []
+    assert _attest(read, [_row("Robin Okafor")], body.replace("Visiting Faculty", "Faculty"), roster=BOLD) != []
 
 
 def test_a_name_with_no_heading_and_no_rank_states_no_group_and_is_not_attested(read):
@@ -230,7 +285,7 @@ def test_a_name_with_no_heading_and_no_rank_states_no_group_and_is_not_attested(
 @pytest.mark.parametrize("title", ["The Robin and Lee Okafor Professor of Biology", "Robin Okafor Chair in Biology"])
 def test_a_donor_named_in_a_chair_is_not_the_person_holding_it(read, title):
     body = f"<h2>Faculty</h2><p><strong>Dana Ellis</strong><br/>{title}</p>"
-    assert [r["pi_name"] for r in _attest(read, [_row("Dana Ellis"), _row("Robin Okafor")], body)] == ["Dana Ellis"]
+    assert [r["pi_name"] for r in _attest(read, [_row("Dana Ellis"), _row("Robin Okafor")], body, roster=BOLD)] == ["Dana Ellis"]
 
 
 def test_a_list_name_that_fits_two_stored_people_attests_neither(read):
@@ -295,6 +350,8 @@ def _run(school=SCHOOL, ids=None):
     ledger: dict = {}
     with faculty_graph.run_start_ids(frozenset(ids or ())):
         rows = faculty_graph.fetch_and_normalize(school, deep=True, unit_ledger=ledger)
+    named = sum("listing_observation" in row["metadata"] for row in rows)
+    assert named == sum(unit.get("attested_count", 0) for unit in ledger.values()), "the rows a list named are the rows counted as named"
     return rows, ledger
 
 
@@ -331,6 +388,19 @@ def test_a_unit_whose_page_returns_nobody_emits_the_people_its_list_names(read, 
     expected["metadata"].update({k: kept["metadata"][k] for k in ("last_seen_at", "listing_observation")})
     assert kept == expected, "the upsert writes the sighting and nothing else"
     assert unlisted == rows[1] and retired == rows[2]
+
+
+def test_two_named_rows_of_one_unit_that_share_an_address_are_one_row_and_one_count(read, stored):
+    pages, _ = read
+    rows = [_row("Dana Ellis"), _row("Morgan Vance")]
+    rows[1]["contact_email"] = rows[0]["contact_email"]
+    stored(rows)
+    pages[LIST] = _page(RANKED)
+    emitted, ledger = _run(ids=[r["id"] for r in rows])
+    assert [r["id"] for r in emitted] == [rows[0]["id"]]
+    unit = ledger["biol"]
+    assert (unit["attested_count"], unit["observed_count"], unit["observed_entity_ids"]) == (1, 0, [])
+    assert unit["fetch_status"] == "failed"
 
 
 def test_a_page_that_was_read_and_lists_nobody_stays_a_zero(read, stored):
@@ -495,6 +565,7 @@ def test_a_stored_row_that_was_read_takes_the_place_of_a_named_copy(read, stored
     assert [r["id"] for r in emitted] == [chem_row["id"]]
     assert "listing_observation" not in emitted[0]["metadata"]
     assert ledger["biol"].get("attested_count", 0) == 0 and ledger["biol"]["fetch_status"] == "failed"
+    assert ledger["biol"]["observed_count"] == 0, "the copy was never part of what Biology read"
     assert ledger["chem"]["observed_entity_ids"] == [chem_row["id"]] and ledger["chem"]["observed_count"] == 1
 
 
@@ -523,11 +594,12 @@ def test_a_carried_sighting_takes_the_list_that_made_it():
 
 # --- the two schools --------------------------------------------------------
 
-@pytest.mark.parametrize("module, host, units, without", [
-    (columbia_faculty, "bulletin.columbia.edu", 20, {"ECON", "HIST", "MATH", "EALAC", "MESAAS", "CLST", "CS", "EE", "IEOR"}),
-    (haverford_faculty, "catalog.haverford.edu", 21, set()),
+@pytest.mark.parametrize("module, host, units, without, bold_names", [
+    # Columbia's bulletin prints names plain under bold headings; Haverford's catalogue prints each name in bold.
+    (columbia_faculty, "bulletin.columbia.edu", 20, {"ECON", "HIST", "MATH", "EALAC", "MESAAS", "CLST", "CS", "EE", "IEOR"}, False),
+    (haverford_faculty, "catalog.haverford.edu", 21, set(), True),
 ])
-def test_the_units_a_catalogue_covers_name_its_pages(module, host, units, without):
+def test_the_units_a_catalogue_covers_name_its_pages(module, host, units, without, bold_names):
     school = module.SCHOOL
     assert faculty_graph.validate(school) == []
     listed = {d["short"]: d["attesting_roster"] for d in school["departments"] if d.get("attesting_roster")}
@@ -541,5 +613,6 @@ def test_the_units_a_catalogue_covers_name_its_pages(module, host, units, withou
         unit = next(d for d in school["departments"] if d["short"] == short)
         assert unit["scrape"].get("render") is True, "only a unit read through the browser needs the list"
         assert roster["container"] == "#facultytextcontainer"
+        assert roster.get("bold_names", False) is bold_names
         assert roster["throttle"] >= 1, "every unit of the school asks the one catalogue host"
         assert "emerit" in roster["ladder_filter"]["drop"] and "visiting" in roster["ladder_filter"]["drop"]
