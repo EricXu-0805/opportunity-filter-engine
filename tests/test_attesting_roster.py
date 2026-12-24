@@ -402,41 +402,30 @@ def test_a_group_label_is_six_words_at_most_and_ends_like_no_sentence(words, lab
     assert _people(body) == [("Professors", "Robin Okafor", ""), ("Professors / " if label else "Professors", "Lee Castellan", "")]
 
 
-def test_a_line_below_a_break_in_its_block_is_told_from_one_that_opens_a_block():
-    body = ("<p>Dana Ellis<br/>Lecturer<br/><br/>Robin Okafor</p><p><br/>Lee Castellan</p>"
-            "<pre>Morgan Vance\nTracy Halloran</pre><ul><li>Pat Lindqvist</li></ul>")
-    lines = faculty_graph._roster_lines(_page(body).select_one("#facultytextcontainer"))
-    assert [(kind, parts[0][1]) for kind, parts in lines] == [
-        ("line", "Dana Ellis"), ("more", "Lecturer"), ("more", "Robin Okafor"), ("line", "Lee Castellan"),
-        ("line", "Morgan Vance"), ("more", "Tracy Halloran"), ("line", "Pat Lindqvist")]
-
-
-@pytest.mark.parametrize("entry", [
-    "<strong>Robin Okafor</strong> (on leave)<br/>Associate Professor of Biology",
-    "<strong>Robin Okafor</strong>*<br/><br/>Associate Professor of Biology",
-    "<strong>Robin Okafor</strong><br/>Associate Professor of Biology<br/>Assistant Professor of Chemistry",
-    "<strong>Okafor, Robin</strong><br/>Associate Professor of Biology<br/>Lecturer in Chemistry",
-])
-def test_where_names_are_bold_a_line_below_a_break_in_an_entry_is_its_own_text_and_no_group_label(entry):
-    body = f"<h2>Faculty</h2><p>{entry}</p><p><strong>Lee Castellan</strong><br/>Assistant Professor of Biology</p>"
-    headings, name, rank = _people(body, bold_names=True)[-1]
-    assert (name, rank) == ("Lee Castellan", "Assistant Professor of Biology")
+@pytest.mark.parametrize("entry, heading", [
+    # A title below a name that has a note beside it, in the name's paragraph, in its own, in the next cell.
+    ("<p><strong>Robin Okafor</strong> (on leave)<br/>Associate Professor of Biology</p>", "Faculty"),
+    ("<p><strong>Robin Okafor</strong> (on leave)</p><p>Associate Professor of Biology</p>", "Faculty"),
+    ("<table><tr><td><strong>Robin Okafor</strong>*</td><td>Associate Professor of Biology</td></tr></table>", "Faculty"),
+    # A second title, and a title below a blank line.
+    ("<p><strong>Robin Okafor</strong><br/>Associate Professor of Biology<br/>Assistant Professor of Chemistry</p>", "Faculty"),
+    ("<p><strong>Robin Okafor</strong></p><p>Associate Professor of Biology</p><p>Lecturer in Chemistry</p>", "Faculty"),
+    ("<p><strong>Robin Okafor</strong><br/><br/>Associate Professor of Biology<br/>Visiting Lecturer</p>", "Faculty"),
     # A bold line that is no name is a heading over the people below it, and it says something.
-    assert headings in ("Faculty", "Faculty / Okafor, Robin")
-
-
-@pytest.mark.parametrize("bold_names, label", [
-    # A label that opens its own paragraph, a break before it or not, where names are bold.
-    (True, "<p>Emeriti</p>"), (True, "<p><br/>Emeriti</p>"),
-    # Where names are plain a line below a break can be the next group's label.
-    (False, "<p>Dana Ellis<br/>Emeriti</p>"),
+    ("<p><strong>Okafor, Robin</strong><br/>Associate Professor of Biology<br/>Lecturer in Chemistry</p>", "Faculty / Okafor, Robin"),
+    # What may be a group's label reads the same as a title: it is not one here, as before.
+    ("<p><strong>Robin Okafor</strong><br/>Professor of Biology</p><p>Emeriti</p>", "Faculty"),
 ])
-def test_a_group_label_that_opens_a_block_or_stands_in_a_plain_list_still_ends_the_group(bold_names, label):
-    def entry(name):
-        return f"<p><strong>{name}</strong><br/>Professor of Biology</p>" if bold_names else f"<p>{name}</p>"
-    body = f"<h2>Faculty</h2>{entry('Robin Okafor')}{label}{entry('Lee Castellan')}"
-    assert [(headings, name) for headings, name, _ in _people(body, bold_names)][-2:] == [
-        ("Faculty", "Dana Ellis" if not bold_names else "Robin Okafor"), ("Faculty / ", "Lee Castellan")]
+def test_where_names_are_bold_a_plain_line_is_an_entrys_text_and_no_group_label(entry, heading):
+    body = f"<h2>Faculty</h2>{entry}<p><strong>Lee Castellan</strong><br/>Assistant Professor of Biology</p>"
+    assert _people(body, bold_names=True)[-1] == (heading, "Lee Castellan", "Assistant Professor of Biology")
+
+
+def test_where_names_are_bold_a_rule_still_ends_the_group():
+    body = ("<h2>Faculty</h2><p><strong>Robin Okafor</strong><br/>Professor of Biology</p><hr/>"
+            "<p><strong>Lee Castellan</strong><br/>Assistant Professor of Biology</p>")
+    assert [(headings, name) for headings, name, _ in _people(body, bold_names=True)] == [
+        ("Faculty", "Robin Okafor"), ("Faculty / ", "Lee Castellan")]
 
 
 def test_a_top_level_heading_tag_is_a_heading():
@@ -834,6 +823,21 @@ def test_a_403_that_carries_a_challenge_header_is_the_hosts_answer_at_the_first_
         assert faculty_graph._attested_rows({"short": short, "attesting_roster": {**ROSTER, "urls": urls}}, []) == []
     assert asked == pages[:1] and ucb_common.refusal_on_record(pages[2]) == "http_403"
     assert caplog.text.count("was refused (http_403)") == 1
+
+
+def test_a_challenge_header_under_another_status_is_the_hosts_answer_too(monkeypatch, caplog):
+    # AWS WAF's challenge can come under a 405: the same answer under a 202 has a page, and is read as one.
+    asked = _list_host(monkeypatch, lambda url: (405, {"x-amzn-waf-action": "captcha"}, b""))
+    pages = [f"https://catalog.example.edu/programs/{slug}/" for slug in ("biology", "biochemistry", "chemistry")]
+    for short, urls in (("BIOL", pages[:2]), ("CHEM", pages[2:])):
+        assert faculty_graph._attested_rows({"short": short, "attesting_roster": {**ROSTER, "urls": urls}}, []) == []
+    assert asked == pages[:1] and ucb_common.refusal_on_record(pages[2]) == "challenge_page"
+    assert caplog.text.count("was refused (challenge_page)") == 1
+    # The status alone is no refusal.
+    ucb_common._plain_answers.clear()
+    asked = _list_host(monkeypatch, lambda url: (405, {}, b""))
+    assert faculty_graph._attested_rows({"short": "BIOL", "attesting_roster": {**ROSTER, "urls": pages[:2]}}, []) == []
+    assert asked == pages[:2] and ucb_common.refusal_on_record(pages[2]) is None
 
 
 def test_a_second_403_puts_the_list_host_on_record_whatever_it_served_in_between(monkeypatch):

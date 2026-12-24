@@ -6275,24 +6275,18 @@ def _roster_lines(container) -> list[tuple[str, list[tuple[bool, str]]]]:
     """A hand-edited faculty list as lines: ``("head", ...)`` for a heading,
     else ``("line", [(bold, text), ...])`` for the text between two breaks
     (a ``<br>``, a newline inside ``<pre>``, or the edge of a paragraph, list
-    item or block), ``"more"`` in place of ``"line"`` when the break above it
-    is a ``<br>`` or a newline and text stands above it in its own block. A
-    rule (``<hr>``) is a heading below the tag headings that says nothing:
-    what follows it is set apart, and it does not say as what."""
+    item or block). A rule (``<hr>``) is a heading below the tag headings
+    that says nothing: what follows it is set apart, and it does not say as
+    what."""
     from bs4 import NavigableString, Tag
 
     lines: list[tuple[str, list[tuple[bool, str]]]] = []
     current: list[tuple[bool, str]] = []
-    below = False
 
-    def flush(inside: bool = False) -> None:
-        nonlocal below
-        said = any(text.strip() for _, text in current)
-        if said:
-            lines.append(("more" if below else "line",
-                          [(bold, " ".join(text.split())) for bold, text in current if text.strip()]))
+    def flush() -> None:
+        if any(text.strip() for _, text in current):
+            lines.append(("line", [(bold, " ".join(text.split())) for bold, text in current if text.strip()]))
         current.clear()
-        below = inside and (said or below)
 
     def walk(node, bold: bool, pre: bool = False) -> None:
         for child in node.children:
@@ -6300,14 +6294,14 @@ def _roster_lines(container) -> list[tuple[str, list[tuple[bool, str]]]]:
                 if type(child) is NavigableString:
                     for n, piece in enumerate(str(child).split("\n") if pre else [str(child)]):
                         if n:
-                            flush(True)
+                            flush()
                         current.append((bold, piece))
             elif isinstance(child, Tag):
                 if child.name in _ROSTER_HEADINGS:
                     flush()
                     lines.append(("head", [(False, child.name), (False, " ".join(child.get_text(" ").split()))]))
                 elif child.name == "br":
-                    flush(True)
+                    flush()
                 elif child.name == "hr":
                     flush()
                     lines.append(("head", [(False, "h7"), (False, "")]))
@@ -6338,17 +6332,17 @@ def _listed_people(container, bold_names: bool = False) -> list[tuple[tuple[str,
     """``(headings, name, rank text)`` for each person a faculty list names:
     the headings above them, outermost first (an empty heading tag is one, and
     says nothing). The layouts are hand-edited, so a line that does not read
-    as a person is left out rather than guessed at. A short one in plain text
-    that carries a group word ("Emeriti", "Visiting Faculty") may be a group's
-    label, so it is a heading that says nothing; a sentence is not one. A rank
-    is read from the person's own line, or from the line after a bold name; a
-    plain name with its rank on the next line (a layout neither catalogue
-    uses) has that rank read as such a label.
+    as a person is left out rather than guessed at. Where names are plain, a
+    short one in plain text that carries a group word ("Emeriti", "Visiting
+    Faculty") may be a group's label, so it is a heading that says nothing; a
+    sentence is not one. A rank is read from the person's own line, or from
+    the line after a bold name; a plain name with its rank on the next line (a
+    layout neither catalogue uses) has that rank read as such a label.
 
     ``bold_names`` says the list prints each name in bold on a line of its
-    own. Without it such a line is always a group's heading. With it, a line
-    below a ``<br>`` in an entry's block is that entry's text (a title, a
-    second one) and no label."""
+    own. Without it such a line is always a group's heading. With it each
+    entry states its own title in plain text below the name, and a plain line
+    cannot be told from one: none is read as a label."""
     people: list[tuple[tuple[str, ...], str, str]] = []
     heads: dict[str, str] = {}
     section: tuple[str, ...] = ()
@@ -6378,14 +6372,14 @@ def _listed_people(container, bold_names: bool = False) -> list[tuple[tuple[str,
             # A bold name, its rank on the same line or the next.
             name, rest = _roster_name(bold)
             rank = f"{rest} {plain}".strip()
-            if not plain and i < len(lines) and lines[i][0] != "head" and not any(b for b, _ in lines[i][1]):
+            if not plain and i < len(lines) and lines[i][0] == "line" and not any(b for b, _ in lines[i][1]):
                 rank = f"{rest} {' '.join(text for _, text in lines[i][1])}".strip()
                 i += 1
         else:
             name, rank = _roster_name(plain)
         if _is_person_name(name) and 2 <= len(name.split()) <= 6 and not _ROSTER_HEADING_WORD.search(name):
             people.append((section, name, rank))
-        elif (not bold and not (bold_names and kind == "more") and _ROSTER_HEADING_WORD.search(plain)
+        elif (not bold and not bold_names and _ROSTER_HEADING_WORD.search(plain)
               and len(plain.split()) <= 6 and not plain.endswith((".", "!", "?"))):
             # Its words are not trusted to name the group: the group above
             # has ended and none is stated.
@@ -6452,6 +6446,9 @@ def _attested_rows(dept: dict, stored: list[dict]) -> list[dict]:
         with observe_fetch_failure() as receipt:
             soup = _attesting_page(url)
         refused = receipt.get("reason") if soup is None and receipt.get("reason") in REFUSAL_REASONS else None
+        if soup is None and refused is None and receipt.get("challenge"):
+            # A challenge under another status (AWS WAF answers 405 with its header).
+            refused = "challenge_page"
         label = soup.select_one(cfg["edition"]) if soup is not None else None
         if label is None and soup is not None and challenge_page(soup) and soup.select_one(cfg["container"]) is None:
             # A challenge page has neither the edition nor the list. A served
@@ -6459,9 +6456,10 @@ def _attested_rows(dept: dict, stored: list[dict]) -> list[dict]:
             refused = "challenge_page"
         if refused:
             # The list's host refusing the read. A challenge (a page, or the
-            # header on a 403) is its answer to every unit that asks it. A
-            # bare 401 or 403 is at the second page that gets one, whatever
-            # the host served in between: a list is not worth a third refusal.
+            # header on a refused request) is its answer to every unit that
+            # asks it. A bare 401 or 403 is at the second page that gets one,
+            # whatever the host served in between: a list is not worth a
+            # third refusal.
             logger.warning("faculty_graph: %s attesting roster %s was refused (%s); it names nobody this run",
                            dept.get("short"), url, refused)
             remember_refusal(url, refused, challenge=refused == "challenge_page" or bool(receipt.get("challenge")))
