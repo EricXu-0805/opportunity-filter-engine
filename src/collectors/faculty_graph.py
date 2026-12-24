@@ -5866,8 +5866,9 @@ def _krieger_rows() -> list:
     """Fetch (and cache) all Krieger directory rows via headless Chromium + the
     DataTables JS API. Each row is a list of 4 cell-HTML strings.
 
-    No rows, and ``_KRIEGER_CACHE["failure"]`` says why, when the site refuses
-    the plain request or shows the browser a challenge page.
+    No rows, and ``_KRIEGER_CACHE["failure"]`` says why, when the plain request
+    is refused or fails, when the browser is shown a challenge page, and when
+    the browser itself fails before it has read the table.
     """
     if "rows" in _KRIEGER_CACHE:
         return _KRIEGER_CACHE["rows"]
@@ -5878,16 +5879,20 @@ def _krieger_rows() -> list:
     from .ucb_common import HEADERS, fetch_soup, observe_fetch_failure
 
     with observe_fetch_failure() as receipt:
-        plain = fetch_soup(_KRIEGER_URL, max_retries=1)
+        plain = fetch_soup(_KRIEGER_URL)
     if plain is None or _is_cf_interstitial(plain):
-        _KRIEGER_CACHE["failure"] = receipt.get("reason") or "challenge_page"
-        logger.info("faculty_graph: the Krieger directory is not read: the site answered the "
-                    "plain request with %s", _KRIEGER_CACHE["failure"])
+        # fetch_soup gives no reason for a failure it has no name for (a
+        # redirect loop, a body that will not decode); that is not a challenge.
+        _KRIEGER_CACHE["failure"] = receipt.get("reason") or (
+            "fetch_failed" if plain is None else "challenge_page")
+        logger.info("faculty_graph: the Krieger directory is not read: the plain request "
+                    "ended with %s", _KRIEGER_CACHE["failure"])
         return rows
     try:
         from bs4 import BeautifulSoup
         from playwright.sync_api import sync_playwright
     except ImportError:
+        _KRIEGER_CACHE["failure"] = "rendered_directory_unavailable"
         return rows
     try:
         with sync_playwright() as p:
@@ -5901,13 +5906,14 @@ def _krieger_rows() -> list:
                 found = page.evaluate(
                     "() => (window.jQuery && jQuery('#tablepress-54').length)"
                     " ? jQuery('#tablepress-54').DataTable().rows().data().toArray() : []")
+                if isinstance(found, list):
+                    rows.extend(found)
             finally:
                 browser.close()
     except Exception as e:  # noqa: BLE001 — degrade to [] like fetch_soup
         logger.warning("faculty_graph: Krieger directory fetch failed: %s", e)
-        return rows
-    if isinstance(found, list):
-        rows.extend(found)
+        if not rows:
+            _KRIEGER_CACHE["failure"] = "rendered_directory_unavailable"
     return rows
 
 

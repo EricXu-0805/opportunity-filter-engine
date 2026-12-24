@@ -6608,7 +6608,7 @@ class _KriegerAnswer:
             raise requests.exceptions.HTTPError(f"{self.status_code} Client Error", response=self)
 
 
-def _krieger(monkeypatch, plain, shown=None):
+def _krieger(monkeypatch, plain, shown=None, close_fails=False):
     """The plain answer and, when the browser may start, the page it is shown.
     Returns what was asked of the site and what the reader did in the browser."""
     import sys
@@ -6620,6 +6620,8 @@ def _krieger(monkeypatch, plain, shown=None):
 
     def get(_session, url, **_kwargs):
         asked.append(url)
+        if isinstance(plain, Exception):
+            raise plain
         return plain
 
     class Page:
@@ -6641,6 +6643,8 @@ def _krieger(monkeypatch, plain, shown=None):
             return types.SimpleNamespace(new_page=Page)
 
         def close(self):
+            if close_fails:
+                raise RuntimeError("the browser was already gone")
             did.append("close")
 
     class Session:
@@ -6655,6 +6659,8 @@ def _krieger(monkeypatch, plain, shown=None):
     def start():
         if shown is None:
             raise AssertionError("the browser was started for a page the site refused")
+        if isinstance(shown, Exception):
+            raise shown
         return Session()
 
     sync_api = types.ModuleType("playwright.sync_api")
@@ -6705,6 +6711,35 @@ def test_krieger_does_not_wait_out_a_challenge_shown_to_the_browser(monkeypatch)
 
     assert did == ["goto", "close"], "no polling for the challenge to clear, and the table is not asked for"
     assert (unit["fetch_status"], unit["failure_reason"]) == ("failed", "challenge_page")
+
+
+def test_a_plain_request_that_fails_without_a_name_is_not_called_a_challenge(monkeypatch):
+    import requests
+
+    _asked, did = _krieger(monkeypatch, requests.exceptions.TooManyRedirects("a redirect loop"))
+
+    _records, unit = _krieger_unit(monkeypatch)
+
+    assert did == []
+    assert (unit["fetch_status"], unit["failure_reason"]) == ("failed", "fetch_failed")
+
+
+def test_a_browser_that_fails_before_the_table_is_read_is_a_failed_read(monkeypatch):
+    _asked, _did = _krieger(monkeypatch, _KriegerAnswer(200, _KRIEGER_PAGE), shown=RuntimeError("no browser"))
+
+    _records, unit = _krieger_unit(monkeypatch)
+
+    assert (unit["fetch_status"], unit["failure_reason"]) == ("failed", "rendered_directory_unavailable")
+
+
+def test_krieger_keeps_the_table_it_read_when_the_browser_fails_to_close(monkeypatch):
+    _asked, did = _krieger(monkeypatch, _KriegerAnswer(200, _KRIEGER_PAGE), shown=_KRIEGER_PAGE, close_fails=True)
+
+    records, unit = _krieger_unit(monkeypatch)
+
+    assert did == ["goto", "evaluate"]
+    assert [r["pi_name"] for r in records] == ["Alex Example"]
+    assert (unit["fetch_status"], unit["failure_reason"]) == ("ok", None)
 
 
 def test_krieger_reads_the_table_from_a_page_the_site_serves(monkeypatch):

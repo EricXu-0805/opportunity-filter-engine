@@ -399,7 +399,7 @@ def shard_needs_browser(shard: str) -> bool:
 
     normalized = normalize_requested_shard(shard, allow_full=True)
     if normalized == NATIONAL_SHARD:
-        return NATIONAL_SHARD in browser_schools()
+        return False
     if normalized == "":
         return True
     return bool(set(normalized.split(",")) & browser_schools())

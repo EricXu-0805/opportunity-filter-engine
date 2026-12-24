@@ -12,11 +12,12 @@ interstitial; the rendered pages resolve to real 200s).
 
 The weekly refresh reads none of them: a plain GET of the hub and of each
 program page on www, afa and davisconnects returned 403 ``cf-mitigated:
-challenge`` (measured 2026-10-17), which is the site refusing the request, so
-the records keep what the pages last said. A program record is verified only
-from its own page, so every program URL is a seed and nothing else is: no
-record is read from the ``/academics/research/`` hub, and ``/research/`` now
-redirects there.
+challenge`` (measured 2026-10-17), which is the site refusing the request. A
+stored record keeps the status, active flag and last-verified date of its last
+reading, and the excerpt quoted from the page is dropped. A program record is
+verified only from its own page, so every program URL is a seed and nothing
+else is: no record is read from the ``/academics/research/`` hub, and
+``/research/`` now redirects there.
 
 Emit buckets -> (source, school, audience), kept in lockstep with
 school_audience.SOURCE_DEFAULTS:

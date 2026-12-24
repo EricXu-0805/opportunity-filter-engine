@@ -16,9 +16,10 @@ page.
 
 The weekly refresh reads none of them: a plain GET of each returned 403
 ``cf-mitigated: challenge`` (measured 2026-10-17), which is the site refusing
-the request, so the records keep what the pages last said. ``/kinsc``,
-``/cpgc`` and ``/philly-program`` redirect, which the crawl counts as a failed
-page, so those three point at the pages they redirect to.
+the request. A stored record keeps the status, active flag and last-verified
+date of its last reading, and the excerpt quoted from the page is dropped.
+``/kinsc``, ``/cpgc`` and ``/philly-program`` redirect, which the crawl counts
+as a failed page, so those three point at the pages they redirect to.
 
 Emit buckets → (source, school, audience), kept in lockstep with
 school_audience.SOURCE_DEFAULTS:

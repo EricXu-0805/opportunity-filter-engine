@@ -64,7 +64,8 @@ def test_no_program_page_is_read_and_every_program_is_still_listed(pages, module
     assert evidence["condition_gaps_by_source"] == {module.SCHOOL["sources"][0]["source_name"]: {"http_403": seeds}}
     assert len(records) == programs
     # Listed from the config alone: no reading of the page, so no status and
-    # no quote from it. Merge keeps what a stored row's page last said.
+    # no quote from it. Merge carries a stored row's status, active flag and
+    # last-verified date over (test_campus_graph covers that).
     assert {(r["metadata"]["seed_page_verified"], r["metadata"]["last_verified"], r["metadata"]["status"])
             for r in records} == {(False, None, "unknown")}
     assert not any("From the program page" in r["description"] for r in records)

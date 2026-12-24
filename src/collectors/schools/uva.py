@@ -37,7 +37,8 @@ SCHOOL: dict = {
             # 403s a plain GET with cf-mitigated: challenge — both seeds, from
             # two unrelated egresses (2026-08-14). The site has refused the
             # request, so the source reads no live page ("dark_crawl", 0/2
-            # seeds) and its curated programs keep what their page last said.
+            # seeds): a stored program keeps the status, active flag and
+            # last-verified date of its last reading and loses the page excerpt.
             "seeds": [
                 "https://undergraduateresearch.virginia.edu/",
                 "https://undergraduateresearch.virginia.edu/our-opportunities/grants",

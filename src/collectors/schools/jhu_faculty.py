@@ -1,13 +1,15 @@
 """Johns Hopkins University faculty config (via the faculty_graph engine).
 
 The Krieger School of Arts & Sciences serves its entire faculty from one
-Cloudflare-walled TablePress table (``#tablepress-54`` at
+TablePress table (``#tablepress-54`` at
 krieger.jhu.edu/people/faculty-directory/) — Name / Department / Title / public
-email, ~836 rows, every row emailed. A headless Chromium session clears the
-Cloudflare challenge and the DataTables JS API returns all rows; the engine's
-``krieger_table`` source (``faculty_graph._fetch_krieger_table``) fetches the
-table once and slices it per department. Records land name + rank + email + dept
-(no research keywords on the table — like Duke Trinity / UCSD bare link-lists).
+email, ~836 rows, every row emailed. The engine's ``krieger_table`` source
+(``faculty_graph._fetch_krieger_table``) asks the DataTables JS API for all
+rows in a headless Chromium session, once, and slices the table per department.
+Records land name + rank + email + dept (no research keywords on the table —
+like Duke Trinity / UCSD bare link-lists). The site answers a plain request for
+that page with 403 ``cf-mitigated: challenge``, so the table is not read:
+each Krieger unit records a failed read and its stored rows stay as they are.
 
 Whiting School of Engineering departments are NOT in that table — most run a
 shared Cloudflare-walled WordPress ``.entity`` card theme (name + rank + public

@@ -458,6 +458,35 @@ class TestSeedNormalization:
         # The program is still listed; the run says nothing about its page.
         assert [(r["metadata"]["seed_page_verified"], r["metadata"]["status"]) for r in records] == [(False, "unknown")]
 
+    @pytest.mark.parametrize("stored", ["open", "closed"])
+    def test_a_refused_page_leaves_a_stored_row_as_its_last_reading_left_it(self, monkeypatch, tmp_path, stored):
+        _refuse_plain_requests(monkeypatch)
+        url = "https://example.edu/walled"
+        source = dict(source_name="walled", source_type=cg.PROGRAM, emit="campus", crawl=cg.STATIC,
+                      seeds=[url], programs=[cg.program("award", "Award", url, "Student award")])
+        school = dict(PRINCETON, sources=[source])
+        before = cg._normalize_program(school, source, source["programs"][0], status=stored, seed_page_verified=True)
+        before["metadata"]["last_verified"] = "2026-06-01T00:00:00"
+        before["description"] += " From the program page: applications are reviewed in March."
+        processed = tmp_path / "opportunities.json"
+        processed.write_text(json.dumps([before]), encoding="utf-8")
+        monkeypatch.setattr(cg, "PROCESSED_FILE", processed)
+
+        records, evidence = cg.fetch_and_normalize_with_evidence(school, deep=True)
+        cg.merge_into_processed(
+            records, complete_recursive_sources=set(evidence["complete_recursive_sources"]),
+            school_slug=school["school_slug"], condition_capture_updates=evidence["condition_capture_updates"],
+            listed_program_keys=set(evidence["listed_program_keys"]))
+
+        [merged] = json.loads(processed.read_text(encoding="utf-8"))
+        assert merged["id"] == before["id"]
+        assert (merged["metadata"]["status"], merged["metadata"]["is_active"], merged["metadata"]["last_verified"]) == (
+            stored, stored == "open", "2026-06-01T00:00:00")
+        # What the row no longer carries: the page's own words, and the mark
+        # that this run read them.
+        assert merged["metadata"]["seed_page_verified"] is False
+        assert "From the program page" not in merged["description"]
+
     def test_quick_unverified_seed_does_not_reactivate_old_closed_record(
         self,
         monkeypatch,
