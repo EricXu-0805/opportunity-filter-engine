@@ -175,6 +175,8 @@ def validate(school: dict) -> list[str]:
             errors.append(f"{s.get('source_name')}: bad crawl {s.get('crawl')!r}")
         if not s.get("seeds"):
             errors.append(f"{s.get('source_name')}: no seeds")
+        if "render" in s:
+            errors.append(f"{s.get('source_name')}: render is not supported; campus pages are read with a plain request")
         for p in s.get("programs", []):
             if p["key"] in seen_keys:
                 errors.append(f"duplicate program key {p['key']}")
@@ -386,47 +388,21 @@ class _CampusFetchError(Exception):
     """A fetch failure whose short reason can be published in a school report."""
 
 
-def _fetch(url: str, *, render: bool = False):
-    """Fetch one crawl page, optionally through headless Chromium.
+def _fetch(url: str):
+    """Fetch one crawl page with a plain request.
 
-    ``render`` is the escape hatch for sites behind Cloudflare's bot wall,
-    which 403s a plain GET no matter what headers it carries. Eleven of the
-    twelve incidents open on 2026-08-15 were this one wall: every failing seed
-    for jhu, princeton, stanford and uva returned 403, three of them with
-    ``cf-mitigated: challenge``. A Shanghai residential egress and a
-    GitHub-hosted runner were blocked on the same URLs, so it is UA/TLS
-    fingerprinting rather than IP reputation and no header or proxy answers it.
+    A site that answers with a 403 or a challenge page has refused the
+    request, and the page counts as one this run did not load. There is no
+    headless-browser path here: these are ordinary content pages, and the
+    only thing a browser added was getting past that refusal (jhu, princeton,
+    stanford, uva, colby and haverford were read that way until 2026-12-24).
 
-    A real browser does. Measured 2026-08-15 against all four walls through
-    ``faculty_graph._render_soup``: every one returned its real page — "Home |
-    Office of Citizen Scholar Development", "Undergraduate Research | Welcome
-    to Bio-X", "Center for Career Development", "HOUR" — with no challenge
-    shell. The renderer is faculty_graph's rather than a second copy, so its
-    challenge detection and retry budget are shared.
-
-    Playwright is imported lazily there. A missing browser or an unresolved
-    render is recorded as render_unresolved. That is why
-    ``scripts/refresh_rotation.browser_schools`` reads campus sources too — a
-    render source in a shard whose install step skipped Chromium goes quiet
-    with no signal, which is the failure the workflow's own comment describes.
-
-    Either way the page is parsed within the import reader's limits, and one
-    past them raises ImportDocumentError. Nothing is asked of an address its
-    host's robots.txt shuts out.
+    The page is parsed within the import reader's limits, and one past them
+    raises ImportDocumentError. Nothing is asked of an address its host's
+    robots.txt shuts out.
     """
     if robots_disallowed(url):
         raise _CampusFetchError("robots_disallowed")
-    if render:
-        from .faculty_graph import _render_soup
-
-        # 60s rather than the 240s faculty default: these are ordinary content
-        # pages, not client-rendered card grids, and a source may walk up to
-        # _MAX_PAGES_PER_SOURCE of them inside the refresh's 260-minute budget.
-        # The four measured renders all returned well inside it.
-        soup = _render_soup(url, total_budget_s=60.0, bounded=True)
-        if soup is None:
-            raise _CampusFetchError("render_unresolved")
-        return soup
     try:
         import requests
     except Exception as e:  # noqa: BLE001
@@ -606,7 +582,6 @@ def _crawl_source(school: dict, source: dict) -> tuple[dict, list[dict], dict]:
     seed_urls = set(seeds)
     depth_limit = source.get("crawl_depth", 1)
     recursive = source.get("crawl") == RECURSIVE
-    render = bool(source.get("render"))
     visited: set[str] = set()
     queue: deque[tuple[str, int]] = deque((s, 0) for s in seeds)
     discovered_urls: set[str] = set()
@@ -622,7 +597,7 @@ def _crawl_source(school: dict, source: dict) -> tuple[dict, list[dict], dict]:
         visited.add(url)
         reason = "fetch_failed"
         try:
-            soup = _fetch(url, render=render)
+            soup = _fetch(url)
         except ImportDocumentError as error:
             # The page alone fails; the rest of the source is still crawled.
             soup, reason = None, error.reason

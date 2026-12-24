@@ -264,10 +264,9 @@ SCHOOL: dict = {
             ],
             "crawl": RECURSIVE,
             "crawl_depth": 1,
-            # biox.stanford.edu returns cf-mitigated: challenge to a plain GET.
-            # Headless clears it: measured 2026-08-15, returns "Undergraduate
-            # Research | Welcome to Bio-X".
-            "render": True,
+            # biox.stanford.edu returns cf-mitigated: challenge to a plain GET
+            # (2026-08-15): the site has refused the request, so the page is
+            # not read and nothing is discovered from it.
             "programs": [
                 program(
                     "biox_usrp",

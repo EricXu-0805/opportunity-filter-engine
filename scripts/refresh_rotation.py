@@ -353,36 +353,13 @@ def _config_needs_browser(school: dict) -> bool:
             enrich = cfg.get("profile_enrich")
             if isinstance(enrich, dict) and enrich.get("render"):
                 return True
-    # campus_graph configs carry `sources`, not `departments`, and a source
-    # behind Cloudflare needs Chromium for exactly the same reason a
-    # client-rendered roster does. Missing this half would reproduce the
-    # hardcoded-alternation bug one file over: the crawl degrades to None,
-    # which reads as an unreachable page, and the source still reports ok.
-    for source in school.get("sources", []):
-        if isinstance(source, dict) and source.get("render"):
-            return True
-    return False
-
-
-def _national_source_renders(school: dict) -> bool:
-    """Whether a render campus source of ``school`` publishes in national.json.
-
-    refresh_all crawls such a source on the national shard's run, not on the
-    school's, so that run is the one that needs Chromium for it.
-    """
-    emit = school.get("emit") or {}
-    for source in school.get("sources", []):
-        bucket = emit.get(source.get("emit")) if isinstance(source, dict) else None
-        if bucket and bucket[1] is None and source.get("render"):
-            return True
+    # campus_graph sources read with a plain request only, so a school's
+    # campus half never needs the browser.
     return False
 
 
 def browser_schools() -> frozenset[str]:
     """Slugs whose collectors need headless Chromium, derived from the configs.
-
-    ``national`` is among them when a campus source the national shard crawls
-    renders (_national_source_renders).
 
     The workflow used to carry this as a hardcoded alternation, and 11
     render-mode schools (asu, brown, casewestern, colostate, drexel, indiana,
@@ -401,9 +378,6 @@ def browser_schools() -> frozenset[str]:
 
     needed = set(_BROWSER_SCHOOLS_OUTSIDE_ENGINE)
     for module in pkgutil.iter_modules(schools_pkg.__path__):
-        # Both halves of a school: `<slug>_faculty` (faculty_graph departments)
-        # and `<slug>` (campus_graph sources). Scanning only the first left
-        # every Cloudflare-walled campus source without a Chromium install.
         if module.name.startswith("_"):
             continue
         try:
@@ -417,8 +391,6 @@ def browser_schools() -> frozenset[str]:
             slug = config.get("school_slug")
             if slug:
                 needed.add(slug)
-        if isinstance(config, dict) and _national_source_renders(config):
-            needed.add(NATIONAL_SHARD)
     return frozenset(needed)
 
 

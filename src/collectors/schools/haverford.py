@@ -14,11 +14,11 @@ challenge) and returned HTTP 200 on 2026-07-23; deeper program URLs are not
 guessable, so each program is anchored to its administering center's verified
 page.
 
-The weekly refresh renders them too (``render``). Measured 2026-10-17: a plain
-GET of each returned 403 ``cf-mitigated: challenge`` and the headless render
-returned the real page, but ``/kinsc``, ``/cpgc`` and ``/philly-program`` now
-redirect, which the crawl counts as a failed page, so those three point at the
-pages they redirect to.
+The weekly refresh reads none of them: a plain GET of each returned 403
+``cf-mitigated: challenge`` (measured 2026-10-17), which is the site refusing
+the request, so the records keep what the pages last said. ``/kinsc``,
+``/cpgc`` and ``/philly-program`` redirect, which the crawl counts as a failed
+page, so those three point at the pages they redirect to.
 
 Emit buckets → (source, school, audience), kept in lockstep with
 school_audience.SOURCE_DEFAULTS:
@@ -49,7 +49,6 @@ SCHOOL: dict = {
             "source_type": PROGRAM,
             "emit": "campus",
             "crawl": STATIC,
-            "render": True,
             "seeds": [_KINSC, _CPGC, _HCAH, _PROVOST, _PHILLY],
             "programs": [
                 program(

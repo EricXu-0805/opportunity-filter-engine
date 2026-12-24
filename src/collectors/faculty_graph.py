@@ -5836,23 +5836,27 @@ def _fetch_poly_jsonapi(dept: dict) -> list[dict]:
 
 
 # ---------------------------------------------------------------------------
-# JHU Krieger central faculty directory (Cloudflare-walled TablePress, deep mode)
+# JHU Krieger central faculty directory (one TablePress table, deep mode)
 # ---------------------------------------------------------------------------
 #
 # Johns Hopkins' Krieger School serves its entire faculty from ONE TablePress
 # table (``#tablepress-54`` at krieger.jhu.edu/people/faculty-directory/) — four
 # columns: Name ("Last, First"), Department, Title, Email (public mailto), ~836
-# rows all emailed. The page (and every KSAS dept subdomain) sits behind
-# Cloudflare, and DataTables detaches off-page rows from the DOM, so neither a
-# plain request nor the generic render+_parse_cards path can read it. A HEADLESS
-# Chromium session clears the Cloudflare JS challenge (verified) and the
-# DataTables JS API hands back all rows. A department config opts in with:
+# rows all emailed. DataTables detaches off-page rows from the DOM, so the
+# generic render+_parse_cards path cannot read it; a headless Chromium session
+# asks the DataTables JS API for all rows. A department config opts in with:
 #
 #     "krieger_table": {"department": "<exact Department-column string>",
 #                       "ladder_filter": {"require": ..., "drop": ...}}
 #
 # The table is fetched ONCE per refresh (cached) and sliced for every KSAS dept.
 # HEADLESS ONLY — never a visible/headful browser on a user machine.
+#
+# The browser is there for the table's JavaScript and for nothing else. The
+# page is asked for with a plain request first, and a site that refuses that
+# (krieger.jhu.edu answers 403 with ``cf-mitigated: challenge``) is not read:
+# a browser that sat through the challenge would be getting past the site's
+# own refusal. The same holds if the browser itself is shown the challenge.
 
 _KRIEGER_URL = "https://krieger.jhu.edu/people/faculty-directory/"
 _KRIEGER_CACHE: dict = {}
@@ -5860,43 +5864,51 @@ _KRIEGER_CACHE: dict = {}
 
 def _krieger_rows() -> list:
     """Fetch (and cache) all Krieger directory rows via headless Chromium + the
-    DataTables JS API. Each row is a list of 4 cell-HTML strings."""
+    DataTables JS API. Each row is a list of 4 cell-HTML strings.
+
+    No rows, and ``_KRIEGER_CACHE["failure"]`` says why, when the site refuses
+    the plain request or shows the browser a challenge page.
+    """
     if "rows" in _KRIEGER_CACHE:
         return _KRIEGER_CACHE["rows"]
     rows: list = []
+    _KRIEGER_CACHE["rows"] = rows
     if robots_disallowed(_KRIEGER_URL):
-        _KRIEGER_CACHE["rows"] = rows
+        return rows
+    from .ucb_common import HEADERS, fetch_soup, observe_fetch_failure
+
+    with observe_fetch_failure() as receipt:
+        plain = fetch_soup(_KRIEGER_URL, max_retries=1)
+    if plain is None or _is_cf_interstitial(plain):
+        _KRIEGER_CACHE["failure"] = receipt.get("reason") or "challenge_page"
+        logger.info("faculty_graph: the Krieger directory is not read: the site answered the "
+                    "plain request with %s", _KRIEGER_CACHE["failure"])
         return rows
     try:
+        from bs4 import BeautifulSoup
         from playwright.sync_api import sync_playwright
-
-        from .ucb_common import HEADERS
     except ImportError:
-        _KRIEGER_CACHE["rows"] = []
-        return []
+        return rows
     try:
         with sync_playwright() as p:
             browser = p.chromium.launch(headless=True)  # headless ONLY
             try:
                 page = browser.new_context(user_agent=HEADERS["User-Agent"]).new_page()
-                try:
-                    page.goto(_KRIEGER_URL, wait_until="domcontentloaded", timeout=60000)
-                except Exception:  # noqa: BLE001 — CF reload aborts the first goto
-                    pass
-                for _ in range(20):  # poll until the Cloudflare interstitial clears
-                    title = page.title()
-                    if title.strip() and "just a moment" not in title.lower():
-                        break
-                    page.wait_for_timeout(2000)
-                rows = page.evaluate(
+                page.goto(_KRIEGER_URL, wait_until="domcontentloaded", timeout=60000)
+                if _is_cf_interstitial(BeautifulSoup(page.content(), "html.parser")):
+                    _KRIEGER_CACHE["failure"] = "challenge_page"
+                    return rows
+                found = page.evaluate(
                     "() => (window.jQuery && jQuery('#tablepress-54').length)"
                     " ? jQuery('#tablepress-54').DataTable().rows().data().toArray() : []")
             finally:
                 browser.close()
     except Exception as e:  # noqa: BLE001 — degrade to [] like fetch_soup
         logger.warning("faculty_graph: Krieger directory fetch failed: %s", e)
-    _KRIEGER_CACHE["rows"] = rows if isinstance(rows, list) else []
-    return _KRIEGER_CACHE["rows"]
+        return rows
+    if isinstance(found, list):
+        rows.extend(found)
+    return rows
 
 
 def _fetch_krieger_table(dept: dict) -> list[dict]:
@@ -5913,7 +5925,10 @@ def _fetch_krieger_table(dept: dict) -> list[dict]:
         return _html.unescape(_HTML_TAG_RE.sub(" ", h or "")).strip()
 
     specs: list[dict] = []
-    for row in _krieger_rows():
+    rows = _krieger_rows()
+    if not rows and _ACTIVE_COVERAGE is not None and (failure := _KRIEGER_CACHE.get("failure")):
+        _ACTIVE_COVERAGE["_directory_fetch_failure"] = failure
+    for row in rows:
         if not isinstance(row, list | tuple) or len(row) < 4:
             continue
         if cell(row[1]) != want:

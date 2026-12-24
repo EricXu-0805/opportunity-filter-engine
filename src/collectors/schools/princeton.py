@@ -163,11 +163,9 @@ SCHOOL: dict = {
             ],
             "crawl": RECURSIVE,
             "crawl_depth": 1,
-            # Both department subdomains sit behind the same Cloudflare
-            # challenge as the career site. Recursive crawl + render means each
-            # discovered page also goes through Chromium, which is why _fetch
-            # caps the per-URL render budget at 60s.
-            "render": True,
+            # Both department subdomains answer a plain GET with the same
+            # Cloudflare challenge as the career site (2026-08-15), so neither
+            # seed is read and nothing is discovered from them.
             "programs": [
                 program(
                     "molbio_surp",
@@ -209,10 +207,8 @@ SCHOOL: dict = {
             "emit": "campus",
             "seeds": ["https://careerdevelopment.princeton.edu/"],
             "crawl": STATIC,
-            # Cloudflare cf-mitigated: challenge on a plain GET. Headless
-            # clears it: measured 2026-08-15, returns "Center for Career
-            # Development".
-            "render": True,
+            # Cloudflare cf-mitigated: challenge on a plain GET (2026-08-15):
+            # the site has refused the request, so the page is not read.
             "programs": [
                 program(
                     "career_development",
