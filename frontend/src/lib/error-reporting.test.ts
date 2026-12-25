@@ -387,6 +387,7 @@ describe('timeOut', () => {
     .map(([error]) => requestFailureOf(error)).map((failure) => failure && [failure.url, failure.status]);
   const lost = async (): Promise<Response> => { throw new TypeError('Failed to fetch'); };
   const later = (outcome: () => Promise<Response>) => () => new Promise((resolve) => { setTimeout(resolve, 100); }).then(outcome);
+  const pass = (ms: number) => { const now = Date.now() + ms; vi.spyOn(Date, 'now').mockReturnValue(now); };
   /** What is reported when the deadline of a signal passes, after `start` has used it. */
   async function reportsOf(start: (controller: AbortController, reporting: Reporting) => unknown) {
     const reporting = await load();
@@ -466,6 +467,27 @@ describe('timeOut', () => {
     })).toEqual([[REFRESH, 408]]);
   });
 
+  it.each([
+    ['the same request 30 seconds later', 30_000, [503]],
+    ['another one an hour later', 3_600_000, [503, 408]],
+  ])('takes a refresh for %s', async (_what, afterwards, statuses) => {
+    expect(await reportsOf(async (controller, reporting) => {
+      await requests(REFRESH, async () => answer(503))(controller, reporting);
+      pass(afterwards);
+      await requests(REFRESH, () => never)(controller, reporting);
+    })).toEqual(statuses.map((status) => [REFRESH, status]));
+  });
+
+  it('counts the minute from the end of a try, however long it hung', async () => {
+    expect(await reportsOf(async (controller, reporting) => {
+      await requests(REFRESH, async () => answer(503))(controller, reporting);
+      await requests(REFRESH, later(lost))(controller, reporting);
+      pass(120_000);
+      await vi.advanceTimersByTimeAsync(200);
+      await requests(REFRESH, async () => answer(504))(controller, reporting);
+    })).toEqual([[REFRESH, 503]]);
+  });
+
   it.each<[string, string, (() => Promise<Response>)[], unknown[]]>([
     ['leaves a refresh to be reported', REFRESH, [lost, async () => answer(503)], [[REFRESH, 503]]],
     ['is the last word on an upload', FILES, [later(lost)], []],
@@ -495,6 +517,11 @@ describe('timeOut', () => {
     ['sign-in has answered', requests(SIGNUP, async () => answer(200))],
     ['sign-in has refused', requests(SIGNUP, async () => answer(429))],
     ['a refresh has answered after one that failed', requests(REFRESH, lost, async () => answer(200))],
+    ['a refresh failed an hour ago, and a sign-in has answered since', async (controller, reporting) => {
+      await requests(REFRESH, lost)(controller, reporting);
+      pass(3_600_000);
+      await requests(SIGNUP, async () => answer(200))(controller, reporting);
+    }],
     ['a request is open that no deadline waits for', requests('https://db.test/rest/v1/favorites', () => never)],
     ['the visitor has left', async (controller, reporting) => { await requests(SIGNUP, () => never)(controller, reporting); controller.abort(); }],
     ['the visitor is offline', async (controller, reporting) => {

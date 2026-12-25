@@ -31,8 +31,16 @@ type Covered = Pick<RequestFailure, 'method' | 'url'> & { reported?: boolean };
 const covered = new WeakMap<AbortSignal, Covered>();
 /** Requests to sign-in and storage that took no signal and are still open, the latest last. */
 const open = new Set<Covered>();
-/** The refresh of the session. auth-js repeats it by itself, and all its tries are this one. Gone when it is answered. */
+/** The last refresh of the session, until it is answered, and when its last try ended. */
 let refresh: Covered | null = null;
+let refreshTriedAt = 0;
+/**
+ * The refresh that auth-js will try again by itself, within 30 seconds of the
+ * last try while the tab is visible. All its tries are one request here. After a
+ * minute without one it is over, as when the session is gone or another tab has
+ * renewed it.
+ */
+const waitingRefresh = () => (Date.now() - refreshTriedAt < 60_000 ? refresh : null);
 let deadlineNamed = false;
 
 const onError = (event: ErrorEvent) => { if (event.error) reportError(event.error, false); };
@@ -116,14 +124,14 @@ function reportOnce(request: Covered, error: unknown, status: number, code: stri
  * what makes reportedFetch report the request it cuts short. Sign-in, and most
  * calls to storage, take no signal and are not cut short: the deadline is about
  * the latest of those that is open and not reported yet, or else about a refresh
- * that failed, which auth-js will repeat. A deadline that passes with neither, as
- * when another tab holds a lock, is not reported.
+ * between two tries. A deadline that passes with neither, as when another tab
+ * holds a lock, is not reported.
  */
 export function timeOut(controller: AbortController): void {
   if (controller.signal.aborted) return;
   deadlineNamed = false;
   controller.abort(new DOMException('', 'TimeoutError'));
-  const last = [...open].filter(({ reported }) => !reported).pop() ?? refresh;
+  const last = [...open].filter(({ reported }) => !reported).pop() ?? waitingRefresh();
   // Offline nothing is sent, and a refresh can still fail once the visitor is back.
   if (deadlineNamed || !last || (last === refresh && navigator.onLine === false)) return;
   reportOnce(last, new Error('REQUEST_TIMEOUT'), 408, 'REQUEST_TIMEOUT');
@@ -158,8 +166,8 @@ export async function reportedFetch(
     }, { once: true });
   } else if (DSN && /\/(?:auth|storage)\/v1\//.test(request.url)) {
     if (request.url.includes('refresh_token')) {
-      refresh ??= request;
-      request = refresh;
+      request = waitingRefresh() ?? request;
+      refresh = request;
     }
     open.add(request);
   }
@@ -171,6 +179,7 @@ export async function reportedFetch(
     throw error;
   } finally {
     open.delete(request);
+    if (refresh === request) refreshTriedAt = Date.now();
   }
   if (response.status < 500) {
     if (refresh === request) refresh = null;
