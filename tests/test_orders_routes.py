@@ -627,6 +627,24 @@ class TestCancelOrder:
         assert r.status_code == 502
         assert patches == []
 
+    @pytest.mark.parametrize("action", ["cancel", "mark-paid-claimed"])
+    @pytest.mark.parametrize(
+        "answer", [{"id": ORDER_ID}, {}, "none", "", 7, 0, None, [None], ["x"], [[1]]],
+    )
+    def test_502_and_no_write_when_the_read_answers_something_that_is_not_rows(
+        self, monkeypatch, action, answer,
+    ):
+        # Taken for "no such order", it would be a 404 for an order that may exist.
+        _set_env(monkeypatch)
+        patches = []
+        _install_client(monkeypatch, patches=patches, get_rows=lambda _params: answer)
+        _sign_in(monkeypatch)
+        r = TestClient(app, raise_server_exceptions=False).post(
+            f"/api/orders/{ORDER_ID}/{action}", headers=USER_AUTH,
+        )
+        assert r.status_code == 502
+        assert patches == []
+
     def test_502_when_storage_is_down_for_the_write(self, monkeypatch):
         _set_env(monkeypatch)
         _install_client(monkeypatch, orders=[_order()], patch_down=True)
