@@ -54,15 +54,18 @@ async def _session_user(authorization: str | None, *, strict: bool = False) -> d
     come out of the same answer, so no route can end up trusting a uid from one
     validation and an address from another.
 
-    With ``strict``, an unreachable GoTrue or a 5xx from it raises
-    ``IdentityUnavailable`` instead: the token was not judged.
+    With ``strict``, an answer that does not judge the token raises
+    ``IdentityUnavailable`` instead: GoTrue unreachable, a 5xx, a 408 or a 429
+    from it or from what stands in front of it, or a 200 that is not a user.
     """
     if not authorization or not authorization.startswith("Bearer "):
         return None
     token = authorization[len("Bearer "):].strip()
     url = os.environ.get("SUPABASE_URL", "").rstrip("/")
     key = os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "")
-    if not token or not url or not key:
+    # A token is ASCII. One that is not cannot be sent as a header at all:
+    # httpx raises on it, which was a plain-text 500 for every caller.
+    if not token or not token.isascii() or not url or not key:
         return None
     try:
         async with httpx.AsyncClient(
@@ -81,14 +84,18 @@ async def _session_user(authorization: str | None, *, strict: bool = False) -> d
     if resp.status_code >= 500:
         logger.error("Supabase auth answered %s", resp.status_code)
     if resp.status_code != 200:
-        if strict and resp.status_code >= 500:
+        if strict and (resp.status_code >= 500 or resp.status_code in (408, 429)):
             raise IdentityUnavailable
         return None
     try:
         user = resp.json()
     except ValueError:
+        user = None
+    if not isinstance(user, dict):
+        if strict:
+            raise IdentityUnavailable
         return None
-    if not isinstance(user, dict) or user.get("is_anonymous"):
+    if user.get("is_anonymous"):
         return None
     if not session_provider_accepted(user):
         return None

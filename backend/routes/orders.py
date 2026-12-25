@@ -177,9 +177,11 @@ async def _own_rows(
         rows = resp.json()
     except (httpx.HTTPError, ValueError) as e:
         raise HTTPException(status_code=502, detail="Order storage unreachable") from e
-    if not isinstance(rows, list):
+    # A row that is not an object is not "no row": the two reads before an
+    # insert must not take an answer they cannot read for an empty one.
+    if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
         raise HTTPException(status_code=502, detail="Order storage returned an invalid response")
-    return [row for row in rows if isinstance(row, dict)]
+    return rows
 
 
 @router.get("/orders/mine")
@@ -208,7 +210,10 @@ async def create_order(
     if offer is None:
         raise HTTPException(status_code=400, detail="Unknown package")
     note = req.note.strip()
-    if not note:
+    # A note with no letter or digit names nobody, and one made of characters
+    # that do not show (a zero-width space survives strip()) would look blank
+    # to the person who has to prepare the order.
+    if not any(character.isalnum() for character in note):
         raise _refusal(400, "NOTE_REQUIRED", "Say which professor or lab the order is for")
     if _NOTE_CONTROL_RE.search(note):
         raise HTTPException(status_code=400, detail="The note holds a control character")

@@ -268,7 +268,12 @@ class TestCreateOrder:
         age = datetime.now(UTC) - cutoff
         assert timedelta(hours=24) <= age < timedelta(hours=24, minutes=1)
 
-    @pytest.mark.parametrize("note", ["", "   ", "\n\t "])
+    @pytest.mark.parametrize("note", [
+        "", "   ", "\n\t ",
+        # Not whitespace to strip(), and nothing a person can see.
+        "\u200b", "\u2060\ufeff", "\u00ad \u200b",
+        "...", "?!",
+    ])
     def test_400_when_the_note_names_no_lab(self, monkeypatch, note):
         _set_env(monkeypatch)
         posts, gets = [], []
@@ -280,6 +285,18 @@ class TestCreateOrder:
         assert r.status_code == 400
         assert r.json()["detail"]["code"] == "NOTE_REQUIRED"
         assert posts == [] and gets == []
+
+    @pytest.mark.parametrize("note", ["实验室", "Lab 7", "é", "https://example.edu/lab"])
+    def test_a_note_in_any_script_names_a_lab(self, monkeypatch, note):
+        _set_env(monkeypatch)
+        posts = []
+        _install_client(monkeypatch, posts=posts)
+        _sign_in(monkeypatch)
+        r = client.post(
+            "/api/orders", json={"package": "single_email", "note": note}, headers=USER_AUTH,
+        )
+        assert r.status_code == 200
+        assert posts[0]["json"]["note"] == note
 
     def test_422_when_the_note_is_left_out(self, monkeypatch):
         _set_env(monkeypatch)
@@ -346,6 +363,17 @@ class TestCreateOrder:
         r = client.post("/api/orders", json=BODY, headers=USER_AUTH)
         assert r.status_code == 200
         assert len(posts) == 1
+
+    @pytest.mark.parametrize("rows", [[None], ["x"], [[1]], [1], [{"id": ORDER_ID}, None]])
+    def test_502_and_no_row_when_a_read_answers_rows_it_cannot_read(self, monkeypatch, rows):
+        # Dropped, such rows would read as "none open" and "none today".
+        _set_env(monkeypatch)
+        posts = []
+        _install_client(monkeypatch, posts=posts, get_rows=lambda _params: rows)
+        _sign_in(monkeypatch)
+        r = client.post("/api/orders", json=BODY, headers=USER_AUTH)
+        assert r.status_code == 502
+        assert posts == []
 
     @pytest.mark.parametrize("failing", ["status", "created_at"])
     def test_502_and_no_row_when_a_read_before_the_write_fails(self, monkeypatch, failing):

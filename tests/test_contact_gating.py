@@ -427,6 +427,14 @@ class TestAuthenticatedUid:
         assert asyncio.run(self._run("Token abc")) is None
         assert asyncio.run(self._run("Bearer ")) is None
 
+    def test_a_token_that_is_not_ascii_is_not_sent(self, monkeypatch):
+        # httpx cannot put it in a header: sent, it was a 500 for the caller.
+        _set_env(monkeypatch)
+        _install_gotrue(monkeypatch, body={"id": UID, "is_anonymous": False})
+        import asyncio
+        assert asyncio.run(self._run("Bearer \u00e9\u00e9")) is None
+        assert asyncio.run(self._run("Bearer user-jwt")) == UID
+
     def test_env_unconfigured(self, monkeypatch):
         monkeypatch.delenv("SUPABASE_URL", raising=False)
         monkeypatch.delenv("SUPABASE_SERVICE_ROLE_KEY", raising=False)
@@ -475,15 +483,23 @@ class TestStrictIdentity:
         with pytest.raises(IdentityUnavailable):
             self._identity(strict=True)
 
-    @pytest.mark.parametrize("status", [500, 502, 503])
-    def test_a_5xx_from_gotrue_raises_only_when_asked_strictly(self, monkeypatch, status):
+    @pytest.mark.parametrize("status", [408, 429, 500, 502, 503])
+    def test_an_answer_that_judges_nothing_raises_only_when_asked_strictly(self, monkeypatch, status):
         _set_env(monkeypatch)
         _install_gotrue(monkeypatch, status=status)
         assert self._identity(strict=False) is None
         with pytest.raises(IdentityUnavailable):
             self._identity(strict=True)
 
-    @pytest.mark.parametrize("status", [401, 403])
+    @pytest.mark.parametrize("body", [[1], ["user"], "user"])
+    def test_a_200_that_is_not_a_user_raises_only_when_asked_strictly(self, monkeypatch, body):
+        _set_env(monkeypatch)
+        _install_gotrue(monkeypatch, body=body)
+        assert self._identity(strict=False) is None
+        with pytest.raises(IdentityUnavailable):
+            self._identity(strict=True)
+
+    @pytest.mark.parametrize("status", [400, 401, 403, 404])
     def test_a_refused_token_is_signed_out_either_way(self, monkeypatch, status):
         _set_env(monkeypatch)
         _install_gotrue(monkeypatch, status=status)
