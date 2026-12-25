@@ -86,7 +86,7 @@ class _Resp:
 def _install_client(monkeypatch, *, auth_status=200, auth_uid=UID, auth_extra=None,
                     orders=None, gets=None, patches=None, patch_rows=None, posts=None,
                     post_rows=None, post_status=200, get_rows=None,
-                    get_down=None, patch_down=False):
+                    get_down=None, patch_down=False, patch_status=200):
     """`get_down(params)` and `patch_down` make that storage call fail in transit."""
     class _Client:
         def __init__(self, *args, **kwargs):
@@ -127,7 +127,7 @@ def _install_client(monkeypatch, *, auth_status=200, auth_uid=UID, auth_extra=No
             if patch_down:
                 raise httpx.ConnectError("storage down")
             if patch_rows is not None:
-                return _Resp(patch_rows)
+                return _Resp(patch_rows, patch_status)
             # Default: echo the conditional PATCH back as PostgREST's
             # return=representation would for a one-row match.
             if orders and isinstance(orders[0], dict):
@@ -815,6 +815,14 @@ class TestAdminOrders:
         assert params["created_at"].startswith("gte.")
 
 
+    @pytest.mark.parametrize("answer", [None, {"message": "upstream"}, "rows", [None], ["row"]])
+    def test_502_when_the_list_is_not_rows(self, monkeypatch, answer):
+        _set_env(monkeypatch)
+        _install_client(monkeypatch, orders=answer, get_rows=lambda params: answer)
+        r = client.get("/api/admin/orders", headers=ADMIN_AUTH)
+        assert (r.status_code, r.json()["detail"]) == (502, "Order storage returned an invalid response")
+
+
 class TestAdminConfirm:
     def test_401_on_wrong_admin_token(self, monkeypatch):
         _set_env(monkeypatch)
@@ -907,6 +915,41 @@ class TestAdminConfirm:
         r = client.post(f"/api/admin/orders/{ORDER_ID}/confirm", headers=ADMIN_AUTH)
         assert r.status_code == 409
         assert "concurrently" in r.json()["detail"]
+
+
+    # Storage that does not answer is the operator's "try again", not a crash:
+    # a confirm that fell over mid-write leaves them not knowing which it was.
+    def test_502_when_the_order_cannot_be_read(self, monkeypatch):
+        _set_env(monkeypatch)
+        patches = []
+        _install_client(monkeypatch, orders=[_order(status="awaiting_confirm")],
+                        get_down=lambda params: True, patches=patches)
+        r = client.post(f"/api/admin/orders/{ORDER_ID}/confirm", headers=ADMIN_AUTH)
+        assert (r.status_code, r.json()["detail"]) == (502, "Order storage unreachable")
+        assert patches == []
+
+    def test_502_when_the_write_fails_in_transit(self, monkeypatch):
+        _set_env(monkeypatch)
+        _install_client(monkeypatch, orders=[_order(status="awaiting_confirm")], patch_down=True)
+        r = client.post(f"/api/admin/orders/{ORDER_ID}/confirm", headers=ADMIN_AUTH)
+        assert (r.status_code, r.json()["detail"]) == (502, "Order storage unreachable")
+
+    def test_502_when_storage_refuses_the_write(self, monkeypatch):
+        _set_env(monkeypatch)
+        _install_client(monkeypatch, orders=[_order(status="awaiting_confirm")],
+                        patch_rows={"message": "upstream"}, patch_status=503)
+        r = client.post(f"/api/admin/orders/{ORDER_ID}/confirm", headers=ADMIN_AUTH)
+        assert (r.status_code, r.json()["detail"]) == (502, "Order storage unreachable")
+
+    def test_a_confirm_repeated_after_a_lost_answer_reads_as_paid(self, monkeypatch):
+        _set_env(monkeypatch)
+        patches = []
+        _install_client(monkeypatch, patches=patches,
+                        orders=[_order(status="paid", paid_at="2026-12-25T00:00:00+00:00")])
+        r = client.post(f"/api/admin/orders/{ORDER_ID}/confirm", headers=ADMIN_AUTH)
+        assert r.status_code == 200
+        assert r.json() == {"id": ORDER_ID, "status": "paid", "paid_at": "2026-12-25T00:00:00+00:00"}
+        assert patches == []
 
 
 class TestPaymentsAdapter:
