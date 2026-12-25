@@ -8,10 +8,13 @@ const { notFound } = vi.hoisted(() => ({
 
 vi.mock('next/navigation', () => ({ notFound }));
 
+import type { ResolvingMetadata } from 'next';
 import ComparePage from '@/app/compare/page';
 import FellowshipsReleaseGuard from '@/app/fellowships/layout';
 import OrderReleaseGuard from '@/app/order/layout';
+import OrderPage, { generateMetadata as orderMetadata } from '@/app/order/page';
 import PricingReleaseGuard from '@/app/pricing/layout';
+import PricingPage, { generateMetadata as pricingMetadata } from '@/app/pricing/page';
 import RoadmapReleaseGuard from '@/app/roadmap/layout';
 
 describe('hidden MTP route guards return 404 before rendering', () => {
@@ -53,6 +56,24 @@ describe('hidden MTP route guards return 404 before rendering', () => {
     }
     expect(error).toMatchObject({ message: 'NEXT_NOT_FOUND' });
     expect(notFound).toHaveBeenCalledTimes(1);
+  });
+
+  // A layout's notFound() sets the status and leaves the page and its head in
+  // the response (and in an RSC answer), so each page refuses for itself.
+  it('refuses the Pricing page itself, before it reads the visitor\'s language', async () => {
+    await expect(PricingPage()).rejects.toMatchObject({ message: 'NEXT_NOT_FOUND' });
+    expect(notFound).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses the Order page itself', () => {
+    expect(() => OrderPage()).toThrow('NEXT_NOT_FOUND');
+    expect(notFound).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives the closed pages no title, description or canonical address', async () => {
+    const inherited = Promise.resolve({ openGraph: null, twitter: null }) as unknown as ResolvingMetadata;
+    expect(await pricingMetadata({}, inherited)).toEqual({});
+    expect(orderMetadata()).toEqual({});
   });
 
   it('refuses Compare before it reads its ids', async () => {

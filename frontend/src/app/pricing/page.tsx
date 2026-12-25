@@ -1,4 +1,6 @@
+import type { Metadata, ResolvingMetadata } from 'next';
 import Link from 'next/link';
+import { notFound } from 'next/navigation';
 import { Check } from 'lucide-react';
 import { getServerT } from '@/i18n/server';
 import {
@@ -7,23 +9,33 @@ import {
   PACKAGES,
   REFUND_WINDOW_DAYS,
 } from '@/lib/pricing';
+import { RELEASE_SCOPE } from '@/lib/release-scope';
 import { selfReferencingMetadata } from '@/lib/site';
 
 const TITLE = 'Pricing';
 const DESCRIPTION =
   'Matching on JoinALab is free. Pay only when you want a person to prepare an application for a lab you choose.';
 
-export const generateMetadata = selfReferencingMetadata('/pricing', {
+const openMetadata = selfReferencingMetadata('/pricing', {
   title: TITLE,
   description: DESCRIPTION,
   openGraph: { title: `${TITLE} · JoinALab`, description: DESCRIPTION },
   twitter: { title: `${TITLE} · JoinALab`, description: DESCRIPTION },
 });
 
+// The layout's notFound() sets the 404 status and still leaves this page and
+// its head in the response, so while closed the page refuses and names nothing.
+export async function generateMetadata(props: unknown, parent: ResolvingMetadata): Promise<Metadata> {
+  return RELEASE_SCOPE.payments ? openMetadata(props, parent) : {};
+}
+
 const INCLUDES = ['pricing.includes1', 'pricing.includes2', 'pricing.includes3'] as const;
 
 export default async function PricingPage() {
+  if (!RELEASE_SCOPE.payments) notFound();
+
   const t = await getServerT();
+  const [contactBefore, contactAfter = ''] = t('pricing.termsContact').split('{link}');
   return (
     <div className="py-16 sm:py-20">
       <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 text-center mb-12">
@@ -99,13 +111,14 @@ export default async function PricingPage() {
             <li>{t('pricing.termsRefund', { days: REFUND_WINDOW_DAYS })}</li>
             <li>{t('pricing.termsLimits')}</li>
             <li>
-              {t('pricing.termsContact')}{' '}
+              {contactBefore}
               <Link
                 href="/terms"
                 className="text-indigo-600 hover:text-indigo-700 underline underline-offset-2"
               >
                 {t('pricing.termsLink')}
               </Link>
+              {contactAfter}
             </li>
           </ul>
         </section>

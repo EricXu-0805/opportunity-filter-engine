@@ -3,7 +3,8 @@
 frontend/src/lib/pricing.ts is what the pricing and order pages display.
 backend/lib/payments.py PACKAGE_CATALOG is what POST /api/orders writes and
 what the operator's confirm step checks. Nothing at run time compares the two,
-so this does.
+so this does. The same goes for how long the note may be: the order page stops
+the student at the length the server refuses.
 """
 
 from __future__ import annotations
@@ -12,8 +13,11 @@ import re
 from pathlib import Path
 
 from backend.lib import payments
+from backend.routes import orders
 
-PRICING_TS = Path(__file__).resolve().parents[1] / "frontend" / "src" / "lib" / "pricing.ts"
+FRONTEND = Path(__file__).resolve().parents[1] / "frontend" / "src"
+PRICING_TS = FRONTEND / "lib" / "pricing.ts"
+ORDER_CLIENT_TSX = FRONTEND / "app" / "order" / "OrderClient.tsx"
 
 _PACKAGE = re.compile(
     r"\{\s*id:\s*'(?P<id>[a-z_]+)',\s*amountCents:\s*(?P<amount>\d+),"
@@ -42,3 +46,12 @@ def test_every_package_in_the_list_is_read():
     source = PRICING_TS.read_text(encoding="utf-8")
     listed = source.split("export const PACKAGES", 1)[1].split("];", 1)[0]
     assert listed.count("id:") == len(_shown())
+
+
+def test_the_order_page_stops_the_note_at_the_length_the_server_refuses():
+    source = ORDER_CLIENT_TSX.read_text(encoding="utf-8")
+    declared = re.findall(r"export const MAX_ORDER_NOTE_CHARACTERS = (\d+);", source)
+    assert declared == [str(orders.MAX_ORDER_NOTE_CHARACTERS)]
+    # The textarea counts UTF-16 units and the server counts code points, so
+    # the page's limit is never the looser of the two.
+    assert "maxLength={MAX_ORDER_NOTE_CHARACTERS}" in source

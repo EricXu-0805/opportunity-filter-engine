@@ -32,6 +32,8 @@ describe('sitemap', () => {
     const urls = sitemap().map((e) => e.url);
     expect(urls).not.toContain(`${SITE_URL}/fellowships`);
     expect(urls).not.toContain(`${SITE_URL}/roadmap`);
+    expect(urls).not.toContain(`${SITE_URL}/pricing`);
+    expect(urls.some((u) => u.includes('/order'))).toBe(false);
   });
 });
 

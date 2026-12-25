@@ -88,11 +88,35 @@ test.describe('still-dormant release routes', () => {
     });
   }
 
+  // A layout's notFound() answers 404 and still sends the page with it, in the
+  // 404 body and in an RSC answer. Each closed page has to be absent from both,
+  // and from an RSC request that claims to hold the layout already.
+  for (const segment of ['pricing', 'order']) {
+    test(`/${segment} sends nothing of itself while closed`, async ({ request }) => {
+      const held = encodeURIComponent(JSON.stringify(
+        ['', { children: [segment, { children: ['__PAGE__', {}, null, 'refetch'] }] }],
+      ));
+      const asked: Record<string, string>[] = [
+        {}, { RSC: '1' }, { RSC: '1', 'Next-Router-State-Tree': held },
+      ];
+      for (const headers of asked) {
+        const response = await request.get(`/${segment}`, { headers, failOnStatusCode: false });
+        const body = await response.text();
+        expect(body).not.toMatch(/9\.90|49\.00|per lab|business days|Before you buy|Choose a package/);
+        expect(body).not.toMatch(/(Pricing|Order) · JoinALab/);
+        expect(body).not.toMatch(/order\?package=/);
+      }
+    });
+  }
+
   test('nothing on the home page or the account page leads to pricing', async ({ page }) => {
-    for (const path of ['/', '/account']) {
-      await page.goto(path);
-      await expect(page.locator('a[href^="/pricing"], a[href^="/order"]')).toHaveCount(0);
-    }
+    await page.goto('/');
+    await expect(page.locator('a[href^="/pricing"], a[href^="/order"]')).toHaveCount(0);
+    // The account page loads first: look once the Plan card, where the link
+    // would be, is on screen.
+    await page.goto('/account');
+    await expect(page.getByRole('heading', { name: 'Plan', exact: true })).toBeVisible();
+    await expect(page.locator('a[href^="/pricing"], a[href^="/order"]')).toHaveCount(0);
   });
 });
 

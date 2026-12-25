@@ -62,8 +62,12 @@ How a flag changes:
   moves the feature from `UNACCEPTED_FEATURES` to `ACCEPTED_FEATURES` in
   `tests/test_release_scope.py`, and updates this table.
 - No environment variable can open a closed feature. Only `payments` reads
-  one, `OFE_PAYMENTS_ENABLED`: even after `payments` is accepted, the feature
-  stays off until that variable is `1` or `true`.
+  one, `OFE_PAYMENTS_ENABLED`, and only on the server: even after `payments`
+  is accepted, `/api/orders` and `/api/admin/orders` answer 404 until that
+  variable is `1` or `true`. The pages read the frontend table alone, so with
+  `payments` accepted and the variable unset `/pricing` and `/order` show and
+  no order can be read or opened. Set the variable before the acceptance PR
+  is deployed, not after.
 - `tests/conftest.py` forces every flag on, except in the five test modules
   that set `RELEASE_CONTRACT_TESTS = True`, so a green suite says little about
   the shipped flag state. `tests/test_release_scope.py` is the module that

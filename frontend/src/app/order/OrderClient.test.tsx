@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mockOpenModal = vi.fn();
@@ -39,12 +39,13 @@ vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(search),
 }));
 
+const language = vi.hoisted(() => ({ locale: 'en' as 'en' | 'zh' }));
 vi.mock('@/i18n/client', async () => {
   const { translate } = await import('@/i18n/translate');
   return {
     useT: () => ({
-      t: (key: string, vars?: Record<string, string | number>) => translate('en', key, vars),
-      locale: 'en',
+      t: (key: string, vars?: Record<string, string | number>) => translate(language.locale, key, vars),
+      locale: language.locale,
     }),
   };
 });
@@ -60,36 +61,42 @@ vi.mock('@/lib/release-scope', async (importOriginal) => {
 });
 
 import { ApiError } from '@/lib/api';
-import OrderClient from './OrderClient';
+import OrderClient, { MAX_ORDER_NOTE_CHARACTERS } from './OrderClient';
 
 const SIGNED_IN: Auth = { user: { id: 'uid-1' }, isAnonymous: false, email: 'student@example.edu' };
 const GUEST: Auth = { user: { id: 'anon-1' }, isAnonymous: true, email: null };
+const ID = '11111111-2222-4333-8444-555555555555';
+const OTHER_ID = '99999999-2222-4333-8444-555555555555';
 
 function order(overrides: Record<string, unknown> = {}) {
   return {
-    id: '11111111-2222-4333-8444-555555555555',
+    id: ID,
     package: 'single_email',
     amount_cents: 990,
     currency: 'usd',
     status: 'pending',
     channel: 'manual',
     note: 'the Okafor lab',
-    created_at: '2026-12-25T00:00:00+00:00',
+    created_at: '2026-12-25T12:00:00+00:00',
     paid_at: null,
     ...overrides,
   };
 }
 
+const noteField = () => screen.getByLabelText('Which professor or lab?') as HTMLTextAreaElement;
+const alerts = () => screen.queryAllByRole('alert').map((node) => node.textContent);
+
 beforeEach(() => {
   search = '';
+  language.locale = 'en';
   release.conciergePayQr = true;
   authCallback = null;
   mockOpenModal.mockReset();
   mockGetAuthState.mockReset().mockResolvedValue(SIGNED_IN);
   mockGetMyOrders.mockReset().mockResolvedValue([]);
   mockCreateOrder.mockReset().mockResolvedValue(order());
-  mockClaimOrderPaid.mockReset().mockResolvedValue({ id: order().id, status: 'awaiting_confirm' });
-  mockCancelOrder.mockReset().mockResolvedValue({ id: order().id, status: 'cancelled' });
+  mockClaimOrderPaid.mockReset().mockResolvedValue({ id: ID, status: 'awaiting_confirm' });
+  mockCancelOrder.mockReset().mockResolvedValue({ id: ID, status: 'cancelled' });
 });
 
 afterEach(cleanup);
@@ -110,6 +117,17 @@ describe('order page: who may order', () => {
     expect(mockGetMyOrders).not.toHaveBeenCalled();
   });
 
+  it('believes a live sign-in over an older snapshot that arrives after it', async () => {
+    let deliver: (state: Auth) => void = () => {};
+    mockGetAuthState.mockReturnValue(new Promise<Auth>((resolve) => { deliver = resolve; }));
+    render(<OrderClient />);
+    act(() => { authCallback?.(SIGNED_IN); });
+    expect(await screen.findByText('Choose a package')).toBeInTheDocument();
+    await act(async () => { deliver(GUEST); });
+    expect(screen.getByText('Choose a package')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Sign in to order' })).toBeNull();
+  });
+
   it('drops one account’s order from the screen when another signs in', async () => {
     mockGetMyOrders.mockResolvedValueOnce([order()]);
     render(<OrderClient />);
@@ -120,6 +138,14 @@ describe('order page: who may order', () => {
     expect(await screen.findByText('Choose a package')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Pay $9.90' })).toBeNull();
     expect(mockGetMyOrders).toHaveBeenCalledTimes(2);
+  });
+
+  it('drops what one account typed when another signs in', async () => {
+    render(<OrderClient />);
+    fireEvent.change(await screen.findByLabelText('Which professor or lab?'), { target: { value: 'my lab' } });
+    act(() => { authCallback?.({ user: { id: 'uid-2' }, isAnonymous: false, email: 'other@example.edu' }); });
+    await waitFor(() => expect(mockGetMyOrders).toHaveBeenCalledTimes(2));
+    expect(noteField().value).toBe('');
   });
 
   it('shows the sign-in card again after signing out', async () => {
@@ -137,44 +163,77 @@ describe('order page: choosing a package', () => {
     search = 'package=full_package&opportunity=0088a9eb2812c2f4';
     render(<OrderClient />);
     expect(await screen.findByRole('radio', { name: /Five labs/ })).toBeChecked();
-    expect((screen.getByLabelText('Which professor or lab?') as HTMLTextAreaElement).value)
-      .toMatch(/\/opportunities\/0088a9eb2812c2f4$/);
+    expect(noteField().value).toMatch(/\/opportunities\/0088a9eb2812c2f4$/);
     expect(screen.getByRole('button', { name: 'Continue to payment · $49.00' })).toBeInTheDocument();
   });
 
-  it('ignores a package or a lab id it does not know', async () => {
-    search = 'package=free_lunch&opportunity=../../admin';
+  it.each([
+    '../../admin', 'a b', 'id?x=1', 'id#frag', '<script>', 'x'.repeat(81), '',
+  ])('ignores a package it does not know and the lab id %j', async (opportunity) => {
+    search = `package=free_lunch&opportunity=${encodeURIComponent(opportunity)}`;
     render(<OrderClient />);
     expect(await screen.findByRole('radio', { name: /One lab/ })).toBeChecked();
-    expect((screen.getByLabelText('Which professor or lab?') as HTMLTextAreaElement).value).toBe('');
+    expect(noteField().value).toBe('');
   });
 
-  it('shows delivery, cancelling, refunds and the Terms before the button', async () => {
+  // Terms section 7: price, included service, fulfillment timeline,
+  // cancellation terms and refund policy, shown before the step that opens
+  // an order.
+  it('shows what is included, delivery, cancelling, refunds and the Terms above the button', async () => {
     render(<OrderClient />);
-    await screen.findByText('Choose a package');
-    expect(screen.getByText(/within 3 business days after we confirm your payment/)).toBeInTheDocument();
-    expect(screen.getByText(/cancel an order at any time before you pay/)).toBeInTheDocument();
-    expect(screen.getByText(/within 7 days of paying and we refund the full amount/)).toBeInTheDocument();
+    const button = await screen.findByRole('button', { name: 'Continue to payment · $9.90' });
+    const before = [
+      screen.getByText('A person reads the lab'),
+      screen.getByText('Your résumé tailored to it'),
+      screen.getByText('An email drafted for you to send'),
+      screen.getByText('Delivery: by email to the address on your account, within 3 business days after we confirm your payment.'),
+      screen.getByText('Cancelling: an order costs nothing until you pay. You can cancel it yourself until you tell us you have paid; after that, write to us.'),
+      screen.getByText('Refunds: write to us before delivery, or within 7 days after you receive the materials, and we refund the full amount.'),
+      screen.getByText('What we do not do: we do not send email as you, and we cannot promise that a professor replies.'),
+      screen.getByRole('link', { name: 'Terms of Service' }),
+    ];
+    for (const node of before) {
+      expect(button.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+    }
     expect(screen.getByRole('link', { name: 'Terms of Service' })).toHaveAttribute('href', '/terms');
+    expect(screen.getByText(/By continuing you agree to the/).textContent)
+      .toBe('By continuing you agree to the Terms of Service.');
   });
 
-  it('opens no order until the student says which lab', async () => {
+  it.each(['', '   ', '\n\t '])('opens no order for the note %j and takes the student to the field', async (blank) => {
     render(<OrderClient />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Continue to payment · $9.90' }));
+    fireEvent.change(await screen.findByLabelText('Which professor or lab?'), { target: { value: blank } });
+    fireEvent.click(screen.getByRole('button', { name: 'Continue to payment · $9.90' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Tell us which professor or lab this is for.');
     expect(mockCreateOrder).not.toHaveBeenCalled();
+    expect(noteField()).toHaveFocus();
+    expect(noteField()).toHaveAttribute('aria-invalid', 'true');
+    expect(noteField().getAttribute('aria-describedby')).toContain('order-note-error');
+
+    fireEvent.change(noteField(), { target: { value: 'a lab' } });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(noteField()).not.toHaveAttribute('aria-invalid');
   });
 
-  it('sends the package id and the note, never an amount, then shows the order to pay', async () => {
+  it('marks the note as required and holds it to the server’s length', async () => {
+    render(<OrderClient />);
+    await screen.findByText('Choose a package');
+    expect(noteField()).toHaveAttribute('aria-required', 'true');
+    expect(noteField()).toHaveAttribute('maxlength', String(MAX_ORDER_NOTE_CHARACTERS));
+    expect(MAX_ORDER_NOTE_CHARACTERS).toBe(1000);
+  });
+
+  it('sends the package id and the note, never an amount, then takes the student to the order to pay', async () => {
     render(<OrderClient />);
     fireEvent.click(await screen.findByRole('radio', { name: /Five labs/ }));
-    fireEvent.change(screen.getByLabelText('Which professor or lab?'), { target: { value: '  five labs  ' } });
+    fireEvent.change(noteField(), { target: { value: '  five labs  ' } });
     mockGetMyOrders.mockResolvedValueOnce([order({ package: 'full_package', amount_cents: 4900 })]);
     fireEvent.click(screen.getByRole('button', { name: 'Continue to payment · $49.00' }));
 
-    expect(await screen.findByRole('heading', { name: 'Pay $49.00' })).toBeInTheDocument();
+    const heading = await screen.findByRole('heading', { name: 'Pay $49.00' });
     expect(mockCreateOrder).toHaveBeenCalledTimes(1);
     expect(mockCreateOrder).toHaveBeenCalledWith('full_package', 'five labs');
+    await waitFor(() => expect(heading).toHaveFocus());
   });
 
   it.each([
@@ -182,14 +241,20 @@ describe('order page: choosing a package', () => {
     ['EMAIL_NOT_CONFIRMED', 409, "Confirm your account's email address before ordering."],
     ['ORDER_LIMIT_REACHED', 429, 'Too many orders today. Please try again tomorrow.'],
     ['PAYMENT_NOT_OPEN', 503, 'Payment is not open yet.'],
+    ['NOTE_REQUIRED', 400, 'Tell us which professor or lab this is for.'],
+    ['SIGN_IN_REQUIRED', 401, 'Your sign-in has expired. Sign in again to continue.'],
+    ['SIGN_IN_UNCHECKED', 503, 'Something went wrong. Please try again.'],
     ['HTTP_502', 502, 'Something went wrong. Please try again.'],
-  ])('words the server’s refusal %s', async (code, status, message) => {
+  ])('words the server’s refusal %s, keeps what was typed and takes the student to the message', async (code, status, message) => {
     mockCreateOrder.mockRejectedValue(new ApiError(status, code, 'server text', false));
     render(<OrderClient />);
     fireEvent.change(await screen.findByLabelText('Which professor or lab?'), { target: { value: 'a lab' } });
     fireEvent.click(screen.getByRole('button', { name: 'Continue to payment · $9.90' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent(message);
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(message);
+    await waitFor(() => expect(alert).toHaveFocus());
     expect(screen.queryByText('server text')).toBeNull();
+    expect(noteField().value).toBe('a lab');
   });
 
   it('reads the orders again when the server says one is already open', async () => {
@@ -199,6 +264,28 @@ describe('order page: choosing a package', () => {
     mockGetMyOrders.mockResolvedValueOnce([order()]);
     fireEvent.click(screen.getByRole('button', { name: 'Continue to payment · $9.90' }));
     expect(await screen.findByRole('heading', { name: 'Pay $9.90' })).toBeInTheDocument();
+  });
+
+  it('does not call an identity change in this browser a changed order', async () => {
+    mockCreateOrder.mockRejectedValue(new ApiError(409, 'WRITING_OWNER_CHANGED', 'x', false));
+    render(<OrderClient />);
+    fireEvent.change(await screen.findByLabelText('Which professor or lab?'), { target: { value: 'a lab' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Continue to payment · $9.90' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Something went wrong. Please try again.');
+    expect(mockGetMyOrders).toHaveBeenCalledTimes(1);
+  });
+
+  it('takes a refusal off the screen once the next try goes through', async () => {
+    mockCreateOrder.mockRejectedValueOnce(new ApiError(502, 'HTTP_502', 'x', true));
+    render(<OrderClient />);
+    fireEvent.change(await screen.findByLabelText('Which professor or lab?'), { target: { value: 'a lab' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Continue to payment · $9.90' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Something went wrong.');
+
+    mockGetMyOrders.mockResolvedValueOnce([order()]);
+    fireEvent.click(screen.getByRole('button', { name: 'Continue to payment · $9.90' }));
+    expect(await screen.findByRole('heading', { name: 'Pay $9.90' })).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('offers no way to open an order while the payment channel is closed', async () => {
@@ -211,23 +298,29 @@ describe('order page: choosing a package', () => {
 });
 
 describe('order page: an open order', () => {
-  it('shows both codes, the amount and the order id for a pending order', async () => {
+  it('shows both codes, the amount and the order number to quote for a pending order', async () => {
     mockGetMyOrders.mockResolvedValue([order()]);
     render(<OrderClient />);
     expect(await screen.findByRole('heading', { name: 'Pay $9.90' })).toBeInTheDocument();
-    expect(screen.getByRole('img', { name: 'WeChat Pay' })).toHaveAttribute('src', '/pay/wechat.png');
-    expect(screen.getByRole('img', { name: 'Alipay' })).toHaveAttribute('src', '/pay/alipay.png');
-    expect(screen.getByText(`Order: ${order().id}`)).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Payment code for WeChat Pay' })).toHaveAttribute('src', '/pay/wechat.png');
+    expect(screen.getByRole('img', { name: 'Payment code for Alipay' })).toHaveAttribute('src', '/pay/alipay.png');
+    expect(screen.getByText('Order number: 11111111')).toBeInTheDocument();
+    expect(screen.getByText(/Put the order number in the payment note/)).toBeInTheDocument();
     expect(screen.queryByText('Choose a package')).toBeNull();
   });
 
-  it('claims payment for that order and then waits for confirmation', async () => {
+  it('claims payment for that order, then waits for confirmation and says where to write', async () => {
     mockGetMyOrders.mockResolvedValueOnce([order()]);
     render(<OrderClient />);
     mockGetMyOrders.mockResolvedValueOnce([order({ status: 'awaiting_confirm' })]);
     fireEvent.click(await screen.findByRole('button', { name: 'I have paid' }));
-    expect(await screen.findByRole('heading', { name: 'We are confirming your payment' })).toBeInTheDocument();
-    expect(mockClaimOrderPaid).toHaveBeenCalledWith(order().id);
+    const heading = await screen.findByRole('heading', { name: 'We are confirming your payment' });
+    await waitFor(() => expect(heading).toHaveFocus());
+    expect(mockClaimOrderPaid).toHaveBeenCalledWith(ID);
+    expect(screen.getByText(/this page says so and the 3 business days for delivery begin/)).toBeInTheDocument();
+    expect(screen.getByText(/Pressed "I have paid" by mistake/).textContent)
+      .toBe('Pressed "I have paid" by mistake, or need to change the order? Write to us: see the Terms of Service.');
+    expect(screen.getByRole('link', { name: 'Terms of Service' })).toHaveAttribute('href', '/terms');
     expect(screen.queryByRole('button', { name: 'Cancel order' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'I have paid' })).toBeNull();
   });
@@ -237,8 +330,9 @@ describe('order page: an open order', () => {
     render(<OrderClient />);
     mockGetMyOrders.mockResolvedValueOnce([order({ status: 'cancelled' })]);
     fireEvent.click(await screen.findByRole('button', { name: 'Cancel order' }));
-    expect(await screen.findByText('Choose a package')).toBeInTheDocument();
-    expect(mockCancelOrder).toHaveBeenCalledWith(order().id);
+    const heading = await screen.findByRole('heading', { name: 'Choose a package' });
+    await waitFor(() => expect(heading).toHaveFocus());
+    expect(mockCancelOrder).toHaveBeenCalledWith(ID);
     expect(screen.getByText('Cancelled')).toBeInTheDocument();
   });
 
@@ -246,10 +340,80 @@ describe('order page: an open order', () => {
     mockGetMyOrders.mockResolvedValueOnce([order()]);
     mockCancelOrder.mockRejectedValue(new ApiError(409, 'HTTP_409', 'Order is paid, not pending', false));
     render(<OrderClient />);
-    mockGetMyOrders.mockResolvedValueOnce([order({ status: 'paid', paid_at: '2026-12-25T02:00:00+00:00' })]);
+    mockGetMyOrders.mockResolvedValueOnce([order({ status: 'paid', paid_at: '2026-12-25T12:00:00+00:00' })]);
     fireEvent.click(await screen.findByRole('button', { name: 'Cancel order' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('This order changed.');
     expect(await screen.findByRole('heading', { name: 'Payment confirmed' })).toBeInTheDocument();
+    expect(alerts()).toEqual(['This order changed while the page was open.']);
+
+    // The message is about that action: it does not follow the student on.
+    fireEvent.click(screen.getByRole('button', { name: 'Order another' }));
+    expect(screen.getByText('Choose a package')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('shows the confirmed payment after a refusal even to a student who arrived to order', async () => {
+    search = 'package=full_package';
+    mockGetMyOrders.mockResolvedValueOnce([order()]);
+    mockCancelOrder.mockRejectedValue(new ApiError(409, 'HTTP_409', 'Order is paid, not pending', false));
+    render(<OrderClient />);
+    mockGetMyOrders.mockResolvedValueOnce([order({ status: 'paid', paid_at: '2026-12-25T12:00:00+00:00' })]);
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel order' }));
+    expect(await screen.findByRole('heading', { name: 'Payment confirmed' })).toBeInTheDocument();
+    expect(screen.queryByText('Choose a package')).toBeNull();
+  });
+
+  it('keeps the form, and reads nothing again, when the refusal is about the account’s address', async () => {
+    search = 'package=full_package';
+    mockGetMyOrders.mockResolvedValue([order({ status: 'paid', paid_at: '2026-11-02T12:00:00+00:00' })]);
+    mockCreateOrder.mockRejectedValue(new ApiError(409, 'EMAIL_NOT_CONFIRMED', 'x', false));
+    render(<OrderClient />);
+    fireEvent.change(await screen.findByLabelText('Which professor or lab?'), { target: { value: 'a lab' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Continue to payment · $49.00' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent("Confirm your account's email address before ordering.");
+    expect(screen.getByText('Choose a package')).toBeInTheDocument();
+    expect(mockGetMyOrders).toHaveBeenCalledTimes(1);
+  });
+
+  it('tells a student whose session ended during an action to sign in again', async () => {
+    mockGetMyOrders.mockResolvedValueOnce([order()]);
+    render(<OrderClient />);
+    mockGetMyOrders.mockRejectedValueOnce(new ApiError(401, 'SIGN_IN_REQUIRED', 'x', false));
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel order' }));
+    await waitFor(() => expect(alerts()).toEqual([
+      'Your sign-in has expired. Sign in again to continue.Sign inTry again',
+    ]));
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    expect(mockOpenModal).toHaveBeenCalledTimes(1);
+  });
+
+  it('says so, and lets nothing be pressed, when an accepted action cannot be read back', async () => {
+    mockGetMyOrders.mockResolvedValueOnce([order()]);
+    render(<OrderClient />);
+    mockGetMyOrders.mockRejectedValueOnce(new ApiError(502, 'HTTP_502', 'x', true));
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel order' }));
+
+    await waitFor(() => expect(alerts()).toEqual(['This page could not be refreshed and may be out of date.Try again']));
+    expect(mockCancelOrder).toHaveBeenCalledTimes(1);
+    // The order on screen is cancelled on the server: no button acts on it.
+    expect(screen.getByRole('button', { name: 'I have paid' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cancel order' })).toBeDisabled();
+
+    mockGetMyOrders.mockResolvedValueOnce([order({ status: 'cancelled' })]);
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('Choose a package')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('does not claim the list is current when a refusal cannot be read back either', async () => {
+    mockGetMyOrders.mockResolvedValueOnce([order()]);
+    mockCancelOrder.mockRejectedValue(new ApiError(409, 'HTTP_409', 'x', false));
+    render(<OrderClient />);
+    mockGetMyOrders.mockRejectedValueOnce(new ApiError(502, 'HTTP_502', 'x', true));
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel order' }));
+    await waitFor(() => expect(alerts()).toEqual([
+      'This page could not be refreshed and may be out of date.Try again',
+      'This order changed while the page was open.',
+    ]));
   });
 
   it('shows no codes and no claim button for a pending order while the channel is closed', async () => {
@@ -271,22 +435,91 @@ describe('order page: an open order', () => {
     fireEvent.click(button);
     fireEvent.click(button);
     fireEvent.click(screen.getByRole('button', { name: 'Cancel order' }));
-    await act(async () => { release_({ id: order().id, status: 'awaiting_confirm' }); });
+    await act(async () => { release_({ id: ID, status: 'awaiting_confirm' }); });
     expect(mockClaimOrderPaid).toHaveBeenCalledTimes(1);
     expect(mockCancelOrder).not.toHaveBeenCalled();
+  });
+
+  // Two requests at once can leave two unpaid orders (the server says so).
+  it('asks for one payment and lets the second unpaid order be cancelled', async () => {
+    mockGetMyOrders.mockResolvedValue([order({ id: OTHER_ID }), order()]);
+    render(<OrderClient />);
+    expect(await screen.findByRole('heading', { name: 'Pay $9.90' })).toBeInTheDocument();
+    expect(screen.getByText('Order number: 99999999')).toBeInTheDocument();
+
+    const second = screen.getByText(/Order number: 11111111/).closest('li') as HTMLElement;
+    expect(within(second).getByText('Not paid')).toBeInTheDocument();
+    fireEvent.click(within(second).getByRole('button', { name: 'Cancel order' }));
+    await waitFor(() => expect(mockCancelOrder).toHaveBeenCalledWith(ID));
+    expect(mockCancelOrder).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks for the unpaid order, not for nothing, when a newer one is already paid', async () => {
+    mockGetMyOrders.mockResolvedValue([
+      order({ id: OTHER_ID, status: 'paid', paid_at: '2026-12-25T12:00:00+00:00' }), order(),
+    ]);
+    render(<OrderClient />);
+    expect(await screen.findByRole('heading', { name: 'Pay $9.90' })).toBeInTheDocument();
+    expect(screen.getByText('Order number: 11111111')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Payment confirmed' })).toBeNull();
+    expect(screen.queryByText('Choose a package')).toBeNull();
+  });
+
+  it('shows what the server holds after an action, even to a student who arrived to order', async () => {
+    search = 'package=full_package';
+    const newerPaid = order({ id: OTHER_ID, status: 'paid', paid_at: '2026-12-25T12:00:00+00:00' });
+    mockGetMyOrders.mockResolvedValueOnce([newerPaid, order()]);
+    render(<OrderClient />);
+    mockGetMyOrders.mockResolvedValueOnce([newerPaid, order({ status: 'cancelled' })]);
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel order' }));
+    expect(await screen.findByRole('heading', { name: 'Payment confirmed' })).toBeInTheDocument();
+    expect(screen.queryByText('Choose a package')).toBeNull();
+  });
+
+  it('puts the order being confirmed ahead of a newer unpaid one', async () => {
+    mockGetMyOrders.mockResolvedValue([order({ id: OTHER_ID }), order({ status: 'awaiting_confirm' })]);
+    render(<OrderClient />);
+    expect(await screen.findByRole('heading', { name: 'We are confirming your payment' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Pay $9.90' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'I have paid' })).toBeNull();
+    const unpaid = screen.getByText(/Order number: 99999999/).closest('li') as HTMLElement;
+    expect(within(unpaid).getByRole('button', { name: 'Cancel order' })).toBeInTheDocument();
   });
 });
 
 describe('order page: after payment and on failure', () => {
-  it('shows a confirmed payment, lists it, and lets the student order another', async () => {
-    mockGetMyOrders.mockResolvedValue([order({ status: 'paid', paid_at: '2026-12-25T02:00:00+00:00' })]);
+  it('shows a confirmed payment with its date, lists it, and lets the student order another', async () => {
+    mockGetMyOrders.mockResolvedValue([order({ status: 'paid', paid_at: '2026-12-25T12:00:00+00:00' })]);
     render(<OrderClient />);
     expect(await screen.findByRole('heading', { name: 'Payment confirmed' })).toBeInTheDocument();
-    expect(screen.getByText(/within 3 business days of this confirmation/)).toBeInTheDocument();
+    expect(screen.getByText(
+      'Confirmed on Dec 25, 2026. We email the materials to the address on your account within 3 business days of that date.',
+    )).toBeInTheDocument();
     expect(screen.getByText('Paid')).toBeInTheDocument();
     expect(screen.queryByText('Choose a package')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Order another' }));
     expect(screen.getByText('Choose a package')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Payment confirmed' })).toBeNull();
+  });
+
+  it('does not say payment is confirmed about an earlier order once a newer one is cancelled', async () => {
+    mockGetMyOrders.mockResolvedValue([
+      order({ id: OTHER_ID, status: 'cancelled', created_at: '2026-12-25T12:00:00+00:00' }),
+      order({ status: 'paid', created_at: '2026-11-01T12:00:00+00:00', paid_at: '2026-11-02T12:00:00+00:00' }),
+    ]);
+    render(<OrderClient />);
+    expect(await screen.findByText('Choose a package')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Payment confirmed' })).toBeNull();
+    expect(screen.getByText('Paid')).toBeInTheDocument();
+    expect(screen.getByText('Cancelled')).toBeInTheDocument();
+  });
+
+  it('goes straight to the package a returning student chose on the pricing page', async () => {
+    search = 'package=full_package';
+    mockGetMyOrders.mockResolvedValue([order({ status: 'paid', paid_at: '2026-11-02T12:00:00+00:00' })]);
+    render(<OrderClient />);
+    expect(await screen.findByRole('radio', { name: /Five labs/ })).toBeChecked();
+    expect(screen.queryByRole('heading', { name: 'Payment confirmed' })).toBeNull();
   });
 
   it('says so when the orders cannot be read, and reads them again on request', async () => {
@@ -294,7 +527,89 @@ describe('order page: after payment and on failure', () => {
     render(<OrderClient />);
     expect(await screen.findByRole('alert')).toHaveTextContent('Your orders could not be loaded.');
     expect(screen.queryByText('Choose a package')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Sign in' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     await waitFor(() => expect(screen.getByText('Choose a package')).toBeInTheDocument());
+  });
+
+  it('offers to sign in again when the server no longer accepts the session', async () => {
+    mockGetMyOrders.mockRejectedValue(new ApiError(401, 'SIGN_IN_REQUIRED', 'x', false));
+    render(<OrderClient />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Your sign-in has expired. Sign in again to continue.');
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    expect(mockOpenModal).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+  });
+
+  it('reads once more when the identity was still settling at the first read', async () => {
+    mockGetMyOrders.mockRejectedValueOnce(new ApiError(409, 'WRITING_OWNER_CHANGED', 'x', false));
+    render(<OrderClient />);
+    expect(await screen.findByText('Choose a package')).toBeInTheDocument();
+    expect(mockGetMyOrders).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('gives up after the one extra read', async () => {
+    mockGetMyOrders.mockRejectedValue(new ApiError(409, 'WRITING_OWNER_CHANGED', 'x', false));
+    render(<OrderClient />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Your orders could not be loaded.');
+    expect(mockGetMyOrders).toHaveBeenCalledTimes(2);
+  });
+
+  it('prints a status or a package it does not know as the server sent it, not as a copy key', async () => {
+    mockGetMyOrders.mockResolvedValue([
+      order({ status: 'disputed', package: 'ten_labs', amount_cents: 9000 }),
+    ]);
+    render(<OrderClient />);
+    expect(await screen.findByText('disputed')).toBeInTheDocument();
+    expect(screen.getByText('ten_labs · $90.00')).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain('order.status');
+  });
+});
+
+describe('order page in Chinese', () => {
+  beforeEach(() => { language.locale = 'zh'; });
+
+  it('says the same things before the button', async () => {
+    render(<OrderClient />);
+    expect(await screen.findByRole('heading', { name: '选择套餐' })).toBeInTheDocument();
+    for (const line of [
+      '由真人读这个实验室',
+      '把你的简历改到贴合它',
+      '写好一封由你发出的联系邮件',
+      '交付：确认收款后 3 个工作日内，发到你账号的邮箱。',
+      '取消：付款前订单不产生任何费用。在你点「我已付款」之前可以自己取消；之后要取消请联系我们。',
+      '退款：交付前，或收到材料后 7 天内联系我们，全额退款。',
+      '我们不做的事：不以你的名义发邮件，也不保证教授回复。',
+    ]) {
+      expect(screen.getByText(line)).toBeInTheDocument();
+    }
+    expect(screen.getByText(/继续即表示你同意/).textContent).toBe('继续即表示你同意服务条款。');
+    expect(screen.getByRole('button', { name: '去付款 · $9.90' })).toBeInTheDocument();
+  });
+
+  it('asks for the order number in the payment note and names each code', async () => {
+    mockGetMyOrders.mockResolvedValue([order()]);
+    render(<OrderClient />);
+    expect(await screen.findByRole('heading', { name: '支付 $9.90' })).toBeInTheDocument();
+    expect(screen.getByText('订单号：11111111')).toBeInTheDocument();
+    expect(screen.getByText('扫任一二维码，支付上面的金额，并在付款备注里填写订单号，然后点「我已付款」。')).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: '微信支付收款码' })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: '支付宝收款码' })).toBeInTheDocument();
+  });
+
+  it('dates a confirmed payment and says where to write while one is being confirmed', async () => {
+    mockGetMyOrders.mockResolvedValueOnce([order({ status: 'paid', paid_at: '2026-12-25T12:00:00+00:00' })]);
+    const first = render(<OrderClient />);
+    expect(await screen.findByText(
+      '2026年12月25日 已确认收款。材料会在这之后 3 个工作日内发到你账号的邮箱。',
+    )).toBeInTheDocument();
+    first.unmount();
+
+    mockGetMyOrders.mockResolvedValueOnce([order({ status: 'awaiting_confirm' })]);
+    render(<OrderClient />);
+    expect(await screen.findByText('确认收款后，这个页面会显示出来，3 个工作日的交付时间从那时算起。')).toBeInTheDocument();
+    expect(screen.getByText(/误点了「我已付款」/).textContent)
+      .toBe('误点了「我已付款」，或者想改订单？请联系我们，联系方式见服务条款。');
   });
 });

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
+import { Check } from 'lucide-react';
 import Card from '@/components/Card';
 import { useT } from '@/i18n/client';
 import {
@@ -26,9 +27,16 @@ import { RELEASE_SCOPE } from '@/lib/release-scope';
 import { SITE_URL } from '@/lib/site';
 import { getAuthState, onAuthChange, type AuthState } from '@/lib/supabase';
 
+/** The same limit as MAX_ORDER_NOTE_CHARACTERS in backend/routes/orders.py. */
 export const MAX_ORDER_NOTE_CHARACTERS = 1000;
 
 const OPPORTUNITY_ID = /^[A-Za-z0-9:_-]{1,80}$/;
+const INCLUDES = ['pricing.includes1', 'pricing.includes2', 'pricing.includes3'] as const;
+const STATUSES = ['pending', 'awaiting_confirm', 'paid', 'cancelled', 'refunded'];
+
+const PRIMARY_BUTTON = 'px-4 py-2.5 rounded-full text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-2';
+const QUIET_BUTTON = 'px-3 py-1.5 rounded-full text-[13px] font-medium text-gray-700 border border-gray-200 hover:bg-gray-50 disabled:opacity-50 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400';
+const TEXT_LINK = 'text-indigo-600 hover:text-indigo-700 underline underline-offset-2';
 
 /** The lab a student arrived from, as the first line of the note. */
 function noteFor(opportunityId: string | null): string {
@@ -37,15 +45,45 @@ function noteFor(opportunityId: string | null): string {
     : '';
 }
 
+/** The first eight characters: what the operator's list and digest show too. */
+function reference(orderId: string): string {
+  return orderId.slice(0, 8);
+}
+
+/** The server says the order moved on, in another tab or on the operator's side. */
+function orderMoved(error: unknown): boolean {
+  // Two 409s are about something else: the browser's own refusal when the
+  // identity changes, and an account whose address is not confirmed.
+  return error instanceof ApiError && error.status === 409
+    && error.code !== 'WRITING_OWNER_CHANGED' && error.code !== 'EMAIL_NOT_CONFIRMED';
+}
+
 function errorKey(error: unknown): string {
   if (!(error instanceof ApiError)) return 'order.errorGeneric';
   if (error.code === 'OPEN_ORDER_EXISTS') return 'order.errorOpenOrder';
   if (error.code === 'EMAIL_NOT_CONFIRMED') return 'order.errorEmail';
   if (error.code === 'ORDER_LIMIT_REACHED') return 'order.errorTooMany';
   if (error.code === 'PAYMENT_NOT_OPEN') return 'order.notOpen';
-  // Any other 409: the order moved on in another tab or on the operator's side.
-  if (error.status === 409) return 'order.errorChanged';
+  if (error.code === 'NOTE_REQUIRED') return 'order.noteRequired';
+  if (error.status === 401) return 'order.errorSignIn';
+  if (orderMoved(error)) return 'order.errorChanged';
   return 'order.errorGeneric';
+}
+
+type OrdersRead = { rows: OrderRow[] } | { failure: string };
+
+/** The account's orders, or the line that says why they are not on screen. */
+async function readOrders(): Promise<OrdersRead> {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return { rows: await getMyOrders() };
+    } catch (caught) {
+      const refusal = caught instanceof ApiError ? caught : null;
+      // The identity was still settling when the read began: once more.
+      if (attempt === 0 && refusal?.code === 'WRITING_OWNER_CHANGED') continue;
+      return { failure: refusal?.status === 401 ? 'order.errorSignIn' : 'order.loadError' };
+    }
+  }
 }
 
 export default function OrderClient() {
@@ -73,10 +111,7 @@ export default function OrderClient() {
       <div className="mb-8">
         <h1 className="text-2xl sm:text-3xl font-bold text-gray-900">{t('order.title')}</h1>
         <p className="text-sm text-gray-600 mt-1">{t('order.subtitle')}</p>
-        <Link
-          href="/pricing"
-          className="inline-block mt-2 text-[13px] text-indigo-600 hover:text-indigo-700 underline underline-offset-2"
-        >
+        <Link href="/pricing" className={`inline-block mt-2 text-[13px] ${TEXT_LINK}`}>
           {t('order.backToPricing')}
         </Link>
       </div>
@@ -87,11 +122,7 @@ export default function OrderClient() {
         <Card>
           <h2 className="text-lg font-bold text-gray-900">{t('order.signInTitle')}</h2>
           <p className="text-sm text-gray-600 mt-2">{t('order.signInDesc')}</p>
-          <button
-            type="button"
-            onClick={() => openModal()}
-            className="mt-5 px-4 py-2.5 rounded-full text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-2"
-          >
+          <button type="button" onClick={() => openModal()} className={`mt-5 ${PRIMARY_BUTTON}`}>
             {t('order.signInCta')}
           </button>
         </Card>
@@ -106,40 +137,49 @@ export default function OrderClient() {
 
 function OrderFlow() {
   const { t, locale } = useT();
+  const { openModal } = useAuthModal();
   const params = useSearchParams();
   const [orders, setOrders] = useState<OrderRow[] | null>(null);
-  const [loadError, setLoadError] = useState(false);
+  const [loadFailure, setLoadFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [orderingAgain, setOrderingAgain] = useState(false);
+  // A link that names a package or a lab is a student who came to order.
+  const [orderingAgain, setOrderingAgain] = useState(
+    () => params.get('package') !== null || params.get('opportunity') !== null,
+  );
   const [packageId, setPackageId] = useState<PackageId>(
     () => packageById(params.get('package'))?.id ?? PACKAGES[0].id,
   );
   const [note, setNote] = useState(() => noteFor(params.get('opportunity')));
+  const [noteMissing, setNoteMissing] = useState(false);
   const alive = useRef(true);
+  const noteField = useRef<HTMLTextAreaElement>(null);
+  const alertLine = useRef<HTMLParagraphElement>(null);
+  const stepHeading = useRef<HTMLHeadingElement>(null);
+  const stepChanged = useRef(false);
 
   const load = useCallback(async () => {
-    try {
-      const rows = await getMyOrders();
-      if (!alive.current) return;
-      setOrders(rows);
-      setLoadError(false);
-    } catch {
-      if (!alive.current) return;
-      setLoadError(true);
+    const read = await readOrders();
+    if (!alive.current) return;
+    if ('rows' in read) {
+      setOrders(read.rows);
+      setLoadFailure(null);
+    } else {
+      setLoadFailure(read.failure);
     }
   }, []);
 
   useEffect(() => {
     alive.current = true;
-    getMyOrders().then(
-      (rows) => {
-        if (!alive.current) return;
-        setOrders(rows);
-        setLoadError(false);
-      },
-      () => { if (alive.current) setLoadError(true); },
-    );
+    void readOrders().then((read) => {
+      if (!alive.current) return;
+      if ('rows' in read) {
+        setOrders(read.rows);
+        setLoadFailure(null);
+      } else {
+        setLoadFailure(read.failure);
+      }
+    });
     return () => { alive.current = false; };
   }, []);
 
@@ -151,44 +191,74 @@ function OrderFlow() {
       await action();
       if (!alive.current) return;
       setOrderingAgain(false);
+      stepChanged.current = true;
       await load();
     } catch (caught) {
       if (!alive.current) return;
       setError(errorKey(caught));
-      // The server's refusal says the list on screen is out of date.
-      if (caught instanceof ApiError && caught.status === 409) await load();
+      if (orderMoved(caught)) {
+        // The page goes back to what the server holds, not to the form.
+        setOrderingAgain(false);
+        await load();
+      }
     } finally {
       if (alive.current) setBusy(false);
     }
   }, [busy, load]);
 
+  // The card a button sat in is gone after the action: keyboard and screen
+  // reader users are taken to the card that replaced it, or to what went wrong.
+  useEffect(() => {
+    if (error) alertLine.current?.focus();
+  }, [error]);
+  useEffect(() => {
+    if (busy || !stepChanged.current) return;
+    stepChanged.current = false;
+    stepHeading.current?.focus();
+  }, [busy, orders]);
+
   if (orders === null) {
-    return loadError ? (
+    return loadFailure ? (
       <Card>
-        <p role="alert" className="text-sm text-red-700">{t('order.loadError')}</p>
-        <button
-          type="button"
-          onClick={() => { setLoadError(false); void load(); }}
-          className="mt-4 px-3 py-1.5 rounded-full text-[13px] font-medium text-gray-700 border border-gray-200 hover:bg-gray-50 transition-colors"
-        >
-          {t('order.retry')}
-        </button>
+        <p role="alert" className="text-sm text-red-700">{t(loadFailure)}</p>
+        <div className="flex flex-wrap gap-3 mt-4">
+          {loadFailure === 'order.errorSignIn' && (
+            <button type="button" onClick={() => openModal()} className={PRIMARY_BUTTON}>
+              {t('order.signInCta')}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => { setLoadFailure(null); void load(); }}
+            className={QUIET_BUTTON}
+          >
+            {t('order.retry')}
+          </button>
+        </div>
       </Card>
     ) : (
       <p className="text-sm text-gray-600">{t('order.loading')}</p>
     );
   }
 
+  // What is on screen was not read again after the last action: no button
+  // acts on it until it is.
+  const stale = loadFailure !== null;
+  const locked = busy || stale;
   const open = orders.find((o) => o.status === 'awaiting_confirm')
     ?? orders.find((o) => o.status === 'pending')
     ?? null;
-  const paid = orders.find((o) => o.status === 'paid') ?? null;
+  // Only the newest order: a payment confirmed for an earlier one is history.
+  const paid = !open && orders[0]?.status === 'paid' ? orders[0] : null;
   const history = orders.filter((o) => o !== open);
   const selected = packageById(packageId) ?? PACKAGES[0];
   const trimmedNote = note.trim();
 
   const packageName = (id: string) => (
     packageById(id) ? t(`pricing.packages.${id}.name`) : id
+  );
+  const statusName = (status: string) => (
+    STATUSES.includes(status) ? t(`order.status.${status}`) : status
   );
   const day = (iso: string | null) => {
     if (!iso) return '';
@@ -199,70 +269,112 @@ function OrderFlow() {
         year: 'numeric', month: 'short', day: 'numeric',
       });
   };
+  const termsLink = (sentence: string) => {
+    const [before, after = ''] = sentence.split('{link}');
+    return (
+      <>
+        {before}
+        <Link href="/terms" className={TEXT_LINK}>{t('pricing.termsLink')}</Link>
+        {after}
+      </>
+    );
+  };
 
   return (
     <div className="space-y-6">
+      {stale && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-3 text-sm text-amber-900 bg-amber-50 border border-amber-200 rounded-xl px-4 py-3"
+        >
+          <p>{t(loadFailure === 'order.errorSignIn' ? 'order.errorSignIn' : 'order.refreshError')}</p>
+          <div className="flex flex-wrap gap-3">
+            {loadFailure === 'order.errorSignIn' && (
+              <button type="button" onClick={() => openModal()} className={QUIET_BUTTON}>
+                {t('order.signInCta')}
+              </button>
+            )}
+            <button type="button" disabled={busy} onClick={() => void load()} className={QUIET_BUTTON}>
+              {t('order.retry')}
+            </button>
+          </div>
+        </div>
+      )}
+
       {error && (
-        <p role="alert" className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-xl px-4 py-3">
+        <p
+          ref={alertLine}
+          tabIndex={-1}
+          role="alert"
+          className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-xl px-4 py-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-300"
+        >
           {t(error)}
         </p>
       )}
 
       {open?.status === 'awaiting_confirm' && (
         <Card>
-          <h2 className="text-lg font-bold text-gray-900">{t('order.awaitingTitle')}</h2>
-          <p className="text-sm text-gray-600 mt-2">{t('order.awaitingDesc')}</p>
+          <h2 ref={stepHeading} tabIndex={-1} className="text-lg font-bold text-gray-900 focus:outline-none">
+            {t('order.awaitingTitle')}
+          </h2>
+          <p className="text-sm text-gray-600 mt-2">
+            {t('order.awaitingDesc', { days: FULFILLMENT_BUSINESS_DAYS })}
+          </p>
+          <p className="text-[13px] text-gray-600 mt-2">{termsLink(t('order.awaitingHelp'))}</p>
           <p className="text-[13px] text-gray-500 mt-4">
             {packageName(open.package)} · {formatPrice(open.amount_cents)}
           </p>
-          <p className="text-[12px] text-gray-500 mt-1 break-all">{t('order.orderId')}: {open.id}</p>
+          <p className="text-[12px] text-gray-500 mt-1">{t('order.orderId', { id: reference(open.id) })}</p>
         </Card>
       )}
 
       {open?.status === 'pending' && (
         <Card>
-          <h2 className="text-lg font-bold text-gray-900">
+          <h2 ref={stepHeading} tabIndex={-1} className="text-lg font-bold text-gray-900 focus:outline-none">
             {t('order.payTitle', { price: formatPrice(open.amount_cents) })}
           </h2>
           <p className="text-[13px] text-gray-500 mt-1">{packageName(open.package)}</p>
+          <p className="text-sm font-medium text-gray-900 mt-4">
+            {t('order.orderId', { id: reference(open.id) })}
+          </p>
           {RELEASE_SCOPE.conciergePayQr ? (
             <>
-              <p className="text-sm text-gray-600 mt-4">{t('order.payHint')}</p>
+              <p className="text-sm text-gray-600 mt-2">{t('order.payHint')}</p>
               <div className="flex flex-wrap gap-6 mt-4">
                 {/* The two codes name the receiving account. They are added in
                     the change that accepts conciergePayQr, not before. */}
-                {(['wechat', 'alipay'] as const).map((channel) => (
-                  <figure key={channel}>
-                    <img
-                      src={`/pay/${channel}.png`}
-                      alt={t(channel === 'wechat' ? 'order.payWechat' : 'order.payAlipay')}
-                      className="w-40 h-40 rounded-xl border border-gray-200 bg-white"
-                    />
-                    <figcaption className="text-[12px] text-gray-500 mt-1 text-center">
-                      {t(channel === 'wechat' ? 'order.payWechat' : 'order.payAlipay')}
-                    </figcaption>
-                  </figure>
-                ))}
+                {(['wechat', 'alipay'] as const).map((channel) => {
+                  const name = t(channel === 'wechat' ? 'order.payWechat' : 'order.payAlipay');
+                  return (
+                    <figure key={channel}>
+                      <img
+                        src={`/pay/${channel}.png`}
+                        alt={t('order.payCodeAlt', { channel: name })}
+                        className="w-40 h-40 rounded-xl border border-gray-200 bg-white"
+                      />
+                      <figcaption className="text-[12px] text-gray-500 mt-1 text-center">{name}</figcaption>
+                    </figure>
+                  );
+                })}
               </div>
             </>
           ) : (
-            <p className="text-sm text-gray-600 mt-4">{t('order.notOpen')}</p>
+            <p className="text-sm text-gray-600 mt-2">{t('order.notOpen')}</p>
           )}
-          <p className="text-[12px] text-gray-500 mt-4 break-all">{t('order.orderId')}: {open.id}</p>
           <div className="flex flex-wrap gap-3 mt-5">
             {RELEASE_SCOPE.conciergePayQr && (
               <button
                 type="button"
-                disabled={busy}
+                disabled={locked}
                 onClick={() => void run(() => claimOrderPaid(open.id))}
-                className="px-4 py-2.5 rounded-full text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-2"
+                className={PRIMARY_BUTTON}
               >
                 {t('order.iHavePaid')}
               </button>
             )}
             <button
               type="button"
-              disabled={busy}
+              disabled={locked}
               onClick={() => void run(() => cancelOrder(open.id))}
               className="px-4 py-2.5 rounded-full text-sm font-medium text-gray-700 border border-gray-200 hover:bg-gray-50 disabled:opacity-50 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
             >
@@ -272,16 +384,25 @@ function OrderFlow() {
         </Card>
       )}
 
-      {!open && paid && !orderingAgain && (
+      {paid && !orderingAgain && (
         <Card>
-          <h2 className="text-lg font-bold text-gray-900">{t('order.paidTitle')}</h2>
+          <h2 ref={stepHeading} tabIndex={-1} className="text-lg font-bold text-gray-900 focus:outline-none">
+            {t('order.paidTitle')}
+          </h2>
           <p className="text-sm text-gray-600 mt-2">
-            {t('order.paidDesc', { days: FULFILLMENT_BUSINESS_DAYS })}
+            {t('order.paidDesc', {
+              date: day(paid.paid_at ?? paid.created_at),
+              days: FULFILLMENT_BUSINESS_DAYS,
+            })}
           </p>
+          <p className="text-[13px] text-gray-500 mt-4">
+            {packageName(paid.package)} · {formatPrice(paid.amount_cents)}
+          </p>
+          <p className="text-[12px] text-gray-500 mt-1">{t('order.orderId', { id: reference(paid.id) })}</p>
           <button
             type="button"
-            onClick={() => setOrderingAgain(true)}
-            className="mt-5 px-3 py-1.5 rounded-full text-[13px] font-medium text-gray-700 border border-gray-200 hover:bg-gray-50 transition-colors"
+            onClick={() => { setError(null); setOrderingAgain(true); }}
+            className={`mt-5 ${QUIET_BUTTON}`}
           >
             {t('order.orderAgain')}
           </button>
@@ -291,80 +412,114 @@ function OrderFlow() {
       {!open && (!paid || orderingAgain) && (
         <Card>
           <form
+            noValidate
             onSubmit={(event) => {
               event.preventDefault();
-              if (!trimmedNote) { setError('order.noteRequired'); return; }
+              if (!trimmedNote) {
+                setNoteMissing(true);
+                noteField.current?.focus();
+                return;
+              }
               void run(() => createOrder(selected.id, trimmedNote));
             }}
           >
             <fieldset>
-              <legend className="text-lg font-bold text-gray-900">{t('order.choosePackage')}</legend>
+              <legend>
+                <h2 ref={stepHeading} tabIndex={-1} className="text-lg font-bold text-gray-900 focus:outline-none">
+                  {t('order.choosePackage')}
+                </h2>
+              </legend>
               <div className="grid gap-3 sm:grid-cols-2 mt-4">
-                {PACKAGES.map((pkg) => (
-                  <label
-                    key={pkg.id}
-                    className={`block rounded-2xl border p-4 cursor-pointer transition-colors focus-within:ring-2 focus-within:ring-indigo-300 ${
-                      pkg.id === selected.id
-                        ? 'border-indigo-400 bg-indigo-50/40'
-                        : 'border-gray-200 hover:border-indigo-200'
-                    }`}
-                  >
-                    <input
-                      type="radio"
-                      name="package"
-                      value={pkg.id}
-                      checked={pkg.id === selected.id}
-                      onChange={() => setPackageId(pkg.id)}
-                      className="sr-only"
-                    />
-                    <span className="block text-sm font-semibold text-gray-900">
-                      {t(`pricing.packages.${pkg.id}.name`)}
-                    </span>
-                    <span className="block text-2xl font-bold text-gray-900 mt-1">
-                      {formatPrice(pkg.amountCents)}
-                    </span>
-                    <span className="block text-[13px] text-gray-500 mt-1">
-                      {t(`pricing.packages.${pkg.id}.desc`)}
-                    </span>
-                  </label>
-                ))}
+                {PACKAGES.map((pkg) => {
+                  const chosen = pkg.id === selected.id;
+                  return (
+                    <label
+                      key={pkg.id}
+                      className={`block rounded-2xl border p-4 cursor-pointer transition-colors focus-within:ring-2 focus-within:ring-indigo-300 ${
+                        chosen ? 'border-indigo-500 bg-indigo-50/40' : 'border-gray-200 hover:border-indigo-200'
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="package"
+                        value={pkg.id}
+                        checked={chosen}
+                        onChange={() => setPackageId(pkg.id)}
+                        className="sr-only"
+                      />
+                      {/* The choice is not told by colour alone. */}
+                      <span
+                        aria-hidden="true"
+                        className={`float-right flex items-center justify-center w-5 h-5 rounded-full border ${
+                          chosen ? 'border-indigo-600 bg-indigo-600 text-white' : 'border-gray-300 bg-white'
+                        }`}
+                      >
+                        {chosen && <Check className="w-3.5 h-3.5" />}
+                      </span>
+                      <span className="block text-sm font-semibold text-gray-900">
+                        {t(`pricing.packages.${pkg.id}.name`)}
+                      </span>
+                      <span className="block text-2xl font-bold text-gray-900 mt-1">
+                        {formatPrice(pkg.amountCents)}
+                      </span>
+                      <span className="block text-[13px] text-gray-500 mt-1">
+                        {t(`pricing.packages.${pkg.id}.desc`)}
+                      </span>
+                    </label>
+                  );
+                })}
               </div>
             </fieldset>
+
+            {/* Before the button, the five things the Terms (section 7) say
+                are shown before any purchase: the price above, the included
+                service here, then delivery, cancelling and refunds. */}
+            <p className="mt-5 text-[12px] font-semibold text-gray-500 uppercase tracking-wide">
+              {t('pricing.includesTitle')}
+            </p>
+            <ul className="mt-2 space-y-1.5">
+              {INCLUDES.map((key) => (
+                <li key={key} className="flex items-start gap-2 text-[13px] text-gray-700">
+                  <Check className="w-4 h-4 mt-0.5 text-indigo-600 shrink-0" aria-hidden="true" />
+                  <span>{t(key)}</span>
+                </li>
+              ))}
+            </ul>
 
             <label htmlFor="order-note" className="block text-sm font-semibold text-gray-900 mt-6">
               {t('order.noteLabel')}
             </label>
             <p id="order-note-help" className="text-[13px] text-gray-500 mt-1">{t('order.noteHelp')}</p>
             <textarea
+              ref={noteField}
               id="order-note"
-              aria-describedby="order-note-help"
+              aria-required="true"
+              aria-invalid={noteMissing || undefined}
+              aria-describedby={noteMissing ? 'order-note-help order-note-error' : 'order-note-help'}
               value={note}
-              onChange={(event) => setNote(event.target.value)}
+              onChange={(event) => { setNote(event.target.value); setNoteMissing(false); }}
               maxLength={MAX_ORDER_NOTE_CHARACTERS}
               rows={selected.labs > 1 ? 5 : 3}
-              className="mt-2 w-full px-3 py-2 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-200"
+              className={`mt-2 w-full px-3 py-2 rounded-xl border text-sm focus:outline-none focus:ring-2 focus:ring-indigo-200 ${
+                noteMissing ? 'border-red-400' : 'border-gray-200'
+              }`}
             />
+            {noteMissing && (
+              <p id="order-note-error" role="alert" className="text-[13px] text-red-700 mt-1">
+                {t('order.noteRequired')}
+              </p>
+            )}
 
-            {/* What the Terms (section 7) say is shown before any purchase. */}
             <ul className="mt-5 space-y-2 text-[13px] text-gray-600 leading-relaxed">
               <li>{t('pricing.termsDelivery', { days: FULFILLMENT_BUSINESS_DAYS })}</li>
               <li>{t('pricing.termsCancel')}</li>
               <li>{t('pricing.termsRefund', { days: REFUND_WINDOW_DAYS })}</li>
               <li>{t('pricing.termsLimits')}</li>
             </ul>
-            <p className="mt-3 text-[13px] text-gray-600">
-              {t('order.agree')}{' '}
-              <Link href="/terms" className="text-indigo-600 hover:text-indigo-700 underline underline-offset-2">
-                {t('pricing.termsLink')}
-              </Link>
-            </p>
+            <p className="mt-3 text-[13px] text-gray-600">{termsLink(t('order.agree'))}</p>
 
             {RELEASE_SCOPE.conciergePayQr ? (
-              <button
-                type="submit"
-                disabled={busy}
-                className="mt-5 px-4 py-2.5 rounded-full text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-2"
-              >
+              <button type="submit" disabled={locked} className={`mt-5 ${PRIMARY_BUTTON}`}>
                 {t('order.continue')} · {formatPrice(selected.amountCents)}
               </button>
             ) : (
@@ -379,16 +534,31 @@ function OrderFlow() {
           <h2 className="text-lg font-bold text-gray-900">{t('order.historyTitle')}</h2>
           <ul className="mt-4 divide-y divide-gray-100">
             {history.map((order) => (
-              <li key={order.id} className="py-3 flex items-center justify-between gap-4">
+              <li key={order.id} className="py-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
                 <div className="min-w-0">
                   <p className="text-sm font-medium text-gray-900">
                     {packageName(order.package)} · {formatPrice(order.amount_cents)}
                   </p>
-                  <p className="text-[12px] text-gray-500 mt-0.5">{day(order.paid_at ?? order.created_at)}</p>
+                  <p className="text-[12px] text-gray-500 mt-0.5">
+                    {day(order.paid_at ?? order.created_at)} · {t('order.orderId', { id: reference(order.id) })}
+                  </p>
                 </div>
-                <span className="px-2.5 py-1 rounded-full text-[11px] font-medium shrink-0 bg-gray-100 text-gray-600">
-                  {t(`order.status.${order.status}`)}
-                </span>
+                <div className="flex items-center gap-3 shrink-0">
+                  {/* Two requests at once can leave a second unpaid order. */}
+                  {order.status === 'pending' && (
+                    <button
+                      type="button"
+                      disabled={locked}
+                      onClick={() => void run(() => cancelOrder(order.id))}
+                      className={QUIET_BUTTON}
+                    >
+                      {t('order.cancel')}
+                    </button>
+                  )}
+                  <span className="px-2.5 py-1 rounded-full text-[11px] font-medium bg-gray-100 text-gray-600">
+                    {statusName(order.status)}
+                  </span>
+                </div>
               </li>
             ))}
           </ul>

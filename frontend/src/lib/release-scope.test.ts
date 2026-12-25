@@ -43,28 +43,54 @@ describe('MVP public release scope', () => {
     expect(existsSync(resolve('public/pay/alipay.png'))).toBe(false);
   });
 
-  // The price and order pages are built and closed (2026-12-25). pricing.ts is
-  // the browser's only copy of the prices and api.ts holds the only order
-  // calls; both may be used by the two pages the payments guard closes and by
-  // nothing else, so no accepted page can show a price or open an order.
-  it('uses the prices and the order calls only inside the pricing and order pages', () => {
+  // The price and order pages are built and closed (2026-12-25). Each of the
+  // two pages refuses for itself while `payments` is off. What keeps an
+  // accepted page from showing a price or opening an order is that nothing
+  // outside those two route folders reaches their modules, the prices, the
+  // order calls, the order API or the payment codes, however it is spelled.
+  it('reaches the prices, the order calls and the two pages only from the pricing and order routes', () => {
     const sources = (readdirSync(resolve('src'), { recursive: true }) as string[])
       .map((path) => `src/${path.split('\\').join('/')}`)
       .filter((path) => /\.tsx?$/.test(path) && !/\.test\.tsx?$/.test(path));
     const using = (pattern: RegExp) => sources
       .filter((path) => pattern.test(readFileSync(resolve(path), 'utf8')))
       .sort();
+    const outside = (paths: string[]) => paths.filter((path) => !/^src\/app\/(order|pricing)\//.test(path));
+    // Any quoted module specifier (`from '…'`, `import('…')`, `require('…')`,
+    // `export … from "…"`), with any quote and any relative depth. It starts
+    // with `@` or `.`, which a route such as '/pricing' does not.
+    const specifier = (tail: string) => new RegExp(`['"\`][@.][^'"\`\\n]*${tail}(\\.tsx?)?['"\`]`);
 
-    expect(using(/from '(@\/lib|\.)\/pricing'/)).toEqual([
+    // The route modules themselves: no accepted file imports or re-exports them.
+    expect(outside(using(specifier('/(order|pricing)/(OrderClient|page|layout)')))).toEqual([]);
+    expect(outside(using(/\bOrderClient\b/))).toEqual([]);
+    // The prices.
+    expect(using(specifier('/pricing'))).toEqual([
       'src/app/order/OrderClient.tsx',
       'src/app/pricing/page.tsx',
     ]);
+    // The order calls, by name and by the API path they send.
     expect(using(/\b(createOrder|getMyOrders|claimOrderPaid|cancelOrder)\b/)).toEqual([
       'src/app/order/OrderClient.tsx',
       'src/lib/api.ts',
     ]);
-    expect(using(/['"`]\/pay\//)).toEqual(['src/app/order/OrderClient.tsx']);
-    expect(using(/from\('orders'\)/)).toEqual([]);
+    expect(using(/['"`]\/orders\b/)).toEqual(['src/lib/api.ts']);
+    // The operator's view of orders is its own closed surface.
+    expect(using(/\/admin\/orders/)).toEqual(['src/app/admin/use-admin-data.ts']);
+    // The payment codes: the order page shows them, release-scope.ts only
+    // says in a comment that the two files are not on main.
+    expect(using(/\/pay\//)).toEqual(['src/app/order/OrderClient.tsx', 'src/lib/release-scope.ts']);
+    expect(using(/from\(\s*['"`]orders['"`]\s*\)/)).toEqual([]);
+  });
+
+  it('spells the order API in api.ts as the four own-order calls and nothing else', () => {
+    const api = readFileSync(resolve('src/lib/api.ts'), 'utf8');
+    expect(api.match(/['"`]\/orders[^'"`]*['"`]/g)).toEqual([
+      "'/orders/mine'",
+      "'/orders'",
+      '`/orders/${encodeURIComponent(orderId)}/mark-paid-claimed`',
+      '`/orders/${encodeURIComponent(orderId)}/cancel`',
+    ]);
   });
 
   it('keeps packages and order capabilities out of the accepted client source', () => {
