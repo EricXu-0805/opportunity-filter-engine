@@ -76,6 +76,8 @@ class _Resp:
         self.text = ""
 
     def json(self):
+        if isinstance(self._data, Exception):
+            raise self._data  # a body that is not JSON
         return self._data
 
     def raise_for_status(self):
@@ -836,7 +838,9 @@ class TestAdminOrders:
         assert params["created_at"].startswith("gte.")
 
 
-    @pytest.mark.parametrize("answer", [None, {"message": "upstream"}, "rows", [None], ["row"]])
+    @pytest.mark.parametrize("answer", [
+        None, {"message": "upstream"}, "rows", [None], ["row"], ValueError("Expecting value"),
+    ], ids=repr)
     def test_502_when_the_list_is_not_rows(self, monkeypatch, answer):
         _set_env(monkeypatch)
         _install_client(monkeypatch, orders=answer, get_rows=lambda params: answer)
@@ -971,6 +975,21 @@ class TestAdminConfirm:
         r = client.post(f"/api/admin/orders/{ORDER_ID}/confirm", headers=ADMIN_AUTH)
         assert (r.status_code, r.json()["detail"]) == (502, "Order storage unreachable")
         assert patches == []
+
+    def test_502_and_no_write_when_the_read_is_not_json(self, monkeypatch):
+        _set_env(monkeypatch)
+        patches = []
+        _install_client(monkeypatch, patches=patches, get_rows=lambda _params: ValueError("Expecting value"))
+        r = client.post(f"/api/admin/orders/{ORDER_ID}/confirm", headers=ADMIN_AUTH)
+        assert (r.status_code, r.json()["detail"]) == (502, "Order storage unreachable")
+        assert patches == []
+
+    def test_502_when_the_answer_to_the_write_is_not_json(self, monkeypatch):
+        _set_env(monkeypatch)
+        _install_client(monkeypatch, orders=[_order(status="awaiting_confirm")],
+                        patch_rows=ValueError("Expecting value"))
+        r = client.post(f"/api/admin/orders/{ORDER_ID}/confirm", headers=ADMIN_AUTH)
+        assert (r.status_code, r.json()["detail"]) == (502, "Order storage unreachable")
 
     def test_502_when_the_write_fails_in_transit(self, monkeypatch):
         _set_env(monkeypatch)

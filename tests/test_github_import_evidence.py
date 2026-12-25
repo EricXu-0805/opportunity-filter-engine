@@ -119,10 +119,23 @@ def _skills(username: str = "octocat"):
         return refused.status_code, refused.detail
 
 
+@pytest.mark.parametrize("username", [
+    "octocat\n", "a\n", "octocat\r", "octocat\r\n", "\noctocat", "octo\ncat", "octocat ", "-octocat",
+    "octocat-", "octo--cat", "a" * 40, "",
+])
+def test_a_name_github_could_not_have_is_refused_before_any_lookup(github_returns, username):
+    # `$` in a pattern also matches before a newline at the end; with one, the
+    # address of the lookup cannot be built.
+    calls = github_returns([])
+    assert _skills(username) == (400, "Invalid GitHub username format")
+    assert calls == []
+
+
 @pytest.mark.parametrize("failure", [
     resume_module.httpx.ConnectError("refused"),
     resume_module.httpx.ReadError("reset"),
     resume_module.httpx.RemoteProtocolError("closed early"),
+    resume_module.httpx.DecodingError("bad gzip body"),
 ])
 def test_a_connection_github_drops_is_an_answer_and_not_a_crash(github_returns, monkeypatch, failure):
     class _Unreachable:
@@ -161,13 +174,27 @@ def test_a_slow_github_is_still_a_timeout(monkeypatch):
 
 @pytest.mark.parametrize("body", [
     {"message": "Moved"}, "repos", None, 7, [["name", "site"]], [None], ["site"],
-    ValueError("Expecting value"),
+    ValueError("Expecting value"), RecursionError("nested too deeply"),
+    # A row whose fields are not what GitHub sends.
+    [{"name": "site", "topics": [1]}], [{"name": "site", "topics": [None]}],
+    [{"name": "site", "topics": [["python"]]}], [{"name": "site", "topics": 5}],
+    [{"name": "site", "topics": "python"}], [{"name": "site", "language": ["Python"]}],
+    [{"name": "site", "language": {"name": "Python"}}], [{"name": "site", "language": 7}],
+    [{"name": "site", "language": "Python", "topics": []}, {"name": "other", "topics": [1]}],
 ], ids=repr)
 def test_an_answer_that_is_not_a_list_of_repositories_is_an_answer_and_not_a_crash(github_returns, body):
     calls = github_returns(body)
     assert _skills() == (502, "GitHub API error")
     assert _skills() == (502, "GitHub API error")
     assert len(calls) == 2  # not remembered
+
+
+def test_a_repository_with_no_topics_field_or_a_null_one_is_read(github_returns):
+    github_returns([
+        {"name": "site", "language": "Python", "fork": False},
+        {"name": "notes", "language": None, "fork": False, "topics": None},
+    ])
+    assert _skills()["extracted_skills"] == ["Python"]
 
 
 def _pull(repo="lab/vision", author="Student", pull_id=123):
