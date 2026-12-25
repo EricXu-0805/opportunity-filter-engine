@@ -86,6 +86,13 @@ export const USER_SCOPED_PREFIXES: readonly string[] = [
 //                        the first eight characters of an order number, which
 //                        is compared with the orders the server returns for
 //                        the account and never shown from here
+//   ORDER_RETURN       — localStorage: the package id and the lab id in the
+//                        address of the order page a sign-in was started on,
+//                        and when. No uid, no address, no order. It has to
+//                        outlive the sign-in's own change of owner to be read
+//                        on /auth/callback; the next sign-in start, sign-out
+//                        and any page load an hour later remove it (see
+//                        order-return.ts)
 
 // =====================================================================
 // The marker: who owns this browser, in which generation, and whether that

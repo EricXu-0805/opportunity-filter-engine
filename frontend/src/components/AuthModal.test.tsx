@@ -70,8 +70,19 @@ vi.mock('@/lib/auth-modal-context', () => ({
   }),
 }));
 
+// `payments` as shipped (off) unless a test opens it.
+const release = vi.hoisted(() => ({ payments: false }));
+vi.mock('@/lib/release-scope', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/release-scope')>();
+  return {
+    ...actual,
+    RELEASE_SCOPE: { ...actual.RELEASE_SCOPE, get payments() { return release.payments; } },
+  };
+});
+
 import AuthModal from './AuthModal';
 import { OwnerMismatchError } from '@/lib/identity-owner';
+import { STORAGE_KEYS } from '@/lib/storage-keys';
 import { translate } from '@/i18n/translate';
 
 const ANON: unknown = {
@@ -879,3 +890,165 @@ describe('AuthModal — auth snapshot recovery', () => {
     expect(setPhaseMock).not.toHaveBeenCalledWith('sent');
   });
 });
+
+// A sign-in leaves the page it starts on. Started on the order page, it keeps
+// the package and the lab that page's address names, for /auth/callback to
+// come back by; started anywhere else, it removes what an earlier one kept.
+describe('AuthModal — the way back to the order page', () => {
+  const KEY = STORAGE_KEYS.ORDER_RETURN;
+  const CALLBACK = 'http://localhost:3000/auth/callback';
+  const SENT = { ok: true, mode: 'sign-in', message: 'sent' };
+  const earlier = () => JSON.stringify({ v: 1, package: 'single_email', opportunity: 'lab:old', at: Date.now() });
+  const kept = () => {
+    const raw = localStorage.getItem(KEY);
+    return raw === null ? null : (JSON.parse(raw) as { package: unknown; opportunity: unknown });
+  };
+  /** What the device holds at the moment the sign-in itself is asked for. */
+  const atTheCall = (mock: ReturnType<typeof vi.fn>, answer: unknown) => {
+    const seen: Array<string | null> = [];
+    mock.mockImplementation(async () => {
+      seen.push(localStorage.getItem(KEY));
+      return answer;
+    });
+    return seen;
+  };
+
+  async function byEmail() {
+    const seen = atTheCall(mockSignIn, SENT);
+    render(<AuthModal />);
+    const input = await screen.findByLabelText('auth.modal.signin.emailLabel');
+    fireEvent.change(input, { target: { value: 'student@example.edu' } });
+    fireEvent.submit(input.closest('form')!);
+    await waitFor(() => expect(mockSignIn).toHaveBeenCalledWith('student@example.edu', CALLBACK));
+    return seen;
+  }
+  async function byEmailToAnExistingAccount() {
+    mockSignIn.mockResolvedValue({ ok: false, reason: 'email-taken', message: 'taken' });
+    const seen = atTheCall(mockSignInExisting, SENT);
+    render(<AuthModal />);
+    const input = await screen.findByLabelText('auth.modal.signin.emailLabel');
+    fireEvent.change(input, { target: { value: 'student@example.edu' } });
+    fireEvent.submit(input.closest('form')!);
+    const existing = await screen.findByTestId('auth-modal-signin-existing');
+    // This button is a start of its own: a sign-in started in another tab
+    // since the first request has removed what that request kept.
+    localStorage.removeItem(KEY);
+    fireEvent.click(existing);
+    await waitFor(() => expect(mockSignInExisting).toHaveBeenCalledWith('student@example.edu', CALLBACK));
+    return seen;
+  }
+  async function byProvider() {
+    const seen = atTheCall(mockOAuth, { ok: true, mode: 'sign-in', message: 'redirecting' });
+    render(<AuthModal />);
+    await waitFor(() => screen.getByText('auth.modal.signin.headline'));
+    fireEvent.click(screen.getByTestId('auth-provider-google'));
+    await waitFor(() => expect(mockOAuth).toHaveBeenCalledWith('google', CALLBACK));
+    return seen;
+  }
+  async function byProviderToAnExistingAccount() {
+    mockOAuth.mockResolvedValue({ ok: false, reason: 'identity-taken', message: 'taken' });
+    const seen = atTheCall(mockOAuthExisting, { ok: true, mode: 'sign-in', message: 'redirecting' });
+    render(<AuthModal />);
+    await waitFor(() => screen.getByText('auth.modal.signin.headline'));
+    fireEvent.click(screen.getByTestId('auth-provider-google'));
+    const existing = await screen.findByTestId('auth-modal-oauth-signin-existing');
+    localStorage.removeItem(KEY); // as above
+    fireEvent.click(existing);
+    await waitFor(() => expect(mockOAuthExisting).toHaveBeenCalledWith('google', CALLBACK));
+    return seen;
+  }
+  async function bySigningInAgain() {
+    modalState = { open: true, phase: 'signin' };
+    mockGetAuthState.mockResolvedValue(PERMANENT);
+    const seen = atTheCall(mockSignInExisting, SENT);
+    render(<AuthModal />);
+    await waitFor(() => expect(mockGetAuthState).toHaveBeenCalled());
+    const input = screen.getByLabelText('auth.modal.signin.emailLabel');
+    fireEvent.change(input, { target: { value: 'student@example.edu' } });
+    fireEvent.submit(input.closest('form')!);
+    await waitFor(() => expect(mockSignInExisting).toHaveBeenCalledWith('student@example.edu', CALLBACK));
+    return seen;
+  }
+  const STARTS = [
+    ['a link by email', byEmail],
+    ['a link by email to an account that exists', byEmailToAnExistingAccount],
+    ['a provider', byProvider],
+    ['a provider, to an account that exists', byProviderToAnExistingAccount],
+    ['signing in again under a session the server refused', bySigningInAgain],
+  ] as const;
+
+  beforeEach(() => {
+    release.payments = true;
+    mockGetAuthState.mockResolvedValue(ANON);
+    vi.stubEnv('NEXT_PUBLIC_AUTH_PROVIDERS', 'google');
+    window.history.replaceState(null, '', '/order?package=full_package&opportunity=lab:abc-1');
+  });
+
+  afterEach(() => {
+    release.payments = false;
+    window.history.replaceState(null, '', '/');
+  });
+
+  it.each(STARTS)('is kept before the sign-in is asked for: %s', async (_name, start) => {
+    const seen = await start();
+    expect(seen.map((raw) => raw && JSON.parse(raw))).toEqual([
+      expect.objectContaining({ v: 1, package: 'full_package', opportunity: 'lab:abc-1' }),
+    ]);
+  });
+
+  it.each(STARTS)('takes the place of what an earlier sign-in kept: %s', async (_name, start) => {
+    localStorage.setItem(KEY, earlier());
+    await start();
+    expect(kept()).toMatchObject({ package: 'full_package', opportunity: 'lab:abc-1' });
+  });
+
+  it.each(STARTS)('is not kept, and an earlier one is removed, on any other page: %s', async (_name, start) => {
+    window.history.replaceState(null, '', '/results?package=full_package');
+    localStorage.setItem(KEY, earlier());
+    const seen = await start();
+    expect(seen).toEqual([null]);
+    expect(localStorage.getItem(KEY)).toBeNull();
+  });
+
+  it.each(STARTS)('is not kept, and an earlier one is removed, while the order page is closed: %s', async (_name, start) => {
+    release.payments = false;
+    localStorage.setItem(KEY, earlier());
+    const seen = await start();
+    expect(seen).toEqual([null]);
+    expect(localStorage.getItem(KEY)).toBeNull();
+  });
+
+  it('stays when the request for a link is refused: the mail already sent still comes back', async () => {
+    mockSignIn.mockResolvedValue({ ok: false, reason: 'rate-limited', message: 'wait' });
+    render(<AuthModal />);
+    const input = await screen.findByLabelText('auth.modal.signin.emailLabel');
+    fireEvent.change(input, { target: { value: 'student@example.edu' } });
+    fireEvent.submit(input.closest('form')!);
+    await waitFor(() => expect(screen.getByText('wait')).toBeInTheDocument());
+    expect(kept()).toMatchObject({ package: 'full_package', opportunity: 'lab:abc-1' });
+  });
+
+  it('is not kept by opening the panel and closing it again', async () => {
+    render(<AuthModal />);
+    await waitFor(() => screen.getByText('auth.modal.signin.headline'));
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(closeModalMock).toHaveBeenCalled();
+    expect(localStorage.getItem(KEY)).toBeNull();
+  });
+
+  it('removes, as a page loads, what no sign-in can use any more', () => {
+    modalState = { open: false, phase: 'auto' };
+    localStorage.setItem(KEY, JSON.stringify({ v: 1, package: 'full_package', opportunity: null, at: Date.now() - 3_600_001 }));
+    render(<AuthModal />);
+    expect(localStorage.getItem(KEY)).toBeNull();
+  });
+
+  it('leaves, as a page loads, what a sign-in in progress kept', () => {
+    modalState = { open: false, phase: 'auto' };
+    const fresh = earlier();
+    localStorage.setItem(KEY, fresh);
+    render(<AuthModal />);
+    expect(localStorage.getItem(KEY)).toBe(fresh);
+  });
+});
+

@@ -92,6 +92,13 @@ export const STORAGE_KEYS = {
   // reload shows that order and not the form again. Value: JSON {link, order,
   // visit}; `visit` is the Navigation API's entry key, where there is one.
   ORDER_USED_LINK: 'ofe_order_used_link',
+  // localStorage, device-level, one sign-in: the package and the lab named in
+  // the address of the order page a sign-in was started on, and when. Value:
+  // JSON {v, package, opportunity, at}. Written as a sign-in starts there,
+  // read and removed by /auth/callback when a sign-in succeeds, removed when
+  // a sign-in starts anywhere else, on sign-out, and by any page load an hour
+  // later. See lib/order-return.ts.
+  ORDER_RETURN: 'ofe_order_return',
   // W15: the SINGLE in-progress feedback draft (message/email/category/
   // subject + its idempotency token), so a reload or a failed send doesn't
   // destroy what the user typed. Deliberately one draft and no history:

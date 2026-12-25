@@ -68,8 +68,12 @@ const stableT = (key: string, vars?: Record<string, string | number>) => {
 };
 const stableTApi = { t: stableT };
 
+// One router for the life of the file, as Next gives a page: the countdown's
+// effect depends on it, and with a new object on every render it starts over
+// at each tick and never ends.
+const router = { replace: replaceSpy, refresh: vi.fn(), push: vi.fn() };
 vi.mock('next/navigation', () => ({
-  useRouter: () => ({ replace: replaceSpy, refresh: vi.fn(), push: vi.fn() }),
+  useRouter: () => router,
   useSearchParams: () => {
     if (cachedParamsKey !== searchRef.current) {
       cachedParams = new URLSearchParams(searchRef.current);
@@ -82,6 +86,16 @@ vi.mock('next/navigation', () => ({
 vi.mock('@/i18n/client', () => ({
   useT: () => stableTApi,
 }));
+
+// `payments` as shipped (off) unless a test opens it.
+const release = vi.hoisted(() => ({ payments: false }));
+vi.mock('@/lib/release-scope', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/release-scope')>();
+  return {
+    ...actual,
+    RELEASE_SCOPE: { ...actual.RELEASE_SCOPE, get payments() { return release.payments; } },
+  };
+});
 
 import { STORAGE_KEYS } from '@/lib/storage-keys';
 import { advanceOwnerEpoch, getLocalOwnerState, syncLocalIdentityOwner } from '@/lib/identity-owner';
@@ -107,6 +121,7 @@ beforeEach(async () => {
   // from prior tests. Without this, a default `mockResolvedValue`
   // set in one test leaks into the next test's queue fallback.
   vi.resetAllMocks();
+  release.payments = false;
   searchRef.current = '?code=stub-code';
   cachedParams = null;
   cachedParamsKey = null;
@@ -833,3 +848,230 @@ describe('CallbackPage — linkIdentity conflict (email_exists)', () => {
     expect(screen.queryByTestId('callback-oauth-signin-existing')).toBeNull();
   });
 });
+
+describe('CallbackPage — where a sign-in ends', () => {
+  const KEY = STORAGE_KEYS.ORDER_RETURN;
+  const ORDER = '/order?package=full_package&opportunity=lab%3Aabc-1';
+  const account = {
+    session: { user: { id: 'p' } },
+    user: { id: 'p' },
+    isAnonymous: false,
+    email: 'student@example.edu',
+  };
+  const keep = (over: Record<string, unknown> = {}) => localStorage.setItem(
+    KEY,
+    JSON.stringify({ v: 1, package: 'full_package', opportunity: 'lab:abc-1', at: Date.now(), ...over }),
+  );
+  const succeeded = () => waitFor(() => {
+    expect(screen.getByText('auth.callback.successTitle')).toBeInTheDocument();
+  });
+  /** The 2.5 s on the success screen, without waiting for them. */
+  async function afterTheDwell() {
+    const clock = performance.now.bind(performance);
+    vi.spyOn(performance, 'now').mockImplementation(() => clock() + 3000);
+    await waitFor(() => expect(replaceSpy).toHaveBeenCalled());
+  }
+  function expectHome() {
+    expect(screen.getByText('auth.callback.autoRedirect:3')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'auth.callback.goHomeNow' })).toHaveAttribute('href', '/');
+    expect(screen.queryByText(/auth\.callback\.(autoRedirectOrder|goToOrderNow)/)).toBeNull();
+  }
+  function expectOrderPage(address = ORDER) {
+    expect(screen.getByText('auth.callback.autoRedirectOrder:3')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'auth.callback.goToOrderNow' })).toHaveAttribute('href', address);
+    expect(screen.queryByText(/auth\.callback\.(autoRedirect:|goHomeNow)/)).toBeNull();
+  }
+
+  beforeEach(() => {
+    mockGetAuthState.mockResolvedValue(account);
+  });
+
+  it('goes home when the sign-in has nowhere to go back to', async () => {
+    release.payments = true;
+    render(<CallbackPage />);
+    await succeeded();
+    expectHome();
+    await afterTheDwell();
+    expect(replaceSpy.mock.calls).toEqual([['/']]);
+  });
+
+  it('goes to the order page, with the package and the lab the sign-in started from', async () => {
+    release.payments = true;
+    keep();
+    render(<CallbackPage />);
+    await succeeded();
+    expectOrderPage();
+    expect(localStorage.getItem(KEY)).toBeNull();
+    await afterTheDwell();
+    expect(replaceSpy.mock.calls).toEqual([[ORDER]]);
+  });
+
+  it('goes to the order page alone when no link was kept', async () => {
+    release.payments = true;
+    keep({ package: null, opportunity: null });
+    render(<CallbackPage />);
+    await succeeded();
+    expectOrderPage('/order');
+  });
+
+  it('goes home, and removes what was kept, while the order page is closed', async () => {
+    keep();
+    render(<CallbackPage />);
+    await succeeded();
+    expectHome();
+    expect(localStorage.getItem(KEY)).toBeNull();
+    await afterTheDwell();
+    expect(replaceSpy.mock.calls).toEqual([['/']]);
+  });
+
+  it('goes home on what was kept more than an hour ago', async () => {
+    release.payments = true;
+    keep({ at: Date.now() - 3_600_001 });
+    render(<CallbackPage />);
+    await succeeded();
+    expectHome();
+    expect(localStorage.getItem(KEY)).toBeNull();
+  });
+
+  it.each([
+    ['an address', '"https://elsewhere.invalid/order"'],
+    ['an address under another name', JSON.stringify({ v: 1, path: '//elsewhere.invalid', at: 0 })],
+    ['a package that climbs out', JSON.stringify({ v: 1, package: '../../admin', opportunity: null, at: Date.now() })],
+    ['a lab that carries a parameter', JSON.stringify({ v: 1, package: null, opportunity: 'x&next=//elsewhere.invalid', at: Date.now() })],
+  ])('cannot be sent anywhere by what was kept when that is %s', async (_name, value) => {
+    release.payments = true;
+    localStorage.setItem(KEY, value);
+    render(<CallbackPage />);
+    await succeeded();
+    expectHome();
+    await afterTheDwell();
+    expect(replaceSpy.mock.calls).toEqual([['/']]);
+  });
+
+  it('takes no destination from its own address', async () => {
+    release.payments = true;
+    searchRef.current = '?code=stub-code&next=%2Forder%3Fpackage%3Dfull_package&package=full_package'
+      + '&redirect_to=https%3A%2F%2Felsewhere.invalid&returnTo=%2F%2Felsewhere.invalid';
+    render(<CallbackPage />);
+    await succeeded();
+    expectHome();
+    await afterTheDwell();
+    expect(replaceSpy.mock.calls).toEqual([['/']]);
+  });
+
+  it('uses what was kept for one sign-in only', async () => {
+    release.payments = true;
+    keep();
+    render(<CallbackPage />);
+    await succeeded();
+    expectOrderPage();
+    cleanup();
+    render(<CallbackPage />);
+    await succeeded();
+    expectHome();
+  });
+
+  it('keeps its first answer when the same page reaches success a second time', async () => {
+    release.payments = true;
+    keep();
+    const reads = vi.spyOn(window.localStorage, 'getItem');
+    const { rerender } = render(<CallbackPage />);
+    await succeeded();
+    expectOrderPage();
+    const before = reads.mock.calls.filter(([key]) => key === KEY).length;
+    // The auth library takes `code` out of the address once it has used it.
+    mockGetAuthState.mockClear();
+    searchRef.current = '';
+    rerender(<CallbackPage />);
+    await waitFor(() => expect(mockGetAuthState).toHaveBeenCalled());
+    await waitFor(() => expect(mockGetDataInventory).toHaveBeenCalledTimes(2));
+    expectOrderPage();
+    expect(reads.mock.calls.filter(([key]) => key === KEY).length).toBe(before);
+    expect(before).toBe(1);
+  });
+
+  it('goes to the order page for a guest who added an email', async () => {
+    release.payments = true;
+    keep();
+    const guest = { session: { user: { id: 'a' } }, user: { id: 'a' }, isAnonymous: true, email: null };
+    const converted = { ...guest, isAnonymous: false, email: 'student@example.edu' };
+    mockGetAuthState.mockReset();
+    mockGetAuthState.mockResolvedValueOnce(guest).mockResolvedValueOnce(guest).mockResolvedValueOnce(converted);
+    mockExchangeCodeForSession.mockResolvedValue({ error: { message: 'PKCE code verifier not found in storage' } });
+    mockRefreshSession.mockResolvedValue({ data: { session: converted.session }, error: null });
+    render(<CallbackPage />);
+    await succeeded();
+    expectOrderPage();
+  });
+
+  it('goes to the order page after a sign-in that clears the previous identity\'s local data', async () => {
+    release.payments = true;
+    keep();
+    localStorage.setItem(STORAGE_KEYS.LOCAL_IDENTITY_OWNER, 'anon-uid');
+    localStorage.setItem(STORAGE_KEYS.CUSTOM_IMPORTS, '[{"id":"custom-1"}]');
+    render(<CallbackPage />);
+    await succeeded();
+    expect(markerUid()).toBe('p');
+    expect(localStorage.getItem(STORAGE_KEYS.CUSTOM_IMPORTS)).toBeNull();
+    expectOrderPage();
+  });
+
+  it('keeps it through the screen for an identity that belongs to another account', async () => {
+    release.payments = true;
+    keep();
+    const before = localStorage.getItem(KEY);
+    sessionStorage.setItem('ofe_oauth_link_provider', 'google');
+    searchRef.current = '?error=server_error&error_code=identity_already_exists&error_description=Identity+is+already+linked+to+another+user';
+    mockOAuthExisting.mockResolvedValue({ ok: true });
+    render(<CallbackPage />);
+    const button = await screen.findByTestId('callback-oauth-signin-existing');
+    expect(localStorage.getItem(KEY)).toBe(before);
+    fireEvent.click(button);
+    await waitFor(() => expect(mockOAuthExisting).toHaveBeenCalledWith('google', 'http://localhost:3000/auth/callback'));
+    expect(localStorage.getItem(KEY)).toBe(before);
+    expect(replaceSpy).not.toHaveBeenCalled();
+  });
+
+  it('keeps it while a merge could not be confirmed, and uses it after Retry', async () => {
+    release.payments = true;
+    keep();
+    const before = localStorage.getItem(KEY);
+    mockRedeemMerge.mockReset();
+    mockRedeemMerge.mockResolvedValueOnce({ kind: 'failed' }).mockResolvedValue({ kind: 'none' });
+    render(<CallbackPage />);
+    await waitFor(() => expect(screen.getByText('auth.callback.mergeFailedTitle')).toBeInTheDocument());
+    expect(localStorage.getItem(KEY)).toBe(before);
+    fireEvent.click(screen.getByTestId('callback-merge-retry'));
+    await succeeded();
+    expectOrderPage();
+    expect(localStorage.getItem(KEY)).toBeNull();
+  });
+
+  it('leaves the error screen as it is, and what was kept with it', async () => {
+    release.payments = true;
+    keep();
+    const before = localStorage.getItem(KEY);
+    mockGetAuthState.mockReset();
+    mockGetAuthState.mockResolvedValue({ session: null, user: null, isAnonymous: false, email: null });
+    mockExchangeCodeForSession.mockResolvedValue({ error: { message: 'PKCE code verifier not found in storage' } });
+    render(<CallbackPage />);
+    await waitFor(() => expect(screen.getByText('auth.callback.errTitle')).toBeInTheDocument());
+    expect(screen.getAllByRole('link').map((link) => link.getAttribute('href')).sort()).toEqual(['/', '/auth/sign-in']);
+    expect(localStorage.getItem(KEY)).toBe(before);
+    expect(replaceSpy).not.toHaveBeenCalled();
+  });
+
+  it('goes home when what was kept cannot be removed', async () => {
+    release.payments = true;
+    keep();
+    const remove = window.localStorage.removeItem.bind(window.localStorage);
+    vi.spyOn(window.localStorage, 'removeItem').mockImplementation((key: string) => {
+      if (key === KEY) throw new DOMException('denied', 'SecurityError');
+      remove(key);
+    });
+    render(<CallbackPage />);
+    await succeeded();
+    expectHome();
+  });
+});
+

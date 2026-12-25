@@ -83,13 +83,17 @@ describe('MVP public release scope', () => {
     expect(using(/\/pay\//)).toEqual(['src/app/order/OrderClient.tsx', 'src/lib/release-scope.ts']);
     expect(using(/from\(\s*['"`]orders['"`]\s*\)/)).toEqual([]);
     // The two addresses, as a link or a route would spell them: the pages
-    // themselves, the account page's gated link, the gated sitemap entry and
-    // the proxy's list of closed pages. No accepted page links there.
+    // themselves, the account page's gated link, the gated sitemap entry, the
+    // proxy's list of closed pages, and the module that builds the way back to
+    // the order page after a sign-in, which answers nothing while `payments`
+    // is off (order-return.closed.test.ts holds that against the real
+    // switch). No accepted page links there.
     expect(using(/['"`]\/(order|pricing)(?=['"`?\/#])/)).toEqual([
       'src/app/account/page.tsx',
       'src/app/order/OrderClient.tsx',
       'src/app/pricing/page.tsx',
       'src/app/sitemap.ts',
+      'src/lib/order-return.ts',
       'src/proxy.ts',
     ]);
   });

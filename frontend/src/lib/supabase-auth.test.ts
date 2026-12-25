@@ -625,6 +625,10 @@ describe('signOutOfAccount', () => {
       JSON.stringify({ token: 'grant-token', minted_at: Date.now() }),
     );
     sessionStorage.setItem(STORAGE_KEYS.OAUTH_LINK_PROVIDER, 'google');
+    localStorage.setItem(
+      STORAGE_KEYS.ORDER_RETURN,
+      JSON.stringify({ v: 1, package: 'full_package', opportunity: null, at: Date.now() }),
+    );
   }
 
   it('discards A’s prepared logout when the live session has become a different permanent account', async () => {
@@ -684,6 +688,7 @@ describe('signOutOfAccount', () => {
     expect(mockSignInAnonymously).not.toHaveBeenCalled();
     expect(localStorage.getItem(STORAGE_KEYS.MERGE_GRANT)).not.toBeNull();
     expect(sessionStorage.getItem(STORAGE_KEYS.OAUTH_LINK_PROVIDER)).toBe('google');
+    expect(localStorage.getItem(STORAGE_KEYS.ORDER_RETURN)).not.toBeNull();
   });
 
   it('reports failure when the sign-out call itself throws, touching nothing else', async () => {
@@ -696,6 +701,7 @@ describe('signOutOfAccount', () => {
     expect(mockSignInAnonymously).not.toHaveBeenCalled();
     expect(localStorage.getItem(STORAGE_KEYS.MERGE_GRANT)).not.toBeNull();
     expect(sessionStorage.getItem(STORAGE_KEYS.OAUTH_LINK_PROVIDER)).toBe('google');
+    expect(localStorage.getItem(STORAGE_KEYS.ORDER_RETURN)).not.toBeNull();
   });
 
   it.each([401, 403, 404])('treats a %s as signed out: the server no longer has the session', async (status) => {
@@ -708,6 +714,24 @@ describe('signOutOfAccount', () => {
     expect(mockSignInAnonymously).toHaveBeenCalledTimes(1);
     expect(localStorage.getItem(STORAGE_KEYS.MERGE_GRANT)).toBeNull();
     expect(sessionStorage.getItem(STORAGE_KEYS.OAUTH_LINK_PROVIDER)).toBeNull();
+    expect(localStorage.getItem(STORAGE_KEYS.ORDER_RETURN)).toBeNull();
+  });
+
+  it('drops the order page a sign-in was started on: the next person here inherits no way back', async () => {
+    stashPendingFlows();
+    mockSignOut.mockResolvedValueOnce({ error: null });
+    mockGetSession.mockResolvedValueOnce(noSession());
+
+    await expect(signOutOfAccount()).resolves.toBe(true);
+
+    expect(localStorage.getItem(STORAGE_KEYS.ORDER_RETURN)).toBeNull();
+  });
+
+  it('keeps it when the prepared logout belongs to another account than the one now here', async () => {
+    stashPendingFlows();
+    mockGetSession.mockResolvedValueOnce(permanentSession());
+    await expect(signOutOfAccount('account-A')).rejects.toMatchObject({ name: 'OwnerMismatchError' });
+    expect(localStorage.getItem(STORAGE_KEYS.ORDER_RETURN)).not.toBeNull();
   });
 
   it('drops a stashed Flow B merge grant — signing out abandons the pending merge (W14)', async () => {
