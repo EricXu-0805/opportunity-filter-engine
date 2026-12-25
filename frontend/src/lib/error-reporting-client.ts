@@ -51,13 +51,14 @@ export function redact(text: string): string {
 // The path segments that are ours. Any other one is an id, a GitHub username or
 // a file name, so a route missing here loses detail and gives nothing away.
 const PATH_WORDS = new Set((
-  'about account admin auth callback sign-in compare dashboard favorites fellowships import opportunities privacy '
-  + 'private-imports resources results roadmap terms tracker '
+  'about account admin auth callback sign-in compare dashboard favorites fellowships import opportunities order '
+  + 'pricing privacy private-imports resources results roadmap terms tracker '
   + 'api batch bullet chat cold-email coverage email email-context explain extract-bullets freshness full-target '
   + 'gaps github health import-text import-url matches models private-import-targets professors pull push refine '
   + 'renovate resolved responsiveness resume resume-context selection-plan send-favorites send-matches similar '
   + 'stats status stream structure suggestions summary tailor upcoming updates validate vapid-public-key variants view '
   + 'application-materials contact-materials export file '
+  + 'orders mine mark-paid-claimed cancel '
   + 'v1 token user otp verify signup logout authorize storage object'
 ).split(' '));
 

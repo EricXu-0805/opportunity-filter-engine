@@ -1,4 +1,39 @@
 import { NextResponse, type NextRequest } from 'next/server';
+import { RELEASE_SCOPE } from '@/lib/release-scope';
+
+/**
+ * Pages that are built and closed. Their own notFound() answers 404, and that
+ * answer still names the page's script file, which for the order page holds
+ * the price list. Asked for here, a closed page is an address nothing
+ * answers: the 404 of any other missing page, with nothing of the page in it.
+ * The guards in the pages and their layouts stay, for a request this function
+ * is not shown.
+ */
+export function closedPages(): readonly string[] {
+  return RELEASE_SCOPE.payments ? [] : ['/order', '/pricing'];
+}
+
+/**
+ * Nothing answers this address: a folder that starts with `_` is private, and
+ * the app has no catch-all route at its root. The browser spec for closed
+ * routes goes red if either stops being true.
+ */
+const NOWHERE = '/_closed';
+
+export function isClosedPage(pathname: string): boolean {
+  let path = pathname;
+  try {
+    path = decodeURIComponent(pathname);
+  } catch {
+    // Not valid percent-encoding: compared as sent.
+  }
+  // `/order.segments/...` is how a host that routes by file asks for a part of
+  // the page (the `.rsc` ending is already gone by now); no route of ours
+  // starts with a closed page's name and a dot.
+  return closedPages().some(
+    (page) => path === page || path.startsWith(`${page}/`) || path.startsWith(`${page}.`),
+  );
+}
 
 function httpOrigin(value: string | undefined): string | null {
   if (!value) return null;
@@ -102,9 +137,10 @@ export function proxy(request: NextRequest) {
   requestHeaders.set('x-nonce', nonce);
   requestHeaders.set('Content-Security-Policy', contentSecurityPolicy);
 
-  const response = NextResponse.next({
-    request: { headers: requestHeaders },
-  });
+  const forwarded = { request: { headers: requestHeaders } };
+  const response = isClosedPage(request.nextUrl.pathname)
+    ? NextResponse.rewrite(new URL(NOWHERE, request.url), forwarded)
+    : NextResponse.next(forwarded);
   response.headers.set('Content-Security-Policy', contentSecurityPolicy);
   return response;
 }
@@ -122,5 +158,13 @@ export const config = {
         { type: 'header', key: 'purpose', value: 'prefetch' },
       ],
     },
+    // One entry for each page closedPages() names, so that a prefetch of a
+    // closed page is refused like every other request for it. The entries
+    // leave with the flag: Next removes the router's prefetch headers before
+    // this function runs, so it could not leave an open page's prefetch alone
+    // the way the entry above does. proxy.test.ts fails while the flag, the
+    // list in closedPages() and these disagree.
+    { source: '/order/:path*' },
+    { source: '/pricing/:path*' },
   ],
 };

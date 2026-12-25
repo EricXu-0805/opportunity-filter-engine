@@ -298,9 +298,11 @@ describe('AccountPage — payments flag OFF (regression)', () => {
   it('renders exactly the waitlist CTA — no order flow, no orders fetch', async () => {
     render(<AccountPage />);
     await waitFor(() => expect(screen.getByText('account.intentCta')).toBeInTheDocument());
-    expect(screen.queryByText('account.choosePackage')).not.toBeInTheDocument();
-    expect(screen.queryByText('account.paidClaimCta')).not.toBeInTheDocument();
     expect(screen.getByText('account.freePlan')).toBeInTheDocument();
+    // The Plan card is on screen and holds no way to the price or order pages.
+    expect(screen.queryByText('account.pricingLink')).not.toBeInTheDocument();
+    const hrefs = screen.getAllByRole('link').map((link) => link.getAttribute('href') ?? '');
+    expect(hrefs.filter((href) => /^\/(order|pricing)/.test(href))).toEqual([]);
   });
 });
 
@@ -317,10 +319,8 @@ describe('AccountPage — pre-LLC payment hard-close', () => {
   it('ignores stale payment flags and keeps only the no-price request CTA', async () => {
     render(<AccountPage />);
     await waitFor(() => expect(screen.getByText('account.intentCta')).toBeInTheDocument());
-    expect(screen.queryByText('account.choosePackage')).not.toBeInTheDocument();
-    expect(screen.queryByText('account.paidClaimCta')).not.toBeInTheDocument();
-    expect(screen.queryByAltText('account.payWechat')).not.toBeInTheDocument();
-    expect(screen.queryByAltText('account.payAlipay')).not.toBeInTheDocument();
+    expect(screen.queryByText('account.pricingLink')).not.toBeInTheDocument();
+    expect(screen.queryByRole('img')).not.toBeInTheDocument();
   });
 });
 

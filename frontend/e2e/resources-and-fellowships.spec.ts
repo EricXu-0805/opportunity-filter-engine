@@ -68,15 +68,72 @@ test.describe('hidden MTP release routes', () => {
 });
 
 test.describe('still-dormant release routes', () => {
-  // payments stays closed: pricing.ts and the QR assets are not on main, and
-  // migration 026 revoked the orders grants, so an API that answered here would
-  // meet a database that refuses.
-  for (const path of ['/api/orders/not-an-order/mark-paid-claimed', '/api/admin/orders']) {
+  // payments stays closed: the price and order pages are built and unreachable,
+  // and no receiving account is confirmed for the QR channel.
+  for (const path of [
+    '/api/orders/not-an-order/mark-paid-claimed',
+    '/api/orders/mine',
+    '/api/admin/orders',
+  ]) {
     test(`${path} still fails closed`, async ({ request }) => {
       const response = await request.fetch(path, { method: 'GET', failOnStatusCode: false });
       expect(response.status()).toBe(404);
     });
   }
+
+  for (const path of ['/pricing', '/order', '/order?package=full_package']) {
+    test(`${path} fails closed with 404`, async ({ page }) => {
+      const response = await page.goto(path);
+      expect(response?.status()).toBe(404);
+    });
+  }
+
+  // A layout's notFound() answers 404 and still sends the page with it, in the
+  // 404 body and in an RSC answer; a page's own notFound() still names the
+  // page's script file, which for the order page holds the price list. A
+  // closed page has to answer as an address that never existed does: no copy,
+  // no title, and no script that such an address does not also name.
+  const scriptsNamed = (body: string) => new Set(body.match(/_next\/static\/chunks\/[\w.~-]+\.js/g) ?? []);
+
+  for (const segment of ['pricing', 'order']) {
+    test(`/${segment} sends nothing of itself while closed`, async ({ request }) => {
+      const missing = scriptsNamed(await (await request.get('/no-such-page-x81', { failOnStatusCode: false })).text());
+      expect(missing.size).toBeGreaterThan(0);
+
+      const held = encodeURIComponent(JSON.stringify(
+        ['', { children: [segment, { children: ['__PAGE__', {}, null, 'refetch'] }] }],
+      ));
+      const asked: Record<string, string>[] = [
+        {},
+        { RSC: '1' },
+        { RSC: '1', 'Next-Router-State-Tree': held },
+        { RSC: '1', 'Next-Router-Prefetch': '1' },
+        { RSC: '1', 'Next-Router-Prefetch': '1', 'Next-Router-State-Tree': held },
+        { RSC: '1', 'Next-Router-Prefetch': '1', 'Next-Router-Segment-Prefetch': `/${segment}/__PAGE__` },
+        { Purpose: 'prefetch' },
+      ];
+      for (const headers of asked) {
+        const response = await request.get(`/${segment}`, { headers, failOnStatusCode: false });
+        const kind = JSON.stringify(headers);
+        expect(response.status(), kind).toBe(404);
+        const body = await response.text();
+        expect(body, kind).not.toMatch(/9\.90|49\.00|per lab|business days|Before you buy|Choose a package/);
+        expect(body, kind).not.toMatch(/(Pricing|Order) · JoinALab/);
+        expect(body, kind).not.toMatch(/order\?package=|amountCents/);
+        expect([...scriptsNamed(body)].filter((script) => !missing.has(script)), kind).toEqual([]);
+      }
+    });
+  }
+
+  test('nothing on the home page or the account page leads to pricing', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.locator('a[href^="/pricing"], a[href^="/order"]')).toHaveCount(0);
+    // The account page loads first: look once the Plan card, where the link
+    // would be, is on screen.
+    await page.goto('/account');
+    await expect(page.getByRole('heading', { name: 'Plan', exact: true })).toBeVisible();
+    await expect(page.locator('a[href^="/pricing"], a[href^="/order"]')).toHaveCount(0);
+  });
 });
 
 test.describe('cross-route navigation from header', () => {
