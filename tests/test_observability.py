@@ -252,7 +252,7 @@ def test_an_event_the_scrubber_cannot_clean_is_dropped(start, monkeypatch):
 
 @pytest.mark.parametrize("detail", [
     {"code": "MATCH_BUSY"}, {"code": "export_overloaded"}, {"code": "request_lane_full"},
-    {"code": "material_busy"}, {"code": "material_not_configured"},
+    {"code": "material_busy"}, {"code": "material_not_configured"}, {"code": "PAYMENT_NOT_OPEN"},
     "URL import is busy. Try again shortly.", "Roadmap service is busy. Try again shortly.",
     "Email service not configured (RESEND_API_KEY / RESEND_FROM_EMAIL unset)",
     "Admin endpoints disabled (ADMIN_TOKEN unset)", "Unsubscribe disabled", "Storage not configured",

@@ -31,7 +31,7 @@ from fastapi.testclient import TestClient
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from backend.lib import payments
+from backend.lib import observability, payments
 from backend.lib.supabase_auth import IdentityUnavailable, SessionIdentity
 from backend.main import app
 from backend.routes import orders as orders_mod
@@ -454,6 +454,8 @@ class TestCreateOrder:
         r = client.post("/api/orders", json=BODY, headers=USER_AUTH)
         assert r.status_code == 503
         assert r.json()["detail"]["code"] == "PAYMENT_NOT_OPEN"
+        # A channel that is closed is a state: it is not reported as a fault.
+        assert observability._expected(503, r.json()["detail"])
         assert posts == []
         assert gets == []
 
