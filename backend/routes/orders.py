@@ -442,7 +442,11 @@ async def admin_confirm_order(
         if not payments.order_matches_catalog(order):
             raise HTTPException(status_code=409, detail="Order package or price is invalid")
 
-        fields = payments.confirm_order("manual", order)
+        try:
+            fields = payments.confirm_order("manual", order)
+        except NotImplementedError as e:
+            # The channel is closed: the answer the create route gives for it.
+            raise _refusal(503, "PAYMENT_NOT_OPEN", "Payment is not open yet") from e
         # A write that failed in transit may still have landed: confirming
         # again reads the row first and answers "paid" without a second write.
         try:

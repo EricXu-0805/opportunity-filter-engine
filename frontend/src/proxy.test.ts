@@ -164,11 +164,16 @@ describe('closed pages', () => {
   });
 
   it.each(['/account', '/order'])('puts its own nonce and policy over ones the client sent with %s', (path) => {
-    // Kept, they would name the scripts the page may run.
-    expectTheNonceToReachThePage(ask(path, {
-      'x-nonce': 'chosen-by-the-client',
+    // Kept, they would name the scripts the page may run. The nonce sent has
+    // the shape of ours, so a check of the shape alone would let it through.
+    const sent = '0123456789abcdef0123456789abcdef';
+    const response = ask(path, {
+      'x-nonce': sent,
       'Content-Security-Policy': "script-src 'unsafe-inline' *",
-    }));
+    });
+    expectTheNonceToReachThePage(response);
+    expect(response.headers.get('x-middleware-request-x-nonce')).not.toBe(sent);
+    expect(response.headers.get('Content-Security-Policy')).not.toContain(sent);
   });
 
   it.each([

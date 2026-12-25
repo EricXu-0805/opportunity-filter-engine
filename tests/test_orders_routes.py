@@ -631,7 +631,7 @@ class TestCancelOrder:
 
     @pytest.mark.parametrize("action", ["cancel", "mark-paid-claimed"])
     @pytest.mark.parametrize(
-        "answer", [{"id": ORDER_ID}, {}, "none", "", 7, 0, None, [None], ["x"], [[1]]],
+        "answer", [{"id": ORDER_ID}, {}, "none", "", 7, 0, None, [None], ["x"], [[1]], [_order(), None]],
     )
     def test_502_and_no_write_when_the_read_answers_something_that_is_not_rows(
         self, monkeypatch, action, answer,
@@ -937,6 +937,29 @@ class TestAdminConfirm:
         assert r.status_code == 409
         assert "concurrently" in r.json()["detail"]
 
+
+    def test_503_and_no_write_while_the_qr_channel_is_closed(self, monkeypatch):
+        # The same closed channel the create route answers PAYMENT_NOT_OPEN for.
+        _set_env(monkeypatch)
+        patches = []
+        _install_client(monkeypatch, orders=[_order(status="awaiting_confirm")], patches=patches)
+        monkeypatch.setattr(
+            payments, "feature_enabled", lambda feature: feature != "concierge_pay_qr",
+        )
+        r = client.post(f"/api/admin/orders/{ORDER_ID}/confirm", headers=ADMIN_AUTH)
+        assert r.status_code == 503
+        assert r.json()["detail"]["code"] == "PAYMENT_NOT_OPEN"
+        assert observability._expected(503, r.json()["detail"])
+        assert patches == []
+
+    @pytest.mark.parametrize("answer", [{"id": ORDER_ID}, "rows", [None], [_order(), None]])
+    def test_502_and_no_write_when_the_read_is_not_rows(self, monkeypatch, answer):
+        _set_env(monkeypatch)
+        patches = []
+        _install_client(monkeypatch, patches=patches, get_rows=lambda _params: answer)
+        r = client.post(f"/api/admin/orders/{ORDER_ID}/confirm", headers=ADMIN_AUTH)
+        assert (r.status_code, r.json()["detail"]) == (502, "Order storage returned an invalid response")
+        assert patches == []
 
     # Storage that does not answer is the operator's "try again", not a crash:
     # a confirm that fell over mid-write leaves them not knowing which it was.
