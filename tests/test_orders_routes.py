@@ -286,7 +286,11 @@ class TestCreateOrder:
         assert r.json()["detail"]["code"] == "NOTE_REQUIRED"
         assert posts == [] and gets == []
 
-    @pytest.mark.parametrize("note", ["实验室", "Lab 7", "é", "https://example.edu/lab"])
+    @pytest.mark.parametrize("note", [
+        "实验室", "Lab 7", "é", "https://example.edu/lab",
+        # A digit is enough: a room, a lab's number on a list.
+        "7", "\u0663", "\u2460",
+    ])
     def test_a_note_in_any_script_names_a_lab(self, monkeypatch, note):
         _set_env(monkeypatch)
         posts = []

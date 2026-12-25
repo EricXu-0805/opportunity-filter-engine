@@ -210,9 +210,9 @@ async def create_order(
     if offer is None:
         raise HTTPException(status_code=400, detail="Unknown package")
     note = req.note.strip()
-    # A note with no letter or digit names nobody, and one made of characters
-    # that do not show (a zero-width space survives strip()) would look blank
-    # to the person who has to prepare the order.
+    # A note with no letter or digit names nobody. The usual notes that look
+    # blank go the same way: a zero-width space survives strip() and would
+    # reach the person who prepares the order as an empty line.
     if not any(character.isalnum() for character in note):
         raise _refusal(400, "NOTE_REQUIRED", "Say which professor or lab the order is for")
     if _NOTE_CONTROL_RE.search(note):

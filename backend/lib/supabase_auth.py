@@ -56,7 +56,8 @@ async def _session_user(authorization: str | None, *, strict: bool = False) -> d
 
     With ``strict``, an answer that does not judge the token raises
     ``IdentityUnavailable`` instead: GoTrue unreachable, a 5xx, a 408 or a 429
-    from it or from what stands in front of it, or a 200 that is not a user.
+    from it or from what stands in front of it, or a 200 whose body is not a
+    JSON object.
     """
     if not authorization or not authorization.startswith("Bearer "):
         return None

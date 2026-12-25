@@ -382,16 +382,23 @@ class TestVerifiedSendTarget:
         )
 
 
+_UNSET = object()
+_NOT_JSON = object()
+
+
 class _Resp:
-    def __init__(self, status_code: int, body: dict):
+    def __init__(self, status_code: int, body):
         self.status_code = status_code
         self._body = body
 
     def json(self):
+        # What httpx raises for a body that does not parse is a ValueError.
+        if self._body is _NOT_JSON:
+            raise ValueError("Expecting value")
         return self._body
 
 
-def _install_gotrue(monkeypatch, *, status=200, body=None, raise_error=False):
+def _install_gotrue(monkeypatch, *, status=200, body=_UNSET, raise_error=False):
     class _Client:
         def __init__(self, *a, **k):
             pass
@@ -406,7 +413,7 @@ def _install_gotrue(monkeypatch, *, status=200, body=None, raise_error=False):
             if raise_error:
                 raise httpx.ConnectError("boom")
             assert "/auth/v1/user" in url
-            return _Resp(status, body or {})
+            return _Resp(status, {} if body is _UNSET else body)
 
     monkeypatch.setattr(httpx, "AsyncClient", _Client)
 
@@ -491,8 +498,12 @@ class TestStrictIdentity:
         with pytest.raises(IdentityUnavailable):
             self._identity(strict=True)
 
-    @pytest.mark.parametrize("body", [[1], ["user"], "user"])
-    def test_a_200_that_is_not_a_user_raises_only_when_asked_strictly(self, monkeypatch, body):
+    @pytest.mark.parametrize(
+        "body",
+        [[1], ["user"], "user", [], "", 0, None, _NOT_JSON],
+        ids=["list", "list-of-text", "text", "empty-list", "empty-text", "zero", "null", "not-json"],
+    )
+    def test_a_200_that_is_not_an_object_raises_only_when_asked_strictly(self, monkeypatch, body):
         _set_env(monkeypatch)
         _install_gotrue(monkeypatch, body=body)
         assert self._identity(strict=False) is None

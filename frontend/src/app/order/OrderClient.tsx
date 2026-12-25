@@ -103,6 +103,9 @@ export default function OrderClient() {
   const { t } = useT();
   const { openModal } = useAuthModal();
   const [auth, setAuth] = useState<AuthState | null>(null);
+  // How often the session has changed since the page loaded. A message that
+  // says "sign in again" is about the session that was there when it appeared.
+  const [authEvents, setAuthEvents] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -112,7 +115,9 @@ export default function OrderClient() {
       if (!cancelled) setAuth((live) => live ?? state);
     });
     const unsubscribe = onAuthChange((state) => {
-      if (!cancelled) setAuth(state);
+      if (cancelled) return;
+      setAuth(state);
+      setAuthEvents((count) => count + 1);
     });
     return () => { cancelled = true; unsubscribe(); };
   }, []);
@@ -142,13 +147,13 @@ export default function OrderClient() {
       ) : (
         // Keyed by account: everything below belongs to one identity and is
         // thrown away, not carried over, when another signs in.
-        <OrderFlow key={uid} />
+        <OrderFlow key={uid} authEvents={authEvents} />
       )}
     </div>
   );
 }
 
-function OrderFlow() {
+function OrderFlow({ authEvents }: { authEvents: number }) {
   const { t, locale } = useT();
   const { openModal } = useAuthModal();
   const params = useSearchParams();
@@ -156,6 +161,14 @@ function OrderFlow() {
   const [loadFailure, setLoadFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The session changed after the server refused it: the student signed in
+  // again, here or in another tab. The message about the old session goes;
+  // the button that was refused is still there to press.
+  const [seenAuthEvents, setSeenAuthEvents] = useState(authEvents);
+  if (seenAuthEvents !== authEvents) {
+    setSeenAuthEvents(authEvents);
+    if (error === 'order.errorSignIn') setError(null);
+  }
   // A link that names a package or a lab is a student who came to order.
   const [orderingAgain, setOrderingAgain] = useState(
     () => params.get('package') !== null || params.get('opportunity') !== null,
@@ -165,6 +178,9 @@ function OrderFlow() {
   );
   const [note, setNote] = useState(() => noteFor(params.get('opportunity')));
   const [noteMissing, setNoteMissing] = useState(false);
+  // The browser still holds a session, so the panel would open on "you are
+  // signed in". The server refused that session: the form is what is needed.
+  const signInAgain = () => openModal({ phase: 'signin' });
   const alive = useRef(true);
   const noteField = useRef<HTMLTextAreaElement>(null);
   const alertLine = useRef<HTMLDivElement>(null);
@@ -177,38 +193,38 @@ function OrderFlow() {
   const forgetLink = useCallback(() => {
     setOrderingAgain(false);
     if (window.location.search) {
-      window.history.replaceState(window.history.state, '', window.location.pathname);
+      // null, not the state already there: that object is the router's own,
+      // and a call that hands it back is taken for one of the router's. The
+      // address bar would change and the router would go on holding the link,
+      // then write it back on its next update (a language switch is one).
+      window.history.replaceState(null, '', window.location.pathname);
     }
   }, []);
 
-  const load = useCallback(async () => {
-    const read = await readOrders();
+  /** Every read ends here: the first one, the one after an action, a retry. */
+  const show = useCallback((read: OrdersRead) => {
     if (!alive.current) return;
     if ('rows' in read) {
       setOrders(read.rows);
       setLoadFailure(null);
+      // An order is already open: a link has nothing to start.
+      if (read.rows.some((o) => o.status === 'pending' || o.status === 'awaiting_confirm')) {
+        forgetLink();
+      }
     } else {
       setLoadFailure(read.failure);
     }
-  }, []);
+  }, [forgetLink]);
+
+  const load = useCallback(async () => {
+    show(await readOrders());
+  }, [show]);
 
   useEffect(() => {
     alive.current = true;
-    void readOrders().then((read) => {
-      if (!alive.current) return;
-      if ('rows' in read) {
-        setOrders(read.rows);
-        setLoadFailure(null);
-        // An order is already open: the link has nothing to start.
-        if (read.rows.some((o) => o.status === 'pending' || o.status === 'awaiting_confirm')) {
-          forgetLink();
-        }
-      } else {
-        setLoadFailure(read.failure);
-      }
-    });
+    void readOrders().then(show);
     return () => { alive.current = false; };
-  }, [forgetLink]);
+  }, [show]);
 
   const run = useCallback(async (action: () => Promise<unknown>) => {
     if (busy) return;
@@ -250,7 +266,7 @@ function OrderFlow() {
         <p role="alert" className="text-sm text-red-700">{t(loadFailure)}</p>
         <div className="flex flex-wrap gap-3 mt-4">
           {loadFailure === 'order.errorSignIn' && (
-            <button type="button" onClick={() => openModal()} className={PRIMARY_BUTTON}>
+            <button type="button" onClick={signInAgain} className={PRIMARY_BUTTON}>
               {t('order.signInCta')}
             </button>
           )}
@@ -317,7 +333,7 @@ function OrderFlow() {
           <p>{t(loadFailure === 'order.errorSignIn' ? 'order.errorSignIn' : 'order.refreshError')}</p>
           <div className="flex flex-wrap gap-3">
             {loadFailure === 'order.errorSignIn' && (
-              <button type="button" onClick={() => openModal()} className={QUIET_BUTTON}>
+              <button type="button" onClick={signInAgain} className={QUIET_BUTTON}>
                 {t('order.signInCta')}
               </button>
             )}
@@ -342,7 +358,7 @@ function OrderFlow() {
         >
           <p>{t(error)}</p>
           {error === 'order.errorSignIn' && (
-            <button type="button" onClick={() => openModal()} className={QUIET_BUTTON}>
+            <button type="button" onClick={signInAgain} className={QUIET_BUTTON}>
               {t('order.signInCta')}
             </button>
           )}
