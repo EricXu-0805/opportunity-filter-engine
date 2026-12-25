@@ -31,8 +31,8 @@ type Covered = Pick<RequestFailure, 'method' | 'url'> & { reported?: boolean };
 const covered = new WeakMap<AbortSignal, Covered>();
 /** Requests to sign-in and storage that took no signal and are still open, the latest last. */
 const open = new Set<Covered>();
-/** The latest of those, open or failed. Gone when it is answered. */
-let unsignalled: Covered | null = null;
+/** The refresh of the session. auth-js repeats it by itself, and all its tries are this one. Gone when it is answered. */
+let refresh: Covered | null = null;
 let deadlineNamed = false;
 
 const onError = (event: ErrorEvent) => { if (event.error) reportError(event.error, false); };
@@ -115,17 +115,18 @@ function reportOnce(request: Covered, error: unknown, status: number, code: stri
  * Abort for a deadline of ours. Every other abort is the visitor's, so this is
  * what makes reportedFetch report the request it cuts short. Sign-in, and most
  * calls to storage, take no signal and are not cut short: the deadline is about
- * the latest of those that is open, or else about a refresh that failed, which
- * auth-js will repeat. A deadline that passes with neither, as when another tab
- * holds a lock, is not reported.
+ * the latest of those that is open and not reported yet, or else about a refresh
+ * that failed, which auth-js will repeat. A deadline that passes with neither, as
+ * when another tab holds a lock, is not reported.
  */
 export function timeOut(controller: AbortController): void {
   if (controller.signal.aborted) return;
   deadlineNamed = false;
   controller.abort(new DOMException('', 'TimeoutError'));
-  const last = [...open].pop() ?? unsignalled;
-  // Offline nothing is sent, and the request can still fail once the visitor is back.
-  if (!deadlineNamed && last && navigator.onLine !== false) reportOnce(last, new Error('REQUEST_TIMEOUT'), 408, 'REQUEST_TIMEOUT');
+  const last = [...open].filter(({ reported }) => !reported).pop() ?? refresh;
+  // Offline nothing is sent, and a refresh can still fail once the visitor is back.
+  if (deadlineNamed || !last || (last === refresh && navigator.onLine === false)) return;
+  reportOnce(last, new Error('REQUEST_TIMEOUT'), 408, 'REQUEST_TIMEOUT');
 }
 
 /** What this signal covered was read to its end, so a later deadline is not about it. */
@@ -145,7 +146,7 @@ export async function reportedFetch(
   init?: RequestInit,
   willRetry: (status: number) => boolean = () => false,
 ): Promise<Response> {
-  const request: Covered = { method: init?.method ?? 'GET', url: input instanceof Request ? input.url : String(input) };
+  let request: Covered = { method: init?.method ?? 'GET', url: input instanceof Request ? input.url : String(input) };
   const signal = init?.signal;
   if (DSN && signal) {
     covered.set(signal, request);
@@ -156,9 +157,10 @@ export async function reportedFetch(
       reportOnce(last, new Error('REQUEST_TIMEOUT'), 408, 'REQUEST_TIMEOUT');
     }, { once: true });
   } else if (DSN && /\/(?:auth|storage)\/v1\//.test(request.url)) {
-    // auth-js repeats a refresh by itself: one report for all its tries.
-    if (request.url.includes('refresh_token') && unsignalled?.url === request.url) request.reported = unsignalled.reported;
-    unsignalled = request;
+    if (request.url.includes('refresh_token')) {
+      refresh ??= request;
+      request = refresh;
+    }
     open.add(request);
   }
   let response: Response;
@@ -171,7 +173,7 @@ export async function reportedFetch(
     open.delete(request);
   }
   if (response.status < 500) {
-    if (unsignalled === request) unsignalled = null;
+    if (refresh === request) refresh = null;
     // A refusal is a finished answer, whatever its body says.
     if (signal && !response.ok) answered(signal);
     return response;

@@ -437,7 +437,7 @@ describe('timeOut', () => {
     ['an upload that hangs, though a sign-in lost its connection since', [[FILES, () => never], [SIGNUP, lost]], [[FILES, 408], [SIGNUP, 0]]],
     ['the later of two that hang', [[SIGNUP, () => never], [FILES, () => never]], [[FILES, 408]]],
     ['a sign-in that hangs, not the refresh that fails meanwhile', [[REFRESH, later(lost)], [SIGNUP, () => never]], [[SIGNUP, 408]]],
-    ['a refresh that failed, though another request was answered since', [[REFRESH, lost], ['https://db.test/rest/v1/favorites', async () => answer(200)]], [[REFRESH, 408]]],
+    ['a refresh that failed, though a sign-in was answered since', [[REFRESH, lost], [SIGNUP, async () => answer(200)]], [[REFRESH, 408]]],
   ])('is about %s', async (_what, started, expected) => {
     expect(await reportsOf(async (controller, reporting) => {
       for (const [url, respond] of started) await requests(url, respond)(controller, reporting);
@@ -445,14 +445,39 @@ describe('timeOut', () => {
     })).toEqual(expected);
   });
 
-  it('leaves a refresh to be reported when the deadline passed offline', async () => {
+  it.each([['hangs', () => never], ['has failed', lost]])('is about an upload and a refresh that %s once each, however many deadlines pass', async (_how, respond) => {
+    expect(await reportsOf(async (controller, reporting) => {
+      await requests(REFRESH, respond)(controller, reporting);
+      await requests(FILES, () => never)(controller, reporting);
+      reporting.timeOut(new AbortController());
+      reporting.timeOut(new AbortController());
+    })).toEqual([[FILES, 408], [REFRESH, 408]]);
+  });
+
+  it('is about a refresh once, whatever was answered between its tries', async () => {
+    const signIn = requests(SIGNUP, async () => answer(200));
+    expect(await reportsOf(async (controller, reporting) => {
+      await requests(REFRESH, later(lost))(controller, reporting);
+      await signIn(controller, reporting);
+      reporting.timeOut(new AbortController());
+      await vi.advanceTimersByTimeAsync(200);
+      await signIn(controller, reporting);
+      await requests(REFRESH, async () => answer(503))(controller, reporting);
+    })).toEqual([[REFRESH, 408]]);
+  });
+
+  it.each<[string, string, (() => Promise<Response>)[], unknown[]]>([
+    ['leaves a refresh to be reported', REFRESH, [lost, async () => answer(503)], [[REFRESH, 503]]],
+    ['is the last word on an upload', FILES, [later(lost)], []],
+  ])('%s when it passed offline', async (_what, url, [first, ...next], expected) => {
     expect(await reportsOf(async (controller, reporting) => {
       const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
-      await requests(REFRESH, lost)(controller, reporting);
+      await requests(url, first)(controller, reporting);
       reporting.timeOut(new AbortController());
       online.mockReturnValue(true);
-      await requests(REFRESH, async () => answer(503))(controller, reporting);
-    })).toEqual([[REFRESH, 503]]);
+      await vi.advanceTimersByTimeAsync(200);
+      await requests(url, ...next)(controller, reporting);
+    })).toEqual(expected);
   });
 
   it('is about sign-in again after one that was about something else', async () => {
@@ -469,10 +494,7 @@ describe('timeOut', () => {
     ['nothing is open', () => {}],
     ['sign-in has answered', requests(SIGNUP, async () => answer(200))],
     ['sign-in has refused', requests(SIGNUP, async () => answer(429))],
-    ['sign-in has answered after a refresh that failed', async (controller, reporting) => {
-      await requests(REFRESH, lost)(controller, reporting);
-      await requests(SIGNUP, async () => answer(200))(controller, reporting);
-    }],
+    ['a refresh has answered after one that failed', requests(REFRESH, lost, async () => answer(200))],
     ['a request is open that no deadline waits for', requests('https://db.test/rest/v1/favorites', () => never)],
     ['the visitor has left', async (controller, reporting) => { await requests(SIGNUP, () => never)(controller, reporting); controller.abort(); }],
     ['the visitor is offline', async (controller, reporting) => {
