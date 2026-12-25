@@ -9,11 +9,15 @@ import { RELEASE_SCOPE } from '@/lib/release-scope';
  * The guards in the pages and their layouts stay, for a request this function
  * is not shown.
  */
-function closedPages(): readonly string[] {
+export function closedPages(): readonly string[] {
   return RELEASE_SCOPE.payments ? [] : ['/order', '/pricing'];
 }
 
-/** No route can have this address: a folder that starts with `_` is private. */
+/**
+ * Nothing answers this address: a folder that starts with `_` is private, and
+ * the app has no catch-all route at its root. The browser spec for closed
+ * routes goes red if either stops being true.
+ */
 const NOWHERE = '/_closed';
 
 export function isClosedPage(pathname: string): boolean {
@@ -156,9 +160,10 @@ export const config = {
     },
     // One entry for each page closedPages() names, so that a prefetch of a
     // closed page is refused like every other request for it. The entries
-    // leave with the flag: this function cannot tell a prefetch apart (Next
-    // removes those headers before it runs), and an open page's prefetch is
-    // not its business. proxy.test.ts fails while the flag and these disagree.
+    // leave with the flag: Next removes the router's prefetch headers before
+    // this function runs, so it could not leave an open page's prefetch alone
+    // the way the entry above does. proxy.test.ts fails while the flag, the
+    // list in closedPages() and these disagree.
     { source: '/order/:path*' },
     { source: '/pricing/:path*' },
   ],

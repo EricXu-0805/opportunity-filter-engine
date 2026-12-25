@@ -11,7 +11,7 @@ vi.mock('@/lib/release-scope', async (importOriginal) => {
   };
 });
 
-import { buildContentSecurityPolicy, config, isClosedPage, proxy } from './proxy';
+import { buildContentSecurityPolicy, closedPages, config, isClosedPage, proxy } from './proxy';
 
 const NONCE = 'a3f9c2e02b414d6c8f0e5a7d9b1c3e5f';
 
@@ -110,6 +110,20 @@ function ask(path: string, headers: Record<string, string> = {}) {
   return proxy(new NextRequest(`https://joinalab.test${path}`, { headers }));
 }
 
+/**
+ * The nonce goes two ways: to the browser in the response's policy, and to
+ * the renderer in the request headers this function forwards. A page whose
+ * scripts carry no nonce, or another one, is a page the browser blocks.
+ */
+function expectTheNonceToReachThePage(response: Response) {
+  const nonce = response.headers.get('x-middleware-request-x-nonce') ?? '';
+  expect(nonce).toMatch(/^[0-9a-f]{32}$/);
+  const told = response.headers.get('Content-Security-Policy') ?? '';
+  expect(told).toContain(`'nonce-${nonce}'`);
+  expect(told).toContain("'strict-dynamic'");
+  expect(response.headers.get('x-middleware-request-content-security-policy')).toBe(told);
+}
+
 describe('closed pages', () => {
   beforeEach(() => {
     release.payments = false;
@@ -142,12 +156,18 @@ describe('closed pages', () => {
 
   it.each(CLOSED)('sends a request for %s to an address nothing answers', (page) => {
     const response = ask(`${page}?package=full_package`);
-    const sentTo = new URL(response.headers.get('x-middleware-rewrite') ?? '');
-    // A folder whose name starts with `_` is private: no route has this path.
-    expect(sentTo.pathname).toBe('/_closed');
+    // This site, that path, and nothing of the request's query.
+    expect(response.headers.get('x-middleware-rewrite')).toBe('https://joinalab.test/_closed');
     expect(response.headers.get('x-middleware-next')).toBeNull();
     // The 404 page it becomes is a rendered page like any other.
-    expect(response.headers.get('Content-Security-Policy')).toContain("script-src 'self' 'nonce-");
+    expectTheNonceToReachThePage(response);
+  });
+
+  it.each([
+    '/order/', '/order/x', '/%6Frder', '/pricing%2Fx',
+    '/order.segments/_tree.segment', '/pricing.json',
+  ])('sends %s there too', (path) => {
+    expect(ask(path).headers.get('x-middleware-rewrite')).toBe('https://joinalab.test/_closed');
   });
 
   it('is shown every kind of request for a closed page, and only while the page is closed', async () => {
@@ -155,17 +175,20 @@ describe('closed pages', () => {
     // of its own or a prefetch would ask for it without this function. Once
     // the flag opens the entries go: the shipped flag and the matcher agree.
     const shipped = await vi.importActual<typeof import('@/lib/release-scope')>('@/lib/release-scope');
+    release.payments = shipped.RELEASE_SCOPE.payments;
     const unconditional = config.matcher.filter((entry) => !('missing' in entry));
-    expect(unconditional).toEqual(
-      shipped.RELEASE_SCOPE.payments ? [] : CLOSED.map((page) => ({ source: `${page}/:path*` })),
-    );
+    // Against the list the function itself uses: a page added there without
+    // an entry here would be refused, except when it is prefetched.
+    expect(unconditional).toEqual(closedPages().map((page) => ({ source: `${page}/:path*` })));
+    release.payments = false;
+    expect(closedPages()).toEqual(CLOSED);
   });
 
   it('lets every other page through with its nonce', () => {
     const response = ask('/account');
     expect(response.headers.get('x-middleware-rewrite')).toBeNull();
     expect(response.headers.get('x-middleware-next')).toBe('1');
-    expect(response.headers.get('Content-Security-Policy')).toContain("'strict-dynamic'");
+    expectTheNonceToReachThePage(response);
   });
 
   it('serves the page, nonce and all, once payments is open', () => {
@@ -174,7 +197,7 @@ describe('closed pages', () => {
       const response = ask(page);
       expect(response.headers.get('x-middleware-rewrite')).toBeNull();
       expect(response.headers.get('x-middleware-next')).toBe('1');
-      expect(response.headers.get('Content-Security-Policy')).toContain("'strict-dynamic'");
+      expectTheNonceToReachThePage(response);
     }
   });
 });
