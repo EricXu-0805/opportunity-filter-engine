@@ -5,6 +5,7 @@ import { captureOwnerToken, isOwnerTokenValid, onLocalOwnerStateChange, type Own
 import { readWritingTarget, writingTargetKey } from './writing-target';
 import { targetPosture, targetStatusReason } from './target-truth';
 import type { Opportunity } from './types';
+import { timeOut } from './error-reporting';
 
 export type TargetActionReceipt = { checkId: number; owner: OwnerToken; target: Opportunity; key: string };
 export type WritingTargetState = {
@@ -156,7 +157,7 @@ export function useWritingTarget(enabled: boolean, opportunityId: string): Writi
       const deadline = new Promise<null>((resolve) => {
         timeout = setTimeout(() => {
           if (accepts()) publish({ status: 'failed', reason: 'timeout' });
-          controller.abort(); resolve(null);
+          timeOut(controller); resolve(null);
         }, WRITING_TARGET_DEADLINE_MS);
       });
       record.promise = Promise.race([work, deadline, cancelled]).finally(() => {

@@ -1,4 +1,5 @@
 import { ApiError } from './api';
+import { reportedFetch, reportUnfinished, timeOut } from './error-reporting';
 import { getRevealAccessToken } from './supabase';
 import { isOwnerTokenValid, onLocalOwnerStateChange, type OwnerToken } from './identity-owner';
 import { TARGET_RESUME_EXPORT_HEADERS as HEADERS, TARGET_RESUME_EXPORT_MAX_BODY_BYTES,
@@ -31,7 +32,7 @@ export async function fetchTargetResumeExport(payload: TargetResumeExportRequest
   const unsubscribe = onLocalOwnerStateChange(() => {
     if (!isOwnerTokenValid(options.owner, options.owner.uid)) controller.abort();
   });
-  const timer = setTimeout(() => { timeout = true; controller.abort(); }, 60_000);
+  const timer = setTimeout(() => { timeout = true; timeOut(controller); }, 60_000);
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
   // Auth refresh and a stalled stream must retire promptly even when their
   // underlying promise does not implement AbortSignal.
@@ -45,7 +46,7 @@ export async function fetchTargetResumeExport(payload: TargetResumeExportRequest
     ensureActive();
     const token = await interruptible(getRevealAccessToken());
     ensureActive();
-    const response = await interruptible(fetch(`${API_BASE}/resume/full-target/export`, { method: 'POST', body,
+    const response = await interruptible(reportedFetch(`${API_BASE}/resume/full-target/export`, { method: 'POST', body,
       signal: controller.signal, cache: 'no-store', headers: { 'Content-Type': 'application/json',
         ...(token ? { Authorization: `Bearer ${token}` } : {}) } }));
     ensureActive();
@@ -88,6 +89,7 @@ export async function fetchTargetResumeExport(payload: TargetResumeExportRequest
   } catch (error) {
     if (timeout) throw failure('export_timeout', 408);
     if (controller.signal.aborted || !isOwnerTokenValid(options.owner, options.owner.uid)) throw failure('export_abandoned', 409);
+    if (!(error instanceof ApiError) || error.code === 'export_invalid_file') reportUnfinished(controller.signal, error);
     throw error instanceof ApiError ? error : failure('export_failed');
   } finally {
     clearTimeout(timer); unsubscribe(); options.signal?.removeEventListener('abort', aborted);

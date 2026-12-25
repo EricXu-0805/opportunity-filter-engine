@@ -3,6 +3,7 @@ import type { ImportedOpportunity } from './api';
 import { getAuthState } from './supabase';
 import { isOwnerTokenValid, onLocalOwnerStateChange, OwnerMismatchError, type OwnerToken } from './identity-owner';
 import { contactTimestamp } from './contact-ledger';
+import { reportedFetch, reportUnfinished, timeOut } from './error-reporting';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || '/api';
 export const PRIVATE_TARGET_MAX_BYTES = 8 * 1024 * 1024;
@@ -76,13 +77,13 @@ interface Operation { signal: AbortSignal; check: () => void; wait: <T>(value: P
 async function run<T>(origin: OwnerToken, signal: AbortSignal | undefined, work: (operation: Operation) => Promise<T>): Promise<T> {
   assertOwner(origin);
   const controller = new AbortController(); let timeout = false;
-  const abort = () => controller.abort();
+  const abort = () => controller.abort(signal?.reason);
   const check = () => { assertOwner(origin); if (timeout) fail('timeout'); if (controller.signal.aborted) fail('aborted'); };
   const retire = () => { if (!isOwnerTokenValid(origin, origin.uid)) abort(); };
   const off = onLocalOwnerStateChange(retire);
   if (typeof window !== 'undefined') window.addEventListener('storage', retire);
   if (signal?.aborted) abort(); else signal?.addEventListener('abort', abort, { once: true });
-  const timer = setTimeout(() => { timeout = true; abort(); }, PRIVATE_TARGET_TIMEOUT_MS);
+  const timer = setTimeout(() => { timeout = true; timeOut(controller); }, PRIVATE_TARGET_TIMEOUT_MS);
   const wait = <V,>(pending: Promise<V>): Promise<V> => new Promise((resolve, reject) => {
     const stop = () => { try { check(); reject(new PrivateTargetError('aborted')); } catch (error) { reject(error); } };
     if (controller.signal.aborted) { pending.catch(() => {}); stop(); return; }
@@ -91,7 +92,13 @@ async function run<T>(origin: OwnerToken, signal: AbortSignal | undefined, work:
       .finally(() => controller.signal.removeEventListener('abort', stop));
   });
   try { check(); const result = await work({ signal: controller.signal, check, wait }); check(); return result; }
-  catch (error) { check(); if (error instanceof PrivateTargetError || error instanceof OwnerMismatchError) throw error; return fail('unavailable'); }
+  catch (error) {
+    check();
+    const known = error instanceof PrivateTargetError || error instanceof OwnerMismatchError;
+    if (!known || (error instanceof PrivateTargetError && error.code === 'invalid_receipt')) reportUnfinished(controller.signal, error);
+    if (known) throw error;
+    return fail('unavailable');
+  }
   finally { clearTimeout(timer); off(); signal?.removeEventListener('abort', abort); controller.abort(); if (typeof window !== 'undefined') window.removeEventListener('storage', retire); }
 }
 const errors: Record<string, [number, PrivateTargetErrorCode]> = {
@@ -104,7 +111,7 @@ async function request(path: string, owner: OwnerToken, operation: Operation, in
   if (auth.user.id !== owner.uid || auth.session.user.id !== owner.uid) throw new OwnerMismatchError();
   const headers = new Headers(init?.headers); headers.set('Authorization', `Bearer ${auth.session.access_token}`);
   operation.check();
-  const response = await operation.wait(fetch(`${API_BASE}/private-import-targets${path}`, { ...init, headers, signal: operation.signal, cache: 'no-store', redirect: 'error' }));
+  const response = await operation.wait(reportedFetch(`${API_BASE}/private-import-targets${path}`, { ...init, headers, signal: operation.signal, cache: 'no-store', redirect: 'error' }));
   if (response.redirected || response.type === 'opaqueredirect') fail();
   const limit = response.ok ? (list ? PRIVATE_TARGET_MAX_BYTES : PRIVATE_TARGET_MAX_BYTES + 65536) : 8192;
   const contentLength = response.headers.get('content-encoding') ? null : response.headers.get('content-length');

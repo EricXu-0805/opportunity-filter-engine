@@ -70,6 +70,7 @@ import {
   RESUME_BUNDLE,
 } from '@/lib/profile-sync';
 import { decodeProfileResult, buildShareUrl } from '@/lib/profile-share';
+import { timeOut } from '@/lib/error-reporting';
 import { DEFAULT_PROFILE, FRESH_PROFILE, hasSelectedSeekingType, SEEKING_TYPES, type HydrationState, type HomeProfileRefreshStatus, type SaveStatus, type TFunc } from './types';
 
 /** Who a rendered screen belongs to: the owner it was issued for and the
@@ -2075,7 +2076,7 @@ export function useProfileForm(t: TFunc): UseProfileFormResult {
     const attempt = { generation, origin, controller, trace, timer: setTimeout(() => {
       if (activeLoadRef.current !== attempt || generation !== identityGenerationRef.current) return;
       trace('timed-out');
-      controller.abort();
+      timeOut(controller);
       // A null-origin read may have resolved the first UID before timing out.
       // Failure is visible, but this AbortError does not authorize that UID or
       // turn this unaccepted screen into a writable/empty profile.
@@ -2623,7 +2624,7 @@ export function useProfileForm(t: TFunc): UseProfileFormResult {
       if (!observed || !isOwnerTokenValid(observed.token, observed.token.uid)) return;
       const controller = new AbortController();
       const trace = createProfileReadTrace('home'); trace('started');
-      const record = { controller, deadline: setTimeout(() => controller.abort(), PROFILE_REFRESH_DEADLINE_MS) };
+      const record = { controller, deadline: setTimeout(() => timeOut(controller), PROFILE_REFRESH_DEADLINE_MS) };
       active = record;
       publishProfileRefresh('checking');
       // Keep the pending payload/origin: these are actual user edits. Only the
@@ -3819,7 +3820,7 @@ export function useProfileForm(t: TFunc): UseProfileFormResult {
     const editEpoch = hold?.editEpoch ?? editEpochRef.current;
     const sentAgainst = hold?.revision ?? viewSnapshotRef.current?.revision;
     const controller = new AbortController();
-    const deadline = setTimeout(() => controller.abort(), PROFILE_REFRESH_DEADLINE_MS);
+    const deadline = setTimeout(() => timeOut(controller), PROFILE_REFRESH_DEADLINE_MS);
     try {
       const sent = restoredProfileFrom(archived) as unknown as Record<string, unknown>;
       const { matches, hydration } = await readWhetherStoredProfileIs(sent, controller.signal);

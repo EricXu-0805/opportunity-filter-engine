@@ -26,12 +26,12 @@ except ImportError:
 
 from backend.lib import llm_budget
 from backend.lib.build_info import BUILD_VERSION, environment, health_build_fields
-from backend.lib.observability import init_sentry
+from backend.lib.observability import ReportServerErrors, init_sentry
 from backend.lib.release_scope import ReleaseFeature, feature_enabled
 from backend.lib.request_body import DEFAULT_MAX_REQUEST_BODY_BYTES
 from backend.lib.target_actionability import REFUSED_BEFORE_WORK_HEADER
 
-init_sentry()
+SENTRY_ENABLED = init_sentry()
 
 from fastapi import FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
@@ -960,6 +960,8 @@ app.add_middleware(
 app.add_middleware(RateLimitMiddleware)
 app.add_middleware(ReleaseScopeMiddleware)
 app.add_middleware(SecurityHeadersMiddleware)
+if SENTRY_ENABLED:
+    app.add_middleware(ReportServerErrors)
 
 _FIRST_PARTY_ORIGINS = ["https://joinalab.com", "https://www.joinalab.com"]
 # The Next.js dev server. Granted only outside production: on Render

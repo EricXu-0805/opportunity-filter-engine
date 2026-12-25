@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { captureOwnerToken, isOwnerTokenValid, onLocalOwnerStateChange, type OwnerToken } from './identity-owner';
+import { timeOut } from './error-reporting';
 
 export type PrivateTargetActionReceipt<T> = { checkId: number; owner: OwnerToken; target: T; key: string };
 export type PrivateTargetReadState<T> = {
@@ -164,7 +165,7 @@ export function usePrivateTargetRead<T>(enabled: boolean, opportunityId: string,
       const deadline = new Promise<null>((resolve) => {
         timeout = setTimeout(() => {
           if (accepts()) publish({ status: 'failed', reason: 'timeout' });
-          controller.abort(); resolve(null);
+          timeOut(controller); resolve(null);
         }, PRIVATE_TARGET_READ_DEADLINE_MS);
       });
       record.promise = Promise.race([work, deadline, cancelled]).finally(() => {

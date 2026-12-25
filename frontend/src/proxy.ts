@@ -21,6 +21,7 @@ export interface CspOptions {
   isDevelopment?: boolean;
   supabaseUrl?: string | undefined;
   apiUrl?: string | undefined;
+  sentryDsn?: string | undefined;
 }
 
 /**
@@ -35,9 +36,10 @@ export interface CspOptions {
  * attack that matters; inline styles are an accepted trade-off.
  *
  * Cross-origin browser connections: the Supabase project (HTTPS for
- * Auth/REST, WSS for Realtime) and the backend API only when
+ * Auth/REST, WSS for Realtime), the backend API only when
  * NEXT_PUBLIC_API_URL is absolute — the default '/api' rewrite stays
- * same-origin. Unset env vars simply omit the origin.
+ * same-origin — and the host in the Sentry DSN, which receives error reports.
+ * Unset env vars simply omit the origin.
  */
 export function buildContentSecurityPolicy(
   nonce: string,
@@ -45,6 +47,7 @@ export function buildContentSecurityPolicy(
     isDevelopment = process.env.NODE_ENV === 'development',
     supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL,
     apiUrl = process.env.NEXT_PUBLIC_API_URL,
+    sentryDsn = process.env.NEXT_PUBLIC_SENTRY_DSN,
   }: CspOptions = {},
 ): string {
   const supabaseOrigin = httpOrigin(supabaseUrl);
@@ -53,6 +56,7 @@ export function buildContentSecurityPolicy(
     supabaseOrigin,
     websocketOrigin(supabaseOrigin),
     httpOrigin(apiUrl),
+    httpOrigin(sentryDsn),
     ...(isDevelopment
       ? ['http://localhost:*', 'http://127.0.0.1:*', 'ws://localhost:*', 'ws://127.0.0.1:*']
       : []),

@@ -67,6 +67,9 @@ const nextConfig = {
     ];
   },
   poweredByHeader: false,
+  // Sentry fetches these to read a stack trace, so no build uploads them. They
+  // show nothing new: the repository is public.
+  productionBrowserSourceMaps: Boolean(process.env.NEXT_PUBLIC_SENTRY_DSN),
 };
 
 module.exports = nextConfig;

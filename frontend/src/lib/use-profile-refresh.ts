@@ -6,6 +6,7 @@ import { hydrateProfile, makeProfileViewSnapshot, type ProfileHydration } from '
 import type { LoadedProfile } from './supabase';
 import type { ProfileData } from './types';
 import { migrateProfile } from './profile-compat';
+import { timeOut } from './error-reporting';
 
 /** A read/reconcile receipt, not an assertion of continuously current cloud data. */
 export type ProfileActionReceipt = {
@@ -116,7 +117,7 @@ export function useProfileRefresh(enabled: boolean, onAccepted?: (loaded: Profil
       const checkId = ++checkSequence.current;
       attempt = record;
       if (blocking || (status !== 'ready' && status !== 'local-only')) publish('checking');
-      const timer = setTimeout(() => controller.abort(), PROFILE_REFRESH_DEADLINE_MS);
+      const timer = setTimeout(() => timeOut(controller), PROFILE_REFRESH_DEADLINE_MS);
       record.promise = Promise.resolve().then(async () => {
         try {
           const hydrated = await hydrateProfile(controller.signal);
