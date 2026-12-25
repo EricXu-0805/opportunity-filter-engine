@@ -387,6 +387,7 @@ describe('timeOut', () => {
     .map(([error]) => requestFailureOf(error)).map((failure) => failure && [failure.url, failure.status]);
   const lost = async (): Promise<Response> => { throw new TypeError('Failed to fetch'); };
   const later = (outcome: () => Promise<Response>) => () => new Promise((resolve) => { setTimeout(resolve, 100); }).then(outcome);
+  const pass = (ms: number) => { const now = Date.now() + ms; vi.spyOn(Date, 'now').mockReturnValue(now); };
   /** What is reported when the deadline of a signal passes, after `start` has used it. */
   async function reportsOf(start: (controller: AbortController, reporting: Reporting) => unknown) {
     const reporting = await load();
@@ -431,6 +432,76 @@ describe('timeOut', () => {
     })).toEqual([...before, [REFRESH, 408]]);
   });
 
+  it.each<[string, [string, () => Promise<Response>][], unknown[]]>([
+    ['an upload that hangs, though a refresh was answered since', [[FILES, () => never], [REFRESH, async () => answer(200)]], [[FILES, 408]]],
+    ['an upload that hangs, though a sign-in was refused since', [[FILES, () => never], [SIGNUP, async () => answer(429)]], [[FILES, 408]]],
+    ['an upload that hangs, though a sign-in lost its connection since', [[FILES, () => never], [SIGNUP, lost]], [[FILES, 408], [SIGNUP, 0]]],
+    ['the later of two that hang', [[SIGNUP, () => never], [FILES, () => never]], [[FILES, 408]]],
+    ['a sign-in that hangs, not the refresh that fails meanwhile', [[REFRESH, later(lost)], [SIGNUP, () => never]], [[SIGNUP, 408]]],
+    ['a refresh that failed, though a sign-in was answered since', [[REFRESH, lost], [SIGNUP, async () => answer(200)]], [[REFRESH, 408]]],
+  ])('is about %s', async (_what, started, expected) => {
+    expect(await reportsOf(async (controller, reporting) => {
+      for (const [url, respond] of started) await requests(url, respond)(controller, reporting);
+      await vi.advanceTimersByTimeAsync(200);
+    })).toEqual(expected);
+  });
+
+  it.each([['hangs', () => never], ['has failed', lost]])('is about an upload and a refresh that %s once each, however many deadlines pass', async (_how, respond) => {
+    expect(await reportsOf(async (controller, reporting) => {
+      await requests(REFRESH, respond)(controller, reporting);
+      await requests(FILES, () => never)(controller, reporting);
+      reporting.timeOut(new AbortController());
+      reporting.timeOut(new AbortController());
+    })).toEqual([[FILES, 408], [REFRESH, 408]]);
+  });
+
+  it('is about a refresh once, whatever was answered between its tries', async () => {
+    const signIn = requests(SIGNUP, async () => answer(200));
+    expect(await reportsOf(async (controller, reporting) => {
+      await requests(REFRESH, later(lost))(controller, reporting);
+      await signIn(controller, reporting);
+      reporting.timeOut(new AbortController());
+      await vi.advanceTimersByTimeAsync(200);
+      await signIn(controller, reporting);
+      await requests(REFRESH, async () => answer(503))(controller, reporting);
+    })).toEqual([[REFRESH, 408]]);
+  });
+
+  it.each([
+    ['the same request 30 seconds later', 30_000, [503]],
+    ['another one an hour later', 3_600_000, [503, 408]],
+  ])('takes a refresh for %s', async (_what, afterwards, statuses) => {
+    expect(await reportsOf(async (controller, reporting) => {
+      await requests(REFRESH, async () => answer(503))(controller, reporting);
+      pass(afterwards);
+      await requests(REFRESH, () => never)(controller, reporting);
+    })).toEqual(statuses.map((status) => [REFRESH, status]));
+  });
+
+  it('counts the minute from the end of a try, however long it hung', async () => {
+    expect(await reportsOf(async (controller, reporting) => {
+      await requests(REFRESH, async () => answer(503))(controller, reporting);
+      await requests(REFRESH, later(lost))(controller, reporting);
+      pass(120_000);
+      await vi.advanceTimersByTimeAsync(200);
+      await requests(REFRESH, async () => answer(504))(controller, reporting);
+    })).toEqual([[REFRESH, 503]]);
+  });
+
+  it.each<[string, string, (() => Promise<Response>)[], unknown[]]>([
+    ['leaves a refresh to be reported', REFRESH, [lost, async () => answer(503)], [[REFRESH, 503]]],
+    ['is the last word on an upload', FILES, [later(lost)], []],
+  ])('%s when it passed offline', async (_what, url, [first, ...next], expected) => {
+    expect(await reportsOf(async (controller, reporting) => {
+      const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+      await requests(url, first)(controller, reporting);
+      reporting.timeOut(new AbortController());
+      online.mockReturnValue(true);
+      await vi.advanceTimersByTimeAsync(200);
+      await requests(url, ...next)(controller, reporting);
+    })).toEqual(expected);
+  });
+
   it('is about sign-in again after one that was about something else', async () => {
     expect(await reportsOf(async (controller, reporting) => {
       const earlier = new AbortController();
@@ -445,6 +516,12 @@ describe('timeOut', () => {
     ['nothing is open', () => {}],
     ['sign-in has answered', requests(SIGNUP, async () => answer(200))],
     ['sign-in has refused', requests(SIGNUP, async () => answer(429))],
+    ['a refresh has answered after one that failed', requests(REFRESH, lost, async () => answer(200))],
+    ['a refresh failed an hour ago, and a sign-in has answered since', async (controller, reporting) => {
+      await requests(REFRESH, lost)(controller, reporting);
+      pass(3_600_000);
+      await requests(SIGNUP, async () => answer(200))(controller, reporting);
+    }],
     ['a request is open that no deadline waits for', requests('https://db.test/rest/v1/favorites', () => never)],
     ['the visitor has left', async (controller, reporting) => { await requests(SIGNUP, () => never)(controller, reporting); controller.abort(); }],
     ['the visitor is offline', async (controller, reporting) => {

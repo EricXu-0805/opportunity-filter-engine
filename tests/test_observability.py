@@ -339,9 +339,9 @@ def test_an_auth_outage_is_reported_and_a_stale_token_is_not(start, monkeypatch,
             raise httpx.ConnectError(f"refused for {EXC}")
         return httpx.Response(answer)
 
+    transport = start(SUPABASE_URL="https://db.test", SUPABASE_SERVICE_ROLE_KEY="service-key-canary")
     client = httpx.AsyncClient
     monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: client(transport=httpx.MockTransport(gotrue), **kw))
-    transport = start(SUPABASE_URL="https://db.test", SUPABASE_SERVICE_ROLE_KEY="service-key-canary")
     assert asyncio.run(supabase_auth.authenticated_uid(f"Bearer {JWT}")) is None
     assert len(transport.items("event")) == events
     assert not [canary for canary in (EXC, JWT, "service-key-canary") if canary in transport.raw]

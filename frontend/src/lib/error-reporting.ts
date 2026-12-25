@@ -29,8 +29,18 @@ const requestFailures = new WeakMap<object, RequestFailure>();
 type Covered = Pick<RequestFailure, 'method' | 'url'> & { reported?: boolean };
 /** The request each signal last covered. Gone when it is answered. */
 const covered = new WeakMap<AbortSignal, Covered>();
-/** The last request to sign-in or storage that took no signal. Gone when it is answered. */
-let unsignalled: Covered | null = null;
+/** Requests to sign-in and storage that took no signal and are still open, the latest last. */
+const open = new Set<Covered>();
+/** The last refresh of the session, until it is answered, and when its last try ended. */
+let refresh: Covered | null = null;
+let refreshTriedAt = 0;
+/**
+ * The refresh that auth-js will try again by itself, within 30 seconds of the
+ * last try while the tab is visible. All its tries are one request here. After a
+ * minute without one it is over, as when the session is gone or another tab has
+ * renewed it.
+ */
+const waitingRefresh = () => (Date.now() - refreshTriedAt < 60_000 ? refresh : null);
 let deadlineNamed = false;
 
 const onError = (event: ErrorEvent) => { if (event.error) reportError(event.error, false); };
@@ -112,15 +122,19 @@ function reportOnce(request: Covered, error: unknown, status: number, code: stri
 /**
  * Abort for a deadline of ours. Every other abort is the visitor's, so this is
  * what makes reportedFetch report the request it cuts short. Sign-in, and most
- * calls to storage, take no signal and are not cut short: if the last of those
- * has no answer yet, the deadline is about that one. A deadline that passes with
- * no request open, as when another tab holds a lock, is not reported.
+ * calls to storage, take no signal and are not cut short: the deadline is about
+ * the latest of those that is open and not reported yet, or else about a refresh
+ * between two tries. A deadline that passes with neither, as when another tab
+ * holds a lock, is not reported.
  */
 export function timeOut(controller: AbortController): void {
   if (controller.signal.aborted) return;
   deadlineNamed = false;
   controller.abort(new DOMException('', 'TimeoutError'));
-  if (!deadlineNamed && unsignalled) reportOnce(unsignalled, new Error('REQUEST_TIMEOUT'), 408, 'REQUEST_TIMEOUT');
+  const last = [...open].filter(({ reported }) => !reported).pop() ?? waitingRefresh();
+  // Offline nothing is sent, and a refresh can still fail once the visitor is back.
+  if (deadlineNamed || !last || (last === refresh && navigator.onLine === false)) return;
+  reportOnce(last, new Error('REQUEST_TIMEOUT'), 408, 'REQUEST_TIMEOUT');
 }
 
 /** What this signal covered was read to its end, so a later deadline is not about it. */
@@ -140,7 +154,7 @@ export async function reportedFetch(
   init?: RequestInit,
   willRetry: (status: number) => boolean = () => false,
 ): Promise<Response> {
-  const request: Covered = { method: init?.method ?? 'GET', url: input instanceof Request ? input.url : String(input) };
+  let request: Covered = { method: init?.method ?? 'GET', url: input instanceof Request ? input.url : String(input) };
   const signal = init?.signal;
   if (DSN && signal) {
     covered.set(signal, request);
@@ -151,9 +165,11 @@ export async function reportedFetch(
       reportOnce(last, new Error('REQUEST_TIMEOUT'), 408, 'REQUEST_TIMEOUT');
     }, { once: true });
   } else if (DSN && /\/(?:auth|storage)\/v1\//.test(request.url)) {
-    // auth-js repeats a refresh by itself: one report for all its tries.
-    if (request.url.includes('refresh_token') && unsignalled?.url === request.url) request.reported = unsignalled.reported;
-    unsignalled = request;
+    if (request.url.includes('refresh_token')) {
+      request = waitingRefresh() ?? request;
+      refresh = request;
+    }
+    open.add(request);
   }
   let response: Response;
   try {
@@ -161,9 +177,12 @@ export async function reportedFetch(
   } catch (error) {
     if (!signal?.aborted && !willRetry(0)) reportOnce(request, error, 0, 'NETWORK_ERROR');
     throw error;
+  } finally {
+    open.delete(request);
+    if (refresh === request) refreshTriedAt = Date.now();
   }
   if (response.status < 500) {
-    if (unsignalled === request) unsignalled = null;
+    if (refresh === request) refresh = null;
     // A refusal is a finished answer, whatever its body says.
     if (signal && !response.ok) answered(signal);
     return response;
