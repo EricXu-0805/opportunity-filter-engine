@@ -111,9 +111,9 @@
     },
     "cmu": {
       "listing_count": 44,
-      "faculty_contact_count": 858,
+      "faculty_contact_count": 846,
       "unreviewed_count": 0,
-      "total_count": 902
+      "total_count": 890
     },
     "colby": {
       "listing_count": 4,
@@ -513,9 +513,9 @@
     },
     "uf": {
       "listing_count": 5,
-      "faculty_contact_count": 2126,
+      "faculty_contact_count": 2127,
       "unreviewed_count": 0,
-      "total_count": 2131
+      "total_count": 2132
     },
     "uga": {
       "listing_count": 5,
@@ -692,5 +692,5 @@
       "total_count": 1241
     }
   },
-  "national_count": 5676
+  "national_count": 5675
 }
