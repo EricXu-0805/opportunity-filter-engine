@@ -29,7 +29,9 @@ const requestFailures = new WeakMap<object, RequestFailure>();
 type Covered = Pick<RequestFailure, 'method' | 'url'> & { reported?: boolean };
 /** The request each signal last covered. Gone when it is answered. */
 const covered = new WeakMap<AbortSignal, Covered>();
-/** The last request to sign-in or storage that took no signal. Gone when it is answered. */
+/** Requests to sign-in and storage that took no signal and are still open, the latest last. */
+const open = new Set<Covered>();
+/** The latest of those, open or failed. Gone when it is answered. */
 let unsignalled: Covered | null = null;
 let deadlineNamed = false;
 
@@ -112,15 +114,18 @@ function reportOnce(request: Covered, error: unknown, status: number, code: stri
 /**
  * Abort for a deadline of ours. Every other abort is the visitor's, so this is
  * what makes reportedFetch report the request it cuts short. Sign-in, and most
- * calls to storage, take no signal and are not cut short: if the last of those
- * has no answer yet, the deadline is about that one. A deadline that passes with
- * no request open, as when another tab holds a lock, is not reported.
+ * calls to storage, take no signal and are not cut short: the deadline is about
+ * the latest of those that is open, or else about a refresh that failed, which
+ * auth-js will repeat. A deadline that passes with neither, as when another tab
+ * holds a lock, is not reported.
  */
 export function timeOut(controller: AbortController): void {
   if (controller.signal.aborted) return;
   deadlineNamed = false;
   controller.abort(new DOMException('', 'TimeoutError'));
-  if (!deadlineNamed && unsignalled) reportOnce(unsignalled, new Error('REQUEST_TIMEOUT'), 408, 'REQUEST_TIMEOUT');
+  const last = [...open].pop() ?? unsignalled;
+  // Offline nothing is sent, and the request can still fail once the visitor is back.
+  if (!deadlineNamed && last && navigator.onLine !== false) reportOnce(last, new Error('REQUEST_TIMEOUT'), 408, 'REQUEST_TIMEOUT');
 }
 
 /** What this signal covered was read to its end, so a later deadline is not about it. */
@@ -154,6 +159,7 @@ export async function reportedFetch(
     // auth-js repeats a refresh by itself: one report for all its tries.
     if (request.url.includes('refresh_token') && unsignalled?.url === request.url) request.reported = unsignalled.reported;
     unsignalled = request;
+    open.add(request);
   }
   let response: Response;
   try {
@@ -161,6 +167,8 @@ export async function reportedFetch(
   } catch (error) {
     if (!signal?.aborted && !willRetry(0)) reportOnce(request, error, 0, 'NETWORK_ERROR');
     throw error;
+  } finally {
+    open.delete(request);
   }
   if (response.status < 500) {
     if (unsignalled === request) unsignalled = null;
