@@ -51,9 +51,9 @@ their API routes answer 404 from `ReleaseScopeMiddleware` in
 | `roadmap` | `roadmap` | off | `/roadmap`, the dashboard roadmap card, `/api/roadmap`, `/api/matches/{id}/gaps` | Outside the accepted MVP surface |
 | `ask_ai` | `askAi` | off | The Ask-AI chat on the opportunity page, `/api/opportunities/{id}/chat`, `/api/chat/models` | Outside the accepted MVP surface |
 | `professor_signals` | `professorSignals` | off | Professor follows and updates, the responsiveness bonus in ranking | Outside the accepted MVP surface |
-| `payments` | `payments` | off | Orders and the admin orders view, `/api/orders`, `/api/admin/orders` | Migration 026 dropped the orders RLS policies and revoked browser access, and the pricing module and payment QR images are not on `main` |
+| `payments` | `payments` | off | The pricing page `/pricing`, the order page `/order`, the link to them on `/account`, the admin orders view, `/api/orders`, `/api/admin/orders` | Built and closed (owner's decision, 2026-12-25). Opens in its own reviewed change. The order routes use the service role, so migration 026 stays: no browser role reads or writes the orders table |
 | `microsoft_school_auth` | `microsoftSchoolAuth` | off | Microsoft sign-in; the backend also refuses sessions minted through the Azure provider | Azure publisher verification needs a verified legal entity, which does not exist yet |
-| `concierge_pay_qr` | `conciergePayQr` | off | The payment QR for the concierge channel | Needs a confirmed receiving account |
+| `concierge_pay_qr` | `conciergePayQr` | off | The payment QR for the concierge channel. With `payments` on and this off, the pricing and order pages show and no order can be opened | Needs a confirmed receiving account; the two QR images are not on `main` |
 | `concierge_requests` | `conciergeRequests` | off | The three places a student can ask JoinALab to handle an application by hand: the section on the opportunity page, the card in the results list, the request form on `/account`. The requests already on file and the admin queue that reads them stay | Nobody is notified of a request and nobody is assigned to answer one |
 
 How a flag changes:
@@ -62,8 +62,17 @@ How a flag changes:
   moves the feature from `UNACCEPTED_FEATURES` to `ACCEPTED_FEATURES` in
   `tests/test_release_scope.py`, and updates this table.
 - No environment variable can open a closed feature. Only `payments` reads
-  one, `OFE_PAYMENTS_ENABLED`: even after `payments` is accepted, the feature
-  stays off until that variable is `1` or `true`.
+  one, `OFE_PAYMENTS_ENABLED`, and only on the server: even after `payments`
+  is accepted, `/api/orders` and `/api/admin/orders` answer 404 until that
+  variable is `1` or `true`. The pages read the frontend table alone, so with
+  `payments` accepted and the variable unset `/pricing` and `/order` show and
+  no order can be read or opened. Set the variable before the acceptance PR
+  is deployed, not after.
+- While `payments` is off, `frontend/src/proxy.ts` sends every request for
+  `/pricing` and `/order` to an address nothing answers, so the answer is the
+  404 of any missing page and names none of the page's files. The acceptance
+  PR for `payments` removes the two matcher entries there;
+  `frontend/src/proxy.test.ts` fails until it does.
 - `tests/conftest.py` forces every flag on, except in the five test modules
   that set `RELEASE_CONTRACT_TESTS = True`, so a green suite says little about
   the shipped flag state. `tests/test_release_scope.py` is the module that

@@ -34,7 +34,11 @@ from backend.lib.contact_visibility import (
     send_target_strength,
     verified_send_target,
 )
-from backend.lib.supabase_auth import authenticated_uid
+from backend.lib.supabase_auth import (
+    IdentityUnavailable,
+    authenticated_identity,
+    authenticated_uid,
+)
 from backend.main import app
 
 client = TestClient(app)
@@ -378,16 +382,23 @@ class TestVerifiedSendTarget:
         )
 
 
+_UNSET = object()
+_NOT_JSON = object()
+
+
 class _Resp:
-    def __init__(self, status_code: int, body: dict):
+    def __init__(self, status_code: int, body):
         self.status_code = status_code
         self._body = body
 
     def json(self):
+        # What httpx raises for a body that does not parse is a ValueError.
+        if self._body is _NOT_JSON:
+            raise ValueError("Expecting value")
         return self._body
 
 
-def _install_gotrue(monkeypatch, *, status=200, body=None, raise_error=False):
+def _install_gotrue(monkeypatch, *, status=200, body=_UNSET, raise_error=False):
     class _Client:
         def __init__(self, *a, **k):
             pass
@@ -402,7 +413,7 @@ def _install_gotrue(monkeypatch, *, status=200, body=None, raise_error=False):
             if raise_error:
                 raise httpx.ConnectError("boom")
             assert "/auth/v1/user" in url
-            return _Resp(status, body or {})
+            return _Resp(status, {} if body is _UNSET else body)
 
     monkeypatch.setattr(httpx, "AsyncClient", _Client)
 
@@ -422,6 +433,14 @@ class TestAuthenticatedUid:
         assert asyncio.run(self._run(None)) is None
         assert asyncio.run(self._run("Token abc")) is None
         assert asyncio.run(self._run("Bearer ")) is None
+
+    def test_a_token_that_is_not_ascii_is_not_sent(self, monkeypatch):
+        # httpx cannot put it in a header: sent, it was a 500 for the caller.
+        _set_env(monkeypatch)
+        _install_gotrue(monkeypatch, body={"id": UID, "is_anonymous": False})
+        import asyncio
+        assert asyncio.run(self._run("Bearer \u00e9\u00e9")) is None
+        assert asyncio.run(self._run("Bearer user-jwt")) == UID
 
     def test_env_unconfigured(self, monkeypatch):
         monkeypatch.delenv("SUPABASE_URL", raising=False)
@@ -454,6 +473,64 @@ class TestAuthenticatedUid:
         _install_gotrue(monkeypatch, body={"id": UID, "is_anonymous": False})
         import asyncio
         assert asyncio.run(self._run("Bearer user-jwt")) == UID
+
+
+class TestStrictIdentity:
+    """A route that gates a write asks strictly: no answer is not "signed out"."""
+
+    @staticmethod
+    def _identity(strict):
+        import asyncio
+        return asyncio.run(authenticated_identity("Bearer user-jwt", strict=strict))
+
+    def test_an_unreachable_gotrue_raises_only_when_asked_strictly(self, monkeypatch):
+        _set_env(monkeypatch)
+        _install_gotrue(monkeypatch, raise_error=True)
+        assert self._identity(strict=False) is None
+        with pytest.raises(IdentityUnavailable):
+            self._identity(strict=True)
+
+    @pytest.mark.parametrize("status", [408, 429, 500, 502, 503])
+    def test_an_answer_that_judges_nothing_raises_only_when_asked_strictly(self, monkeypatch, status):
+        _set_env(monkeypatch)
+        _install_gotrue(monkeypatch, status=status)
+        assert self._identity(strict=False) is None
+        with pytest.raises(IdentityUnavailable):
+            self._identity(strict=True)
+
+    @pytest.mark.parametrize(
+        "body",
+        [[1], ["user"], "user", [], "", 0, None, _NOT_JSON],
+        ids=["list", "list-of-text", "text", "empty-list", "empty-text", "zero", "null", "not-json"],
+    )
+    def test_a_200_that_is_not_an_object_raises_only_when_asked_strictly(self, monkeypatch, body):
+        _set_env(monkeypatch)
+        _install_gotrue(monkeypatch, body=body)
+        assert self._identity(strict=False) is None
+        with pytest.raises(IdentityUnavailable):
+            self._identity(strict=True)
+
+    @pytest.mark.parametrize("status", [400, 401, 403, 404])
+    def test_a_refused_token_is_signed_out_either_way(self, monkeypatch, status):
+        _set_env(monkeypatch)
+        _install_gotrue(monkeypatch, status=status)
+        assert self._identity(strict=False) is None
+        assert self._identity(strict=True) is None
+
+    def test_a_guest_is_signed_out_either_way(self, monkeypatch):
+        _set_env(monkeypatch)
+        _install_gotrue(monkeypatch, body={"id": UID, "is_anonymous": True})
+        assert self._identity(strict=True) is None
+
+    def test_a_signed_in_account_resolves_strictly(self, monkeypatch):
+        _set_env(monkeypatch)
+        _install_gotrue(monkeypatch, body={
+            "id": UID, "is_anonymous": False, "email": "Student@Example.edu",
+            "email_confirmed_at": "2026-12-01T00:00:00Z",
+        })
+        identity = self._identity(strict=True)
+        assert identity.uid == UID
+        assert identity.email == "student@example.edu"
 
 
 class TestDetailRevealGate:

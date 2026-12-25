@@ -22,9 +22,10 @@ from backend.lib.release_scope import feature_enabled
 CHANNELS = ("manual", "wechat", "alipay", "stripe")
 
 # The authoritative price catalog. The browser mirrors these values for display
-# (frontend/src/lib/pricing.ts), but the client INSERTs its own pending order
-# row via RLS — so the operator confirm step verifies against this server-side
-# mapping, and a modified client cannot choose its own price or currency.
+# (frontend/src/lib/pricing.ts; tests/test_pricing_parity.py holds the two
+# together). The order route writes a pending row at these values, and the
+# operator confirm step checks the row against them again, so no client and no
+# row from before migration 026 can carry its own price or currency.
 PACKAGE_CATALOG: dict[str, dict[str, object]] = {
     "single_email": {"amount_cents": 990, "currency": "usd"},
     "full_package": {"amount_cents": 4900, "currency": "usd"},

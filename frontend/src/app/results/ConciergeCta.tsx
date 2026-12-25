@@ -23,8 +23,8 @@ function subscribeDismissal(onChange: () => void) {
  * The concierge willingness-to-pay funnel entry, placed inside the results
  * feed where the buying moment happens (the intent CTA previously lived only
  * on /account, leaving the funnel dark). Links to the account Plan card,
- * which is the waitlist capture with payments off and the order flow with
- * payments on. Dismissal persists per browser.
+ * which is the waitlist capture; with payments on that card also links to the
+ * order page. Dismissal persists per browser.
  */
 export function ConciergeCta({ t }: { t: TFunc }) {
   // External-store read (not state-in-effect): server snapshot says dismissed,

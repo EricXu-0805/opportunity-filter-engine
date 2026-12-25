@@ -508,6 +508,7 @@ def other_bodies(pick: Pick):
         "resolution_note": pick.text("Done.")}
     yield "POST", "/api/admin/ops/incidents/{incident_id}/retry", f"/api/admin/ops/incidents/{RECORD}/retry", {
         "note": pick.text("Retry.")}
+    yield "POST", "/api/orders", "/api/orders", {"package": "full_package", "note": pick.text("One lab.")}
     # The workflows' largest check-in (.github/workflows/refresh-data.yml).
     yield "POST", "/api/cron/heartbeat", "/api/cron/heartbeat", {
         "name": "refresh_data", "detail": {"run_id": "1", "shard": "uiuc,ucb", "mode": "deep"}}

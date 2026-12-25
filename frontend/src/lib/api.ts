@@ -313,6 +313,54 @@ async function requestWritingWithAuth<T>(url: string, init: Omit<RequestInit, 'h
   return result;
 }
 
+export type OrderStatus = 'pending' | 'awaiting_confirm' | 'paid' | 'cancelled' | 'refunded';
+
+/** One of the signed-in account's own orders, as /orders/mine returns it. */
+export interface OrderRow {
+  id: string;
+  package: string;
+  amount_cents: number;
+  currency: string;
+  status: OrderStatus;
+  channel: string;
+  note: string | null;
+  created_at: string;
+  paid_at: string | null;
+}
+
+// Orders are read and written by the server only (migration 026 took the table
+// away from the browser roles). Each call names the identity it started under
+// and is refused if that identity changes before the answer is used.
+
+/** The signed-in account's own orders, newest first. */
+export async function getMyOrders(signal?: AbortSignal): Promise<OrderRow[]> {
+  const res = await requestWritingWithAuth<{ orders?: OrderRow[] }>('/orders/mine', {
+    method: 'GET', signal, cache: 'no-store',
+  });
+  return Array.isArray(res.orders) ? res.orders : [];
+}
+
+/** Open one pending order. The server sets the amount from its own catalog. */
+export function createOrder(packageId: string, note: string, signal?: AbortSignal): Promise<OrderRow> {
+  return requestWritingWithAuth<OrderRow>('/orders', {
+    method: 'POST', body: JSON.stringify({ package: packageId, note }), signal, cache: 'no-store',
+  });
+}
+
+/** Say the pending order has been paid; the operator confirms it by hand. */
+export function claimOrderPaid(orderId: string, signal?: AbortSignal): Promise<{ id: string; status: OrderStatus }> {
+  return requestWritingWithAuth(`/orders/${encodeURIComponent(orderId)}/mark-paid-claimed`, {
+    method: 'POST', signal, cache: 'no-store',
+  });
+}
+
+/** Withdraw an order that has not been paid. */
+export function cancelOrder(orderId: string, signal?: AbortSignal): Promise<{ id: string; status: OrderStatus }> {
+  return requestWritingWithAuth(`/orders/${encodeURIComponent(orderId)}/cancel`, {
+    method: 'POST', signal, cache: 'no-store',
+  });
+}
+
 /** One deadline covers session lookup, HTTP bodies, and the one auth refresh. */
 export const CONTACT_REVEAL_TIMEOUT_MS = 30_000;
 

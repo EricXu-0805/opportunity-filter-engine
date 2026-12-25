@@ -926,7 +926,7 @@ _MAX_FOREGROUND = 8
 
 async def _record_usage_bg(authorization: str | None, feature: str) -> None:
     """Resolve the caller's uid from their Supabase JWT (GoTrue, same pattern as
-    orders._caller_uid but non-raising) and append a usage_events row. Strictly
+    supabase_auth._session_user) and append a usage_events row. Strictly
     best-effort: every failure path returns silently — metering must never
     affect the feature response. No-op until OFE_METERING_ENABLED."""
     try:

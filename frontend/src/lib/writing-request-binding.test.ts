@@ -4,7 +4,7 @@ import { advanceOwnerEpoch, captureOwnerToken, syncLocalIdentityOwner } from './
 const auth = vi.hoisted(() => ({ token: vi.fn(), refresh: vi.fn() }));
 vi.mock('./supabase', () => ({ getRevealAccessToken: auth.token, refreshRevealAccessToken: auth.refresh }));
 vi.mock('./analytics', () => ({ track: vi.fn() }));
-import { generateColdEmail, generateColdEmailStream, getEmailVariants, refineEmail, renovateResume, optimizeBullet, WRITING_AUTH_TIMEOUT_MS } from './api';
+import { cancelOrder, claimOrderPaid, createOrder, generateColdEmail, generateColdEmailStream, getEmailVariants, getMyOrders, refineEmail, renovateResume, optimizeBullet, WRITING_AUTH_TIMEOUT_MS } from './api';
 const profile: ProfileData = { name: 'Student', institution: 'UIUC', college: 'Grainger', major: 'CS', grade: 'Sophomore',
   research_interests: 'robotics', is_international: false, skills: [], coursework: [] };
 const TOKEN = 'wt1:' + 'b'.repeat(64);
@@ -121,6 +121,88 @@ describe('writing generation isolation for the same account', () => {
     const outcome = call(path, TOKEN).catch(error => error);
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledOnce()); await rebuildSameOwner(); response.resolve(reply(path));
     expect(await outcome).toMatchObject({ code: path === 'stream' ? 'cancelled' : 'WRITING_OWNER_CHANGED' });
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+});
+
+// The four order calls go out under the identity they started with, like a
+// draft: what each one sends is all the server has to go on.
+describe('order calls', () => {
+  const ORDER_ID = '11111111-2222-4333-8444-555555555555';
+  const row = { id: ORDER_ID, package: 'single_email', amount_cents: 990, currency: 'usd', status: 'pending',
+    channel: 'manual', note: 'a lab', created_at: '2026-12-25T12:00:00+00:00', paid_at: null };
+  const sent = () => {
+    const [url, init] = fetchMock.mock.calls[0];
+    return { path: new URL(String(url), 'https://api.invalid').pathname.replace(/^.*(?=\/orders)/, ''), init };
+  };
+
+  it('reads the account’s own orders with its token and no body', async () => {
+    fetchMock.mockResolvedValue(json({ orders: [row] }));
+    await expect(getMyOrders()).resolves.toEqual([row]);
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(sent().path).toBe('/orders/mine');
+    expect(sent().init).toMatchObject({ method: 'GET', cache: 'no-store', headers: { Authorization: 'Bearer token-A' } });
+    expect(sent().init.body).toBeUndefined();
+  });
+
+  it.each([{}, { orders: null }, { orders: { id: ORDER_ID } }])('reads %j as no orders', async (body) => {
+    fetchMock.mockResolvedValue(json(body));
+    await expect(getMyOrders()).resolves.toEqual([]);
+  });
+
+  it('opens an order with the package id and the note, and nothing that sets a price', async () => {
+    fetchMock.mockResolvedValue(json(row));
+    await expect(createOrder('single_email', 'a lab')).resolves.toEqual(row);
+    expect(sent().path).toBe('/orders');
+    expect(sent().init).toMatchObject({ method: 'POST', headers: { Authorization: 'Bearer token-A' } });
+    expect(JSON.parse(sent().init.body)).toEqual({ package: 'single_email', note: 'a lab' });
+  });
+
+  it.each([
+    ['claims payment', claimOrderPaid, 'mark-paid-claimed', 'awaiting_confirm'],
+    ['cancels', cancelOrder, 'cancel', 'cancelled'],
+  ] as const)('%s for the order named, with the token and no body', async (_name, call, action, status) => {
+    fetchMock.mockResolvedValue(json({ id: ORDER_ID, status }));
+    await expect(call(ORDER_ID)).resolves.toEqual({ id: ORDER_ID, status });
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(sent().path).toBe(`/orders/${ORDER_ID}/${action}`);
+    expect(sent().init).toMatchObject({ method: 'POST', headers: { Authorization: 'Bearer token-A' } });
+    expect(sent().init.body).toBeUndefined();
+  });
+
+  it.each([claimOrderPaid, cancelOrder])('keeps an order id inside its path segment', async (call) => {
+    fetchMock.mockResolvedValue(json({ id: ORDER_ID, status: 'pending' }));
+    await call('../admin/orders?x=1');
+    expect(String(fetchMock.mock.calls[0][0])).toContain('/orders/..%2Fadmin%2Forders%3Fx%3D1/');
+  });
+
+  it.each([
+    ['read', () => getMyOrders()],
+    ['create', () => createOrder('single_email', 'a lab')],
+    ['claim', () => claimOrderPaid(ORDER_ID)],
+    ['cancel', () => cancelOrder(ORDER_ID)],
+  ] as const)('%s is not sent for one account with another account’s token', async (_name, call) => {
+    const deferred = pending<string>(); auth.token.mockReturnValue(deferred.promise);
+    const result = call().catch((value: unknown) => value);
+    advanceOwnerEpoch('writing-request-B'); deferred.resolve('token-B');
+    expect(await result).toMatchObject({ code: 'WRITING_OWNER_CHANGED' });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('does not hand one account an answer that arrives after another signed in', async () => {
+    const deferred = pending<Response>(); fetchMock.mockReturnValue(deferred.promise);
+    const result = getMyOrders().catch((value: unknown) => value);
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+    advanceOwnerEpoch('writing-request-B'); deferred.resolve(json({ orders: [row] }));
+    expect(await result).toMatchObject({ code: 'WRITING_OWNER_CHANGED' });
+  });
+
+  it('carries the server’s refusal code to the page', async () => {
+    fetchMock.mockResolvedValue(new Response(
+      JSON.stringify({ detail: { code: 'OPEN_ORDER_EXISTS', message: 'You already have an open order', retryable: false } }),
+      { status: 409, headers: { 'content-type': 'application/json' } },
+    ));
+    await expect(createOrder('single_email', 'a lab')).rejects.toMatchObject({ status: 409, code: 'OPEN_ORDER_EXISTS' });
     expect(fetchMock).toHaveBeenCalledOnce();
   });
 });

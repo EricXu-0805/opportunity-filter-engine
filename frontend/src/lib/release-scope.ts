@@ -29,12 +29,13 @@ export const RELEASE_SCOPE = Object.freeze({
   // screen — worse for a product selling trust than one fewer sign-in button,
   // and Google sign-in is live.
   microsoftSchoolAuth: false,
-  // Still closed because the flag is not the missing part. frontend/src/lib/
-  // pricing.ts and public/pay/*.png do not exist on main (they live on the
-  // unmerged feat/payments-concierge), and migration 026 dropped the orders
-  // RLS policies and revoked anon/authenticated access — so flipping this
-  // alone yields an API that answers and a database that refuses.
+  // Built and closed (owner's decision, 2026-12-25): /pricing and /order 404,
+  // and every /api/orders route does too. Opening is its own reviewed change.
   payments: false,
+  // The channel that takes the money. Separate from `payments`: it needs a
+  // confirmed receiving account, and public/pay/*.png (the two codes) are not
+  // on main. With `payments` on and this off, the pages show and no order can
+  // be opened.
   conciergePayQr: false,
   // Checklist M13: the course list on Home, where the student marks each
   // course's status, and every write of `courses`. Off, Home shows no list and
