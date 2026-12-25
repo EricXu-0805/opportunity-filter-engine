@@ -89,22 +89,38 @@ test.describe('still-dormant release routes', () => {
   }
 
   // A layout's notFound() answers 404 and still sends the page with it, in the
-  // 404 body and in an RSC answer. Each closed page has to be absent from both,
-  // and from an RSC request that claims to hold the layout already.
+  // 404 body and in an RSC answer; a page's own notFound() still names the
+  // page's script file, which for the order page holds the price list. A
+  // closed page has to answer as an address that never existed does: no copy,
+  // no title, and no script that such an address does not also name.
+  const scriptsNamed = (body: string) => new Set(body.match(/_next\/static\/chunks\/[\w.~-]+\.js/g) ?? []);
+
   for (const segment of ['pricing', 'order']) {
     test(`/${segment} sends nothing of itself while closed`, async ({ request }) => {
+      const missing = scriptsNamed(await (await request.get('/no-such-page-x81', { failOnStatusCode: false })).text());
+      expect(missing.size).toBeGreaterThan(0);
+
       const held = encodeURIComponent(JSON.stringify(
         ['', { children: [segment, { children: ['__PAGE__', {}, null, 'refetch'] }] }],
       ));
       const asked: Record<string, string>[] = [
-        {}, { RSC: '1' }, { RSC: '1', 'Next-Router-State-Tree': held },
+        {},
+        { RSC: '1' },
+        { RSC: '1', 'Next-Router-State-Tree': held },
+        { RSC: '1', 'Next-Router-Prefetch': '1' },
+        { RSC: '1', 'Next-Router-Prefetch': '1', 'Next-Router-State-Tree': held },
+        { RSC: '1', 'Next-Router-Prefetch': '1', 'Next-Router-Segment-Prefetch': `/${segment}/__PAGE__` },
+        { Purpose: 'prefetch' },
       ];
       for (const headers of asked) {
         const response = await request.get(`/${segment}`, { headers, failOnStatusCode: false });
+        const kind = JSON.stringify(headers);
+        expect(response.status(), kind).toBe(404);
         const body = await response.text();
-        expect(body).not.toMatch(/9\.90|49\.00|per lab|business days|Before you buy|Choose a package/);
-        expect(body).not.toMatch(/(Pricing|Order) · JoinALab/);
-        expect(body).not.toMatch(/order\?package=/);
+        expect(body, kind).not.toMatch(/9\.90|49\.00|per lab|business days|Before you buy|Choose a package/);
+        expect(body, kind).not.toMatch(/(Pricing|Order) · JoinALab/);
+        expect(body, kind).not.toMatch(/order\?package=|amountCents/);
+        expect([...scriptsNamed(body)].filter((script) => !missing.has(script)), kind).toEqual([]);
       }
     });
   }

@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { formatPrice, PACKAGES } from './pricing';
 import {
   normalizeProfileForRelease,
   PUBLIC_RELEASE_CACHE_VERSION,
@@ -81,6 +82,16 @@ describe('MVP public release scope', () => {
     // says in a comment that the two files are not on main.
     expect(using(/\/pay\//)).toEqual(['src/app/order/OrderClient.tsx', 'src/lib/release-scope.ts']);
     expect(using(/from\(\s*['"`]orders['"`]\s*\)/)).toEqual([]);
+    // The two addresses, as a link or a route would spell them: the pages
+    // themselves, the account page's gated link, the gated sitemap entry and
+    // the proxy's list of closed pages. No accepted page links there.
+    expect(using(/['"`]\/(order|pricing)(?=['"`?\/#])/)).toEqual([
+      'src/app/account/page.tsx',
+      'src/app/order/OrderClient.tsx',
+      'src/app/pricing/page.tsx',
+      'src/app/sitemap.ts',
+      'src/proxy.ts',
+    ]);
   });
 
   it('spells the order API in api.ts as the four own-order calls and nothing else', () => {
@@ -105,6 +116,11 @@ describe('MVP public release scope', () => {
     expect(publicClientSource).not.toContain("from('orders')");
     expect(publicClientSource).not.toContain('amountCents: 990');
     expect(publicClientSource).not.toContain('amountCents: 4900');
+    // The copy ships to every page. No figure rides along in it: the pages
+    // print each price from the list.
+    for (const { amountCents } of PACKAGES) {
+      expect(publicClientSource).not.toContain(formatPrice(amountCents).slice(1));
+    }
   });
 
   it('strips hidden fellowships while preserving accepted cross-school matching', () => {

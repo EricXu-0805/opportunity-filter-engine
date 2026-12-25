@@ -1,5 +1,17 @@
-import { describe, expect, it } from 'vitest';
-import { buildContentSecurityPolicy } from './proxy';
+import { NextRequest } from 'next/server';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+// The shipped value is off. On for the cases about a page that has opened.
+const release = vi.hoisted(() => ({ payments: false }));
+vi.mock('@/lib/release-scope', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/release-scope')>();
+  return {
+    ...actual,
+    RELEASE_SCOPE: { ...actual.RELEASE_SCOPE, get payments() { return release.payments; } },
+  };
+});
+
+import { buildContentSecurityPolicy, config, isClosedPage, proxy } from './proxy';
 
 const NONCE = 'a3f9c2e02b414d6c8f0e5a7d9b1c3e5f';
 
@@ -89,5 +101,80 @@ describe('buildContentSecurityPolicy', () => {
     const prod = buildContentSecurityPolicy(NONCE, { isDevelopment: false });
     expect(prod).not.toContain("'unsafe-eval'");
     expect(prod).not.toContain('ws://localhost');
+  });
+});
+
+const CLOSED = ['/order', '/pricing'];
+
+function ask(path: string, headers: Record<string, string> = {}) {
+  return proxy(new NextRequest(`https://joinalab.test${path}`, { headers }));
+}
+
+describe('closed pages', () => {
+  beforeEach(() => {
+    release.payments = false;
+  });
+
+  it.each([
+    '/order', '/order/', '/order/anything', '/order/a/b',
+    '/pricing', '/pricing/', '/pricing/x',
+    // The router decodes a path before it looks for the page.
+    '/%6Frder', '/%70ricing', '/pricing%2Fx', '/order%2F',
+    // The spellings a host that routes by file uses for a page's data.
+    '/order.segments/_tree.segment', '/pricing.segments/__PAGE__.segment',
+    '/order.rsc', '/pricing.json',
+  ])('%s is a closed page', (path) => {
+    expect(isClosedPage(path)).toBe(true);
+  });
+
+  it.each([
+    '/', '/account', '/orders', '/ordering', '/pricing-guide', '/order-history',
+    '/api/orders/mine', '/terms', '/opportunities/order', '/%',
+    '/orders.segments/_tree.segment', '/opportunities/order.rsc',
+  ])('%s is not', (path) => {
+    expect(isClosedPage(path)).toBe(false);
+  });
+
+  it('names no page once payments is open', () => {
+    release.payments = true;
+    for (const page of CLOSED) expect(isClosedPage(page)).toBe(false);
+  });
+
+  it.each(CLOSED)('sends a request for %s to an address nothing answers', (page) => {
+    const response = ask(`${page}?package=full_package`);
+    const sentTo = new URL(response.headers.get('x-middleware-rewrite') ?? '');
+    // A folder whose name starts with `_` is private: no route has this path.
+    expect(sentTo.pathname).toBe('/_closed');
+    expect(response.headers.get('x-middleware-next')).toBeNull();
+    // The 404 page it becomes is a rendered page like any other.
+    expect(response.headers.get('Content-Security-Policy')).toContain("script-src 'self' 'nonce-");
+  });
+
+  it('is shown every kind of request for a closed page, and only while the page is closed', async () => {
+    // The first matcher leaves prefetches out, so a closed page needs an entry
+    // of its own or a prefetch would ask for it without this function. Once
+    // the flag opens the entries go: the shipped flag and the matcher agree.
+    const shipped = await vi.importActual<typeof import('@/lib/release-scope')>('@/lib/release-scope');
+    const unconditional = config.matcher.filter((entry) => !('missing' in entry));
+    expect(unconditional).toEqual(
+      shipped.RELEASE_SCOPE.payments ? [] : CLOSED.map((page) => ({ source: `${page}/:path*` })),
+    );
+  });
+
+  it('lets every other page through with its nonce', () => {
+    const response = ask('/account');
+    expect(response.headers.get('x-middleware-rewrite')).toBeNull();
+    expect(response.headers.get('x-middleware-next')).toBe('1');
+    expect(response.headers.get('Content-Security-Policy')).toContain("'strict-dynamic'");
+  });
+
+  it('serves the page, nonce and all, once payments is open', () => {
+    release.payments = true;
+    for (const page of CLOSED) {
+      const response = ask(page);
+      expect(response.headers.get('x-middleware-rewrite')).toBeNull();
+      expect(response.headers.get('x-middleware-next')).toBe('1');
+      expect(response.headers.get('Content-Security-Policy')).toContain("'strict-dynamic'");
+    }
   });
 });

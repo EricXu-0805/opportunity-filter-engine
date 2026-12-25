@@ -38,6 +38,19 @@ const PRIMARY_BUTTON = 'px-4 py-2.5 rounded-full text-sm font-semibold text-whit
 const QUIET_BUTTON = 'px-3 py-1.5 rounded-full text-[13px] font-medium text-gray-700 border border-gray-200 hover:bg-gray-50 disabled:opacity-50 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400';
 const TEXT_LINK = 'text-indigo-600 hover:text-indigo-700 underline underline-offset-2';
 
+// What the server refuses in a note (_NOTE_CONTROL_RE in backend/routes/
+// orders.py; tests/test_pricing_parity.py holds the two together). Text pasted
+// from a word processor carries a vertical tab or a form feed for a manual
+// line break: those become line breaks, and the rest are dropped.
+const NOTE_BREAKS = /[\u000B\u000C]/g;
+const NOTE_CONTROLS = /[\u0000-\u0008\u000E-\u001F\u007F]/g;
+// The server asks the same: a letter or a digit, in any script.
+const NAMES_SOMETHING = /[\p{L}\p{N}]/u;
+
+function cleanNote(note: string): string {
+  return note.replace(NOTE_BREAKS, '\n').replace(NOTE_CONTROLS, '').trim();
+}
+
 /** The lab a student arrived from, as the first line of the note. */
 function noteFor(opportunityId: string | null): string {
   return opportunityId && OPPORTUNITY_ID.test(opportunityId)
@@ -154,9 +167,19 @@ function OrderFlow() {
   const [noteMissing, setNoteMissing] = useState(false);
   const alive = useRef(true);
   const noteField = useRef<HTMLTextAreaElement>(null);
-  const alertLine = useRef<HTMLParagraphElement>(null);
+  const alertLine = useRef<HTMLDivElement>(null);
   const stepHeading = useRef<HTMLHeadingElement>(null);
   const stepChanged = useRef(false);
+
+  // A link that names a package or a lab is used once. After that the address
+  // no longer carries it, so a reload shows what the account holds and not
+  // the form the link asked for.
+  const forgetLink = useCallback(() => {
+    setOrderingAgain(false);
+    if (window.location.search) {
+      window.history.replaceState(window.history.state, '', window.location.pathname);
+    }
+  }, []);
 
   const load = useCallback(async () => {
     const read = await readOrders();
@@ -176,12 +199,16 @@ function OrderFlow() {
       if ('rows' in read) {
         setOrders(read.rows);
         setLoadFailure(null);
+        // An order is already open: the link has nothing to start.
+        if (read.rows.some((o) => o.status === 'pending' || o.status === 'awaiting_confirm')) {
+          forgetLink();
+        }
       } else {
         setLoadFailure(read.failure);
       }
     });
     return () => { alive.current = false; };
-  }, []);
+  }, [forgetLink]);
 
   const run = useCallback(async (action: () => Promise<unknown>) => {
     if (busy) return;
@@ -190,7 +217,7 @@ function OrderFlow() {
     try {
       await action();
       if (!alive.current) return;
-      setOrderingAgain(false);
+      forgetLink();
       stepChanged.current = true;
       await load();
     } catch (caught) {
@@ -198,13 +225,13 @@ function OrderFlow() {
       setError(errorKey(caught));
       if (orderMoved(caught)) {
         // The page goes back to what the server holds, not to the form.
-        setOrderingAgain(false);
+        forgetLink();
         await load();
       }
     } finally {
       if (alive.current) setBusy(false);
     }
-  }, [busy, load]);
+  }, [busy, forgetLink, load]);
 
   // The card a button sat in is gone after the action: keyboard and screen
   // reader users are taken to the card that replaced it, or to what went wrong.
@@ -215,7 +242,7 @@ function OrderFlow() {
     if (busy || !stepChanged.current) return;
     stepChanged.current = false;
     stepHeading.current?.focus();
-  }, [busy, orders]);
+  }, [busy, orders, orderingAgain]);
 
   if (orders === null) {
     return loadFailure ? (
@@ -229,7 +256,7 @@ function OrderFlow() {
           )}
           <button
             type="button"
-            onClick={() => { setLoadFailure(null); void load(); }}
+            onClick={() => { setLoadFailure(null); stepChanged.current = true; void load(); }}
             className={QUIET_BUTTON}
           >
             {t('order.retry')}
@@ -252,7 +279,7 @@ function OrderFlow() {
   const paid = !open && orders[0]?.status === 'paid' ? orders[0] : null;
   const history = orders.filter((o) => o !== open);
   const selected = packageById(packageId) ?? PACKAGES[0];
-  const trimmedNote = note.trim();
+  const cleanedNote = cleanNote(note);
 
   const packageName = (id: string) => (
     packageById(id) ? t(`pricing.packages.${id}.name`) : id
@@ -294,7 +321,12 @@ function OrderFlow() {
                 {t('order.signInCta')}
               </button>
             )}
-            <button type="button" disabled={busy} onClick={() => void load()} className={QUIET_BUTTON}>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => { stepChanged.current = true; void load(); }}
+              className={QUIET_BUTTON}
+            >
               {t('order.retry')}
             </button>
           </div>
@@ -302,14 +334,19 @@ function OrderFlow() {
       )}
 
       {error && (
-        <p
+        <div
           ref={alertLine}
           tabIndex={-1}
           role="alert"
-          className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-xl px-4 py-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-300"
+          className="flex flex-wrap items-center justify-between gap-3 text-sm text-red-700 bg-red-50 border border-red-200 rounded-xl px-4 py-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-300"
         >
-          {t(error)}
-        </p>
+          <p>{t(error)}</p>
+          {error === 'order.errorSignIn' && (
+            <button type="button" onClick={() => openModal()} className={QUIET_BUTTON}>
+              {t('order.signInCta')}
+            </button>
+          )}
+        </div>
       )}
 
       {open?.status === 'awaiting_confirm' && (
@@ -401,7 +438,7 @@ function OrderFlow() {
           <p className="text-[12px] text-gray-500 mt-1">{t('order.orderId', { id: reference(paid.id) })}</p>
           <button
             type="button"
-            onClick={() => { setError(null); setOrderingAgain(true); }}
+            onClick={() => { setError(null); stepChanged.current = true; setOrderingAgain(true); }}
             className={`mt-5 ${QUIET_BUTTON}`}
           >
             {t('order.orderAgain')}
@@ -415,12 +452,12 @@ function OrderFlow() {
             noValidate
             onSubmit={(event) => {
               event.preventDefault();
-              if (!trimmedNote) {
+              if (!NAMES_SOMETHING.test(cleanedNote)) {
                 setNoteMissing(true);
                 noteField.current?.focus();
                 return;
               }
-              void run(() => createOrder(selected.id, trimmedNote));
+              void run(() => createOrder(selected.id, cleanedNote));
             }}
           >
             <fieldset>
@@ -516,12 +553,14 @@ function OrderFlow() {
               <li>{t('pricing.termsRefund', { days: REFUND_WINDOW_DAYS })}</li>
               <li>{t('pricing.termsLimits')}</li>
             </ul>
-            <p className="mt-3 text-[13px] text-gray-600">{termsLink(t('order.agree'))}</p>
 
             {RELEASE_SCOPE.conciergePayQr ? (
-              <button type="submit" disabled={locked} className={`mt-5 ${PRIMARY_BUTTON}`}>
-                {t('order.continue')} · {formatPrice(selected.amountCents)}
-              </button>
+              <>
+                <p className="mt-3 text-[13px] text-gray-600">{termsLink(t('order.agree'))}</p>
+                <button type="submit" disabled={locked} className={`mt-5 ${PRIMARY_BUTTON}`}>
+                  {t('order.continue')} · {formatPrice(selected.amountCents)}
+                </button>
+              </>
             ) : (
               <p className="mt-5 text-sm font-medium text-gray-700">{t('order.notOpen')}</p>
             )}

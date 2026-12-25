@@ -68,6 +68,11 @@ How a flag changes:
   `payments` accepted and the variable unset `/pricing` and `/order` show and
   no order can be read or opened. Set the variable before the acceptance PR
   is deployed, not after.
+- While `payments` is off, `frontend/src/proxy.ts` sends every request for
+  `/pricing` and `/order` to an address nothing answers, so the answer is the
+  404 of any missing page and names none of the page's files. The acceptance
+  PR for `payments` removes the two matcher entries there;
+  `frontend/src/proxy.test.ts` fails until it does.
 - `tests/conftest.py` forces every flag on, except in the five test modules
   that set `RELEASE_CONTRACT_TESTS = True`, so a green suite says little about
   the shipped flag state. `tests/test_release_scope.py` is the module that
