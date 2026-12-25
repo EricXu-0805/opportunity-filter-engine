@@ -1061,6 +1061,19 @@ describe('CallbackPage — where a sign-in ends', () => {
     expect(replaceSpy).not.toHaveBeenCalled();
   });
 
+  it('leaves what was kept for a visitor who leaves before the page reaches success', async () => {
+    release.payments = true;
+    keep();
+    const before = localStorage.getItem(KEY);
+    let answer!: (value: null) => void;
+    mockGetDataInventory.mockImplementation(() => new Promise((resolve) => { answer = resolve; }));
+    const { unmount } = render(<CallbackPage />);
+    await waitFor(() => expect(mockGetDataInventory).toHaveBeenCalledTimes(1));
+    unmount();
+    await act(async () => { answer(null); });
+    expect(localStorage.getItem(KEY)).toBe(before);
+  });
+
   it('goes home when what was kept cannot be removed', async () => {
     release.payments = true;
     keep();

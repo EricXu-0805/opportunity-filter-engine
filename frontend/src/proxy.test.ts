@@ -123,6 +123,7 @@ function expectTheNonceToReachThePage(response: Response) {
   // one header the browser obeys the first.
   expect(told).toBe(buildContentSecurityPolicy(nonce));
   expect(told).toContain(`'nonce-${nonce}'`);
+  expect(told).toContain("'strict-dynamic'");
   expect(response.headers.get('x-middleware-request-content-security-policy')).toBe(told);
   return nonce;
 }

@@ -727,6 +727,23 @@ describe('signOutOfAccount', () => {
     expect(localStorage.getItem(STORAGE_KEYS.ORDER_RETURN)).toBeNull();
   });
 
+  it('has dropped it before the guest session is asked for, whatever that answers', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    stashPendingFlows();
+    mockSignOut.mockResolvedValueOnce({ error: null });
+    mockGetSession.mockResolvedValueOnce(noSession());
+    const seen: Array<string | null> = [];
+    mockSignInAnonymously.mockImplementation(async () => {
+      seen.push(localStorage.getItem(STORAGE_KEYS.ORDER_RETURN));
+      return { data: { user: null }, error: { message: 'refused' } };
+    });
+
+    await signOutOfAccount().catch(() => undefined);
+
+    expect(seen).toEqual([null]);
+    expect(localStorage.getItem(STORAGE_KEYS.ORDER_RETURN)).toBeNull();
+  });
+
   it('keeps it when the prepared logout belongs to another account than the one now here', async () => {
     stashPendingFlows();
     mockGetSession.mockResolvedValueOnce(permanentSession());

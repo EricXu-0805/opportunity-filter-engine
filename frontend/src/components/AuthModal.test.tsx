@@ -1018,7 +1018,7 @@ describe('AuthModal — the way back to the order page', () => {
     expect(localStorage.getItem(KEY)).toBeNull();
   });
 
-  it('stays when the request for a link is refused: the mail already sent still comes back', async () => {
+  it('stays when the request for a link is refused', async () => {
     mockSignIn.mockResolvedValue({ ok: false, reason: 'rate-limited', message: 'wait' });
     render(<AuthModal />);
     const input = await screen.findByLabelText('auth.modal.signin.emailLabel');
@@ -1026,6 +1026,45 @@ describe('AuthModal — the way back to the order page', () => {
     fireEvent.submit(input.closest('form')!);
     await waitFor(() => expect(screen.getByText('wait')).toBeInTheDocument());
     expect(kept()).toMatchObject({ package: 'full_package', opportunity: 'lab:abc-1' });
+  });
+
+  // The other three starts, refused the same way.
+  const REFUSED = { ok: false, reason: 'rate-limited', message: 'wait' };
+  const HERE = { package: 'full_package', opportunity: 'lab:abc-1' };
+
+  it('stays when the request for a link to an account that exists is refused', async () => {
+    mockSignIn.mockResolvedValue({ ok: false, reason: 'email-taken', message: 'taken' });
+    mockSignInExisting.mockResolvedValue(REFUSED);
+    render(<AuthModal />);
+    const input = await screen.findByLabelText('auth.modal.signin.emailLabel');
+    fireEvent.change(input, { target: { value: 'student@example.edu' } });
+    fireEvent.submit(input.closest('form')!);
+    fireEvent.click(await screen.findByTestId('auth-modal-signin-existing'));
+    await waitFor(() => expect(mockSignInExisting).toHaveBeenCalledTimes(1));
+    await act(async () => {});
+    expect(kept()).toMatchObject(HERE);
+  });
+
+  it('stays when the provider refuses the start', async () => {
+    mockOAuth.mockResolvedValue(REFUSED);
+    render(<AuthModal />);
+    await waitFor(() => screen.getByText('auth.modal.signin.headline'));
+    fireEvent.click(screen.getByTestId('auth-provider-google'));
+    await waitFor(() => expect(mockOAuth).toHaveBeenCalledTimes(1));
+    await act(async () => {});
+    expect(kept()).toMatchObject(HERE);
+  });
+
+  it('stays when the provider refuses the start to an account that exists', async () => {
+    mockOAuth.mockResolvedValue({ ok: false, reason: 'identity-taken', message: 'taken' });
+    mockOAuthExisting.mockResolvedValue(REFUSED);
+    render(<AuthModal />);
+    await waitFor(() => screen.getByText('auth.modal.signin.headline'));
+    fireEvent.click(screen.getByTestId('auth-provider-google'));
+    fireEvent.click(await screen.findByTestId('auth-modal-oauth-signin-existing'));
+    await waitFor(() => expect(mockOAuthExisting).toHaveBeenCalledTimes(1));
+    await act(async () => {});
+    expect(kept()).toMatchObject(HERE);
   });
 
   it('is not kept by opening the panel and closing it again', async () => {
