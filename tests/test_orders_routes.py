@@ -1006,13 +1006,26 @@ class TestAdminConfirm:
 
     def test_a_confirm_repeated_after_a_lost_answer_reads_as_paid(self, monkeypatch):
         _set_env(monkeypatch)
-        patches = []
-        _install_client(monkeypatch, patches=patches,
-                        orders=[_order(status="paid", paid_at="2026-12-25T00:00:00+00:00")])
-        r = client.post(f"/api/admin/orders/{ORDER_ID}/confirm", headers=ADMIN_AUTH)
-        assert r.status_code == 200
-        assert r.json() == {"id": ORDER_ID, "status": "paid", "paid_at": "2026-12-25T00:00:00+00:00"}
-        assert patches == []
+        stored = [_order(status="awaiting_confirm")]
+        writes = []
+        _install_client(monkeypatch, orders=stored)
+
+        class _AnswerLost(httpx.AsyncClient):
+            async def patch(self, url, **kwargs):
+                # The write lands; its answer does not come back.
+                writes.append(kwargs.get("json"))
+                stored[0].update(kwargs.get("json") or {})
+                raise httpx.ReadError("answer lost")
+
+        monkeypatch.setattr(httpx, "AsyncClient", _AnswerLost)
+        first = client.post(f"/api/admin/orders/{ORDER_ID}/confirm", headers=ADMIN_AUTH)
+        assert (first.status_code, first.json()["detail"]) == (502, "Order storage unreachable")
+        paid_at = stored[0]["paid_at"]
+        assert paid_at
+        second = client.post(f"/api/admin/orders/{ORDER_ID}/confirm", headers=ADMIN_AUTH)
+        assert second.status_code == 200
+        assert second.json() == {"id": ORDER_ID, "status": "paid", "paid_at": paid_at}
+        assert len(writes) == 1
 
 
 class TestPaymentsAdapter:

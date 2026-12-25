@@ -163,10 +163,15 @@ describe('closed pages', () => {
     expectTheNonceToReachThePage(response);
   });
 
-  it.each(['/account', '/order'])('puts its own nonce and policy over ones the client sent with %s', (path) => {
-    // Kept, they would name the scripts the page may run. The nonce sent has
-    // the shape of ours, so a check of the shape alone would let it through.
-    const sent = '0123456789abcdef0123456789abcdef';
+  it.each([
+    // Shaped like ours: a check of the shape alone would let it through.
+    ['/account', '0123456789abcdef0123456789abcdef'],
+    ['/order', '0123456789abcdef0123456789abcdef'],
+    // And not: a check that refuses only what looks like ours would let this one through.
+    ['/account', 'chosen-by-the-client'],
+    ['/order', 'chosen-by-the-client'],
+  ])('puts its own nonce and policy over ones the client sent with %s (%s)', (path, sent) => {
+    // Kept, they would name the scripts the page may run.
     const response = ask(path, {
       'x-nonce': sent,
       'Content-Security-Policy': "script-src 'unsafe-inline' *",
