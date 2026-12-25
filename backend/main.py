@@ -632,6 +632,9 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
             # authenticated tier is also token-varied, which no shared cache
             # keys on.
             or path == "/api/ready"
+            # An order row: what the student bought and their note about a lab.
+            or path.rstrip("/") == "/api/orders"
+            or path.startswith("/api/orders/")
             or path.rstrip("/") == "/api/private-import-targets"
             or path.startswith("/api/private-import-targets/")
             or path.rstrip("/") in {"/api/tailor/full-target/suggestions", "/api/tailor/full-target/selection-plan", "/api/resume/full-target/export"}

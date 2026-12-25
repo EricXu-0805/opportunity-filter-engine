@@ -280,6 +280,9 @@ def test_unaccepted_routes_return_404_before_any_handler(scope_closed):
 def test_order_routes_stay_closed_however_the_path_is_spelled(scope_closed, method, path):
     response = client.request(method, path, follow_redirects=False)
     assert response.status_code == 404, (method, path, response.text)
+    # The closed answer is not to be stored either, as no order answer is.
+    assert response.headers["cache-control"] == "private, no-store, max-age=0", (method, path)
+    assert response.headers["pragma"] == "no-cache", (method, path)
 
 
 def test_frozen_routes_bypass_rate_buckets_but_keep_security_headers(scope_closed, monkeypatch):

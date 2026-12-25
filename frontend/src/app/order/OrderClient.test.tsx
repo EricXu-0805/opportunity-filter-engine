@@ -116,6 +116,15 @@ function reload() {
   cleanup();
   render(<OrderClient />);
 }
+/**
+ * The browser's own name for this visit (the Navigation API's entry key): a
+ * reload and Back keep it, following a link makes another. null is a browser
+ * that names none, which is what jsdom is.
+ */
+function visit(key: string | null) {
+  if (key === null) delete (window as { navigation?: unknown }).navigation;
+  else Object.defineProperty(window, 'navigation', { configurable: true, value: { currentEntry: { key } } });
+}
 const PAID = { status: 'paid', paid_at: '2026-12-26T12:00:00+00:00' };
 const alerts = () => screen.queryAllByRole('alert').map((node) => node.textContent);
 
@@ -124,6 +133,7 @@ beforeEach(() => {
   window.history.replaceState = (_data, _unused, url) => { addressCalls.push(`replaceState ${String(url)}`); };
   window.history.pushState = (_data, _unused, url) => { addressCalls.push(`pushState ${String(url)}`); };
   arriveBy('');
+  visit(null);
   language.locale = 'en';
   release.conciergePayQr = true;
   authCallback = null;
@@ -137,6 +147,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  visit(null);
   window.history.replaceState = nativeReplaceState;
   window.history.pushState = nativePushState;
   expect(addressCalls).toEqual([]);
@@ -358,8 +369,6 @@ describe('order page: choosing a package', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Continue to payment · $49.00' }));
     mockGetMyOrders.mockResolvedValue([order({ package: 'full_package', amount_cents: 4900 })]);
     await screen.findByRole('heading', { name: 'Pay $49.00' });
-    // The address is the router's to change: it names the link as before.
-    expect(window.location.search).toBe('?package=full_package&opportunity=abc123');
 
     // The operator confirms; the student reloads.
     mockGetMyOrders.mockResolvedValue([order({ package: 'full_package', amount_cents: 4900, ...PAID })]);
@@ -438,6 +447,91 @@ describe('order page: choosing a package', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Continue to payment · $49.00' }));
     mockGetMyOrders.mockResolvedValue([order({ package: 'full_package', amount_cents: 4900 })]);
     expect(await screen.findByRole('heading', { name: 'Pay $49.00' })).toBeInTheDocument();
+    expect(screen.queryByText('Choose a package')).toBeNull();
+    expect(alerts()).toEqual([]);
+  });
+
+  it('opens the form when the same link is followed again, and the payment on a reload or Back', async () => {
+    visit('first');
+    arriveBy('package=single_email');
+    mockGetMyOrders.mockResolvedValue([order()]);
+    render(<OrderClient />);
+    await screen.findByRole('heading', { name: 'Pay $9.90' });
+    mockGetMyOrders.mockResolvedValue([order(PAID)]);
+    reload();
+    expect(await screen.findByRole('heading', { name: 'Payment confirmed' })).toBeInTheDocument();
+
+    // The pricing page makes the same link every time. Pressed again, it is another visit.
+    visit('second');
+    reload();
+    expect(await screen.findByText('Choose a package')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Payment confirmed' })).toBeNull();
+
+    // Back, to the visit that led to the order.
+    visit('first');
+    reload();
+    expect(await screen.findByRole('heading', { name: 'Payment confirmed' })).toBeInTheDocument();
+  });
+
+  it('keeps the visit beside the link in a browser that names its visits', async () => {
+    visit('first');
+    arriveBy('package=full_package');
+    mockGetMyOrders.mockResolvedValue([order()]);
+    render(<OrderClient />);
+    await screen.findByRole('heading', { name: 'Pay $9.90' });
+    expect(JSON.parse(window.sessionStorage.getItem(USED_LINK) ?? 'null')).toEqual({
+      link: 'package=full_package', order: '11111111', visit: 'first',
+    });
+  });
+
+  it.each([7, null, ['first']])('takes a kept visit that is not a name for none kept, %j', async (kept) => {
+    window.sessionStorage.setItem(USED_LINK, JSON.stringify({
+      link: 'package=full_package', order: '11111111', visit: kept,
+    }));
+    visit('second');
+    arriveBy('package=full_package');
+    mockGetMyOrders.mockResolvedValue([order(PAID)]);
+    render(<OrderClient />);
+    expect(await screen.findByRole('heading', { name: 'Payment confirmed' })).toBeInTheDocument();
+  });
+
+  it('knows a link by its package and its lab, in whatever order and company they arrive', async () => {
+    arriveBy('utm_source=newsletter&opportunity=abc123&package=full_package');
+    mockGetMyOrders.mockResolvedValue([order()]);
+    render(<OrderClient />);
+    await screen.findByRole('heading', { name: 'Pay $9.90' });
+    // Only what the page reads is kept: the rest of the query is not its to hold.
+    expect(JSON.parse(window.sessionStorage.getItem(USED_LINK) ?? 'null')).toEqual({
+      link: 'package=full_package&opportunity=abc123', order: '11111111',
+    });
+
+    cleanup();
+    arriveBy('package=full_package&opportunity=abc123');
+    mockGetMyOrders.mockResolvedValue([order(PAID)]);
+    render(<OrderClient />);
+    expect(await screen.findByRole('heading', { name: 'Payment confirmed' })).toBeInTheDocument();
+  });
+
+  it('takes a link that names only a lab for a student who came to order', async () => {
+    arriveBy('opportunity=abc123');
+    mockGetMyOrders.mockResolvedValue([order(PAID)]);
+    render(<OrderClient />);
+    expect(await screen.findByText('Choose a package')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Payment confirmed' })).toBeNull();
+  });
+
+  it('shows the payment for the order it just opened when that order is first read back paid', async () => {
+    arriveBy('package=full_package&opportunity=abc123');
+    mockCreateOrder.mockResolvedValue(order({ package: 'full_package', amount_cents: 4900 }));
+    render(<OrderClient />);
+    const submit = await screen.findByRole('button', { name: 'Continue to payment · $49.00' });
+    mockGetMyOrders.mockRejectedValueOnce(new ApiError(502, 'HTTP_502', 'x', true));
+    fireEvent.click(submit);
+    await waitFor(() => expect(alerts()).toEqual(['This page could not be refreshed and may be out of date.Try again']));
+    // Paid and confirmed before the page reads again.
+    mockGetMyOrders.mockResolvedValue([order({ package: 'full_package', amount_cents: 4900, ...PAID })]);
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('heading', { name: 'Payment confirmed' })).toBeInTheDocument();
     expect(screen.queryByText('Choose a package')).toBeNull();
   });
 
@@ -518,6 +612,78 @@ describe('order page: choosing a package', () => {
     // The payment on record is for an earlier order: it is not what this press was about.
     expect(screen.queryByRole('heading', { name: 'Payment confirmed' })).toBeNull();
     expect(screen.getByText('Choose a package')).toBeInTheDocument();
+  });
+
+  it('lets the form go once that refusal is read back, when it takes a "Try again" to read it', async () => {
+    arriveBy('package=full_package&opportunity=abc123');
+    const earlier = order({ id: OTHER_ID, status: 'paid', paid_at: '2026-11-02T12:00:00+00:00' });
+    mockGetMyOrders.mockResolvedValueOnce([earlier]);
+    mockCreateOrder.mockRejectedValue(new ApiError(409, 'OPEN_ORDER_EXISTS', 'x', false));
+    render(<OrderClient />);
+    const submit = await screen.findByRole('button', { name: 'Continue to payment · $49.00' });
+    mockGetMyOrders.mockRejectedValueOnce(new ApiError(502, 'HTTP_502', 'x', true));
+    fireEvent.click(submit);
+    await waitFor(() => expect(alerts()).toHaveLength(2));
+    // Opened in another tab, and confirmed there by the time of the retry.
+    mockGetMyOrders.mockResolvedValue([order(PAID), earlier]);
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('heading', { name: 'Payment confirmed' })).toBeInTheDocument();
+    expect(screen.queryByText('Choose a package')).toBeNull();
+  });
+
+  it('lets the form go after "Order another" too, when the server says an order is already open', async () => {
+    const earlier = order({ id: OTHER_ID, status: 'paid', paid_at: '2026-11-02T12:00:00+00:00' });
+    mockGetMyOrders.mockResolvedValueOnce([earlier]);
+    mockCreateOrder.mockRejectedValue(new ApiError(409, 'OPEN_ORDER_EXISTS', 'x', false));
+    render(<OrderClient />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Order another' }));
+    fireEvent.change(noteField(), { target: { value: 'the Okafor lab' } });
+    mockGetMyOrders.mockResolvedValue([order(PAID), earlier]);
+    fireEvent.click(screen.getByRole('button', { name: 'Continue to payment · $9.90' }));
+    await waitFor(() => expect(alerts()).toEqual(['You already have an open order.']));
+    expect(screen.getByRole('heading', { name: 'Payment confirmed' })).toBeInTheDocument();
+    expect(screen.queryByText('Choose a package')).toBeNull();
+  });
+
+  it('uses a refusal once: the next form is held to the usual rule', async () => {
+    const earlier = order({ id: OTHER_ID, status: 'paid', paid_at: '2026-11-02T12:00:00+00:00' });
+    mockGetMyOrders.mockResolvedValue([earlier]);
+    mockCreateOrder.mockRejectedValueOnce(new ApiError(409, 'OPEN_ORDER_EXISTS', 'x', false));
+    render(<OrderClient />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Order another' }));
+    fireEvent.change(noteField(), { target: { value: 'the Okafor lab' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Continue to payment · $9.90' }));
+    await waitFor(() => expect(alerts()).toEqual(['You already have an open order.']));
+    await screen.findByRole('heading', { name: 'Payment confirmed' });
+
+    // Asked for again, and accepted; the list that comes back does not have the order yet.
+    fireEvent.click(screen.getByRole('button', { name: 'Order another' }));
+    fireEvent.change(noteField(), { target: { value: 'the Okafor lab' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Continue to payment · $9.90' }));
+    await waitFor(() => expect(mockGetMyOrders).toHaveBeenCalledTimes(3));
+    await act(async () => {});
+    expect(screen.getByText('Choose a package')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Payment confirmed' })).toBeNull();
+  });
+
+  it.each([
+    ['the page is waiting for a read', true],
+    ['the payment channel is closed', false],
+  ])('opens no order for a form submitted without its button while %s', async (_why, channelOpen) => {
+    release.conciergePayQr = channelOpen;
+    render(<OrderClient />);
+    await screen.findByText('Choose a package');
+    fireEvent.change(noteField(), { target: { value: 'the Okafor lab' } });
+    if (channelOpen) {
+      mockGetMyOrders.mockRejectedValueOnce(new ApiError(502, 'HTTP_502', 'x', true));
+      fireEvent.click(screen.getByRole('button', { name: 'Continue to payment · $9.90' }));
+      await waitFor(() => expect(alerts()).toHaveLength(1));
+    }
+    const before = mockCreateOrder.mock.calls.length;
+    // Enter in a field submits a form whose button is disabled or absent in some browsers.
+    fireEvent.submit(noteField().closest('form') as HTMLFormElement);
+    await act(async () => {});
+    expect(mockCreateOrder).toHaveBeenCalledTimes(before);
   });
 
   it.each([
@@ -970,6 +1136,82 @@ describe('order page: after payment and on failure', () => {
     act(() => authCallback?.(signedInAgain('token-2')));
     expect(mockGetMyOrders).toHaveBeenCalledTimes(1);
     expect(screen.getByRole('alert')).toHaveTextContent('Your orders could not be loaded.');
+  });
+
+  it('reads again when the refusal arrives after the session that replaces the refused one', async () => {
+    let refuse: (reason: unknown) => void = () => {};
+    mockGetMyOrders.mockReturnValueOnce(new Promise((_resolve, reject) => { refuse = reject; }));
+    render(<OrderClient />);
+    await waitFor(() => expect(mockGetMyOrders).toHaveBeenCalledTimes(1));
+    // The account signs in again while the read made with the old session is still out.
+    act(() => authCallback?.(signedInAgain('token-2')));
+    mockGetMyOrders.mockResolvedValue([order()]);
+    await act(async () => { refuse(new ApiError(401, 'SIGN_IN_REQUIRED', 'x', false)); });
+    expect(await screen.findByRole('heading', { name: 'Pay $9.90' })).toBeInTheDocument();
+    expect(alerts()).toEqual([]);
+    expect(mockGetMyOrders).toHaveBeenCalledTimes(2);
+  });
+
+  it('reads once for a session, not again each time that session is refused', async () => {
+    mockGetMyOrders.mockRejectedValue(new ApiError(401, 'SIGN_IN_REQUIRED', 'x', false));
+    render(<OrderClient />);
+    await screen.findByRole('alert');
+    act(() => authCallback?.(signedInAgain('token-2')));
+    await waitFor(() => expect(mockGetMyOrders).toHaveBeenCalledTimes(2));
+    await act(async () => {});
+    expect(mockGetMyOrders).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('alert')).toHaveTextContent('Your sign-in has expired. Sign in again to continue.');
+  });
+
+  it('leaves focus where the student put it when a new session is what reads the orders', async () => {
+    mockGetMyOrders.mockRejectedValue(new ApiError(401, 'SIGN_IN_REQUIRED', 'x', false));
+    render(<OrderClient />);
+    // A retry that is refused too; then the student moves on, out of the card.
+    fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(mockGetMyOrders).toHaveBeenCalledTimes(2));
+    const elsewhere = screen.getByRole('link', { name: 'See what each package includes' });
+    elsewhere.focus();
+    mockGetMyOrders.mockResolvedValue([order()]);
+    act(() => authCallback?.(signedInAgain('token-2')));
+    await screen.findByRole('heading', { name: 'Pay $9.90' });
+    await act(async () => {});
+    expect(elsewhere).toHaveFocus();
+  });
+
+  it('takes focus to the card that comes when the one it was in goes with the new session', async () => {
+    mockGetMyOrders.mockRejectedValue(new ApiError(401, 'SIGN_IN_REQUIRED', 'x', false));
+    render(<OrderClient />);
+    // Back from the sign-in panel, focus is on the button that opened it.
+    (await screen.findByRole('button', { name: 'Sign in' })).focus();
+    mockGetMyOrders.mockResolvedValue([order()]);
+    act(() => authCallback?.(signedInAgain('token-2')));
+    const heading = await screen.findByRole('heading', { name: 'Pay $9.90' });
+    await waitFor(() => expect(heading).toHaveFocus());
+  });
+
+  it('takes focus to the card when the notice it was in goes with the new session', async () => {
+    mockGetMyOrders.mockResolvedValueOnce([order()]);
+    render(<OrderClient />);
+    mockGetMyOrders.mockRejectedValueOnce(new ApiError(401, 'SIGN_IN_REQUIRED', 'x', false));
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel order' }));
+    await waitFor(() => expect(alerts()).toHaveLength(1));
+    // Back from the sign-in panel, focus is on the notice's button.
+    screen.getByRole('button', { name: 'Sign in' }).focus();
+    mockGetMyOrders.mockResolvedValue([order({ status: 'cancelled' })]);
+    act(() => authCallback?.(signedInAgain('token-2')));
+    const heading = await screen.findByRole('heading', { name: 'Choose a package' });
+    await waitFor(() => expect(heading).toHaveFocus());
+  });
+
+  it('takes focus to the card when the sign-in message that held it goes', async () => {
+    mockGetMyOrders.mockResolvedValue([order()]);
+    mockCancelOrder.mockRejectedValueOnce(new ApiError(401, 'SIGN_IN_REQUIRED', 'x', false));
+    render(<OrderClient />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel order' }));
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveFocus());
+    act(() => authCallback?.(signedInAgain('token-2')));
+    await waitFor(() => expect(alerts()).toEqual([]));
+    expect(screen.getByRole('heading', { name: 'Pay $9.90' })).toHaveFocus();
   });
 
   it('uses up the link, and moves focus, when a retry is what finds the open order', async () => {

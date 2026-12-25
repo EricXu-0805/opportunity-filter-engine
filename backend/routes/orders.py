@@ -401,6 +401,10 @@ async def admin_list_orders(
             orders = resp.json()
     except httpx.HTTPError as e:
         raise HTTPException(status_code=502, detail=f"Supabase unreachable: {e}") from e
+    except ValueError as e:
+        raise HTTPException(status_code=502, detail="Order storage returned an invalid response") from e
+    if not isinstance(orders, list) or not all(isinstance(row, dict) for row in orders):
+        raise HTTPException(status_code=502, detail="Order storage returned an invalid response")
 
     return {"status": "ok", "orders": orders, "count": len(orders)}
 
@@ -421,7 +425,10 @@ async def admin_confirm_order(
     async with httpx.AsyncClient(
         timeout=15.0, trust_env=False, follow_redirects=False,
     ) as client:
-        order = await _fetch_order(client, supabase_url, headers, order_id)
+        try:
+            order = await _fetch_order(client, supabase_url, headers, order_id)
+        except (httpx.HTTPError, ValueError) as e:
+            raise HTTPException(status_code=502, detail="Order storage unreachable") from e
         if order is None:
             raise HTTPException(status_code=404, detail="Order not found")
         if order.get("status") == "paid":
@@ -435,17 +442,26 @@ async def admin_confirm_order(
         if not payments.order_matches_catalog(order):
             raise HTTPException(status_code=409, detail="Order package or price is invalid")
 
-        fields = payments.confirm_order("manual", order)
-        patch_resp = await client.patch(
-            f"{supabase_url}/rest/v1/orders",
-            params={"id": f"eq.{order_id}", "status": "in.(pending,awaiting_confirm)"},
-            headers={**headers, "Prefer": "return=representation"},
-            json=fields,
-        )
-        patch_resp.raise_for_status()
-        transitioned = _require_transition_row(
-            patch_resp, order_id=order_id, expected_status="paid",
-        )
+        try:
+            fields = payments.confirm_order("manual", order)
+        except NotImplementedError as e:
+            # The channel is closed: the answer the create route gives for it.
+            raise _refusal(503, "PAYMENT_NOT_OPEN", "Payment is not open yet") from e
+        # A write that failed in transit may still have landed: confirming
+        # again reads the row first and answers "paid" without a second write.
+        try:
+            patch_resp = await client.patch(
+                f"{supabase_url}/rest/v1/orders",
+                params={"id": f"eq.{order_id}", "status": "in.(pending,awaiting_confirm)"},
+                headers={**headers, "Prefer": "return=representation"},
+                json=fields,
+            )
+            patch_resp.raise_for_status()
+            transitioned = _require_transition_row(
+                patch_resp, order_id=order_id, expected_status="paid",
+            )
+        except (httpx.HTTPError, ValueError) as e:
+            raise HTTPException(status_code=502, detail="Order storage unreachable") from e
 
     return {
         "id": str(transitioned["id"]),

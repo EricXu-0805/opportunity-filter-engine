@@ -76,6 +76,8 @@ class _Resp:
         self.text = ""
 
     def json(self):
+        if isinstance(self._data, Exception):
+            raise self._data  # a body that is not JSON
         return self._data
 
     def raise_for_status(self):
@@ -86,7 +88,7 @@ class _Resp:
 def _install_client(monkeypatch, *, auth_status=200, auth_uid=UID, auth_extra=None,
                     orders=None, gets=None, patches=None, patch_rows=None, posts=None,
                     post_rows=None, post_status=200, get_rows=None,
-                    get_down=None, patch_down=False):
+                    get_down=None, patch_down=False, patch_status=200):
     """`get_down(params)` and `patch_down` make that storage call fail in transit."""
     class _Client:
         def __init__(self, *args, **kwargs):
@@ -127,7 +129,7 @@ def _install_client(monkeypatch, *, auth_status=200, auth_uid=UID, auth_extra=No
             if patch_down:
                 raise httpx.ConnectError("storage down")
             if patch_rows is not None:
-                return _Resp(patch_rows)
+                return _Resp(patch_rows, patch_status)
             # Default: echo the conditional PATCH back as PostgREST's
             # return=representation would for a one-row match.
             if orders and isinstance(orders[0], dict):
@@ -631,7 +633,7 @@ class TestCancelOrder:
 
     @pytest.mark.parametrize("action", ["cancel", "mark-paid-claimed"])
     @pytest.mark.parametrize(
-        "answer", [{"id": ORDER_ID}, {}, "none", "", 7, 0, None, [None], ["x"], [[1]]],
+        "answer", [{"id": ORDER_ID}, {}, "none", "", 7, 0, None, [None], ["x"], [[1]], [_order(), None]],
     )
     def test_502_and_no_write_when_the_read_answers_something_that_is_not_rows(
         self, monkeypatch, action, answer,
@@ -773,6 +775,27 @@ class TestMarkPaidClaimed:
         assert "concurrently" in r.json()["detail"]
 
 
+class TestNotStored:
+    """An order names what the student bought and their note about a lab."""
+
+    @pytest.mark.parametrize("method, path, signed_in", [
+        ("get", "/api/orders/mine", True),
+        ("get", "/api/orders/mine", False),
+        ("post", "/api/orders", True),
+        ("post", f"/api/orders/{ORDER_ID}/cancel", True),
+        ("post", f"/api/orders/{ORDER_ID}/mark-paid-claimed", True),
+        ("post", "/api/orders/not-an-id/cancel", True),
+    ])
+    def test_no_answer_about_an_order_may_be_stored(self, monkeypatch, method, path, signed_in):
+        _set_env(monkeypatch)
+        _sign_in(monkeypatch, uid=UID if signed_in else None)
+        _install_client(monkeypatch, orders=[_order()])
+        body = {"json": BODY} if path == "/api/orders" else {}
+        r = getattr(client, method)(path, headers=USER_AUTH, **body)
+        assert r.headers["Cache-Control"] == "private, no-store, max-age=0"
+        assert r.headers["Pragma"] == "no-cache"
+
+
 class TestAdminOrders:
     def test_503_when_admin_token_unset(self, monkeypatch):
         monkeypatch.delenv("ADMIN_TOKEN", raising=False)
@@ -813,6 +836,16 @@ class TestAdminOrders:
         assert params["order"] == "created_at.desc"
         assert params["status"] == "eq.awaiting_confirm"
         assert params["created_at"].startswith("gte.")
+
+
+    @pytest.mark.parametrize("answer", [
+        None, {"message": "upstream"}, "rows", [None], ["row"], ValueError("Expecting value"),
+    ], ids=repr)
+    def test_502_when_the_list_is_not_rows(self, monkeypatch, answer):
+        _set_env(monkeypatch)
+        _install_client(monkeypatch, orders=answer, get_rows=lambda params: answer)
+        r = client.get("/api/admin/orders", headers=ADMIN_AUTH)
+        assert (r.status_code, r.json()["detail"]) == (502, "Order storage returned an invalid response")
 
 
 class TestAdminConfirm:
@@ -907,6 +940,92 @@ class TestAdminConfirm:
         r = client.post(f"/api/admin/orders/{ORDER_ID}/confirm", headers=ADMIN_AUTH)
         assert r.status_code == 409
         assert "concurrently" in r.json()["detail"]
+
+
+    def test_503_and_no_write_while_the_qr_channel_is_closed(self, monkeypatch):
+        # The same closed channel the create route answers PAYMENT_NOT_OPEN for.
+        _set_env(monkeypatch)
+        patches = []
+        _install_client(monkeypatch, orders=[_order(status="awaiting_confirm")], patches=patches)
+        monkeypatch.setattr(
+            payments, "feature_enabled", lambda feature: feature != "concierge_pay_qr",
+        )
+        r = client.post(f"/api/admin/orders/{ORDER_ID}/confirm", headers=ADMIN_AUTH)
+        assert r.status_code == 503
+        assert r.json()["detail"]["code"] == "PAYMENT_NOT_OPEN"
+        assert observability._expected(503, r.json()["detail"])
+        assert patches == []
+
+    @pytest.mark.parametrize("answer", [{"id": ORDER_ID}, "rows", [None], [_order(), None]])
+    def test_502_and_no_write_when_the_read_is_not_rows(self, monkeypatch, answer):
+        _set_env(monkeypatch)
+        patches = []
+        _install_client(monkeypatch, patches=patches, get_rows=lambda _params: answer)
+        r = client.post(f"/api/admin/orders/{ORDER_ID}/confirm", headers=ADMIN_AUTH)
+        assert (r.status_code, r.json()["detail"]) == (502, "Order storage returned an invalid response")
+        assert patches == []
+
+    # Storage that does not answer is the operator's "try again", not a crash:
+    # a confirm that fell over mid-write leaves them not knowing which it was.
+    def test_502_when_the_order_cannot_be_read(self, monkeypatch):
+        _set_env(monkeypatch)
+        patches = []
+        _install_client(monkeypatch, orders=[_order(status="awaiting_confirm")],
+                        get_down=lambda params: True, patches=patches)
+        r = client.post(f"/api/admin/orders/{ORDER_ID}/confirm", headers=ADMIN_AUTH)
+        assert (r.status_code, r.json()["detail"]) == (502, "Order storage unreachable")
+        assert patches == []
+
+    def test_502_and_no_write_when_the_read_is_not_json(self, monkeypatch):
+        _set_env(monkeypatch)
+        patches = []
+        _install_client(monkeypatch, patches=patches, get_rows=lambda _params: ValueError("Expecting value"))
+        r = client.post(f"/api/admin/orders/{ORDER_ID}/confirm", headers=ADMIN_AUTH)
+        assert (r.status_code, r.json()["detail"]) == (502, "Order storage unreachable")
+        assert patches == []
+
+    def test_502_when_the_answer_to_the_write_is_not_json(self, monkeypatch):
+        _set_env(monkeypatch)
+        _install_client(monkeypatch, orders=[_order(status="awaiting_confirm")],
+                        patch_rows=ValueError("Expecting value"))
+        r = client.post(f"/api/admin/orders/{ORDER_ID}/confirm", headers=ADMIN_AUTH)
+        assert (r.status_code, r.json()["detail"]) == (502, "Order storage unreachable")
+
+    def test_502_when_the_write_fails_in_transit(self, monkeypatch):
+        _set_env(monkeypatch)
+        _install_client(monkeypatch, orders=[_order(status="awaiting_confirm")], patch_down=True)
+        r = client.post(f"/api/admin/orders/{ORDER_ID}/confirm", headers=ADMIN_AUTH)
+        assert (r.status_code, r.json()["detail"]) == (502, "Order storage unreachable")
+
+    def test_502_when_storage_refuses_the_write(self, monkeypatch):
+        _set_env(monkeypatch)
+        _install_client(monkeypatch, orders=[_order(status="awaiting_confirm")],
+                        patch_rows={"message": "upstream"}, patch_status=503)
+        r = client.post(f"/api/admin/orders/{ORDER_ID}/confirm", headers=ADMIN_AUTH)
+        assert (r.status_code, r.json()["detail"]) == (502, "Order storage unreachable")
+
+    def test_a_confirm_repeated_after_a_lost_answer_reads_as_paid(self, monkeypatch):
+        _set_env(monkeypatch)
+        stored = [_order(status="awaiting_confirm")]
+        writes = []
+        _install_client(monkeypatch, orders=stored)
+
+        class _AnswerLost(httpx.AsyncClient):
+            async def patch(self, url, **kwargs):
+                # The write lands; its answer does not come back.
+                writes.append(kwargs.get("json"))
+                stored[0].update(kwargs.get("json") or {})
+                raise httpx.ReadError("answer lost")
+
+        monkeypatch.setattr(httpx, "AsyncClient", _AnswerLost)
+        first = client.post(f"/api/admin/orders/{ORDER_ID}/confirm", headers=ADMIN_AUTH)
+        assert (first.status_code, first.json()["detail"]) == (502, "Order storage unreachable")
+        paid_at = stored[0]["paid_at"]
+        assert paid_at
+        second = client.post(f"/api/admin/orders/{ORDER_ID}/confirm", headers=ADMIN_AUTH)
+        assert second.status_code == 200
+        assert second.json() == {"id": ORDER_ID, "status": "paid", "paid_at": paid_at}
+        assert len(writes) == 1
 
 
 class TestPaymentsAdapter:

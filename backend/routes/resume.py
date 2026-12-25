@@ -64,9 +64,20 @@ def _spend_github_request(request: Request | None) -> None:
         raise HTTPException(429, "GitHub lookups from this address are used up for now; try again later")
 
 
+def _is_repository(repo: object) -> bool:
+    """The two fields read below, as GitHub sends them: text or nothing, and a list of text or nothing."""
+    if not isinstance(repo, dict):
+        return False
+    language, topics = repo.get("language"), repo.get("topics")
+    return (language is None or isinstance(language, str)) and (
+        topics is None or (isinstance(topics, list) and all(isinstance(topic, str) for topic in topics))
+    )
+
+
 @router.get("/resume/github/{username}")
 async def parse_github_profile(username: str, request: Request = None):
-    if not re.match(r"^[a-zA-Z0-9](?:[a-zA-Z0-9]|-(?=[a-zA-Z0-9])){0,38}$", username):
+    # fullmatch, not `$`: that also matches before a newline at the end.
+    if not re.fullmatch(r"[a-zA-Z0-9](?:[a-zA-Z0-9]|-(?=[a-zA-Z0-9])){0,38}", username):
         raise HTTPException(status_code=400, detail="Invalid GitHub username format")
 
     now = time.monotonic()
@@ -97,9 +108,16 @@ async def parse_github_profile(username: str, request: Request = None):
                 raise HTTPException(status_code=429, detail=detail)
             if resp.status_code != 200:
                 raise HTTPException(status_code=502, detail="GitHub API error")
-            repos = resp.json()
+            try:
+                repos = resp.json()
+            except (ValueError, RecursionError) as e:
+                raise HTTPException(status_code=502, detail="GitHub API error") from e
+            if not isinstance(repos, list) or not all(_is_repository(repo) for repo in repos):
+                raise HTTPException(status_code=502, detail="GitHub API error")
     except httpx.TimeoutException as e:
         raise HTTPException(status_code=504, detail="GitHub API timeout") from e
+    except httpx.RequestError as e:
+        raise HTTPException(status_code=502, detail="GitHub could not be reached") from e
 
     topics: set[str] = set()
     repo_names: list[str] = []
@@ -118,7 +136,7 @@ async def parse_github_profile(username: str, request: Request = None):
             evidence.setdefault(skill, {
                 "skill": skill, "repo": name, "field": "language", "value": lang,
             })
-        for topic in repo.get("topics", []):
+        for topic in repo.get("topics") or []:
             topics.add(topic)
             skill = GITHUB_TOPIC_TO_SKILL.get(topic.lower())
             if skill:
