@@ -773,6 +773,27 @@ class TestMarkPaidClaimed:
         assert "concurrently" in r.json()["detail"]
 
 
+class TestNotStored:
+    """An order names what the student bought and their note about a lab."""
+
+    @pytest.mark.parametrize("method, path, signed_in", [
+        ("get", "/api/orders/mine", True),
+        ("get", "/api/orders/mine", False),
+        ("post", "/api/orders", True),
+        ("post", f"/api/orders/{ORDER_ID}/cancel", True),
+        ("post", f"/api/orders/{ORDER_ID}/mark-paid-claimed", True),
+        ("post", "/api/orders/not-an-id/cancel", True),
+    ])
+    def test_no_answer_about_an_order_may_be_stored(self, monkeypatch, method, path, signed_in):
+        _set_env(monkeypatch)
+        _sign_in(monkeypatch, uid=UID if signed_in else None)
+        _install_client(monkeypatch, orders=[_order()])
+        body = {"json": BODY} if path == "/api/orders" else {}
+        r = getattr(client, method)(path, headers=USER_AUTH, **body)
+        assert r.headers["Cache-Control"] == "private, no-store, max-age=0"
+        assert r.headers["Pragma"] == "no-cache"
+
+
 class TestAdminOrders:
     def test_503_when_admin_token_unset(self, monkeypatch):
         monkeypatch.delenv("ADMIN_TOKEN", raising=False)
