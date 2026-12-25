@@ -105,11 +105,15 @@ const noteField = () => screen.getByLabelText('Which professor or lab?') as HTML
 const nativeReplaceState = window.history.replaceState.bind(window.history);
 const nativePushState = window.history.pushState.bind(window.history);
 const addressCalls: string[] = [];
+/** Where the test itself last put the address bar. */
+let address = '/order';
+const addressNow = () => window.location.pathname + window.location.search + window.location.hash;
 
 /** The student arrives by a link: the router's view of it and the address bar agree. */
 function arriveBy(query: string) {
   search = query;
-  nativeReplaceState(null, '', query ? `/order?${query}` : '/order');
+  address = query ? `/order?${query}` : '/order';
+  nativeReplaceState(null, '', address);
 }
 /** The same address again, in the same tab: what a reload or Back gives the page. */
 function reload() {
@@ -121,10 +125,31 @@ function reload() {
  * reload and Back keep it, following a link makes another. null is a browser
  * that names none, which is what jsdom is.
  */
+const visitMoves = new EventTarget();
 function visit(key: string | null) {
   if (key === null) delete (window as { navigation?: unknown }).navigation;
-  else Object.defineProperty(window, 'navigation', { configurable: true, value: { currentEntry: { key } } });
+  else {
+    Object.defineProperty(window, 'navigation', {
+      configurable: true,
+      value: {
+        currentEntry: { key },
+        addEventListener: visitMoves.addEventListener.bind(visitMoves),
+        removeEventListener: visitMoves.removeEventListener.bind(visitMoves),
+      },
+    });
+  }
 }
+/**
+ * A move inside the page that the browser files as another entry: the skip
+ * link, a menu's fragment link, Back from one. The page stays as it is.
+ */
+function moveTo(key: string, to: string) {
+  address = to;
+  nativeReplaceState(null, '', to);
+  visit(key);
+  act(() => { visitMoves.dispatchEvent(new Event('currententrychange')); });
+}
+const kept = () => JSON.parse(window.sessionStorage.getItem(USED_LINK) ?? 'null');
 const PAID = { status: 'paid', paid_at: '2026-12-26T12:00:00+00:00' };
 const alerts = () => screen.queryAllByRole('alert').map((node) => node.textContent);
 
@@ -151,6 +176,8 @@ afterEach(() => {
   window.history.replaceState = nativeReplaceState;
   window.history.pushState = nativePushState;
   expect(addressCalls).toEqual([]);
+  // Nor by a way around the two recorders.
+  expect(addressNow()).toBe(address);
 });
 
 describe('order page: who may order', () => {
@@ -160,6 +187,10 @@ describe('order page: who may order', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Sign in' }));
     expect(mockOpenModal).toHaveBeenCalledTimes(1);
     expect(mockGetMyOrders).not.toHaveBeenCalled();
+    // The way back after the sign-in is the sign-in panel's to keep, as the
+    // sign-in starts. This page keeps nothing for it.
+    expect(window.localStorage.length).toBe(0);
+    expect(window.sessionStorage.length).toBe(0);
   });
 
   it('asks a visitor with no session to sign in', async () => {
@@ -479,14 +510,168 @@ describe('order page: choosing a package', () => {
     mockGetMyOrders.mockResolvedValue([order()]);
     render(<OrderClient />);
     await screen.findByRole('heading', { name: 'Pay $9.90' });
-    expect(JSON.parse(window.sessionStorage.getItem(USED_LINK) ?? 'null')).toEqual({
-      link: 'package=full_package', order: '11111111', visit: 'first',
-    });
+    expect(kept()).toEqual({ link: 'package=full_package', order: '11111111', visits: ['first'] });
   });
 
-  it.each([7, null, ['first']])('takes a kept visit that is not a name for none kept, %j', async (kept) => {
+  it('shows the payment on a reload after a link inside the page gave the visit another name', async () => {
+    visit('first');
+    arriveBy('package=single_email');
+    mockGetMyOrders.mockResolvedValue([order()]);
+    render(<OrderClient />);
+    await screen.findByRole('heading', { name: 'Pay $9.90' });
+    const readsBefore = mockGetMyOrders.mock.calls.length;
+
+    // The skip link: the same page, another entry in the browser's history.
+    moveTo('second', '/order?package=single_email#main-content');
+    expect(kept()).toEqual({ link: 'package=single_email', order: '11111111', visits: ['first', 'second'] });
+    expect(mockGetMyOrders).toHaveBeenCalledTimes(readsBefore);
+
+    mockGetMyOrders.mockResolvedValue([order(PAID)]);
+    reload();
+    expect(await screen.findByRole('heading', { name: 'Payment confirmed' })).toBeInTheDocument();
+    expect(screen.queryByText('Choose a package')).toBeNull();
+
+    // Back, to the entry without the fragment.
+    visit('first');
+    reload();
+    expect(await screen.findByRole('heading', { name: 'Payment confirmed' })).toBeInTheDocument();
+  });
+
+  it('shows the payment on Back to the first of two visits that found the same order open', async () => {
+    visit('first');
+    arriveBy('package=single_email');
+    mockGetMyOrders.mockResolvedValue([order()]);
+    render(<OrderClient />);
+    await screen.findByRole('heading', { name: 'Pay $9.90' });
+
+    // The pricing page, the same package again: the order is still open.
+    visit('third');
+    reload();
+    await screen.findByRole('heading', { name: 'Pay $9.90' });
+    expect(kept()).toEqual({ link: 'package=single_email', order: '11111111', visits: ['first', 'third'] });
+
+    mockGetMyOrders.mockResolvedValue([order(PAID)]);
+    visit('first');
+    reload();
+    expect(await screen.findByRole('heading', { name: 'Payment confirmed' })).toBeInTheDocument();
+    visit('third');
+    reload();
+    expect(await screen.findByRole('heading', { name: 'Payment confirmed' })).toBeInTheDocument();
+    // A visit that never saw the order: the link is followed to order again.
+    visit('fourth');
+    reload();
+    expect(await screen.findByText('Choose a package')).toBeInTheDocument();
+  });
+
+  it('names a visit once, however often the student comes back to it', async () => {
+    visit('first');
+    arriveBy('package=single_email');
+    mockGetMyOrders.mockResolvedValue([order()]);
+    render(<OrderClient />);
+    await screen.findByRole('heading', { name: 'Pay $9.90' });
+    moveTo('second', '/order?package=single_email#main-content');
+    moveTo('first', '/order?package=single_email');
+    moveTo('second', '/order?package=single_email#main-content');
+    reload();
+    await screen.findByRole('heading', { name: 'Pay $9.90' });
+    expect(kept()).toEqual({ link: 'package=single_email', order: '11111111', visits: ['first', 'second'] });
+  });
+
+  it('starts the visits over for another order by the same link', async () => {
+    visit('first');
+    arriveBy('package=single_email');
+    mockGetMyOrders.mockResolvedValue([order()]);
+    render(<OrderClient />);
+    await screen.findByRole('heading', { name: 'Pay $9.90' });
+
+    visit('second');
+    mockGetMyOrders.mockResolvedValue([order({ id: OTHER_ID })]);
+    reload();
+    await screen.findByRole('heading', { name: 'Pay $9.90' });
+    expect(kept()).toEqual({ link: 'package=single_email', order: '99999999', visits: ['second'] });
+  });
+
+  it('holds the eight newest visits, and the form is what an older one shows', async () => {
+    arriveBy('package=single_email');
+    mockGetMyOrders.mockResolvedValue([order()]);
+    visit('v0');
+    render(<OrderClient />);
+    await screen.findByRole('heading', { name: 'Pay $9.90' });
+    for (let n = 1; n <= 8; n += 1) moveTo(`v${n}`, `/order?package=single_email#f${n}`);
+    expect(kept().visits).toEqual(['v1', 'v2', 'v3', 'v4', 'v5', 'v6', 'v7', 'v8']);
+
+    mockGetMyOrders.mockResolvedValue([order(PAID)]);
+    visit('v1');
+    reload();
+    expect(await screen.findByRole('heading', { name: 'Payment confirmed' })).toBeInTheDocument();
+    visit('v0');
+    reload();
+    expect(await screen.findByText('Choose a package')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['another page', '/pricing'],
+    ['another page that is sent the same package', '/pricing?package=single_email'],
+    ['another package', '/order?package=full_package'],
+    ['the order page without the link', '/order'],
+    ['another lab', '/order?package=single_email&opportunity=abc123'],
+  ])('does not name a visit that is to %s', async (_what, address) => {
+    visit('first');
+    arriveBy('package=single_email');
+    mockGetMyOrders.mockResolvedValue([order()]);
+    render(<OrderClient />);
+    await screen.findByRole('heading', { name: 'Pay $9.90' });
+    // The router's move, seen before this page is taken down.
+    moveTo('second', address);
+    expect(kept()).toEqual({ link: 'package=single_email', order: '11111111', visits: ['first'] });
+  });
+
+  it('names no visit before the link has led to an order, and none after the page is gone', async () => {
+    visit('first');
+    arriveBy('package=single_email');
+    render(<OrderClient />);
+    await screen.findByText('Choose a package');
+    moveTo('second', '/order?package=single_email#main-content');
+    expect(kept()).toBeNull();
+
+    cleanup();
+    visit('first');
+    mockGetMyOrders.mockResolvedValue([order()]);
+    render(<OrderClient />);
+    await screen.findByRole('heading', { name: 'Pay $9.90' });
+    cleanup();
+    moveTo('third', '/order?package=single_email#main-content');
+    expect(kept()).toEqual({ link: 'package=single_email', order: '11111111', visits: ['first'] });
+  });
+
+  it('opens the form for visits kept by name when the browser now names none', async () => {
+    // One tab does not change browsers. What the rule gives is still fixed: no name is not a kept name.
     window.sessionStorage.setItem(USED_LINK, JSON.stringify({
-      link: 'package=full_package', order: '11111111', visit: kept,
+      link: 'package=full_package', order: '11111111', visits: ['first', ''],
+    }));
+    visit(null);
+    arriveBy('package=full_package');
+    mockGetMyOrders.mockResolvedValue([order(PAID)]);
+    render(<OrderClient />);
+    expect(await screen.findByText('Choose a package')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Payment confirmed' })).toBeNull();
+  });
+
+  it('reads only the names in a kept list, and writes only those back', async () => {
+    window.sessionStorage.setItem(USED_LINK, JSON.stringify({
+      link: 'package=full_package', order: '11111111', visits: [7, 'first', null, { key: 'second' }],
+    }));
+    visit('second');
+    arriveBy('package=full_package');
+    mockGetMyOrders.mockResolvedValue([order()]);
+    render(<OrderClient />);
+    await screen.findByRole('heading', { name: 'Pay $9.90' });
+    expect(kept()).toEqual({ link: 'package=full_package', order: '11111111', visits: ['first', 'second'] });
+  });
+
+  it.each([7, null, 'first', {}])('takes kept visits that are not a list for none kept, %j', async (visits) => {
+    window.sessionStorage.setItem(USED_LINK, JSON.stringify({
+      link: 'package=full_package', order: '11111111', visits,
     }));
     visit('second');
     arriveBy('package=full_package');
@@ -533,6 +718,35 @@ describe('order page: choosing a package', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByRole('heading', { name: 'Payment confirmed' })).toBeInTheDocument();
     expect(screen.queryByText('Choose a package')).toBeNull();
+  });
+
+  it.each([null, {}, { id: 5 }, { id: null }])(
+    'reads what the server holds when an accepted order is answered without its id, %j',
+    async (answer) => {
+      arriveBy('package=single_email&opportunity=abc123');
+      mockCreateOrder.mockResolvedValue(answer);
+      render(<OrderClient />);
+      const submit = await screen.findByRole('button', { name: 'Continue to payment · $9.90' });
+      mockGetMyOrders.mockResolvedValue([order()]);
+      fireEvent.click(submit);
+      expect(await screen.findByRole('heading', { name: 'Pay $9.90' })).toBeInTheDocument();
+      expect(alerts()).toEqual([]);
+      expect(mockCreateOrder).toHaveBeenCalledTimes(1);
+      expect(mockGetMyOrders).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it('keeps nothing when the order is accepted after the page is gone', async () => {
+    arriveBy('package=single_email&opportunity=abc123');
+    let answer: (row: unknown) => void = () => {};
+    mockCreateOrder.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    render(<OrderClient />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Continue to payment · $9.90' }));
+    await waitFor(() => expect(mockCreateOrder).toHaveBeenCalledTimes(1));
+    cleanup();
+    await act(async () => { answer(order()); });
+    expect(window.sessionStorage.getItem(USED_LINK)).toBeNull();
+    expect(mockGetMyOrders).toHaveBeenCalledTimes(1);
   });
 
   it('keeps nothing when the read answers after the page is gone', async () => {
@@ -681,7 +895,8 @@ describe('order page: choosing a package', () => {
     }
     const before = mockCreateOrder.mock.calls.length;
     // Enter in a field submits a form whose button is disabled or absent in some browsers.
-    fireEvent.submit(noteField().closest('form') as HTMLFormElement);
+    // Left to the browser, the submit loads the page again and drops the note.
+    expect(fireEvent.submit(noteField().closest('form') as HTMLFormElement)).toBe(false);
     await act(async () => {});
     expect(mockCreateOrder).toHaveBeenCalledTimes(before);
   });

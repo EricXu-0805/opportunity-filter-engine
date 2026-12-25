@@ -82,7 +82,8 @@ export const USER_SCOPED_PREFIXES: readonly string[] = [
 //                        tab close); sign-in/out paths already reset the first
 //                        two, and none of them hold private data
 //   ORDER_USED_LINK    — sessionStorage too: the package and the lab a
-//                        link named, the browser's key for that visit, and
+//                        link named, the browser's keys for the visits
+//                        that saw the order, and
 //                        the first eight characters of an order number, which
 //                        is compared with the orders the server returns for
 //                        the account and never shown from here
