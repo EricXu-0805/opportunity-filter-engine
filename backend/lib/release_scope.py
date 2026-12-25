@@ -53,9 +53,10 @@ RELEASE_SCOPE = MappingProxyType(
         "roadmap": False,
         "ask_ai": False,
         "professor_signals": False,
-        # Stays closed: migration 026 dropped the orders RLS policies and
-        # revoked anon/authenticated access, and pricing.ts / the payment QR
-        # assets are not on main. The flag is not the missing part.
+        # Built and closed (owner's decision, 2026-12-25). The order routes
+        # write and read through the service role, so migration 026 stays as
+        # it is: no browser role touches the orders table. Opening is its own
+        # reviewed change.
         "payments": False,
         # Both of these were frontend-only until now, which release_gate's
         # flag_parity check reports as "ungated server-side" — correctly.

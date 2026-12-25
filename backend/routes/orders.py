@@ -1,10 +1,12 @@
 """Concierge manual-payment order endpoints.
 
-User path: the client INSERTs its own pending order directly via Supabase
-RLS (019_orders.sql), then POSTs /orders/{id}/mark-paid-claimed here after
-scanning the QR code. Status transitions are service-role only — the same
-service-role httpx pattern as saved_searches.py — so a client can never
-flip its own row past 'pending'. The caller is authenticated by handing
+User path: a signed-in account POSTs /orders with a package id and the server
+writes the pending row, at the price in payments.PACKAGE_CATALOG. Migration 026
+took the orders table away from the browser roles, so every read and write of
+it goes through here with the service role: GET /orders/mine lists the caller's
+own orders, POST /orders/{id}/cancel withdraws one that is still pending, and
+POST /orders/{id}/mark-paid-claimed says the caller has paid. No route lets a
+caller move their own row to 'paid'. The caller is authenticated by handing
 their Supabase access token to GoTrue (/auth/v1/user), which returns the
 uid the order must belong to.
 
@@ -20,19 +22,46 @@ from datetime import UTC, datetime, timedelta
 
 import httpx
 from fastapi import APIRouter, Header, HTTPException, Query
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from backend.lib import payments
 from backend.lib.release_scope import session_provider_accepted
+from backend.lib.request_body import SMALL_BOUNDS, BoundedJSONRoute, json_body_bounds, known_keys
+from backend.lib.supabase_auth import SessionIdentity, authenticated_identity
 from backend.routes.admin import _authenticate
 from backend.routes.push import _required_env
 
-router = APIRouter()
+router = APIRouter(route_class=BoundedJSONRoute)
 
 _UUID_RE = re.compile(
     r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
 )
 
 ORDER_STATUSES = ("pending", "awaiting_confirm", "paid", "cancelled", "refunded")
+# An order the student has not finished or withdrawn. One at a time: a second
+# pending row would be a second amount to pay with nothing to tell them apart.
+OPEN_ORDER_STATUSES = ("pending", "awaiting_confirm")
+MAX_ORDER_NOTE_CHARACTERS = 1000
+# Creating and cancelling is free, so one account could fill the operator's
+# inbox with rows. Ten a day is far above any real use.
+MAX_ORDERS_PER_DAY = 10
+MAX_OWN_ORDERS_LISTED = 20
+# What an account may read of its own order. `device_id` is the caller's own
+# uid and stays out; nothing else is on the row.
+_OWN_ORDER_FIELDS = (
+    "id", "package", "amount_cents", "currency", "status", "channel", "note",
+    "created_at", "paid_at",
+)
+
+
+class CreateOrderRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    _known_keys = model_validator(mode="before")(known_keys)
+
+    # The package id only. The amount and currency are read from
+    # payments.PACKAGE_CATALOG, never from the request.
+    package: str = Field(..., max_length=64)
+    note: str | None = Field(default=None, max_length=MAX_ORDER_NOTE_CHARACTERS)
 
 
 def _supabase_env() -> tuple[str, dict]:
@@ -117,6 +146,181 @@ def _require_transition_row(
             detail="Order storage returned an invalid transition response",
         )
     return rows[0]
+
+
+def _refusal(status_code: int, code: str, message: str) -> HTTPException:
+    """A refusal the order page words itself; frontend/src/lib/api.ts reads `code`."""
+    return HTTPException(
+        status_code=status_code,
+        detail={"code": code, "message": message, "retryable": False},
+    )
+
+
+def _own_order(row: dict) -> dict:
+    return {field: row.get(field) for field in _OWN_ORDER_FIELDS}
+
+
+async def _signed_in(authorization: str | None) -> SessionIdentity:
+    """The signed-in account behind the token. A guest session is not one."""
+    identity = await authenticated_identity(authorization)
+    if identity is None:
+        raise _refusal(401, "SIGN_IN_REQUIRED", "Sign in to manage your orders")
+    return identity
+
+
+async def _own_rows(
+    client: httpx.AsyncClient, supabase_url: str, headers: dict, uid: str, **filters: str,
+) -> list[dict]:
+    try:
+        resp = await client.get(
+            f"{supabase_url}/rest/v1/orders",
+            params={"device_id": f"eq.{uid}", "order": "created_at.desc", **filters},
+            headers=headers,
+        )
+        resp.raise_for_status()
+        rows = resp.json()
+    except (httpx.HTTPError, ValueError) as e:
+        raise HTTPException(status_code=502, detail="Order storage unreachable") from e
+    if not isinstance(rows, list):
+        raise HTTPException(status_code=502, detail="Order storage returned an invalid response")
+    return [row for row in rows if isinstance(row, dict)]
+
+
+@router.get("/orders/mine")
+async def my_orders(authorization: str | None = Header(default=None)):
+    """The caller's own orders, newest first."""
+    supabase_url, headers = _supabase_env()
+    identity = await _signed_in(authorization)
+    async with httpx.AsyncClient(
+        timeout=15.0, trust_env=False, follow_redirects=False,
+    ) as client:
+        rows = await _own_rows(
+            client, supabase_url, headers, identity.uid,
+            select=",".join(_OWN_ORDER_FIELDS), limit=str(MAX_OWN_ORDERS_LISTED),
+        )
+    return {"orders": [_own_order(row) for row in rows]}
+
+
+@router.post("/orders")
+@json_body_bounds(SMALL_BOUNDS)
+async def create_order(
+    req: CreateOrderRequest,
+    authorization: str | None = Header(default=None),
+):
+    """A signed-in account opens one pending order at the catalog price."""
+    offer = payments.PACKAGE_CATALOG.get(req.package)
+    if offer is None:
+        raise HTTPException(status_code=400, detail="Unknown package")
+
+    supabase_url, headers = _supabase_env()
+    identity = await _signed_in(authorization)
+    # The work is delivered by email, and the confirmation of payment is too.
+    if identity.email is None:
+        raise _refusal(
+            409, "EMAIL_NOT_CONFIRMED",
+            "Confirm your account's email address before ordering",
+        )
+
+    try:
+        row = payments.create_order(
+            "manual",
+            device_id=identity.uid,
+            package=req.package,
+            amount_cents=offer["amount_cents"],
+            currency=offer["currency"],
+            note=(req.note or "").strip() or None,
+        )
+    except NotImplementedError as e:
+        # `payments` is open and the channel that takes the money is not.
+        raise _refusal(503, "PAYMENT_NOT_OPEN", "Payment is not open yet") from e
+
+    async with httpx.AsyncClient(
+        timeout=15.0, trust_env=False, follow_redirects=False,
+    ) as client:
+        # Two requests at once can both pass these reads. The second row is one
+        # more pending order the student can cancel; no money moves on a read.
+        open_rows = await _own_rows(
+            client, supabase_url, headers, identity.uid,
+            select="id", status=f"in.({','.join(OPEN_ORDER_STATUSES)})", limit="1",
+        )
+        if open_rows:
+            raise _refusal(409, "OPEN_ORDER_EXISTS", "You already have an open order")
+        cutoff = (datetime.now(UTC) - timedelta(hours=24)).isoformat()
+        recent = await _own_rows(
+            client, supabase_url, headers, identity.uid,
+            select="id", created_at=f"gte.{cutoff}", limit=str(MAX_ORDERS_PER_DAY),
+        )
+        if len(recent) >= MAX_ORDERS_PER_DAY:
+            raise _refusal(429, "ORDER_LIMIT_REACHED", "Too many orders today")
+
+        try:
+            resp = await client.post(
+                f"{supabase_url}/rest/v1/orders",
+                headers={**headers, "Prefer": "return=representation"},
+                json=row,
+            )
+            resp.raise_for_status()
+            created = resp.json()
+        except (httpx.HTTPError, ValueError) as e:
+            raise HTTPException(status_code=502, detail="Order storage unreachable") from e
+
+    if (
+        not isinstance(created, list)
+        or len(created) != 1
+        or not isinstance(created[0], dict)
+        or created[0].get("device_id") != identity.uid
+        or created[0].get("status") != "pending"
+        or not payments.order_matches_catalog(created[0])
+    ):
+        raise HTTPException(
+            status_code=502, detail="Order storage returned an invalid response",
+        )
+    return _own_order(created[0])
+
+
+@router.post("/orders/{order_id}/cancel")
+async def cancel_order(
+    order_id: str,
+    authorization: str | None = Header(default=None),
+):
+    """The caller withdraws their OWN order before saying they paid.
+
+    An order awaiting confirmation is not theirs to cancel: they have said
+    money was sent, so the operator settles it.
+    """
+    if not _UUID_RE.match(order_id):
+        raise HTTPException(status_code=400, detail="Invalid order id")
+
+    supabase_url, headers = _supabase_env()
+    identity = await _signed_in(authorization)
+
+    async with httpx.AsyncClient(
+        timeout=15.0, trust_env=False, follow_redirects=False,
+    ) as client:
+        order = await _fetch_order(client, supabase_url, headers, order_id)
+        if order is None or order.get("device_id") != identity.uid:
+            raise HTTPException(status_code=404, detail="Order not found")
+        if order.get("status") != "pending":
+            raise HTTPException(
+                status_code=409, detail=f"Order is {order.get('status')}, not pending"
+            )
+
+        patch_resp = await client.patch(
+            f"{supabase_url}/rest/v1/orders",
+            params={
+                "id": f"eq.{order_id}",
+                "device_id": f"eq.{identity.uid}",
+                "status": "eq.pending",
+            },
+            headers={**headers, "Prefer": "return=representation"},
+            json={"status": "cancelled"},
+        )
+        patch_resp.raise_for_status()
+        transitioned = _require_transition_row(
+            patch_resp, order_id=order_id, expected_status="cancelled",
+        )
+
+    return {"id": str(transitioned["id"]), "status": transitioned["status"]}
 
 
 @router.post("/orders/{order_id}/mark-paid-claimed")
@@ -229,8 +433,8 @@ async def admin_confirm_order(
             raise HTTPException(
                 status_code=409, detail=f"Order is {order.get('status')} — cannot confirm"
             )
-        # The pending row was INSERTed by the client (RLS); refuse to confirm a
-        # tampered package/price rather than blessing it as paid.
+        # Rows from before migration 026 were INSERTed by the client; refuse to
+        # confirm a tampered package/price rather than blessing it as paid.
         if not payments.order_matches_catalog(order):
             raise HTTPException(status_code=409, detail="Order package or price is invalid")
 

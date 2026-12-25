@@ -246,6 +246,9 @@ def test_unaccepted_routes_return_404_before_any_handler(scope_closed):
         ("GET", "/api/opportunities/responsiveness"),
         ("POST", "/api/professors/updates"),
         ("POST", "/api/orders/not-an-order/mark-paid-claimed"),
+        ("POST", "/api/orders"),
+        ("GET", "/api/orders/mine"),
+        ("POST", "/api/orders/not-an-order/cancel"),
         ("GET", "/api/admin/orders"),
     ]
 
