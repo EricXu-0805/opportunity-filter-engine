@@ -31,7 +31,7 @@ from fastapi.testclient import TestClient
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from backend.lib import payments
+from backend.lib import observability, payments
 from backend.lib.supabase_auth import IdentityUnavailable, SessionIdentity
 from backend.main import app
 from backend.routes import orders as orders_mod
@@ -454,6 +454,8 @@ class TestCreateOrder:
         r = client.post("/api/orders", json=BODY, headers=USER_AUTH)
         assert r.status_code == 503
         assert r.json()["detail"]["code"] == "PAYMENT_NOT_OPEN"
+        # A channel that is closed is a state: it is not reported as a fault.
+        assert observability._expected(503, r.json()["detail"])
         assert posts == []
         assert gets == []
 
@@ -623,6 +625,24 @@ class TestCancelOrder:
         _sign_in(monkeypatch)
         r = TestClient(app, raise_server_exceptions=False).post(
             f"/api/orders/{ORDER_ID}/cancel", headers=USER_AUTH,
+        )
+        assert r.status_code == 502
+        assert patches == []
+
+    @pytest.mark.parametrize("action", ["cancel", "mark-paid-claimed"])
+    @pytest.mark.parametrize(
+        "answer", [{"id": ORDER_ID}, {}, "none", "", 7, 0, None, [None], ["x"], [[1]]],
+    )
+    def test_502_and_no_write_when_the_read_answers_something_that_is_not_rows(
+        self, monkeypatch, action, answer,
+    ):
+        # Taken for "no such order", it would be a 404 for an order that may exist.
+        _set_env(monkeypatch)
+        patches = []
+        _install_client(monkeypatch, patches=patches, get_rows=lambda _params: answer)
+        _sign_in(monkeypatch)
+        r = TestClient(app, raise_server_exceptions=False).post(
+            f"/api/orders/{ORDER_ID}/{action}", headers=USER_AUTH,
         )
         assert r.status_code == 502
         assert patches == []

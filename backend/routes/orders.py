@@ -96,6 +96,9 @@ async def _fetch_order(
     )
     resp.raise_for_status()
     rows = resp.json()
+    # An answer that is not rows is not "no such order".
+    if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+        raise HTTPException(status_code=502, detail="Order storage returned an invalid response")
     return rows[0] if rows else None
 
 

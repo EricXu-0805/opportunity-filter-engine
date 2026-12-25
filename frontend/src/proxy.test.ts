@@ -163,6 +163,14 @@ describe('closed pages', () => {
     expectTheNonceToReachThePage(response);
   });
 
+  it.each(['/account', '/order'])('puts its own nonce and policy over ones the client sent with %s', (path) => {
+    // Kept, they would name the scripts the page may run.
+    expectTheNonceToReachThePage(ask(path, {
+      'x-nonce': 'chosen-by-the-client',
+      'Content-Security-Policy': "script-src 'unsafe-inline' *",
+    }));
+  });
+
   it.each([
     '/order/', '/order/x', '/%6Frder', '/pricing%2Fx',
     '/order.segments/_tree.segment', '/pricing.json',

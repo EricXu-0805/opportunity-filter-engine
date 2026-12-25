@@ -84,7 +84,7 @@ export function reportError(error: unknown, handled = true): void {
 // The 503 answers that are a state and not a fault: a full queue, or a feature
 // this deployment has switched off or has no key for. Same words as
 // _EXPECTED_503 in backend/lib/observability.py; some routes have only the text.
-const EXPECTED_503 = /busy|overloaded|lane_full|not.configured|disabled|paused/i;
+const EXPECTED_503 = /busy|overloaded|lane_full|not.configured|payment_not_open|disabled|paused/i;
 
 // PostgREST answers 500 to some refusals our own SQL raises, such as P0002 for a
 // record that is gone. Ours have an identifier for a message; Postgres writes a

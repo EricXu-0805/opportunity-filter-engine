@@ -83,7 +83,7 @@ describe('isFault', () => {
     expect(await fault({ status: 0 })).toBe(false);
   });
 
-  it.each(['MATCH_BUSY', 'request_lane_full', 'export_overloaded', 'material_busy', 'material_not_configured'])(
+  it.each(['MATCH_BUSY', 'request_lane_full', 'export_overloaded', 'material_busy', 'material_not_configured', 'PAYMENT_NOT_OPEN'])(
     'leaves out the 503 code %s', async (code) => { expect(await fault({ code })).toBe(false); });
   it.each(['MATCH_DATA_UNAVAILABLE', 'private_target_unavailable', 'material_unavailable', 'HTTP_503'])(
     'reports the 503 code %s', async (code) => { expect(await fault({ code })).toBe(true); });
@@ -97,7 +97,7 @@ describe('isFault', () => {
   });
 
   it('uses the words the backend uses', async () => {
-    const words = 'busy|overloaded|lane_full|not.configured|disabled|paused';
+    const words = 'busy|overloaded|lane_full|not.configured|payment_not_open|disabled|paused';
     expect(readFileSync(`${process.cwd()}/src/lib/error-reporting.ts`, 'utf8')).toContain(`/${words}/i`);
     expect(readFileSync(`${process.cwd()}/../backend/lib/observability.py`, 'utf8')).toContain(`r"${words}"`);
   });

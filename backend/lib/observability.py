@@ -121,8 +121,10 @@ def _scrub(event: dict, _hint: dict | None = None) -> dict:
 
 # The wording of the 503s that are a state, not a failure: a full queue, a feature
 # that is off, a setting nobody filled in. A new wording is reported until it is
-# added here.
-_EXPECTED_503 = re.compile(r"busy|overloaded|lane_full|not.configured|disabled|paused", re.I)
+# added here, and to EXPECTED_503 in frontend/src/lib/error-reporting.ts.
+_EXPECTED_503 = re.compile(
+    r"busy|overloaded|lane_full|not.configured|payment_not_open|disabled|paused", re.I,
+)
 
 
 def _expected(status: object, detail: object) -> bool:

@@ -25,6 +25,7 @@ import {
 } from '@/lib/pricing';
 import { RELEASE_SCOPE } from '@/lib/release-scope';
 import { SITE_URL } from '@/lib/site';
+import { STORAGE_KEYS } from '@/lib/storage-keys';
 import { getAuthState, onAuthChange, type AuthState } from '@/lib/supabase';
 
 /** The same limit as MAX_ORDER_NOTE_CHARACTERS in backend/routes/orders.py. */
@@ -63,6 +64,28 @@ function reference(orderId: string): string {
   return orderId.slice(0, 8);
 }
 
+/** The order a link already led to in this tab, as its reference; null for a link not used yet. */
+function orderOfUsedLink(link: string): string | null {
+  if (!link) return null;
+  try {
+    const kept: unknown = JSON.parse(window.sessionStorage.getItem(STORAGE_KEYS.ORDER_USED_LINK) ?? 'null');
+    if (typeof kept !== 'object' || kept === null) return null;
+    const { link: keptLink, order } = kept as { link?: unknown; order?: unknown };
+    return keptLink === link && typeof order === 'string' ? order : null;
+  } catch {
+    return null; // storage is closed, or holds something else
+  }
+}
+
+function keepUsedLink(link: string, orderId: string): void {
+  try {
+    window.sessionStorage.setItem(
+      STORAGE_KEYS.ORDER_USED_LINK,
+      JSON.stringify({ link, order: reference(orderId) }),
+    );
+  } catch { /* storage is closed: a reload shows the form the link asks for */ }
+}
+
 /** The server says the order moved on, in another tab or on the operator's side. */
 function orderMoved(error: unknown): boolean {
   // Two 409s are about something else: the browser's own refusal when the
@@ -85,6 +108,13 @@ function errorKey(error: unknown): string {
 
 type OrdersRead = { rows: OrderRow[] } | { failure: string };
 
+/** The order to pay or wait for: the one being confirmed first, then an unpaid one. */
+function openOrder(orders: OrderRow[]): OrderRow | null {
+  return orders.find((o) => o.status === 'awaiting_confirm')
+    ?? orders.find((o) => o.status === 'pending')
+    ?? null;
+}
+
 /** The account's orders, or the line that says why they are not on screen. */
 async function readOrders(): Promise<OrdersRead> {
   for (let attempt = 0; ; attempt += 1) {
@@ -103,21 +133,29 @@ export default function OrderClient() {
   const { t } = useT();
   const { openModal } = useAuthModal();
   const [auth, setAuth] = useState<AuthState | null>(null);
-  // How often the session has changed since the page loaded. A message that
-  // says "sign in again" is about the session that was there when it appeared.
-  const [authEvents, setAuthEvents] = useState(0);
+  // How often the session has become another one since the page loaded. A
+  // message that says "sign in again" is about the session that was there
+  // when it appeared. Events are not what is counted: the auth library sends
+  // one for the session it already holds each time the tab comes back into
+  // view.
+  const [sessions, setSessions] = useState(0);
+  const token = useRef<string | null | undefined>(undefined);
 
   useEffect(() => {
     let cancelled = false;
     // A live event is newer than the snapshot taken at mount, whichever
     // arrives first.
     void getAuthState().then((state) => {
-      if (!cancelled) setAuth((live) => live ?? state);
+      if (cancelled) return;
+      setAuth((live) => live ?? state);
+      if (token.current === undefined) token.current = state.session?.access_token ?? null;
     });
     const unsubscribe = onAuthChange((state) => {
       if (cancelled) return;
       setAuth(state);
-      setAuthEvents((count) => count + 1);
+      const next = state.session?.access_token ?? null;
+      if (token.current !== next) setSessions((count) => count + 1);
+      token.current = next;
     });
     return () => { cancelled = true; unsubscribe(); };
   }, []);
@@ -147,13 +185,13 @@ export default function OrderClient() {
       ) : (
         // Keyed by account: everything below belongs to one identity and is
         // thrown away, not carried over, when another signs in.
-        <OrderFlow key={uid} authEvents={authEvents} />
+        <OrderFlow key={uid} sessions={sessions} />
       )}
     </div>
   );
 }
 
-function OrderFlow({ authEvents }: { authEvents: number }) {
+function OrderFlow({ sessions }: { sessions: number }) {
   const { t, locale } = useT();
   const { openModal } = useAuthModal();
   const params = useSearchParams();
@@ -161,18 +199,25 @@ function OrderFlow({ authEvents }: { authEvents: number }) {
   const [loadFailure, setLoadFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // The session changed after the server refused it: the student signed in
-  // again, here or in another tab. The message about the old session goes;
-  // the button that was refused is still there to press.
-  const [seenAuthEvents, setSeenAuthEvents] = useState(authEvents);
-  if (seenAuthEvents !== authEvents) {
-    setSeenAuthEvents(authEvents);
+  // The session became another one after the server refused it: the student
+  // signed in again, here or in another tab. The message about the old
+  // session goes; the button that was refused is still there to press.
+  const [seenSessions, setSeenSessions] = useState(sessions);
+  if (seenSessions !== sessions) {
+    setSeenSessions(sessions);
     if (error === 'order.errorSignIn') setError(null);
   }
-  // A link that names a package or a lab is a student who came to order.
-  const [orderingAgain, setOrderingAgain] = useState(
-    () => params.get('package') !== null || params.get('opportunity') !== null,
-  );
+  // A link that names a package or a lab is a student who came to order. The
+  // address is left as it is. Taking the link out of it from here is a
+  // navigation of the router's, and that takes the place of one the student
+  // has just started. What is kept instead, for this tab, is the order the
+  // link led to: a reload, or Back, shows that order and not the form again.
+  const [link] = useState(() => (
+    params.get('package') !== null || params.get('opportunity') !== null ? params.toString() : ''
+  ));
+  const [usedFor] = useState(() => orderOfUsedLink(link));
+  const [fromLink, setFromLink] = useState(link !== '');
+  const [orderingAgain, setOrderingAgain] = useState(false);
   const [packageId, setPackageId] = useState<PackageId>(
     () => packageById(params.get('package'))?.id ?? PACKAGES[0].id,
   );
@@ -182,49 +227,58 @@ function OrderFlow({ authEvents }: { authEvents: number }) {
   // signed in". The server refused that session: the form is what is needed.
   const signInAgain = () => openModal({ phase: 'signin' });
   const alive = useRef(true);
+  const reads = useRef(0);
   const noteField = useRef<HTMLTextAreaElement>(null);
   const alertLine = useRef<HTMLDivElement>(null);
   const stepHeading = useRef<HTMLHeadingElement>(null);
   const stepChanged = useRef(false);
 
-  // A link that names a package or a lab is used once. After that the address
-  // no longer carries it, so a reload shows what the account holds and not
-  // the form the link asked for.
-  const forgetLink = useCallback(() => {
-    setOrderingAgain(false);
-    if (window.location.search) {
-      // null, not the state already there: that object is the router's own,
-      // and a call that hands it back is taken for one of the router's. The
-      // address bar would change and the router would go on holding the link,
-      // then write it back on its next update (a language switch is one).
-      window.history.replaceState(null, '', window.location.pathname);
-    }
-  }, []);
-
-  /** Every read ends here: the first one, the one after an action, a retry. */
-  const show = useCallback((read: OrdersRead) => {
+  /**
+   * Every read ends here: the first one, the one after an action, a retry.
+   * Only a read that came back decides what takes the form's place. `settle`
+   * is the server having said the order moved on: the form goes whatever the
+   * read finds.
+   */
+  const show = useCallback((read: OrdersRead, settle = false) => {
     if (!alive.current) return;
-    if ('rows' in read) {
-      setOrders(read.rows);
-      setLoadFailure(null);
-      // An order is already open: a link has nothing to start.
-      if (read.rows.some((o) => o.status === 'pending' || o.status === 'awaiting_confirm')) {
-        forgetLink();
-      }
-    } else {
+    if (!('rows' in read)) {
       setLoadFailure(read.failure);
+      return;
     }
-  }, [forgetLink]);
+    setOrders(read.rows);
+    setLoadFailure(null);
+    const open = openOrder(read.rows);
+    // An order is already open: a link has nothing to start.
+    if (open && link) keepUsedLink(link, open.id);
+    if (open || settle) {
+      setFromLink(false);
+      setOrderingAgain(false);
+    }
+  }, [link]);
 
-  const load = useCallback(async () => {
-    show(await readOrders());
+  /** The newest read is the one shown: an older answer that arrives after it is dropped. */
+  const load = useCallback((settle = false) => {
+    reads.current += 1;
+    const mine = reads.current;
+    return readOrders().then((read) => {
+      if (mine === reads.current) show(read, settle);
+    });
   }, [show]);
 
   useEffect(() => {
     alive.current = true;
-    void readOrders().then(show);
+    void load();
     return () => { alive.current = false; };
-  }, [show]);
+  }, [load]);
+
+  // The read was what the old session was refused: with another session it
+  // is made again, without waiting for "Try again".
+  const rereadFor = useRef(sessions);
+  useEffect(() => {
+    if (rereadFor.current === sessions) return;
+    rereadFor.current = sessions;
+    if (loadFailure === 'order.errorSignIn') void load();
+  }, [sessions, loadFailure, load]);
 
   const run = useCallback(async (action: () => Promise<unknown>) => {
     if (busy) return;
@@ -233,21 +287,17 @@ function OrderFlow({ authEvents }: { authEvents: number }) {
     try {
       await action();
       if (!alive.current) return;
-      forgetLink();
       stepChanged.current = true;
       await load();
     } catch (caught) {
       if (!alive.current) return;
       setError(errorKey(caught));
-      if (orderMoved(caught)) {
-        // The page goes back to what the server holds, not to the form.
-        forgetLink();
-        await load();
-      }
+      // The page goes back to what the server holds, not to the form.
+      if (orderMoved(caught)) await load(true);
     } finally {
       if (alive.current) setBusy(false);
     }
-  }, [busy, forgetLink, load]);
+  }, [busy, load]);
 
   // The card a button sat in is gone after the action: keyboard and screen
   // reader users are taken to the card that replaced it, or to what went wrong.
@@ -258,7 +308,7 @@ function OrderFlow({ authEvents }: { authEvents: number }) {
     if (busy || !stepChanged.current) return;
     stepChanged.current = false;
     stepHeading.current?.focus();
-  }, [busy, orders, orderingAgain]);
+  }, [busy, orders, orderingAgain, fromLink]);
 
   if (orders === null) {
     return loadFailure ? (
@@ -288,11 +338,12 @@ function OrderFlow({ authEvents }: { authEvents: number }) {
   // acts on it until it is.
   const stale = loadFailure !== null;
   const locked = busy || stale;
-  const open = orders.find((o) => o.status === 'awaiting_confirm')
-    ?? orders.find((o) => o.status === 'pending')
-    ?? null;
+  const open = openOrder(orders);
   // Only the newest order: a payment confirmed for an earlier one is history.
   const paid = !open && orders[0]?.status === 'paid' ? orders[0] : null;
+  // A link opens the form over a confirmed payment, except the payment for
+  // the order that link itself led to.
+  const ordering = orderingAgain || (fromLink && (!paid || reference(paid.id) !== usedFor));
   const history = orders.filter((o) => o !== open);
   const selected = packageById(packageId) ?? PACKAGES[0];
   const cleanedNote = cleanNote(note);
@@ -437,7 +488,7 @@ function OrderFlow({ authEvents }: { authEvents: number }) {
         </Card>
       )}
 
-      {paid && !orderingAgain && (
+      {paid && !ordering && (
         <Card>
           <h2 ref={stepHeading} tabIndex={-1} className="text-lg font-bold text-gray-900 focus:outline-none">
             {t('order.paidTitle')}
@@ -462,7 +513,7 @@ function OrderFlow({ authEvents }: { authEvents: number }) {
         </Card>
       )}
 
-      {!open && (!paid || orderingAgain) && (
+      {!open && (!paid || ordering) && (
         <Card>
           <form
             noValidate
