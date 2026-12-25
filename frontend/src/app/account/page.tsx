@@ -335,6 +335,14 @@ export default function AccountPage() {
           <Card>
             <h2 className="text-lg font-bold text-gray-900 mb-5">{t('account.planTitle')}</h2>
             <PlanRow />
+            {RELEASE_SCOPE.payments && (
+              <Link
+                href="/order"
+                className="inline-block mt-4 text-[13px] font-medium text-indigo-600 hover:text-indigo-700 underline underline-offset-2"
+              >
+                {t('account.pricingLink')}
+              </Link>
+            )}
             {RELEASE_SCOPE.conciergeRequests && (
               <div className="flex items-center justify-between gap-4 mt-4 pt-4 border-t border-gray-100">
                 <div>

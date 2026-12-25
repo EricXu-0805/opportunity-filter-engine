@@ -68,15 +68,32 @@ test.describe('hidden MTP release routes', () => {
 });
 
 test.describe('still-dormant release routes', () => {
-  // payments stays closed: pricing.ts and the QR assets are not on main, and
-  // migration 026 revoked the orders grants, so an API that answered here would
-  // meet a database that refuses.
-  for (const path of ['/api/orders/not-an-order/mark-paid-claimed', '/api/admin/orders']) {
+  // payments stays closed: the price and order pages are built and unreachable,
+  // and no receiving account is confirmed for the QR channel.
+  for (const path of [
+    '/api/orders/not-an-order/mark-paid-claimed',
+    '/api/orders/mine',
+    '/api/admin/orders',
+  ]) {
     test(`${path} still fails closed`, async ({ request }) => {
       const response = await request.fetch(path, { method: 'GET', failOnStatusCode: false });
       expect(response.status()).toBe(404);
     });
   }
+
+  for (const path of ['/pricing', '/order', '/order?package=full_package']) {
+    test(`${path} fails closed with 404`, async ({ page }) => {
+      const response = await page.goto(path);
+      expect(response?.status()).toBe(404);
+    });
+  }
+
+  test('nothing on the home page or the account page leads to pricing', async ({ page }) => {
+    for (const path of ['/', '/account']) {
+      await page.goto(path);
+      await expect(page.locator('a[href^="/pricing"], a[href^="/order"]')).toHaveCount(0);
+    }
+  });
 });
 
 test.describe('cross-route navigation from header', () => {

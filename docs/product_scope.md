@@ -51,9 +51,9 @@ their API routes answer 404 from `ReleaseScopeMiddleware` in
 | `roadmap` | `roadmap` | off | `/roadmap`, the dashboard roadmap card, `/api/roadmap`, `/api/matches/{id}/gaps` | Outside the accepted MVP surface |
 | `ask_ai` | `askAi` | off | The Ask-AI chat on the opportunity page, `/api/opportunities/{id}/chat`, `/api/chat/models` | Outside the accepted MVP surface |
 | `professor_signals` | `professorSignals` | off | Professor follows and updates, the responsiveness bonus in ranking | Outside the accepted MVP surface |
-| `payments` | `payments` | off | Orders and the admin orders view, `/api/orders`, `/api/admin/orders` | Migration 026 dropped the orders RLS policies and revoked browser access, and the pricing module and payment QR images are not on `main` |
+| `payments` | `payments` | off | The pricing page `/pricing`, the order page `/order`, the link to them on `/account`, the admin orders view, `/api/orders`, `/api/admin/orders` | Built and closed (owner's decision, 2026-12-25). Opens in its own reviewed change. The order routes use the service role, so migration 026 stays: no browser role reads or writes the orders table |
 | `microsoft_school_auth` | `microsoftSchoolAuth` | off | Microsoft sign-in; the backend also refuses sessions minted through the Azure provider | Azure publisher verification needs a verified legal entity, which does not exist yet |
-| `concierge_pay_qr` | `conciergePayQr` | off | The payment QR for the concierge channel | Needs a confirmed receiving account |
+| `concierge_pay_qr` | `conciergePayQr` | off | The payment QR for the concierge channel. With `payments` on and this off, the pricing and order pages show and no order can be opened | Needs a confirmed receiving account; the two QR images are not on `main` |
 | `concierge_requests` | `conciergeRequests` | off | The three places a student can ask JoinALab to handle an application by hand: the section on the opportunity page, the card in the results list, the request form on `/account`. The requests already on file and the admin queue that reads them stay | Nobody is notified of a request and nobody is assigned to answer one |
 
 How a flag changes:

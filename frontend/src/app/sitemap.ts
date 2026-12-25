@@ -12,6 +12,7 @@ const ROUTES = [
   ...(RELEASE_SCOPE.fellowships ? ['/fellowships'] : []),
   '/resources',
   ...(RELEASE_SCOPE.roadmap ? ['/roadmap'] : []),
+  ...(RELEASE_SCOPE.payments ? ['/pricing'] : []),
   '/privacy',
   '/terms',
 ];

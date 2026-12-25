@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
@@ -14,9 +14,9 @@ describe('MVP public release scope', () => {
     //   microsoftSchoolAuth — Azure publisher verification needs a verified
     //     legal entity, and without it students see an "unverified publisher"
     //     consent screen. Google sign-in is live.
-    //   payments / conciergePayQr — pricing.ts and public/pay/*.png are not on
-    //     main, and migration 026 dropped the orders RLS policies and revoked
-    //     anon/authenticated access. The flag is not the missing part.
+    //   payments / conciergePayQr — the price and order pages are built and
+    //     closed by the owner's decision; the QR channel also needs a
+    //     confirmed receiving account, and public/pay/*.png are not on main.
     expect(RELEASE_SCOPE).toEqual({
       matchAiRefine: false,
       crossSchoolMatching: true,
@@ -43,8 +43,31 @@ describe('MVP public release scope', () => {
     expect(existsSync(resolve('public/pay/alipay.png'))).toBe(false);
   });
 
-  it('keeps placeholder packages and order capabilities out of the public client source', () => {
-    expect(existsSync(resolve('src/lib/pricing.ts'))).toBe(false);
+  // The price and order pages are built and closed (2026-12-25). pricing.ts is
+  // the browser's only copy of the prices and api.ts holds the only order
+  // calls; both may be used by the two pages the payments guard closes and by
+  // nothing else, so no accepted page can show a price or open an order.
+  it('uses the prices and the order calls only inside the pricing and order pages', () => {
+    const sources = (readdirSync(resolve('src'), { recursive: true }) as string[])
+      .map((path) => `src/${path.split('\\').join('/')}`)
+      .filter((path) => /\.tsx?$/.test(path) && !/\.test\.tsx?$/.test(path));
+    const using = (pattern: RegExp) => sources
+      .filter((path) => pattern.test(readFileSync(resolve(path), 'utf8')))
+      .sort();
+
+    expect(using(/from '(@\/lib|\.)\/pricing'/)).toEqual([
+      'src/app/order/OrderClient.tsx',
+      'src/app/pricing/page.tsx',
+    ]);
+    expect(using(/\b(createOrder|getMyOrders|claimOrderPaid|cancelOrder)\b/)).toEqual([
+      'src/app/order/OrderClient.tsx',
+      'src/lib/api.ts',
+    ]);
+    expect(using(/['"`]\/pay\//)).toEqual(['src/app/order/OrderClient.tsx']);
+    expect(using(/from\('orders'\)/)).toEqual([]);
+  });
+
+  it('keeps packages and order capabilities out of the accepted client source', () => {
     const publicClientSource = [
       'src/app/account/page.tsx',
       'src/lib/supabase.ts',

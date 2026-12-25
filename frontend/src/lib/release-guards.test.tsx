@@ -10,6 +10,8 @@ vi.mock('next/navigation', () => ({ notFound }));
 
 import ComparePage from '@/app/compare/page';
 import FellowshipsReleaseGuard from '@/app/fellowships/layout';
+import OrderReleaseGuard from '@/app/order/layout';
+import PricingReleaseGuard from '@/app/pricing/layout';
 import RoadmapReleaseGuard from '@/app/roadmap/layout';
 
 describe('hidden MTP route guards return 404 before rendering', () => {
@@ -32,6 +34,20 @@ describe('hidden MTP route guards return 404 before rendering', () => {
     let error: unknown;
     try {
       RoadmapReleaseGuard({ children: <div>rendered</div> });
+    } catch (caught) {
+      error = caught;
+    }
+    expect(error).toMatchObject({ message: 'NEXT_NOT_FOUND' });
+    expect(notFound).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['Pricing', PricingReleaseGuard],
+    ['Order', OrderReleaseGuard],
+  ])('refuses %s while payments is closed', (_name, Guard) => {
+    let error: unknown;
+    try {
+      Guard({ children: <div>rendered</div> });
     } catch (caught) {
       error = caught;
     }
