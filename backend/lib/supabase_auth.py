@@ -1,10 +1,10 @@
-"""Optional (non-raising) Supabase identity resolution for reveal-style routes.
+"""Supabase identity resolution: who the caller is, as GoTrue states it.
 
-Same GoTrue round-trip as ``orders._caller_uid`` — the token is validated by
-Supabase itself, never decoded locally — but every failure degrades to ``None``
-instead of a 401. Reveal paths must serve the anonymous response shape on a
-stale token, not break the page; routes that gate a WRITE keep using the
-raising ``orders._caller_uid`` pattern.
+One GoTrue round-trip: the token is validated by Supabase itself, never
+decoded locally. By default every failure degrades to
+``None`` instead of a 401: reveal paths must serve the anonymous response
+shape on a stale token, not break the page. A route that gates a WRITE passes
+``strict=True`` so that "GoTrue did not answer" is not read as "signed out".
 """
 
 from __future__ import annotations
@@ -18,6 +18,10 @@ import httpx
 from backend.lib.release_scope import session_provider_accepted
 
 logger = logging.getLogger(__name__)
+
+
+class IdentityUnavailable(Exception):
+    """GoTrue could not be asked, so the caller is neither signed in nor out."""
 
 
 @dataclass(frozen=True)
@@ -36,7 +40,7 @@ class SessionIdentity:
     email: str | None
 
 
-async def _session_user(authorization: str | None) -> dict | None:
+async def _session_user(authorization: str | None, *, strict: bool = False) -> dict | None:
     """The GoTrue user behind a bearer token, or ``None``.
 
     ``None`` covers: missing/malformed header, expired or invalid token,
@@ -49,6 +53,9 @@ async def _session_user(authorization: str | None) -> dict | None:
     One round trip, shared by every caller: the uid and the confirmed address
     come out of the same answer, so no route can end up trusting a uid from one
     validation and an address from another.
+
+    With ``strict``, an unreachable GoTrue or a 5xx from it raises
+    ``IdentityUnavailable`` instead: the token was not judged.
     """
     if not authorization or not authorization.startswith("Bearer "):
         return None
@@ -68,10 +75,14 @@ async def _session_user(authorization: str | None) -> dict | None:
     except httpx.HTTPError as exc:
         # Every signed-in caller now looks signed out, and no route says why.
         logger.error("Supabase auth unreachable: %s", type(exc).__name__)
+        if strict:
+            raise IdentityUnavailable from exc
         return None
     if resp.status_code >= 500:
         logger.error("Supabase auth answered %s", resp.status_code)
     if resp.status_code != 200:
+        if strict and resp.status_code >= 500:
+            raise IdentityUnavailable
         return None
     try:
         user = resp.json()
@@ -90,7 +101,9 @@ async def authenticated_uid(authorization: str | None) -> str | None:
     return str(user["id"]) if user else None
 
 
-async def authenticated_identity(authorization: str | None) -> SessionIdentity | None:
+async def authenticated_identity(
+    authorization: str | None, *, strict: bool = False,
+) -> SessionIdentity | None:
     """The caller's uid plus their confirmed address, or ``None``.
 
     Confirmation is read from GoTrue's own ``email_confirmed_at`` (falling back
@@ -99,7 +112,7 @@ async def authenticated_identity(authorization: str | None) -> SessionIdentity |
     refusal, so a route can tell "not signed in" apart from "signed in, no
     address we may write to" and say the right thing to each.
     """
-    user = await _session_user(authorization)
+    user = await _session_user(authorization, strict=strict)
     if user is None:
         return None
     email = user.get("email")

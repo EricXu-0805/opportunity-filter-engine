@@ -262,6 +262,26 @@ def test_unaccepted_routes_return_404_before_any_handler(scope_closed):
     assert trailing_slash.json() == {"detail": "Not found"}
 
 
+@pytest.mark.parametrize(("method", "path"), [
+    ("POST", "/api/orders/"),
+    ("POST", "/api/orders%0A"),
+    ("POST", "/api/orders?package=single_email"),
+    ("GET", "/api/orders/mine/"),
+    ("GET", "/api/orders/mine%0A"),
+    ("GET", "/api/orders%2Fmine"),
+    ("GET", "/api/orders/mine?x=1"),
+    ("HEAD", "/api/orders/mine"),
+    ("POST", "/api/orders/11111111-2222-4333-8444-555555555555%0A/cancel"),
+    ("POST", "/api/orders/11111111-2222-4333-8444-555555555555/cancel/"),
+    ("POST", "/api/orders/11111111-2222-4333-8444-555555555555/mark-paid-claimed/"),
+    ("GET", "/api/admin/orders/"),
+    ("POST", "/api/admin/orders/11111111-2222-4333-8444-555555555555/confirm"),
+])
+def test_order_routes_stay_closed_however_the_path_is_spelled(scope_closed, method, path):
+    response = client.request(method, path, follow_redirects=False)
+    assert response.status_code == 404, (method, path, response.text)
+
+
 def test_frozen_routes_bypass_rate_buckets_but_keep_security_headers(scope_closed, monkeypatch):
     monkeypatch.setattr(main_module, "RATE_LIMIT_DISABLED", False)
     main_module._rate_buckets.clear()

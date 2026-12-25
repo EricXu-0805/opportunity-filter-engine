@@ -34,7 +34,11 @@ from backend.lib.contact_visibility import (
     send_target_strength,
     verified_send_target,
 )
-from backend.lib.supabase_auth import authenticated_uid
+from backend.lib.supabase_auth import (
+    IdentityUnavailable,
+    authenticated_identity,
+    authenticated_uid,
+)
 from backend.main import app
 
 client = TestClient(app)
@@ -454,6 +458,52 @@ class TestAuthenticatedUid:
         _install_gotrue(monkeypatch, body={"id": UID, "is_anonymous": False})
         import asyncio
         assert asyncio.run(self._run("Bearer user-jwt")) == UID
+
+
+class TestStrictIdentity:
+    """A route that gates a write asks strictly: no answer is not "signed out"."""
+
+    @staticmethod
+    def _identity(strict):
+        import asyncio
+        return asyncio.run(authenticated_identity("Bearer user-jwt", strict=strict))
+
+    def test_an_unreachable_gotrue_raises_only_when_asked_strictly(self, monkeypatch):
+        _set_env(monkeypatch)
+        _install_gotrue(monkeypatch, raise_error=True)
+        assert self._identity(strict=False) is None
+        with pytest.raises(IdentityUnavailable):
+            self._identity(strict=True)
+
+    @pytest.mark.parametrize("status", [500, 502, 503])
+    def test_a_5xx_from_gotrue_raises_only_when_asked_strictly(self, monkeypatch, status):
+        _set_env(monkeypatch)
+        _install_gotrue(monkeypatch, status=status)
+        assert self._identity(strict=False) is None
+        with pytest.raises(IdentityUnavailable):
+            self._identity(strict=True)
+
+    @pytest.mark.parametrize("status", [401, 403])
+    def test_a_refused_token_is_signed_out_either_way(self, monkeypatch, status):
+        _set_env(monkeypatch)
+        _install_gotrue(monkeypatch, status=status)
+        assert self._identity(strict=False) is None
+        assert self._identity(strict=True) is None
+
+    def test_a_guest_is_signed_out_either_way(self, monkeypatch):
+        _set_env(monkeypatch)
+        _install_gotrue(monkeypatch, body={"id": UID, "is_anonymous": True})
+        assert self._identity(strict=True) is None
+
+    def test_a_signed_in_account_resolves_strictly(self, monkeypatch):
+        _set_env(monkeypatch)
+        _install_gotrue(monkeypatch, body={
+            "id": UID, "is_anonymous": False, "email": "Student@Example.edu",
+            "email_confirmed_at": "2026-12-01T00:00:00Z",
+        })
+        identity = self._identity(strict=True)
+        assert identity.uid == UID
+        assert identity.email == "student@example.edu"
 
 
 class TestDetailRevealGate:

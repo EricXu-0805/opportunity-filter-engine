@@ -7,8 +7,8 @@ it goes through here with the service role: GET /orders/mine lists the caller's
 own orders, POST /orders/{id}/cancel withdraws one that is still pending, and
 POST /orders/{id}/mark-paid-claimed says the caller has paid. No route lets a
 caller move their own row to 'paid'. The caller is authenticated by handing
-their Supabase access token to GoTrue (/auth/v1/user), which returns the
-uid the order must belong to.
+their Supabase access token to GoTrue (backend/lib/supabase_auth.py), which
+returns the uid the order must belong to; a guest session is not an account.
 
 Operator path: /admin/orders list + /admin/orders/{id}/confirm behind the
 X-Admin-Token pattern from admin.py; confirm applies the 'manual' channel
@@ -25,17 +25,24 @@ from fastapi import APIRouter, Header, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from backend.lib import payments
-from backend.lib.release_scope import session_provider_accepted
 from backend.lib.request_body import SMALL_BOUNDS, BoundedJSONRoute, json_body_bounds, known_keys
-from backend.lib.supabase_auth import SessionIdentity, authenticated_identity
+from backend.lib.supabase_auth import (
+    IdentityUnavailable,
+    SessionIdentity,
+    authenticated_identity,
+)
 from backend.routes.admin import _authenticate
 from backend.routes.push import _required_env
 
 router = APIRouter(route_class=BoundedJSONRoute)
 
+# \Z, not $: `$` also matches before a trailing newline.
 _UUID_RE = re.compile(
-    r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\Z"
 )
+# Postgres text cannot hold NUL, and the note is read by a person: no control
+# characters but the ones a textarea makes.
+_NOTE_CONTROL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
 ORDER_STATUSES = ("pending", "awaiting_confirm", "paid", "cancelled", "refunded")
 # An order the student has not finished or withdrawn. One at a time: a second
@@ -61,7 +68,8 @@ class CreateOrderRequest(BaseModel):
     # The package id only. The amount and currency are read from
     # payments.PACKAGE_CATALOG, never from the request.
     package: str = Field(..., max_length=64)
-    note: str | None = Field(default=None, max_length=MAX_ORDER_NOTE_CHARACTERS)
+    # Which professor or lab the order is for. Nothing else on the row says.
+    note: str = Field(..., max_length=MAX_ORDER_NOTE_CHARACTERS)
 
 
 def _supabase_env() -> tuple[str, dict]:
@@ -76,30 +84,6 @@ def _supabase_env() -> tuple[str, dict]:
         "Content-Type": "application/json",
     }
     return supabase_url, headers
-
-
-async def _caller_uid(
-    client: httpx.AsyncClient, supabase_url: str, service_key: str, authorization: str | None,
-) -> str:
-    """Resolve the caller's Supabase uid by validating their JWT with GoTrue."""
-    if not authorization or not authorization.startswith("Bearer "):
-        raise HTTPException(status_code=401, detail="Missing bearer token")
-    token = authorization[len("Bearer "):].strip()
-    if not token:
-        raise HTTPException(status_code=401, detail="Missing bearer token")
-    resp = await client.get(
-        f"{supabase_url}/auth/v1/user",
-        headers={"apikey": service_key, "Authorization": f"Bearer {token}"},
-    )
-    if resp.status_code != 200:
-        raise HTTPException(status_code=401, detail="Invalid or expired token")
-    user = resp.json() or {}
-    if not session_provider_accepted(user):
-        raise HTTPException(status_code=401, detail="Invalid or expired token")
-    uid = user.get("id")
-    if not uid:
-        raise HTTPException(status_code=401, detail="Invalid or expired token")
-    return str(uid)
 
 
 async def _fetch_order(
@@ -138,7 +122,7 @@ def _require_transition_row(
     if (
         len(rows) != 1
         or not isinstance(rows[0], dict)
-        or str(rows[0].get("id")) != order_id
+        or str(rows[0].get("id")).lower() != order_id.lower()
         or rows[0].get("status") != expected_status
     ):
         raise HTTPException(
@@ -162,7 +146,19 @@ def _own_order(row: dict) -> dict:
 
 async def _signed_in(authorization: str | None) -> SessionIdentity:
     """The signed-in account behind the token. A guest session is not one."""
-    identity = await authenticated_identity(authorization)
+    try:
+        identity = await authenticated_identity(authorization, strict=True)
+    except IdentityUnavailable as e:
+        # Not a 401: the token was never judged, and the page would tell a
+        # signed-in student to sign in again.
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "code": "SIGN_IN_UNCHECKED",
+                "message": "Your sign-in could not be checked",
+                "retryable": True,
+            },
+        ) from e
     if identity is None:
         raise _refusal(401, "SIGN_IN_REQUIRED", "Sign in to manage your orders")
     return identity
@@ -211,6 +207,11 @@ async def create_order(
     offer = payments.PACKAGE_CATALOG.get(req.package)
     if offer is None:
         raise HTTPException(status_code=400, detail="Unknown package")
+    note = req.note.strip()
+    if not note:
+        raise _refusal(400, "NOTE_REQUIRED", "Say which professor or lab the order is for")
+    if _NOTE_CONTROL_RE.search(note):
+        raise HTTPException(status_code=400, detail="The note holds a control character")
 
     supabase_url, headers = _supabase_env()
     identity = await _signed_in(authorization)
@@ -228,7 +229,7 @@ async def create_order(
             package=req.package,
             amount_cents=offer["amount_cents"],
             currency=offer["currency"],
-            note=(req.note or "").strip() or None,
+            note=note,
         )
     except NotImplementedError as e:
         # `payments` is open and the channel that takes the money is not.
@@ -278,15 +279,14 @@ async def create_order(
     return _own_order(created[0])
 
 
-@router.post("/orders/{order_id}/cancel")
-async def cancel_order(
-    order_id: str,
-    authorization: str | None = Header(default=None),
-):
-    """The caller withdraws their OWN order before saying they paid.
+async def _move_own_pending_order(
+    order_id: str, authorization: str | None, to_status: str,
+) -> dict:
+    """Move the caller's OWN pending order to `to_status`, or refuse.
 
-    An order awaiting confirmation is not theirs to cancel: they have said
-    money was sent, so the operator settles it.
+    404 for both missing and not-yours: other accounts' order ids do not leak.
+    The PATCH repeats the id, the owner and the old status, so a row that
+    moved between the read and the write is a 409 and not a second transition.
     """
     if not _UUID_RE.match(order_id):
         raise HTTPException(status_code=400, detail="Invalid order id")
@@ -297,30 +297,49 @@ async def cancel_order(
     async with httpx.AsyncClient(
         timeout=15.0, trust_env=False, follow_redirects=False,
     ) as client:
-        order = await _fetch_order(client, supabase_url, headers, order_id)
-        if order is None or order.get("device_id") != identity.uid:
+        try:
+            order = await _fetch_order(client, supabase_url, headers, order_id)
+        except (httpx.HTTPError, ValueError) as e:
+            raise HTTPException(status_code=502, detail="Order storage unreachable") from e
+        if not isinstance(order, dict) or order.get("device_id") != identity.uid:
             raise HTTPException(status_code=404, detail="Order not found")
         if order.get("status") != "pending":
             raise HTTPException(
                 status_code=409, detail=f"Order is {order.get('status')}, not pending"
             )
 
-        patch_resp = await client.patch(
-            f"{supabase_url}/rest/v1/orders",
-            params={
-                "id": f"eq.{order_id}",
-                "device_id": f"eq.{identity.uid}",
-                "status": "eq.pending",
-            },
-            headers={**headers, "Prefer": "return=representation"},
-            json={"status": "cancelled"},
-        )
-        patch_resp.raise_for_status()
-        transitioned = _require_transition_row(
-            patch_resp, order_id=order_id, expected_status="cancelled",
-        )
+        try:
+            patch_resp = await client.patch(
+                f"{supabase_url}/rest/v1/orders",
+                params={
+                    "id": f"eq.{order_id}",
+                    "device_id": f"eq.{identity.uid}",
+                    "status": "eq.pending",
+                },
+                headers={**headers, "Prefer": "return=representation"},
+                json={"status": to_status},
+            )
+            patch_resp.raise_for_status()
+            transitioned = _require_transition_row(
+                patch_resp, order_id=order_id, expected_status=to_status,
+            )
+        except (httpx.HTTPError, ValueError) as e:
+            raise HTTPException(status_code=502, detail="Order storage unreachable") from e
 
     return {"id": str(transitioned["id"]), "status": transitioned["status"]}
+
+
+@router.post("/orders/{order_id}/cancel")
+async def cancel_order(
+    order_id: str,
+    authorization: str | None = Header(default=None),
+):
+    """The caller withdraws their OWN order before saying they paid.
+
+    An order awaiting confirmation is not theirs to cancel: they have said
+    money was sent, so the operator settles it.
+    """
+    return await _move_own_pending_order(order_id, authorization, "cancelled")
 
 
 @router.post("/orders/{order_id}/mark-paid-claimed")
@@ -328,38 +347,8 @@ async def mark_paid_claimed(
     order_id: str,
     authorization: str | None = Header(default=None),
 ):
-    """Authenticated user flags their OWN pending order as awaiting_confirm."""
-    if not _UUID_RE.match(order_id):
-        raise HTTPException(status_code=400, detail="Invalid order id")
-
-    supabase_url, headers = _supabase_env()
-
-    async with httpx.AsyncClient(
-        timeout=15.0, trust_env=False, follow_redirects=False,
-    ) as client:
-        uid = await _caller_uid(client, supabase_url, headers["apikey"], authorization)
-
-        order = await _fetch_order(client, supabase_url, headers, order_id)
-        # 404 for both missing and not-yours: don't leak other users' order ids.
-        if order is None or order.get("device_id") != uid:
-            raise HTTPException(status_code=404, detail="Order not found")
-        if order.get("status") != "pending":
-            raise HTTPException(
-                status_code=409, detail=f"Order is {order.get('status')}, not pending"
-            )
-
-        patch_resp = await client.patch(
-            f"{supabase_url}/rest/v1/orders",
-            params={"id": f"eq.{order_id}", "device_id": f"eq.{uid}", "status": "eq.pending"},
-            headers={**headers, "Prefer": "return=representation"},
-            json={"status": "awaiting_confirm"},
-        )
-        patch_resp.raise_for_status()
-        transitioned = _require_transition_row(
-            patch_resp, order_id=order_id, expected_status="awaiting_confirm",
-        )
-
-    return {"id": str(transitioned["id"]), "status": transitioned["status"]}
+    """The caller says their OWN pending order is paid; the operator confirms."""
+    return await _move_own_pending_order(order_id, authorization, "awaiting_confirm")
 
 
 @router.get("/admin/orders")
