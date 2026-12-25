@@ -81,10 +81,11 @@ export const USER_SCOPED_PREFIXES: readonly string[] = [
 //   ofe_home_save_cta_dismissed — sessionStorage transients (per-tab, die on
 //                        tab close); sign-in/out paths already reset the first
 //                        two, and none of them hold private data
-//   ORDER_USED_LINK    — sessionStorage too: a link's query and the first
-//                        eight characters of an order number, which is
-//                        compared with the orders the server returns for the
-//                        account and never shown from here
+//   ORDER_USED_LINK    — sessionStorage too: the package and the lab a
+//                        link named, the browser's key for that visit, and
+//                        the first eight characters of an order number, which
+//                        is compared with the orders the server returns for
+//                        the account and never shown from here
 
 // =====================================================================
 // The marker: who owns this browser, in which generation, and whether that

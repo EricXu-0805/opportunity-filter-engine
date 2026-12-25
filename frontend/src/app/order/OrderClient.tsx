@@ -64,24 +64,40 @@ function reference(orderId: string): string {
   return orderId.slice(0, 8);
 }
 
-/** The order a link already led to in this tab, as its reference; null for a link not used yet. */
+/**
+ * The browser's name for this visit to the page. A reload and Back keep it;
+ * following a link, the same link included, makes another. null in a browser
+ * without the Navigation API.
+ */
+function visitKey(): string | null {
+  const key = (window as { navigation?: { currentEntry?: { key?: unknown } | null } })
+    .navigation?.currentEntry?.key;
+  return typeof key === 'string' ? key : null;
+}
+
+/** The order a link already led to on this visit, as its reference; null for a link not used yet. */
 function orderOfUsedLink(link: string): string | null {
   if (!link) return null;
   try {
     const kept: unknown = JSON.parse(window.sessionStorage.getItem(STORAGE_KEYS.ORDER_USED_LINK) ?? 'null');
     if (typeof kept !== 'object' || kept === null) return null;
-    const { link: keptLink, order } = kept as { link?: unknown; order?: unknown };
-    return keptLink === link && typeof order === 'string' ? order : null;
+    const { link: keptLink, order, visit } = kept as { link?: unknown; order?: unknown; visit?: unknown };
+    if (keptLink !== link || typeof order !== 'string') return null;
+    // The pricing page makes the same link every time. Followed again, it is
+    // a student who came to order again. A browser that names no visits kept
+    // none, and cannot tell that from a reload: there the link counts as used.
+    return typeof visit !== 'string' || visit === visitKey() ? order : null;
   } catch {
     return null; // storage is closed, or holds something else
   }
 }
 
-function keepUsedLink(link: string, orderId: string): void {
+function keepUsedLink(link: string, order: string): void {
   try {
+    const visit = visitKey();
     window.sessionStorage.setItem(
       STORAGE_KEYS.ORDER_USED_LINK,
-      JSON.stringify({ link, order: reference(orderId) }),
+      JSON.stringify(visit === null ? { link, order } : { link, order, visit }),
     );
   } catch { /* storage is closed: a reload shows the form the link asks for */ }
 }
@@ -212,10 +228,17 @@ function OrderFlow({ sessions }: { sessions: number }) {
   // navigation of the router's, and that takes the place of one the student
   // has just started. What is kept instead, for this tab, is the order the
   // link led to: a reload, or Back, shows that order and not the form again.
-  const [link] = useState(() => (
-    params.get('package') !== null || params.get('opportunity') !== null ? params.toString() : ''
-  ));
-  const [usedFor] = useState(() => orderOfUsedLink(link));
+  // The link is the two parameters this page reads, and nothing else of the
+  // query: the rest is not the page's to keep.
+  const [link] = useState(() => {
+    const read = new URLSearchParams();
+    for (const name of ['package', 'opportunity']) {
+      const value = params.get(name);
+      if (value !== null) read.set(name, value);
+    }
+    return read.toString();
+  });
+  const [usedFor, setUsedFor] = useState(() => orderOfUsedLink(link));
   const [fromLink, setFromLink] = useState(link !== '');
   const [orderingAgain, setOrderingAgain] = useState(false);
   const [packageId, setPackageId] = useState<PackageId>(
@@ -228,18 +251,28 @@ function OrderFlow({ sessions }: { sessions: number }) {
   const signInAgain = () => openModal({ phase: 'signin' });
   const alive = useRef(true);
   const reads = useRef(0);
+  const settleOwed = useRef(false);
+  const flow = useRef<HTMLDivElement>(null);
+  const alertHeld = useRef(false);
   const noteField = useRef<HTMLTextAreaElement>(null);
   const alertLine = useRef<HTMLDivElement>(null);
   const stepHeading = useRef<HTMLHeadingElement>(null);
   const stepChanged = useRef(false);
 
+  /** The link led to this order: kept for a reload, and known to this page at once. */
+  const linkLedTo = useCallback((orderId: string) => {
+    if (!link) return;
+    keepUsedLink(link, reference(orderId));
+    setUsedFor(reference(orderId));
+  }, [link]);
+
   /**
    * Every read ends here: the first one, the one after an action, a retry.
-   * Only a read that came back decides what takes the form's place. `settle`
-   * is the server having said the order moved on: the form goes whatever the
-   * read finds.
+   * Only a read that came back decides what takes the form's place. A settle
+   * is owed once the server has said the order moved on: the form goes
+   * whatever the next read that comes back finds.
    */
-  const show = useCallback((read: OrdersRead, settle = false) => {
+  const show = useCallback((read: OrdersRead) => {
     if (!alive.current) return;
     if (!('rows' in read)) {
       setLoadFailure(read.failure);
@@ -249,19 +282,21 @@ function OrderFlow({ sessions }: { sessions: number }) {
     setLoadFailure(null);
     const open = openOrder(read.rows);
     // An order is already open: a link has nothing to start.
-    if (open && link) keepUsedLink(link, open.id);
-    if (open || settle) {
+    if (open) linkLedTo(open.id);
+    if (open || settleOwed.current) {
       setFromLink(false);
       setOrderingAgain(false);
     }
-  }, [link]);
+    settleOwed.current = false;
+  }, [linkLedTo]);
 
   /** The newest read is the one shown: an older answer that arrives after it is dropped. */
   const load = useCallback((settle = false) => {
+    if (settle) settleOwed.current = true;
     reads.current += 1;
     const mine = reads.current;
     return readOrders().then((read) => {
-      if (mine === reads.current) show(read, settle);
+      if (mine === reads.current) show(read);
     });
   }, [show]);
 
@@ -272,12 +307,16 @@ function OrderFlow({ sessions }: { sessions: number }) {
   }, [load]);
 
   // The read was what the old session was refused: with another session it
-  // is made again, without waiting for "Try again".
+  // is made again, without waiting for "Try again". Once for a session,
+  // whichever of the two arrives first, the refusal or the session.
   const rereadFor = useRef(sessions);
   useEffect(() => {
-    if (rereadFor.current === sessions) return;
+    if (rereadFor.current === sessions || loadFailure !== 'order.errorSignIn') return;
     rereadFor.current = sessions;
-    if (loadFailure === 'order.errorSignIn') void load();
+    // No press of the student's started this read. Focus goes with it only
+    // when it was in what the read replaces.
+    stepChanged.current = flow.current?.contains(document.activeElement) ?? false;
+    void load();
   }, [sessions, loadFailure, load]);
 
   const run = useCallback(async (action: () => Promise<unknown>) => {
@@ -302,7 +341,14 @@ function OrderFlow({ sessions }: { sessions: number }) {
   // The card a button sat in is gone after the action: keyboard and screen
   // reader users are taken to the card that replaced it, or to what went wrong.
   useEffect(() => {
-    if (error) alertLine.current?.focus();
+    if (error) {
+      alertLine.current?.focus();
+    } else if (alertHeld.current) {
+      // The message went while focus was in it: the session it was about is
+      // replaced. A removed element does not blur, so nothing else says so.
+      alertHeld.current = false;
+      stepHeading.current?.focus();
+    }
   }, [error]);
   useEffect(() => {
     if (busy || !stepChanged.current) return;
@@ -312,23 +358,25 @@ function OrderFlow({ sessions }: { sessions: number }) {
 
   if (orders === null) {
     return loadFailure ? (
-      <Card>
-        <p role="alert" className="text-sm text-red-700">{t(loadFailure)}</p>
-        <div className="flex flex-wrap gap-3 mt-4">
-          {loadFailure === 'order.errorSignIn' && (
-            <button type="button" onClick={signInAgain} className={PRIMARY_BUTTON}>
-              {t('order.signInCta')}
+      <div ref={flow}>
+        <Card>
+          <p role="alert" className="text-sm text-red-700">{t(loadFailure)}</p>
+          <div className="flex flex-wrap gap-3 mt-4">
+            {loadFailure === 'order.errorSignIn' && (
+              <button type="button" onClick={signInAgain} className={PRIMARY_BUTTON}>
+                {t('order.signInCta')}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => { setLoadFailure(null); stepChanged.current = true; void load(); }}
+              className={QUIET_BUTTON}
+            >
+              {t('order.retry')}
             </button>
-          )}
-          <button
-            type="button"
-            onClick={() => { setLoadFailure(null); stepChanged.current = true; void load(); }}
-            className={QUIET_BUTTON}
-          >
-            {t('order.retry')}
-          </button>
-        </div>
-      </Card>
+          </div>
+        </Card>
+      </div>
     ) : (
       <p className="text-sm text-gray-600">{t('order.loading')}</p>
     );
@@ -375,7 +423,7 @@ function OrderFlow({ sessions }: { sessions: number }) {
   };
 
   return (
-    <div className="space-y-6">
+    <div ref={flow} className="space-y-6">
       {stale && (
         <div
           role="alert"
@@ -405,6 +453,8 @@ function OrderFlow({ sessions }: { sessions: number }) {
           ref={alertLine}
           tabIndex={-1}
           role="alert"
+          onFocus={() => { alertHeld.current = true; }}
+          onBlur={() => { alertHeld.current = false; }}
           className="flex flex-wrap items-center justify-between gap-3 text-sm text-red-700 bg-red-50 border border-red-200 rounded-xl px-4 py-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-300"
         >
           <p>{t(error)}</p>
@@ -519,12 +569,19 @@ function OrderFlow({ sessions }: { sessions: number }) {
             noValidate
             onSubmit={(event) => {
               event.preventDefault();
+              // Enter in a field submits a form whose button is disabled or absent.
+              if (locked || !RELEASE_SCOPE.conciergePayQr) return;
               if (!NAMES_SOMETHING.test(cleanedNote)) {
                 setNoteMissing(true);
                 noteField.current?.focus();
                 return;
               }
-              void run(() => createOrder(selected.id, cleanedNote));
+              void run(async () => {
+                const opened = await createOrder(selected.id, cleanedNote);
+                // Known from the answer, in case the read that follows is not
+                // the one that finds this order still open.
+                if (alive.current) linkLedTo(opened.id);
+              });
             }}
           >
             <fieldset>

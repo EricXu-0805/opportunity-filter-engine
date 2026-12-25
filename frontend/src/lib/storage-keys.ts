@@ -89,7 +89,8 @@ export const STORAGE_KEYS = {
   RESULTS_CTA_DISMISSED: 'ofe_results_cta_dismissed',
   // sessionStorage, one tab: the order page keeps the link a student arrived
   // by together with the first eight characters of the order it led to, so a
-  // reload shows that order and not the form again. Value: JSON {link, order}.
+  // reload shows that order and not the form again. Value: JSON {link, order,
+  // visit}; `visit` is the Navigation API's entry key, where there is one.
   ORDER_USED_LINK: 'ofe_order_used_link',
   // W15: the SINGLE in-progress feedback draft (message/email/category/
   // subject + its idempotency token), so a reload or a failed send doesn't
