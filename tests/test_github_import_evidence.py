@@ -20,13 +20,15 @@ from backend.routes import resume as resume_module
 def github_returns(monkeypatch):
     calls: list[str] = []
 
-    def install(repos: list[dict] | dict, status: int = 200):
+    def install(repos, status: int = 200):
         class _Resp:
             status_code = status
             headers: dict = {}
 
             @staticmethod
             def json():
+                if isinstance(repos, Exception):
+                    raise repos
                 return repos
 
         class _Client:
@@ -108,6 +110,64 @@ def test_every_extracted_skill_has_evidence_from_the_first_repo_that_named_it(gi
     }
     assert by_skill["React"]["repo"] == "older"
     assert len(calls) == 1
+
+
+def _skills(username: str = "octocat"):
+    try:
+        return _import(username)
+    except resume_module.HTTPException as refused:
+        return refused.status_code, refused.detail
+
+
+@pytest.mark.parametrize("failure", [
+    resume_module.httpx.ConnectError("refused"),
+    resume_module.httpx.ReadError("reset"),
+    resume_module.httpx.RemoteProtocolError("closed early"),
+])
+def test_a_connection_github_drops_is_an_answer_and_not_a_crash(github_returns, monkeypatch, failure):
+    class _Unreachable:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+        async def get(self, url, **kwargs):
+            raise failure
+
+    monkeypatch.setattr(resume_module.httpx, "AsyncClient", lambda **kw: _Unreachable())
+    assert _skills() == (502, "GitHub could not be reached")
+    # Nothing is remembered: the next request asks GitHub again.
+    calls = github_returns([{"name": "site", "language": "Python", "fork": False, "topics": []}])
+    assert _skills()["extracted_skills"] == ["Python"]
+    assert len(calls) == 1
+
+
+def test_a_slow_github_is_still_a_timeout(monkeypatch):
+    class _Slow:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+        async def get(self, url, **kwargs):
+            raise resume_module.httpx.ReadTimeout("slow")
+
+    resume_module._github_cache.clear()
+    monkeypatch.setattr(resume_module.httpx, "AsyncClient", lambda **kw: _Slow())
+    assert _skills() == (504, "GitHub API timeout")
+
+
+@pytest.mark.parametrize("body", [
+    {"message": "Moved"}, "repos", None, 7, [["name", "site"]], [None], ["site"],
+    ValueError("Expecting value"),
+], ids=repr)
+def test_an_answer_that_is_not_a_list_of_repositories_is_an_answer_and_not_a_crash(github_returns, body):
+    calls = github_returns(body)
+    assert _skills() == (502, "GitHub API error")
+    assert _skills() == (502, "GitHub API error")
+    assert len(calls) == 2  # not remembered
 
 
 def _pull(repo="lab/vision", author="Student", pull_id=123):

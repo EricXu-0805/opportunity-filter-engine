@@ -97,9 +97,16 @@ async def parse_github_profile(username: str, request: Request = None):
                 raise HTTPException(status_code=429, detail=detail)
             if resp.status_code != 200:
                 raise HTTPException(status_code=502, detail="GitHub API error")
-            repos = resp.json()
+            try:
+                repos = resp.json()
+            except ValueError as e:
+                raise HTTPException(status_code=502, detail="GitHub API error") from e
+            if not isinstance(repos, list) or not all(isinstance(repo, dict) for repo in repos):
+                raise HTTPException(status_code=502, detail="GitHub API error")
     except httpx.TimeoutException as e:
         raise HTTPException(status_code=504, detail="GitHub API timeout") from e
+    except httpx.RequestError as e:
+        raise HTTPException(status_code=502, detail="GitHub could not be reached") from e
 
     topics: set[str] = set()
     repo_names: list[str] = []
