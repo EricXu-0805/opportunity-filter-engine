@@ -75,21 +75,27 @@ function visitKey(): string | null {
   return typeof key === 'string' ? key : null;
 }
 
-// A link inside the page (the skip link, a menu's fragment link) files the
-// same stay under another entry, and a link followed again while its order is
-// still open is another entry for the same order. Each is kept, up to this
-// many: past it the oldest goes, and a reload there shows the form again.
-const VISITS_KEPT = 8;
+// One order, the links that led to it and the history entries that saw it.
+// An order is reached by more than one link (the pricing page has one for
+// each package, and while an order is open every link shows it) and under
+// more than one entry (the skip link files the same stay under another, and
+// a link followed again is another entry). Each list keeps its newest
+// eight: past that the oldest goes, and a reload there shows the form again.
+const KEPT_OF_EACH = 8;
 
-/** The order a link led to and the entries that saw it; null when none is kept for this link. */
-function usedLink(link: string): { order: string; visits: string[] | null } | null {
-  if (!link) return null;
+interface UsedLinks { order: string; links: string[]; visits: string[] | null }
+
+const isText = (value: unknown): value is string => typeof value === 'string';
+const withNewest = (list: string[], item: string) => [...list.filter((one) => one !== item), item].slice(-KEPT_OF_EACH);
+
+/** What the tab kept; null when it kept nothing that can be read. */
+function usedLinks(): UsedLinks | null {
   try {
     const kept: unknown = JSON.parse(window.sessionStorage.getItem(STORAGE_KEYS.ORDER_USED_LINK) ?? 'null');
     if (typeof kept !== 'object' || kept === null) return null;
-    const { link: keptLink, order, visits } = kept as { link?: unknown; order?: unknown; visits?: unknown };
-    if (keptLink !== link || typeof order !== 'string') return null;
-    return { order, visits: Array.isArray(visits) ? visits.filter((v) => typeof v === 'string') : null };
+    const { links, order, visits } = kept as { links?: unknown; order?: unknown; visits?: unknown };
+    if (!Array.isArray(links) || typeof order !== 'string') return null;
+    return { order, links: links.filter(isText), visits: Array.isArray(visits) ? visits.filter(isText) : null };
   } catch {
     return null; // storage is closed, or holds something else
   }
@@ -97,8 +103,8 @@ function usedLink(link: string): { order: string; visits: string[] | null } | nu
 
 /** The order a link already led to on this visit, as its reference; null for a link not used yet. */
 function orderOfUsedLink(link: string): string | null {
-  const used = usedLink(link);
-  if (!used) return null;
+  const used = link ? usedLinks() : null;
+  if (!used || !used.links.includes(link)) return null;
   // The pricing page makes the same link every time. Followed again, it is
   // a student who came to order again. A browser that names no visits kept
   // none, and cannot tell that from a reload: there the link counts as used.
@@ -109,13 +115,14 @@ function orderOfUsedLink(link: string): string | null {
 function keepUsedLink(link: string, order: string): void {
   try {
     const visit = visitKey();
-    let kept: { link: string; order: string; visits?: string[] } = { link, order };
-    if (visit !== null) {
-      const used = usedLink(link);
-      const before = used?.order === order ? (used.visits ?? []).filter((v) => v !== visit) : [];
-      kept = { link, order, visits: [...before, visit].slice(-VISITS_KEPT) };
-    }
-    window.sessionStorage.setItem(STORAGE_KEYS.ORDER_USED_LINK, JSON.stringify(kept));
+    const kept = usedLinks();
+    const same = kept?.order === order ? kept : null;
+    const visits = visit === null ? same?.visits ?? null : withNewest(same?.visits ?? [], visit);
+    window.sessionStorage.setItem(STORAGE_KEYS.ORDER_USED_LINK, JSON.stringify({
+      links: withNewest(same?.links ?? [], link),
+      order,
+      ...(visits === null ? {} : { visits }),
+    }));
   } catch { /* storage is closed: a reload shows the form the link asks for */ }
 }
 
@@ -279,30 +286,41 @@ function OrderFlow({ sessions }: { sessions: number }) {
   const stepHeading = useRef<HTMLHeadingElement>(null);
   const stepChanged = useRef(false);
 
+  // The router moves the address to the next page before it takes this one
+  // down. Until then a read can still answer and the browser can still report
+  // a move: the entry it is on by then is not this page's, and is not kept.
+  const mountedAt = useRef<string | null>(null);
+  useEffect(() => { mountedAt.current = window.location.pathname; }, []);
+  const stillHere = useCallback(() => (
+    window.location.pathname === mountedAt.current
+    && linkOf(new URLSearchParams(window.location.search)) === link
+  ), [link]);
+
+  // `usedFor` as it is now, for the listener below, which is put up once and
+  // is there before any read answers.
+  const usedForNow = useRef(usedFor);
+
   /** The link led to this order: kept for a reload, and known to this page at once. */
   const linkLedTo = useCallback((orderId: string) => {
     if (!link) return;
-    keepUsedLink(link, reference(orderId));
+    if (stillHere()) keepUsedLink(link, reference(orderId));
+    usedForNow.current = reference(orderId);
     setUsedFor(reference(orderId));
-  }, [link]);
+  }, [link, stillHere]);
 
-  // The browser files this stay under another entry while the page is up: a
-  // link inside the page, or Back from one. The order is kept for that entry
-  // too. The router's own move to another address is heard here as well,
-  // before this page is taken down, and that entry is not this page's.
+  // The browser files this stay under another entry while the page is up: the
+  // skip link, or Back from it. The order is kept for that entry too.
   useEffect(() => {
-    if (!link || usedFor === null) return undefined;
+    if (!link) return undefined;
     const navigation = (window as { navigation?: EventTarget }).navigation;
     if (!navigation) return undefined;
-    const address = window.location.pathname;
     const moved = () => {
-      if (window.location.pathname !== address) return;
-      if (linkOf(new URLSearchParams(window.location.search)) !== link) return;
-      keepUsedLink(link, usedFor);
+      const order = usedForNow.current;
+      if (order !== null && stillHere()) keepUsedLink(link, order);
     };
     navigation.addEventListener('currententrychange', moved);
     return () => navigation.removeEventListener('currententrychange', moved);
-  }, [link, usedFor]);
+  }, [link, stillHere]);
 
   /**
    * Every read ends here: the first one, the one after an action, a retry.
@@ -618,7 +636,7 @@ function OrderFlow({ sessions }: { sessions: number }) {
                 const opened = await createOrder(selected.id, cleanedNote);
                 // Known from the answer, in case the read that follows is not
                 // the one that finds this order still open.
-                if (alive.current && typeof opened?.id === 'string') linkLedTo(opened.id);
+                if (alive.current && typeof opened?.id === 'string' && opened.id) linkLedTo(opened.id);
               });
             }}
           >

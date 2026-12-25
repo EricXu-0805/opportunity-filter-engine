@@ -38,6 +38,9 @@ function plant(value: unknown) {
 }
 
 const FRESH = { v: 1, package: 'full_package', opportunity: 'lab:abc-1', at: NOW };
+/** What the order page keeps for a tab where a link has led to an order. */
+const TAB = STORAGE_KEYS.ORDER_USED_LINK;
+const TAB_KEPT = JSON.stringify({ links: ['package=full_package'], order: '11111111', visits: ['k1'] });
 
 beforeEach(() => {
   release.payments = true;
@@ -88,19 +91,36 @@ describe('a sign-in that starts on the order page', () => {
     expect(takeOrderReturn()).toBe('/order');
   });
 
-  it('answers the order page alone when this tab has already kept an order for a link', () => {
+  // The two shapes the order page writes: with the browser's names for its
+  // visits, and without. OrderClient.test.tsx lets the page itself write one.
+  it.each([
+    { links: ['package=full_package'], order: '11111111', visits: ['k1'] },
+    { links: ['package=full_package'], order: '11111111' },
+  ])('answers the order page alone when this tab has already kept an order for a link, %j', (record) => {
     // The link was used: the way back is what the account holds, not the form again.
-    sessionStorage.setItem(
-      STORAGE_KEYS.ORDER_USED_LINK,
-      JSON.stringify({ link: 'package=full_package', order: '11111111', visit: 'k1' }),
-    );
+    sessionStorage.setItem(STORAGE_KEYS.ORDER_USED_LINK, JSON.stringify(record));
     at('/order?package=full_package&opportunity=lab:abc-1');
     markOrderReturn();
     expect(kept()).toEqual({ v: 1, package: null, opportunity: null, at: NOW });
     expect(takeOrderReturn()).toBe('/order');
   });
 
-  it.each(['null', '{', '"x"', '{"link":"package=full_package"}', '{"order":7}'])(
+  it('answers the order page alone when the tab the sign-in lands in has kept an order', () => {
+    // Started in a tab that kept none: the link is kept.
+    at('/order?package=full_package&opportunity=lab:abc-1');
+    markOrderReturn();
+    expect(kept()).toEqual(FRESH);
+    // The emailed link is opened in a tab where that link already led to an order.
+    sessionStorage.setItem(
+      STORAGE_KEYS.ORDER_USED_LINK,
+      JSON.stringify({ links: ['package=full_package&opportunity=lab%3Aabc-1'], order: '11111111', visits: ['k1'] }),
+    );
+    at('/auth/callback');
+    expect(takeOrderReturn()).toBe('/order');
+    expect(localStorage.getItem(KEY)).toBeNull();
+  });
+
+  it.each(['null', '{', '"x"', '{"links":["package=full_package"]}', '{"order":7}'])(
     'keeps the link when what the tab holds is not an order for a link (%s)',
     (held) => {
       sessionStorage.setItem(STORAGE_KEYS.ORDER_USED_LINK, held);
@@ -170,6 +190,13 @@ describe('while the order page is closed', () => {
     sweepOrderReturn();
     expect(localStorage.getItem(KEY)).toBeNull();
   });
+
+  it('sends nobody to the order page from a tab that kept an order either', () => {
+    sessionStorage.setItem(TAB, TAB_KEPT);
+    plant(FRESH);
+    expect(takeOrderReturn()).toBeNull();
+    expect(localStorage.getItem(KEY)).toBeNull();
+  });
 });
 
 describe('what was kept', () => {
@@ -178,6 +205,13 @@ describe('what was kept', () => {
     expect(takeOrderReturn()).toBe('/order?package=full_package&opportunity=lab%3Aabc-1');
     expect(localStorage.getItem(KEY)).toBeNull();
     expect(takeOrderReturn()).toBeNull();
+  });
+
+  it('lasts an hour', () => {
+    // In figures: the tests below take the constant from the module.
+    expect(ORDER_RETURN_MAX_AGE_MS).toBe(3_600_000);
+    plant({ ...FRESH, at: NOW - 59 * 60 * 1000 });
+    expect(takeOrderReturn()).toBe('/order?package=full_package&opportunity=lab%3Aabc-1');
   });
 
   it.each([
@@ -197,6 +231,7 @@ describe('what was kept', () => {
     ['an address under another name', { path: '//elsewhere.invalid', at: NOW }],
     ['no version', { package: 'full_package', opportunity: null, at: NOW }],
     ['another version', { ...FRESH, v: 2 }],
+    ['a version that is text', { ...FRESH, v: '1' }],
     ['a package that climbs out', { ...FRESH, package: '../../admin' }],
     ['a package that carries a parameter', { ...FRESH, package: 'full_package&next=//elsewhere.invalid' }],
     ['a package in upper case', { ...FRESH, package: 'FULL_PACKAGE' }],
@@ -218,6 +253,19 @@ describe('what was kept', () => {
     ['null', null],
     ['text that does not parse', '{'],
   ])('is not used, and is removed, when it is %s', (_name, value) => {
+    plant(value);
+    expect(takeOrderReturn()).toBeNull();
+    expect(localStorage.getItem(KEY)).toBeNull();
+  });
+
+  // The tab's own record decides which address, never whether there is one.
+  it.each([
+    ['past its hour', { ...FRESH, at: NOW - ORDER_RETURN_MAX_AGE_MS - 1 }],
+    ['of another version', { ...FRESH, v: 2 }],
+    ['out of shape', { ...FRESH, package: '../x' }],
+    ['not a record', '{'],
+  ])('is not used when it is %s, in a tab that kept an order as anywhere', (_name, value) => {
+    sessionStorage.setItem(TAB, TAB_KEPT);
     plant(value);
     expect(takeOrderReturn()).toBeNull();
     expect(localStorage.getItem(KEY)).toBeNull();
@@ -249,6 +297,8 @@ describe('when a page loads', () => {
     ['past its hour', { ...FRESH, at: NOW - ORDER_RETURN_MAX_AGE_MS - 1 }],
     ['out of shape', { ...FRESH, package: '../x' }],
     ['not a record', '{'],
+    ['null', null],
+    ['a number', 7],
   ])('removes what is %s', (_name, value) => {
     plant(value);
     sweepOrderReturn();

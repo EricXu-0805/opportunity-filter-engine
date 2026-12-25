@@ -95,6 +95,9 @@ export function takeOrderReturn(): string | null {
     if (!RELEASE_SCOPE.payments) return null;
     const kept = read(raw, Date.now());
     if (kept === null) return null;
+    // The tab the sign-in lands in is not always the one it started in (an
+    // emailed link opens where the mail client puts it). The same rule here.
+    if (tabKeptAnOrder()) return ORDER_PAGE;
     // Package first: the order the order page reads them in.
     const query = new URLSearchParams();
     if (kept.package !== null) query.set('package', kept.package);

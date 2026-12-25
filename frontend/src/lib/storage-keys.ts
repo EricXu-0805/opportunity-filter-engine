@@ -87,11 +87,12 @@ export const STORAGE_KEYS = {
   // longer be restored. See lib/merged-guest-profile.ts.
   MERGED_GUEST_PROFILE: 'ofe_merged_guest_profile',
   RESULTS_CTA_DISMISSED: 'ofe_results_cta_dismissed',
-  // sessionStorage, one tab: the order page keeps the link a student arrived
-  // by together with the first eight characters of the order it led to, so a
-  // reload shows that order and not the form again. Value: JSON {link, order,
-  // visits}; `visits` are the Navigation API's keys for the history entries
-  // that saw the order, the eight newest, where the browser has such keys.
+  // sessionStorage, one tab: the order page keeps the links a student arrived
+  // by together with the first eight characters of the order they led to, so
+  // a reload shows that order and not the form again. Value: JSON {links,
+  // order, visits}; `visits` are the Navigation API's keys for the history
+  // entries that saw the order, where the browser has such keys. The eight
+  // newest of each list.
   ORDER_USED_LINK: 'ofe_order_used_link',
   // localStorage, device-level, one sign-in: the package and the lab named in
   // the address of the order page a sign-in was started on, and when. Value:
