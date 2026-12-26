@@ -1,0 +1,223 @@
+{
+  "version": "m76-profiles-v1",
+  "status": "draft: text authored by claude_draft; human_review pending for every profile",
+  "authoring_rule": "Profile text is frozen before anyone sees ranked output and is not edited afterwards. Emily rewrites at least 5 of 12 in her own words (set authored_by to emily_rewrite) before the freeze.",
+  "profiles": [
+    {
+      "profile_id": "P01", "domain": "cs", "group": "cs_ece_ds", "text_tier": "rich",
+      "authored_by": "claude_draft", "human_review": "pending", "holdout": false,
+      "request": {
+        "name": "m76-P01", "school": "UIUC", "home_school": "uiuc", "year": "sophomore",
+        "major": "Computer Science", "college": "Grainger College of Engineering",
+        "secondary_interests": [], "international_student": false,
+        "seeking_type": ["research", "summer_program"],
+        "desired_fields": ["computer security", "operating systems"],
+        "hard_skills": [{"name": "C", "level": "experienced"}, {"name": "Python", "level": "experienced"}, {"name": "Rust", "level": "beginner"}],
+        "coursework": ["Data Structures", "Computer Architecture", "Discrete Math"],
+        "experience_level": "some", "resume_ready": true, "can_cold_email": true,
+        "research_interests_text": "I'm interested in operating systems and computer security, especially finding bugs in low-level code.",
+        "linkedin_url": "", "github_url": "", "scholar_url": "", "search_weight": 50,
+        "exploring": false, "include_cross_school": false,
+        "preferences": {"min_match_threshold": 0, "exclude_citizenship_restricted": true}
+      }
+    },
+    {
+      "profile_id": "P02", "domain": "cs", "group": "cs_ece_ds", "text_tier": "sparse",
+      "authored_by": "claude_draft", "human_review": "pending", "holdout": false,
+      "request": {
+        "name": "m76-P02", "school": "UC Berkeley", "home_school": "ucb", "year": "freshman",
+        "major": "Computer Science", "college": "College of Computing, Data Science, and Society",
+        "secondary_interests": [], "international_student": false,
+        "seeking_type": ["research", "summer_program"],
+        "desired_fields": ["artificial intelligence"],
+        "hard_skills": [{"name": "Python", "level": "beginner"}],
+        "coursework": ["Intro Programming"],
+        "experience_level": "beginner", "resume_ready": false, "can_cold_email": true,
+        "research_interests_text": "Not sure yet. I like programming and AI.",
+        "linkedin_url": "", "github_url": "", "scholar_url": "", "search_weight": 50,
+        "exploring": true, "include_cross_school": false,
+        "preferences": {"min_match_threshold": 0, "exclude_citizenship_restricted": true}
+      }
+    },
+    {
+      "profile_id": "P03", "domain": "ece", "group": "cs_ece_ds", "text_tier": "moderate",
+      "authored_by": "claude_draft", "human_review": "pending", "holdout": true,
+      "request": {
+        "name": "m76-P03", "school": "UIUC", "home_school": "uiuc", "year": "junior",
+        "major": "Electrical Engineering", "college": "Grainger College of Engineering",
+        "secondary_interests": [], "international_student": true,
+        "seeking_type": ["research", "internship"],
+        "desired_fields": ["power electronics", "embedded systems", "signal processing"],
+        "hard_skills": [{"name": "MATLAB", "level": "experienced"}, {"name": "C", "level": "beginner"}, {"name": "Verilog", "level": "beginner"}],
+        "coursework": ["Circuits", "Signals and Systems", "Digital Logic"],
+        "experience_level": "some", "resume_ready": true, "can_cold_email": true,
+        "research_interests_text": "Power electronics and embedded systems for renewable energy, plus some signal processing.",
+        "linkedin_url": "", "github_url": "", "scholar_url": "", "search_weight": 50,
+        "exploring": false, "include_cross_school": false,
+        "preferences": {"min_match_threshold": 0, "exclude_citizenship_restricted": true}
+      }
+    },
+    {
+      "profile_id": "P04", "domain": "ece", "group": "cs_ece_ds", "text_tier": "moderate",
+      "authored_by": "claude_draft", "human_review": "pending", "holdout": false,
+      "request": {
+        "name": "m76-P04", "school": "UCLA", "home_school": "ucla", "year": "senior",
+        "major": "Electrical and Computer Engineering", "college": "Samueli School of Engineering",
+        "secondary_interests": [], "international_student": false,
+        "seeking_type": ["research", "internship"],
+        "desired_fields": ["wireless communications", "machine learning", "signal processing"],
+        "hard_skills": [{"name": "Python", "level": "experienced"}, {"name": "MATLAB", "level": "experienced"}],
+        "coursework": ["Communication Systems", "Probability", "Linear Algebra"],
+        "experience_level": "some", "resume_ready": true, "can_cold_email": true,
+        "research_interests_text": "Wireless communications and machine learning for signals.",
+        "linkedin_url": "", "github_url": "", "scholar_url": "", "search_weight": 50,
+        "exploring": false, "include_cross_school": false,
+        "preferences": {"min_match_threshold": 0, "exclude_citizenship_restricted": true}
+      }
+    },
+    {
+      "profile_id": "P05", "domain": "data_science", "group": "cs_ece_ds", "text_tier": "rich",
+      "authored_by": "claude_draft", "human_review": "pending", "holdout": false,
+      "request": {
+        "name": "m76-P05", "school": "University of Washington", "home_school": "uw", "year": "junior",
+        "major": "Statistics and Data Science", "college": "College of Arts & Sciences",
+        "secondary_interests": [], "international_student": true,
+        "seeking_type": ["research", "summer_program", "internship"],
+        "desired_fields": ["statistics", "causal inference", "natural language processing"],
+        "hard_skills": [{"name": "R", "level": "experienced"}, {"name": "Python", "level": "experienced"}, {"name": "SQL", "level": "beginner"}],
+        "coursework": ["Probability", "Linear Models", "Data Structures"],
+        "experience_level": "some", "resume_ready": true, "can_cold_email": true,
+        "research_interests_text": "Statistical methods and causal inference for health and social data, and some NLP.",
+        "linkedin_url": "", "github_url": "", "scholar_url": "", "search_weight": 50,
+        "exploring": false, "include_cross_school": true,
+        "preferences": {"min_match_threshold": 0, "exclude_citizenship_restricted": true}
+      }
+    },
+    {
+      "profile_id": "P06", "domain": "biology", "group": "biology", "text_tier": "rich",
+      "authored_by": "claude_draft", "human_review": "pending", "holdout": false,
+      "request": {
+        "name": "m76-P06", "school": "UIUC", "home_school": "uiuc", "year": "junior",
+        "major": "Molecular and Cellular Biology", "college": "Liberal Arts & Sciences (LAS)",
+        "secondary_interests": [], "international_student": false,
+        "seeking_type": ["research"],
+        "desired_fields": ["molecular biology", "gene regulation", "genetics"],
+        "hard_skills": [{"name": "PCR", "level": "experienced"}, {"name": "Western blot", "level": "beginner"}, {"name": "R", "level": "beginner"}],
+        "coursework": ["Genetics", "Biochemistry", "Cell Biology"],
+        "experience_level": "some", "resume_ready": true, "can_cold_email": true,
+        "research_interests_text": "How cells regulate gene expression, and CRISPR-based genetic tools.",
+        "linkedin_url": "", "github_url": "", "scholar_url": "", "search_weight": 50,
+        "exploring": false, "include_cross_school": false,
+        "preferences": {"min_match_threshold": 0, "exclude_citizenship_restricted": true}
+      }
+    },
+    {
+      "profile_id": "P07", "domain": "biology", "group": "biology", "text_tier": "moderate",
+      "authored_by": "claude_draft", "human_review": "pending", "holdout": false,
+      "request": {
+        "name": "m76-P07", "school": "UCLA", "home_school": "ucla", "year": "sophomore",
+        "major": "Neuroscience", "college": "College of Letters and Science",
+        "secondary_interests": [], "international_student": true,
+        "seeking_type": ["research", "summer_program"],
+        "desired_fields": ["neuroscience", "memory", "sleep"],
+        "hard_skills": [{"name": "Python", "level": "beginner"}],
+        "coursework": ["Intro Neuroscience", "General Biology", "Chemistry"],
+        "experience_level": "beginner", "resume_ready": false, "can_cold_email": true,
+        "research_interests_text": "How the brain forms memories; neural circuits and sleep.",
+        "linkedin_url": "", "github_url": "", "scholar_url": "", "search_weight": 50,
+        "exploring": false, "include_cross_school": false,
+        "preferences": {"min_match_threshold": 0, "exclude_citizenship_restricted": true}
+      }
+    },
+    {
+      "profile_id": "P08", "domain": "public_health", "group": "public_health", "text_tier": "rich",
+      "authored_by": "claude_draft", "human_review": "pending", "holdout": true,
+      "request": {
+        "name": "m76-P08", "school": "University of Washington", "home_school": "uw", "year": "junior",
+        "major": "Public Health-Global Health", "college": "School of Public Health",
+        "secondary_interests": [], "international_student": false,
+        "seeking_type": ["research", "internship", "summer_program"],
+        "desired_fields": ["epidemiology", "infectious disease", "health disparities"],
+        "hard_skills": [{"name": "R", "level": "experienced"}, {"name": "Excel", "level": "experienced"}, {"name": "Stata", "level": "beginner"}],
+        "coursework": ["Biostatistics", "Intro Epidemiology"],
+        "experience_level": "some", "resume_ready": true, "can_cold_email": true,
+        "research_interests_text": "Infectious disease epidemiology and vaccine uptake in underserved communities.",
+        "linkedin_url": "", "github_url": "", "scholar_url": "", "search_weight": 50,
+        "exploring": false, "include_cross_school": false,
+        "preferences": {"min_match_threshold": 0, "exclude_citizenship_restricted": true}
+      }
+    },
+    {
+      "profile_id": "P09", "domain": "public_health", "group": "public_health", "text_tier": "moderate",
+      "authored_by": "claude_draft", "human_review": "pending", "holdout": false,
+      "request": {
+        "name": "m76-P09", "school": "UC Berkeley", "home_school": "ucb", "year": "sophomore",
+        "major": "Public Health", "college": "School of Public Health",
+        "secondary_interests": [], "international_student": true,
+        "seeking_type": ["research", "summer_program"],
+        "desired_fields": ["global health", "maternal health", "health policy"],
+        "hard_skills": [{"name": "Excel", "level": "beginner"}],
+        "coursework": ["Intro Public Health", "Statistics"],
+        "experience_level": "beginner", "resume_ready": false, "can_cold_email": true,
+        "research_interests_text": "Global health and maternal and child health policy.",
+        "linkedin_url": "", "github_url": "", "scholar_url": "", "search_weight": 50,
+        "exploring": false, "include_cross_school": false,
+        "preferences": {"min_match_threshold": 0, "exclude_citizenship_restricted": true}
+      }
+    },
+    {
+      "profile_id": "P10", "domain": "psychology", "group": "psychology", "text_tier": "moderate",
+      "authored_by": "claude_draft", "human_review": "pending", "holdout": false,
+      "request": {
+        "name": "m76-P10", "school": "UIUC", "home_school": "uiuc", "year": "sophomore",
+        "major": "Psychology", "college": "Liberal Arts & Sciences (LAS)",
+        "secondary_interests": [], "international_student": false,
+        "seeking_type": ["research", "internship"],
+        "desired_fields": ["cognitive psychology", "developmental psychology"],
+        "hard_skills": [{"name": "SPSS", "level": "beginner"}, {"name": "R", "level": "beginner"}],
+        "coursework": ["Intro Psychology", "Research Methods", "Statistics"],
+        "experience_level": "beginner", "resume_ready": false, "can_cold_email": true,
+        "research_interests_text": "How people make decisions, and cognitive development in children.",
+        "linkedin_url": "", "github_url": "", "scholar_url": "", "search_weight": 50,
+        "exploring": false, "include_cross_school": false,
+        "preferences": {"min_match_threshold": 0, "exclude_citizenship_restricted": true}
+      }
+    },
+    {
+      "profile_id": "P11", "domain": "humanities", "group": "humanities", "text_tier": "rich",
+      "authored_by": "claude_draft", "human_review": "pending", "holdout": true,
+      "request": {
+        "name": "m76-P11", "school": "UC Berkeley", "home_school": "ucb", "year": "junior",
+        "major": "History", "college": "College of Letters & Science",
+        "secondary_interests": [], "international_student": false,
+        "seeking_type": ["research", "summer_program"],
+        "desired_fields": ["U.S. history", "labor history", "immigration"],
+        "hard_skills": [{"name": "Spanish reading", "level": "experienced"}],
+        "coursework": ["U.S. History since 1900", "Historiography Seminar"],
+        "experience_level": "some", "resume_ready": true, "can_cold_email": true,
+        "research_interests_text": "Twentieth-century U.S. labor and immigration history, working with archives.",
+        "linkedin_url": "", "github_url": "", "scholar_url": "", "search_weight": 50,
+        "exploring": false, "include_cross_school": false,
+        "preferences": {"min_match_threshold": 0, "exclude_citizenship_restricted": true}
+      }
+    },
+    {
+      "profile_id": "P12", "domain": "humanities", "group": "humanities", "text_tier": "sparse",
+      "authored_by": "claude_draft", "human_review": "pending", "holdout": false,
+      "request": {
+        "name": "m76-P12", "school": "UIUC", "home_school": "uiuc", "year": "freshman",
+        "major": "Linguistics", "college": "Liberal Arts & Sciences (LAS)",
+        "secondary_interests": [], "international_student": true,
+        "seeking_type": ["research", "summer_program"],
+        "desired_fields": ["linguistics", "language acquisition", "computational linguistics"],
+        "hard_skills": [{"name": "Python", "level": "beginner"}],
+        "coursework": ["Intro Linguistics"],
+        "experience_level": "beginner", "resume_ready": false, "can_cold_email": true,
+        "research_interests_text": "How languages differ and how children learn language; maybe computational linguistics.",
+        "linkedin_url": "", "github_url": "", "scholar_url": "", "search_weight": 50,
+        "exploring": false, "include_cross_school": false,
+        "preferences": {"min_match_threshold": 0, "exclude_citizenship_restricted": true}
+      }
+    }
+  ]
+}

@@ -1,0 +1,81 @@
+{
+  "version": "m76-pilot-profiles-v1",
+  "status": "pilot only; never part of the 12 benchmark profiles; pilot pairs and labels are never reused",
+  "profiles": [
+    {
+      "profile_id": "PX1", "domain": "cs_ece_ds", "group": "cs_ece_ds", "text_tier": "moderate",
+      "authored_by": "claude_draft", "human_review": "approved", "holdout": false,
+      "revisions": [{"date": "2026-11-19", "basis": "owner-directed synthetic-profile design decision; not information about a real or verified student", "changes": ["hard_skills: Python level beginner -> experienced", "desired_fields: added 'edge computing' after the existing fields", "preferences.min_match_threshold: 0 -> 25 (production /matches default)"]}],
+      "request": {
+        "name": "m76-PX1", "school": "UIUC", "home_school": "uiuc", "year": "junior",
+        "major": "Computer Engineering", "college": "Grainger College of Engineering",
+        "secondary_interests": [], "international_student": false,
+        "seeking_type": ["research", "summer_program"],
+        "desired_fields": ["machine learning on small devices", "computer architecture", "edge computing"],
+        "hard_skills": [{"name": "C++", "level": "experienced"}, {"name": "Python", "level": "experienced"}],
+        "coursework": ["Computer Architecture", "Embedded Systems", "Linear Algebra"],
+        "experience_level": "some", "resume_ready": true, "can_cold_email": true,
+        "research_interests_text": "Running machine learning models efficiently on small embedded devices, and how computer architecture supports that.",
+        "linkedin_url": "", "github_url": "", "scholar_url": "", "search_weight": 50,
+        "exploring": false, "include_cross_school": false,
+        "preferences": {"min_match_threshold": 25, "exclude_citizenship_restricted": true}
+      }
+    },
+    {
+      "profile_id": "PX2", "domain": "biology", "group": "biology", "text_tier": "moderate",
+      "authored_by": "claude_draft", "human_review": "approved", "holdout": false,
+      "revisions": [{"date": "2026-11-19", "basis": "owner-directed synthetic-profile design decision; not information about a real or verified student", "changes": ["desired_fields: added 'climate change' after the existing fields", "preferences.min_match_threshold: 0 -> 25 (production /matches default)"]}],
+      "request": {
+        "name": "m76-PX2", "school": "UC Berkeley", "home_school": "ucb", "year": "sophomore",
+        "major": "Integrative Biology", "college": "College of Letters & Science",
+        "secondary_interests": [], "international_student": false,
+        "seeking_type": ["research", "summer_program"],
+        "desired_fields": ["ecology", "animal behavior", "climate change"],
+        "hard_skills": [{"name": "R", "level": "beginner"}],
+        "coursework": ["General Biology", "Ecology", "Statistics"],
+        "experience_level": "beginner", "resume_ready": false, "can_cold_email": true,
+        "research_interests_text": "How climate change affects the behavior and distribution of animals.",
+        "linkedin_url": "", "github_url": "", "scholar_url": "", "search_weight": 50,
+        "exploring": false, "include_cross_school": false,
+        "preferences": {"min_match_threshold": 25, "exclude_citizenship_restricted": true}
+      }
+    },
+    {
+      "profile_id": "PX3", "domain": "public_health", "group": "public_health", "text_tier": "moderate",
+      "authored_by": "claude_draft", "human_review": "approved", "holdout": false,
+      "revisions": [{"date": "2026-11-19", "basis": "owner-directed synthetic-profile design decision; not information about a real or verified student", "changes": ["major 'Public Health-Global Health' checked against the UW General Catalog (School of Public Health program page): exact official name, unchanged", "preferences.min_match_threshold: 0 -> 25 (production /matches default)"]}],
+      "request": {
+        "name": "m76-PX3", "school": "University of Washington", "home_school": "uw", "year": "junior",
+        "major": "Public Health-Global Health", "college": "School of Public Health",
+        "secondary_interests": [], "international_student": true,
+        "seeking_type": ["research", "internship"],
+        "desired_fields": ["nutrition", "food security", "health policy"],
+        "hard_skills": [{"name": "Excel", "level": "experienced"}, {"name": "R", "level": "beginner"}],
+        "coursework": ["Biostatistics", "Intro Public Health"],
+        "experience_level": "some", "resume_ready": true, "can_cold_email": true,
+        "research_interests_text": "Nutrition and food security policy for low-income families.",
+        "linkedin_url": "", "github_url": "", "scholar_url": "", "search_weight": 50,
+        "exploring": false, "include_cross_school": false,
+        "preferences": {"min_match_threshold": 25, "exclude_citizenship_restricted": true}
+      }
+    },
+    {
+      "profile_id": "PX4", "domain": "humanities", "group": "humanities", "text_tier": "sparse",
+      "authored_by": "claude_draft", "human_review": "pending", "holdout": false,
+      "request": {
+        "name": "m76-PX4", "school": "UCLA", "home_school": "ucla", "year": "junior",
+        "major": "English", "college": "College of Letters and Science",
+        "secondary_interests": [], "international_student": false,
+        "seeking_type": ["research", "summer_program"],
+        "desired_fields": ["medieval literature", "history of the book"],
+        "hard_skills": [{"name": "Latin reading", "level": "beginner"}],
+        "coursework": ["Medieval Literature", "Intro to Textual Studies"],
+        "experience_level": "beginner", "resume_ready": false, "can_cold_email": true,
+        "research_interests_text": "Medieval literature and how books were made and read.",
+        "linkedin_url": "", "github_url": "", "scholar_url": "", "search_weight": 50,
+        "exploring": false, "include_cross_school": false,
+        "preferences": {"min_match_threshold": 0, "exclude_citizenship_restricted": true}
+      }
+    }
+  ]
+}

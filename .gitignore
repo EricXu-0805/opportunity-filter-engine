@@ -76,3 +76,10 @@ data/processed/opportunities.json
 # large and per-machine — the remediation driver keeps it out of the tree so a
 # resumed run costs nothing without committing tens of MB of third-party data.
 data/openalex_rosters/
+
+# M76 benchmark: labels, evidence snapshots, the pair list/key and the pair-id secret live in a private
+# directory OUTSIDE the repo ($M76_PRIVATE_DIR). These rules are defence in depth if one ever lands in the tree.
+/m76-private/
+/m76_private/
+/data/benchmarks/
+*.m76private
