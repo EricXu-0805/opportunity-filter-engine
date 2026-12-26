@@ -119,9 +119,13 @@ function expectTheNonceToReachThePage(response: Response) {
   const nonce = response.headers.get('x-middleware-request-x-nonce') ?? '';
   expect(nonce).toMatch(/^[0-9a-f]{32}$/);
   const told = response.headers.get('Content-Security-Policy') ?? '';
+  // The whole policy, and nothing before or after it: of two script-src in
+  // one header the browser obeys the first.
+  expect(told).toBe(buildContentSecurityPolicy(nonce));
   expect(told).toContain(`'nonce-${nonce}'`);
   expect(told).toContain("'strict-dynamic'");
   expect(response.headers.get('x-middleware-request-content-security-policy')).toBe(told);
+  return nonce;
 }
 
 describe('closed pages', () => {
@@ -179,6 +183,14 @@ describe('closed pages', () => {
     expectTheNonceToReachThePage(response);
     expect(response.headers.get('x-middleware-request-x-nonce')).not.toBe(sent);
     expect(response.headers.get('Content-Security-Policy')).not.toContain(sent);
+  });
+
+  it.each(['/account', '/order'])('makes a nonce for each request to %s, whatever the client sent', (path) => {
+    const sent = { 'x-nonce': '0123456789abcdef0123456789abcdef' };
+    const first = expectTheNonceToReachThePage(ask(path, sent));
+    const second = expectTheNonceToReachThePage(ask(path, sent));
+    expect(second).not.toBe(first);
+    expect([first, second]).not.toContain([...sent['x-nonce']].reverse().join(''));
   });
 
   it.each([

@@ -87,11 +87,20 @@ export const STORAGE_KEYS = {
   // longer be restored. See lib/merged-guest-profile.ts.
   MERGED_GUEST_PROFILE: 'ofe_merged_guest_profile',
   RESULTS_CTA_DISMISSED: 'ofe_results_cta_dismissed',
-  // sessionStorage, one tab: the order page keeps the link a student arrived
-  // by together with the first eight characters of the order it led to, so a
-  // reload shows that order and not the form again. Value: JSON {link, order,
-  // visit}; `visit` is the Navigation API's entry key, where there is one.
+  // sessionStorage, one tab: the order page keeps the links a student arrived
+  // by together with the first eight characters of the order they led to, so
+  // a reload shows that order and not the form again. Value: JSON {links,
+  // order, visits}; `visits` are the Navigation API's keys for the history
+  // entries that saw the order, where the browser has such keys. The eight
+  // newest of each list.
   ORDER_USED_LINK: 'ofe_order_used_link',
+  // localStorage, device-level, one sign-in: the package and the lab named in
+  // the address of the order page a sign-in was started on, and when. Value:
+  // JSON {v, package, opportunity, at}. Written as a sign-in starts there,
+  // read and removed by /auth/callback when a sign-in succeeds, removed when
+  // a sign-in starts anywhere else, on sign-out, and by any page load an hour
+  // later. See lib/order-return.ts.
+  ORDER_RETURN: 'ofe_order_return',
   // W15: the SINGLE in-progress feedback draft (message/email/category/
   // subject + its idempotency token), so a reload or a failed send doesn't
   // destroy what the user typed. Deliberately one draft and no history:

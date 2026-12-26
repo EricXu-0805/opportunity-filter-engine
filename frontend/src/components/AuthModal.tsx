@@ -58,6 +58,7 @@ import { synchronizePushOwner, releasePushForSignOut, withPushSessionLock, type 
 import { OwnerMismatchError } from '@/lib/identity-owner';
 import { detectSchoolFromEmail } from '@/lib/schools';
 import { STORAGE_KEYS } from '@/lib/storage-keys';
+import { markOrderReturn, sweepOrderReturn } from '@/lib/order-return';
 import { RELEASE_SCOPE } from '@/lib/release-scope';
 import { useAuthModal, type AuthModalPhase } from '@/lib/auth-modal-context';
 import { useT } from '@/i18n/client';
@@ -147,6 +148,9 @@ export default function AuthModal() {
   const [authState, setAuthState] = useState<AuthState | null>(null);
   const [authReadError, setAuthReadError] = useState(false);
   const [authReadAttempt, setAuthReadAttempt] = useState(0);
+  // This panel is mounted on every page, open or not: the one place that runs
+  // on each page load.
+  useEffect(() => { sweepOrderReturn(); }, []);
   useEffect(() => {
     // Closing also clears the snapshot before the next open can render it.
     // eslint-disable-next-line react-hooks/set-state-in-effect -- reset auth when this modal opens/closes or explicitly retries
@@ -243,6 +247,7 @@ export default function AuthModal() {
       const reauthenticate = contactReauth || (!!current?.session && !current.isAnonymous);
       // The account-link helper no-ops for an already signed-in account.
       // Only an actual successful link request may show "check your inbox".
+      markOrderReturn();
       const result = await (reauthenticate ? signInExistingEmail : signInOrLinkEmail)(email, redirectTo);
       setOutcome(result);
       if (result.ok) setPhase('sent');
@@ -262,6 +267,7 @@ export default function AuthModal() {
     if (submitting) return;
     setSubmitting(true);
     const redirectTo = `${window.location.origin}/auth/callback`;
+    markOrderReturn();
     const result = await signInExistingEmail(email, redirectTo);
     setOutcome(result);
     setSubmitting(false);
@@ -281,6 +287,8 @@ export default function AuthModal() {
     setOutcome(null);
     setLastProvider(provider);
     const redirectTo = `${window.location.origin}/auth/callback`;
+    // Before the call: the browser leaves inside it.
+    markOrderReturn();
     const result = await signInWithOAuthProvider(provider, redirectTo);
     if (!result.ok) {
       setOutcome(result);
@@ -297,6 +305,7 @@ export default function AuthModal() {
     if (submitting || !lastProvider) return;
     setSubmitting(true);
     const redirectTo = `${window.location.origin}/auth/callback`;
+    markOrderReturn();
     const result = await signInExistingOAuth(lastProvider, redirectTo);
     if (!result.ok) {
       setOutcome(result);

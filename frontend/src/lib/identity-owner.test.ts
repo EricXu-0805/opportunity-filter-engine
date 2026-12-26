@@ -76,6 +76,9 @@ function seedDeviceScopedValues(): Record<string, string> {
     [STORAGE_KEYS.ONBOARDING_SEEN]: '1',
     // M127: the school-confirmation prints outlive every identity switch.
     [STORAGE_KEYS.SCHOOL_CONFIRMED_PRINTS]: '["12345"]',
+    // The way back to the order page is read on /auth/callback, after the
+    // sign-in's own change of owner.
+    [STORAGE_KEYS.ORDER_RETURN]: '{"v":1,"package":"full_package","opportunity":null,"at":0}',
     ofe_auth: '{"access_token":"jwt"}',
   };
   for (const [key, value] of Object.entries(seeded)) {
@@ -100,6 +103,8 @@ describe('registry sanity', () => {
     expect(USER_SCOPED_KEYS).not.toContain('ofe_auth');
     expect(USER_SCOPED_KEYS).not.toContain(MARKER);
     expect(USER_SCOPED_KEYS).not.toContain(STORAGE_KEYS.MERGE_GRANT);
+    expect(STORAGE_KEYS.ORDER_RETURN).toBe('ofe_order_return');
+    expect(USER_SCOPED_KEYS).not.toContain(STORAGE_KEYS.ORDER_RETURN);
     expect(USER_SCOPED_KEYS).not.toContain(STORAGE_KEYS.LOCALE);
     expect(USER_SCOPED_KEYS).not.toContain(STORAGE_KEYS.ONBOARDING_SEEN);
   });
