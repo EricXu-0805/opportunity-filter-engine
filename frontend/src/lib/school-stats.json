@@ -87,9 +87,9 @@
     },
     "casewestern": {
       "listing_count": 4,
-      "faculty_contact_count": 724,
+      "faculty_contact_count": 731,
       "unreviewed_count": 0,
-      "total_count": 728
+      "total_count": 735
     },
     "cincinnati": {
       "listing_count": 2,
@@ -135,9 +135,9 @@
     },
     "colostate": {
       "listing_count": 5,
-      "faculty_contact_count": 942,
+      "faculty_contact_count": 944,
       "unreviewed_count": 0,
-      "total_count": 947
+      "total_count": 949
     },
     "columbia": {
       "listing_count": 6,
@@ -189,9 +189,9 @@
     },
     "gatech": {
       "listing_count": 18,
-      "faculty_contact_count": 1344,
+      "faculty_contact_count": 1375,
       "unreviewed_count": 0,
-      "total_count": 1362
+      "total_count": 1393
     },
     "georgetown": {
       "listing_count": 6,
@@ -309,9 +309,9 @@
     },
     "neu": {
       "listing_count": 7,
-      "faculty_contact_count": 2079,
+      "faculty_contact_count": 2085,
       "unreviewed_count": 0,
-      "total_count": 2086
+      "total_count": 2092
     },
     "njit": {
       "listing_count": 4,
@@ -339,9 +339,9 @@
     },
     "osu": {
       "listing_count": 6,
-      "faculty_contact_count": 2515,
+      "faculty_contact_count": 2516,
       "unreviewed_count": 0,
-      "total_count": 2521
+      "total_count": 2522
     },
     "pitt": {
       "listing_count": 3,
@@ -459,9 +459,9 @@
     },
     "uchicago": {
       "listing_count": 10,
-      "faculty_contact_count": 1189,
+      "faculty_contact_count": 1169,
       "unreviewed_count": 0,
-      "total_count": 1199
+      "total_count": 1179
     },
     "uci": {
       "listing_count": 15,
@@ -488,10 +488,10 @@
       "total_count": 1181
     },
     "ucsb": {
-      "listing_count": 101,
+      "listing_count": 102,
       "faculty_contact_count": 819,
       "unreviewed_count": 0,
-      "total_count": 920
+      "total_count": 921
     },
     "ucsc": {
       "listing_count": 3,
@@ -692,5 +692,5 @@
       "total_count": 1241
     }
   },
-  "national_count": 5675
+  "national_count": 5674
 }
