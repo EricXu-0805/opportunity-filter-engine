@@ -21,7 +21,10 @@ leaves no partial directory, and an existing run is never overwritten):
 * ``blind_relevance_sheet.csv``: one row per (profile, opportunity), shuffled across profiles, with
   the M76 relevance/eligibility/actionability columns and no rank, score, bucket or reason;
 * ``blind_source_sheet.csv``: one row per unique opportunity with its displayed claims;
-* ``key/ranked_top20.json``: SEALED. Served rank, bucket and score per pair id; open after labelling;
+* ``annotation_sheet.csv``: the owner's single working sheet (PROJECT_LOG D-051): the same pairs in
+  the same shuffled order, with the opportunity id, source link, displayed claims and blank labels;
+* ``key/ranked_top20.json``: SEALED. Served rank, bucket, score and reasons per pair id;
+* ``key/served_top20_reasons.md``: SEALED. The same Top 20 per profile, readable, with match reasons;
 * ``run_manifest.json``: the freeze (code, matcher version, shard digest, evaluation date, profile
   hash) and the sha256 of every output. It carries no opportunity id, rank or score.
 
@@ -59,8 +62,11 @@ from .profiles import (
     validate_entries,
 )
 from .sheets import (
+    ANNOTATION_ALLOWED_VALUES,
+    ANNOTATION_SHEET_COLUMNS,
     RELEVANCE_SHEET_COLUMNS,
     SOURCE_SHEET_COLUMNS,
+    annotation_row_from,
     blind_rows,
     relevance_row_from,
     source_row_from,
@@ -69,16 +75,18 @@ from .sheets import (
 REPO_ROOT = Path(__file__).resolve().parents[3]
 DATA_DIR = REPO_ROOT / "data" / "processed"
 
-PILOT_PX_VERSION = "m76-pilot-px-v2"
+PILOT_PX_VERSION = "m76-pilot-px-v3"
 DEFAULT_PROFILE_IDS = ("PX1", "PX2", "PX3")
 TOP_K = 20
 RUN_ROOT = "pilot-px"
 README_FILE = "README.txt"
 RELEVANCE_SHEET = "blind_relevance_sheet.csv"
 SOURCE_SHEET = "blind_source_sheet.csv"
+ANNOTATION_SHEET = "annotation_sheet.csv"
 KEY_FILE = "key/ranked_top20.json"
+REASONS_FILE = "key/served_top20_reasons.md"
 MANIFEST_FILE = "run_manifest.json"
-OUTPUT_FILES = (README_FILE, RELEVANCE_SHEET, SOURCE_SHEET, KEY_FILE)
+OUTPUT_FILES = (README_FILE, ANNOTATION_SHEET, RELEVANCE_SHEET, SOURCE_SHEET, KEY_FILE, REASONS_FILE)
 
 # Uncommitted paths a run tolerates: the M76 tooling. Any other change (ranker, evidence layer,
 # backend, data) means the ranking would not be the ranking at the recorded SHA, so the freeze
@@ -276,6 +284,16 @@ def hidden_duplicates(visible_ids: set[str], universe: Sequence[Mapping[str, Any
     return hidden & visible_ids
 
 
+def served_reasons(result: Any) -> dict[str, list[str]]:
+    """The reason lines as the route serves them: addresses redacted, URLs sanitised."""
+    from backend.routes.matches import _public_match_payload
+
+    return _public_match_payload({
+        "reasons_fit": list(result.reasons_fit), "reasons_gap": list(result.reasons_gap),
+        "next_steps": list(result.next_steps),
+    })
+
+
 def _served_top(entries: Sequence[Mapping[str, Any]], universe: list[dict], top_k: int) -> dict[str, Any]:
     from src.matcher.ranker import rank_visible_universe
 
@@ -288,7 +306,7 @@ def _served_top(entries: Sequence[Mapping[str, Any]], universe: list[dict], top_
             {
                 "served_rank": rank, "opportunity_id": r.opportunity_id, "bucket": r.bucket,
                 "final_score": r.final_score, "evidence_rank": r.evidence_rank,
-                "opportunity_type": r.opportunity_type,
+                "opportunity_type": r.opportunity_type, **served_reasons(r),
             }
             for rank, r in enumerate(served[:top_k], start=1)
         ]
@@ -346,22 +364,60 @@ def _record_sha256(record: Mapping[str, Any]) -> str:
     return hashlib.sha256(json.dumps(record, sort_keys=True, default=str, ensure_ascii=False).encode()).hexdigest()
 
 
+def _vocabulary() -> str:
+    names = ("nj_reason", "availability", "site_agreement", "eligibility", "eligibility_reasons", "opportunity_kind",
+             "rel_basis", "source_status")
+    return "\n".join(f"       {n}: {', '.join(v for v in ANNOTATION_ALLOWED_VALUES[n] if v)}" for n in names)
+
+
+def _reasons_text(run_id: str, as_of: _dt.date, entries: Sequence[Mapping[str, Any]], ranking: Mapping[str, Any],
+                  records: Mapping[str, dict]) -> str:
+    """SEALED. Each profile's served Top k in page order, with the card title and the served reasons."""
+    from backend.routes.matches import _match_card
+
+    lines = [f"# Served Top 20 with match reasons - run {run_id}", "",
+             "SEALED: reading this before labelling ends the blinding.",
+             f"Evaluation date {as_of.isoformat()}. Local frozen ranking, not a production capture.", ""]
+    for entry in entries:
+        data = ranking[entry["profile_id"]]
+        lines += [f"## {entry['profile_id']}", "", f"{data['visible_total']} matches on the page; first {len(data['rows'])}:", ""]
+        for row in data["rows"]:
+            record = records[row["opportunity_id"]]
+            lines += [f"### {row['served_rank']}. {_match_card(record).get('title') or ''}", "",
+                      f"- Bucket: {row['bucket']} (score {row['final_score']})",
+                      f"- Opportunity ID: `{row['opportunity_id']}`",
+                      f"- Source: {build_identity(record).source_url or 'none'}"]
+            for label, field in (("Why it fits", "reasons_fit"), ("Gaps", "reasons_gap"), ("Next steps", "next_steps")):
+                lines += [f"- {label}:", *(f"  - {text}" for text in row[field] or ["none given"])]
+            lines.append("")
+    return "\n".join(lines) + "\n"
+
+
 def _readme(run_id: str, as_of: _dt.date, counts: Mapping[str, int]) -> str:
     return f"""M76 offline pilot (PX1-PX3) - run {run_id}
 Evaluation date (frozen): {as_of.isoformat()}. Local matcher and local repository data only.
 
 Files
-  blind_relevance_sheet.csv  {counts['relevance_rows']} rows, one per (profile, opportunity). Label these first.
-  blind_source_sheet.csv     {counts['source_rows']} rows, one per unique opportunity. Label these second.
-  key/                       SEALED. Served rank, bucket and score. Do not open until every row is labelled.
+  annotation_sheet.csv       {counts['relevance_rows']} rows, one per (profile, opportunity). THE SHEET TO FILL IN.
+  blind_relevance_sheet.csv  The same rows in the formal M76 columns. Reference; no need to fill in twice.
+  blind_source_sheet.csv     {counts['source_rows']} rows, one per unique opportunity, for a claim-by-claim check. Optional.
+  key/                       SEALED. Served Top 20 with rank, bucket, score and match reasons. Opening it
+                             before every row is labelled ends the blinding.
   run_manifest.json          Inputs and output hashes. Holds no ranks, scores or opportunity ids.
 
 How to label
-  1. Work on copies (for example labels/relevance_v1.csv); leave the generated files unchanged.
+  1. Work on a copy (for example labels/annotation_v1.csv); leave the generated files unchanged.
   2. Rows are shuffled across profiles; row order carries no information.
-  3. Relevance is topical alignment only (docs/m76/EVALUATION_PROTOCOL.md section 9): 0-3, or NJ with
-     nj_reason when the topic cannot be established. Fill opp_topic_summary for every 0-3.
-  4. Eligibility and actionability are separate columns; use the protocol's vocabulary exactly.
+  3. fit_0_3 is topical alignment only (docs/m76/EVALUATION_PROTOCOL.md section 9), never experience,
+     class year or eligibility:
+       3 = a stated interest at the specific topic level   2 = closely related topic or method
+       1 = same broad discipline only                      0 = topic seen, no meaningful link
+       NJ = the topic cannot be established; give nj_reason
+     Fill opp_topic_summary for every 0-3.
+  4. Use these values exactly:
+{_vocabulary()}
+     site_agreement compares the displayed_* columns with the official page; say what differs in
+     site_discrepancy.
   5. Open opp_source_url yourself. Record page_accessed_at and source_status, and paste evidence_quote
      verbatim from that page. No page text was fetched for this pilot, so quotes cannot be machine-checked.
   6. Record time_spent_s and domain_familiarity (1-5) for every row.
@@ -379,7 +435,7 @@ def build_outputs(
 ) -> tuple[dict[str, str], dict[str, Any]]:
     """(file name -> exact text, public counts). Deterministic for the same inputs and secret."""
     shuffle_seed = hmac.new(secret, f"m76-pilot-px-shuffle:{run_id}".encode(), hashlib.sha256).hexdigest()
-    relevance, key_rows = [], []
+    relevance, key_rows, annotation = [], [], []
     pairs_by_opportunity: dict[str, list[str]] = {}
     for entry in entries:
         profile_id = entry["profile_id"]
@@ -387,7 +443,9 @@ def build_outputs(
         for row in ranking[profile_id]["rows"]:
             record = records[row["opportunity_id"]]
             pair_id = make_pair_id(secret, profile_id, row["opportunity_id"])
-            relevance.append(relevance_row_from(pair_id, card, build_identity(record)))
+            identity = build_identity(record)
+            relevance.append(relevance_row_from(pair_id, card, identity))
+            annotation.append((row["opportunity_id"], annotation_row_from(relevance[-1], identity, build_claims(record))))
             key_rows.append({**row, "pair_id": pair_id, "profile_id": profile_id, "record_sha256": _record_sha256(record)})
             pairs_by_opportunity.setdefault(row["opportunity_id"], []).append(pair_id)
     source = [
@@ -408,11 +466,17 @@ def build_outputs(
             pid: {k: v for k, v in data.items() if k != "rows"} for pid, data in sorted(ranking.items())
         },
     }
+    # The id is joined after the leak scan and the shuffle, which both see the row without it.
+    ids = {row["pair_id"]: oid for oid, row in annotation}
+    sheet = [{**row, "opportunity_id": ids[row["pair_id"]]}
+             for row in blind_rows([row for _, row in annotation], shuffle_seed=f"{shuffle_seed}:relevance")]
     texts = {
         README_FILE: _readme(run_id, as_of, counts),
+        ANNOTATION_SHEET: "\ufeff" + _csv_text(ANNOTATION_SHEET_COLUMNS, sheet),  # the BOM makes Excel read UTF-8
         RELEVANCE_SHEET: _csv_text(RELEVANCE_SHEET_COLUMNS, blind_rows(relevance, shuffle_seed=f"{shuffle_seed}:relevance")),
         SOURCE_SHEET: _csv_text(SOURCE_SHEET_COLUMNS, blind_rows(source, shuffle_seed=f"{shuffle_seed}:source")),
         KEY_FILE: private_json_text(key),
+        REASONS_FILE: _reasons_text(run_id, as_of, entries, ranking, records),
     }
     counts["shuffle_seed_commitment"] = seed_commitment(shuffle_seed, secret.hex())
     return texts, counts
@@ -420,8 +484,14 @@ def build_outputs(
 
 def run_manifest(frozen: Mapping[str, Any], ranking: Mapping[str, Any], texts: Mapping[str, str],
                  counts: Mapping[str, Any], run_id: str) -> dict[str, Any]:
+    as_of = frozen["manifest"]["as_of"]
     body = {
         "run_id": run_id,
+        "commands": {
+            "run": f"python scripts/match_benchmark.py pilot-run --as-of {as_of} --profiles {','.join(frozen['profile_ids'])}"
+                   + (" --allow-unreviewed-profiles" if frozen["unreviewed_allowed"] else ""),
+            "verify": f"python scripts/match_benchmark.py pilot-verify --run-dir $M76_PRIVATE_DIR/{RUN_ROOT}/{run_id}",
+        },
         "freeze": dict(frozen),
         "freeze_sha256": digest(frozen),
         "ranking_sha256": digest(ranking),

@@ -65,6 +65,21 @@ ALLOWED_VALUES: dict[str, Sequence[str]] = {
     "overall": SOURCE_OVERALL,
 }
 
+# The owner's single working sheet for the offline pilot (PROJECT_LOG D-051). It carries the opportunity id,
+# which the blind sheets leave out, and plain names for three M76 label columns.
+ANNOTATION_NAMES = {"rel": "fit_0_3", "actionability": "availability", "overall": "site_agreement"}
+ANNOTATION_CONTEXT_COLUMNS = (
+    "pair_id", "opportunity_id", *CONTEXT_COLUMNS[1:], *(c for c in SOURCE_CONTEXT_COLUMNS if c.startswith("displayed_")),
+)
+ANNOTATION_LABEL_COLUMNS = (
+    "fit_0_3", "availability", "site_agreement", "site_discrepancy",
+    *(c for c in LABEL_COLUMNS if c not in ANNOTATION_NAMES),
+)
+ANNOTATION_SHEET_COLUMNS = ANNOTATION_CONTEXT_COLUMNS + ANNOTATION_LABEL_COLUMNS
+ANNOTATION_ALLOWED_VALUES: dict[str, Sequence[str]] = {
+    **{ANNOTATION_NAMES.get(k, k): v for k, v in ALLOWED_VALUES.items()}, "eligibility_reasons": ELIGIBILITY_REASONS,
+}
+
 
 def _join(values: Sequence[Any]) -> str:
     return "; ".join(str(v) for v in values)
@@ -106,6 +121,12 @@ def source_row_from(pair_id: str, identity: OpportunityIdentity, c: DisplayedCla
         ).strip("; "),
     }
     return {**row, **{col: "" for col in SOURCE_LABEL_COLUMNS}}
+
+
+def annotation_row_from(relevance: Mapping[str, str], identity: OpportunityIdentity, claims: DisplayedClaims) -> dict[str, str]:
+    """A blank annotation row, without the opportunity id, from a blank relevance row and the displayed claims."""
+    row = {**source_row_from(relevance["pair_id"], identity, claims), **relevance}
+    return {c: row[c] if c in ANNOTATION_CONTEXT_COLUMNS else "" for c in ANNOTATION_SHEET_COLUMNS if c != "opportunity_id"}
 
 
 def blind_rows(rows: Sequence[dict[str, str]], *, shuffle_seed: str) -> list[dict[str, str]]:

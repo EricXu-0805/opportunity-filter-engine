@@ -230,7 +230,7 @@ def cmd_pilot_run(args: argparse.Namespace) -> int:
     print(f"freeze sha256: {manifest['freeze_sha256']}\nranking sha256: {manifest['ranking_sha256']}")
     for name, meta in manifest["outputs"].items():
         print(f"  {name}: sha256 {meta['sha256'][:16]}... ({meta['bytes']} bytes)")
-    print("Ranks, scores and buckets are only in key/ (sealed). Label both sheets before opening it.")
+    print("Ranks, scores and reasons are only in key/ (sealed). Label annotation_sheet.csv before opening it.")
     return 0
 
 

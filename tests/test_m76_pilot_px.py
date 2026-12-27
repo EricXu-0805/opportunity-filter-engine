@@ -10,6 +10,7 @@ import json
 import socket
 import subprocess
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -18,7 +19,13 @@ from src.benchmarks.m76 import pilot_px as X
 from src.benchmarks.m76.netguard import NetworkAttempted
 from src.benchmarks.m76.packets import FORBIDDEN_TOKENS, scan_payload
 from src.benchmarks.m76.pairing import SECRET_FILE, ensure_pair_secret
-from src.benchmarks.m76.sheets import LABEL_COLUMNS, RELEVANCE_SHEET_COLUMNS, SOURCE_SHEET_COLUMNS
+from src.benchmarks.m76.sheets import (
+    ANNOTATION_LABEL_COLUMNS,
+    ANNOTATION_SHEET_COLUMNS,
+    LABEL_COLUMNS,
+    RELEVANCE_SHEET_COLUMNS,
+    SOURCE_SHEET_COLUMNS,
+)
 
 AS_OF = dt.date(2026, 11, 18)
 TOP_K = 8
@@ -203,7 +210,6 @@ def _job_channel(channel, number):
 
 
 def test_a_second_channel_of_one_job_is_left_out_as_the_route_leaves_it_out():
-    from types import SimpleNamespace
 
     from backend.routes import matches
     from src.matcher.ranker import rank_visible_universe
@@ -286,6 +292,34 @@ def test_a_run_writes_blind_sheets_a_sealed_key_and_a_manifest(private_dir, free
     assert "sealed" in (run_dir / X.README_FILE).read_text().lower()
 
 
+def test_the_annotation_sheet_has_ids_and_links_but_no_matcher_output(private_dir, freeze_kwargs):
+    run_dir, manifest = _run(private_dir, freeze_kwargs)
+    text = (run_dir / X.ANNOTATION_SHEET).read_text(encoding="utf-8")
+    assert text.startswith("\ufeff")
+    rows = list(csv.DictReader(io.StringIO(text[1:])))
+    key = {r["pair_id"]: r for r in json.loads((run_dir / X.KEY_FILE).read_text())["data"]["rows"]}
+    assert tuple(rows[0]) == ANNOTATION_SHEET_COLUMNS and len(rows) == len(key)
+    assert all(r["opportunity_id"] == key[r["pair_id"]]["opportunity_id"] for r in rows)
+    assert all(r["opp_source_url"].startswith("https://") and r["displayed_description"] for r in rows)
+    assert all(r[c] == "" for r in rows for c in ANNOTATION_LABEL_COLUMNS)
+    assert [r["pair_id"] for r in rows] == [r["pair_id"] for r in _rows(run_dir / X.RELEVANCE_SHEET)]
+    assert all(scan_payload({k: v for k, v in r.items() if k != "opportunity_id"}) == [] for r in rows)
+    reasons = {line for r in key.values() for f in ("reasons_fit", "reasons_gap", "next_steps") for line in r[f]}
+    assert reasons and not any(line in text for line in reasons)
+    assert "pilot-run --as-of 2026-11-18" in manifest["commands"]["run"]
+
+
+def test_the_sealed_reasons_file_lists_the_served_order_with_redacted_reasons(private_dir, freeze_kwargs):
+    run_dir, _ = _run(private_dir, freeze_kwargs)
+    text = (run_dir / X.REASONS_FILE).read_text()
+    key = json.loads((run_dir / X.KEY_FILE).read_text())["data"]["rows"]
+    positions = [text.index(f"`{r['opportunity_id']}`") for r in key]
+    assert positions == sorted(positions)
+    assert all(line in text for r in key for line in r["reasons_fit"])
+    result = SimpleNamespace(reasons_fit=["Write to test.person@example.edu"], reasons_gap=[], next_steps=[])
+    assert "test.person@example.edu" not in str(X.served_reasons(result))
+
+
 def test_a_run_never_overwrites_and_refuses_a_leftover_staging_directory(private_dir, freeze_kwargs):
     run_dir, _ = _run(private_dir, freeze_kwargs)
     before = {p: p.read_bytes() for p in run_dir.rglob("*") if p.is_file()}
@@ -310,7 +344,7 @@ def test_a_run_needs_the_existing_secret_and_never_creates_one(tmp_path, freeze_
 
 def test_verify_reproduces_a_run_without_reading_its_sheets(private_dir, freeze_kwargs):
     run_dir, manifest = _run(private_dir, freeze_kwargs)
-    for name in (X.RELEVANCE_SHEET, X.SOURCE_SHEET, X.KEY_FILE):
+    for name in X.OUTPUT_FILES:
         (run_dir / name).chmod(0)  # a filled-in sheet is never opened
     checks = X.verify_run(run_dir, private_dir, corpus_loader=_corpus, freeze_kwargs=freeze_kwargs)
     assert checks and all(checks.values()), checks
