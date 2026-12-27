@@ -223,7 +223,7 @@ Layers that enforce an explicit limit: (1) pre-flight worst-case check on every 
 | API request builder and spend guard | Implemented, tested; **no transport, no SDK, no call** |
 | Pilot specification, selection rules, sheets, cost projection | Implemented, tested on synthetic data |
 | Fetcher, API transport, pilot pair selection on the real corpus, pilot runner, analysis | **Not implemented** (next milestone) |
-| Offline human-only PX1–PX3 pilot (D-043): freeze, local served Top 20, blind sheets, sealed key, manifest, verify | Implemented, tested on a synthetic corpus; preflight run on the real repository; **pilot not run** |
+| Offline human-only PX1–PX3 pilot (D-043): freeze, local served Top 20, blind sheets, sealed key, manifest, verify | Implemented, tested on a synthetic corpus; **run on the real repository 2026-12-27** (PROJECT_LOG E-046); no labels yet |
 | Freeze, sample, export, validate-labels, score, agreement, report | **Not implemented** |
 
 ## 18. Open decisions **[UNRESOLVED]**

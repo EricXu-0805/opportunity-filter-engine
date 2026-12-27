@@ -58,7 +58,7 @@ What the owner does before the 24-pair pilot can run, and what the pilot needs f
 4. Validate; compare; classify every disagreement (AI hallucination, AI leniency, rubric ambiguity, human error, genuine ambiguity); hand-check at least 12 evidence items against the live pages.
 5. Record results in RESULTS.md and the go / conditional / no-go decision in PROJECT_LOG.md.
 
-## F. Offline human-only pilot, PX1–PX3 (D-043; prepared, not run)
+## F. Offline human-only pilot, PX1–PX3 (D-043; run 2026-12-27, labels pending)
 
 A separate, smaller pilot: the local matcher's served Top 20 for PX1–PX3, labelled blind by the owner. No AI label, API key, spend, page fetch or production call. Steps A.4–A.7 and A.10 are not needed for it.
 
@@ -67,5 +67,5 @@ A separate, smaller pilot: the local matcher's served Top 20 for PX1–PX3, labe
    The date below was approved by the owner on 2026-12-27 (PROJECT_LOG D-049; it replaces 2026-11-18).
 3. `python scripts/match_benchmark.py pilot-preflight --as-of 2026-12-26`: must end with `READY for pilot-run`. Writes nothing.
 4. `python scripts/match_benchmark.py pilot-run --as-of 2026-12-26`: loads the committed shards, ranks under the frozen date with the network blocked, and writes `$M76_PRIVATE_DIR/pilot-px/<run id>/`. It refuses to overwrite an existing run.
-5. `python scripts/match_benchmark.py pilot-verify --run-dir <run dir>`: rebuilds the run in a fresh process and compares every hash; reads no sheet.
+5. `python scripts/match_benchmark.py pilot-verify --run-dir <run dir>`: rebuilds the run in a fresh process and compares every hash; reads no sheet. The freeze includes the commit, so verify from a checkout of the run's own commit (the first hash in the run id).
 6. Label a copy of `annotation_sheet.csv` (D-051), following `README.txt` in the run directory. The two `blind_*` sheets hold the same rows in the formal M76 columns. Open `key/` (rank, score, match reasons) only after every row is labelled.

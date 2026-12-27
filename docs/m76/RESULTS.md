@@ -1,6 +1,6 @@
 # M76 Results
 
-**No benchmark result exists yet.** No pilot, sample, formal label, ranking run or evaluation has been performed. This file records what is established and where each future result will go. Every table must carry its tier banner (see EVALUATION_PROTOCOL.md §10); AI-generated labels are never presented as independent human ground truth.
+**No benchmark result exists yet.** No label, sample or evaluation exists. The offline PX1–PX3 pilot has produced a local frozen ranking and blank annotation sheets (PROJECT_LOG E-046); it measures nothing until the owner labels them. This file records what is established and where each future result will go. Every table must carry its tier banner (see EVALUATION_PROTOCOL.md §10); AI-generated labels are never presented as independent human ground truth.
 
 ## Foundation verification (2026-10-14)
 
