@@ -187,6 +187,45 @@ def test_export_is_exactly_the_production_served_order():
             assert all(records[r["opportunity_id"]]["school"] == entry["request"]["home_school"] for r in rows)
 
 
+def _job_channel(channel, number):
+    """One employer posting as the internship feed lists it under one of its two channels."""
+    url = f"https://rbc.wd3.myworkdayjobs.com/{channel}/job/Toronto/Analyst-Intern_R-0000195404"
+    return {
+        "id": f"simplify-intern-{number}", "source": "simplify_internships", "source_type": "internship",
+        "organization": "Royal Bank of Canada", "title": "Food security health policy nutrition analyst intern",
+        "opportunity_type": "internship", "location": "Toronto", "posted_date": "2026-11-01", "url": url,
+        "source_url": url, "keywords": ["nutrition", "food security", "health policy"], "paid": "yes",
+        "description_clean": "Internship on nutrition and food security policy.",
+        "eligibility": {"preferred_year": [], "majors": [], "international_friendly": "yes"},
+        "application": {"contact_method": "website", "application_effort": "medium", "application_url": url},
+        "metadata": {"is_active": True, "simplify_id": str(number)},
+    }
+
+
+def test_a_second_channel_of_one_job_is_left_out_as_the_route_leaves_it_out():
+    from types import SimpleNamespace
+
+    from backend.routes import matches
+    from src.matcher.ranker import rank_visible_universe
+
+    pair = [_job_channel("rbcglobal1", 1), _job_channel("RBCEARLYTALENT1", 2)]
+    corpus = [_opp("uw", i) for i in range(6)] + pair
+    entries = X.select_profiles(["PX3"])
+    ranking, _ = X.compute_ranking(entries, AS_OF, top_k=20, corpus_loader=lambda: corpus)
+    with clock.frozen_evaluation_date(AS_OF):
+        universe = X.release_universe(corpus)
+        visible = rank_visible_universe(X.production_profile(entries[0]), universe, responsiveness=None).visible
+        ids = {r.opportunity_id for r in visible}
+        assert {r["id"] for r in pair} <= ids  # both are ranked; the page shows one
+        rows = {r["id"]: matches._view_row_from_card(r, record=r) for r in universe if r["id"] in ids}
+        route = matches._MatchSnapshot.duplicate_program_indices.func(SimpleNamespace(
+            visible=visible, view_rows=rows, listing_aliases=matches._snapshot_rbc_aliases(rows)))
+    expected = [r.opportunity_id for i, r in enumerate(visible) if i not in route]
+    assert len(route) == 1
+    assert [r["opportunity_id"] for r in ranking["PX3"]["rows"]] == expected
+    assert ranking["PX3"]["hidden_duplicates"] == 1 and ranking["PX3"]["visible_total"] == len(expected)
+
+
 def test_the_ranking_follows_the_frozen_date():
     entries = X.select_profiles(["PX1"], allow_unreviewed=True)
     corpus = [_opp("uiuc", i) for i in range(30)]

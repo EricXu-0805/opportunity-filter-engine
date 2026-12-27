@@ -64,7 +64,8 @@ A separate, smaller pilot: the local matcher's served Top 20 for PX1–PX3, labe
 
 1. Private directory: done (`~/m76-private`, mode 700; `M76_PRIVATE_DIR` exported from `~/.bash_profile`; pair-id secret created by `init-private`).
 2. Review PX1–PX3: done 2026-11-19 (owner-directed edits, `human_review: approved`, threshold 25 as production applies; PROJECT_LOG D-047, D-048).
-3. `python scripts/match_benchmark.py pilot-preflight --as-of 2026-11-18`: must end with `READY for pilot-run`. Writes nothing.
-4. `python scripts/match_benchmark.py pilot-run --as-of 2026-11-18`: loads the committed shards, ranks under the frozen date with the network blocked, and writes `$M76_PRIVATE_DIR/pilot-px/<run id>/`. It refuses to overwrite an existing run.
+   The date below is **proposed** (PROJECT_LOG D-049; it replaces 2026-11-18). Confirm it before step 4.
+3. `python scripts/match_benchmark.py pilot-preflight --as-of 2026-12-26`: must end with `READY for pilot-run`. Writes nothing.
+4. `python scripts/match_benchmark.py pilot-run --as-of 2026-12-26`: loads the committed shards, ranks under the frozen date with the network blocked, and writes `$M76_PRIVATE_DIR/pilot-px/<run id>/`. It refuses to overwrite an existing run.
 5. `python scripts/match_benchmark.py pilot-verify --run-dir <run dir>`: rebuilds the run in a fresh process and compares every hash; reads no sheet.
 6. Label copies of `blind_relevance_sheet.csv`, then `blind_source_sheet.csv`, following `README.txt` in the run directory. Open `key/` only after every row is labelled.

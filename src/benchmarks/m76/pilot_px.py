@@ -10,6 +10,8 @@ built the way ``POST /matches`` builds them. The corpus comes from ``backend.dat
 committed shards), the universe is ``actionable_opportunities(release_visible_opportunities(...))``,
 the profile goes through the route's own ``_normalized_profile``, and the ranking is
 ``rank_visible_universe`` with no professor-signal map (the release keeps ``professor_signals`` off).
+The route then leaves out a directory copy of a program it already lists and the second channel of
+one job posting; the same helpers are applied here, so the Top 20 is the first page a student sees.
 Nothing here changes ranking logic or weights.
 
 A run writes, under ``<private dir>/pilot-px/<run id>/`` (staged, then renamed, so a failed run
@@ -38,6 +40,7 @@ import os
 import subprocess
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 from .clock import frozen_evaluation_date
@@ -66,7 +69,7 @@ from .sheets import (
 REPO_ROOT = Path(__file__).resolve().parents[3]
 DATA_DIR = REPO_ROOT / "data" / "processed"
 
-PILOT_PX_VERSION = "m76-pilot-px-v1"
+PILOT_PX_VERSION = "m76-pilot-px-v2"
 DEFAULT_PROFILE_IDS = ("PX1", "PX2", "PX3")
 TOP_K = 20
 RUN_ROOT = "pilot-px"
@@ -225,6 +228,7 @@ def pilot_run_settings(entries: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         },
         "ranking_entry_point": "src.matcher.ranker.rank_visible_universe",
         "profile_normalization": "backend.routes.matches._normalized_profile",
+        "served_view": "backend.routes.matches duplicate program and job-channel rows left out",
         "universe": "actionable_opportunities(release_visible_opportunities(corpus))",
     }
 
@@ -261,22 +265,36 @@ def release_universe(corpus: list[dict]) -> list[dict]:
     return actionable_opportunities(release_visible_opportunities(corpus))
 
 
+def hidden_duplicates(visible_ids: set[str], universe: Sequence[Mapping[str, Any]]) -> set[str]:
+    """Visible ids the route leaves off the default page, by the route's own helpers
+    (``_MatchSnapshot.duplicate_program_indices``)."""
+    from backend.routes.matches import _snapshot_program_pairs, _snapshot_rbc_aliases
+
+    rows = {r["id"]: SimpleNamespace(record=r, source=r.get("source")) for r in universe if r.get("id") in visible_ids}
+    hidden = {oid for pair in _snapshot_program_pairs(rows) for oid in pair.directory_ids}
+    hidden.update(_snapshot_rbc_aliases(rows))
+    return hidden & visible_ids
+
+
 def _served_top(entries: Sequence[Mapping[str, Any]], universe: list[dict], top_k: int) -> dict[str, Any]:
     from src.matcher.ranker import rank_visible_universe
 
     out: dict[str, Any] = {}
     for entry in entries:
         ranked = rank_visible_universe(production_profile(entry), universe, responsiveness=None)
+        hidden = hidden_duplicates({r.opportunity_id for r in ranked.visible}, universe)
+        served = [r for r in ranked.visible if r.opportunity_id not in hidden]
         rows = [
             {
                 "served_rank": rank, "opportunity_id": r.opportunity_id, "bucket": r.bucket,
                 "final_score": r.final_score, "evidence_rank": r.evidence_rank,
                 "opportunity_type": r.opportunity_type,
             }
-            for rank, r in enumerate(ranked.visible[:top_k], start=1)
+            for rank, r in enumerate(served[:top_k], start=1)
         ]
         out[entry["profile_id"]] = {
-            "rows": rows, "visible_total": len(ranked.visible), "buckets": dict(ranked.buckets),
+            "rows": rows, "visible_total": len(served), "hidden_duplicates": len(hidden),
+            "buckets": dict(ranked.buckets),
         }
     return out
 

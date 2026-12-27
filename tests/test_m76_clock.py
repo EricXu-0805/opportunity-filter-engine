@@ -1,5 +1,6 @@
 """M76: the frozen evaluation date controls the ranking path and leaves production untouched."""
 import datetime as dt
+import importlib
 import re
 from collections import Counter
 from pathlib import Path
@@ -105,7 +106,12 @@ EXPECTED_CLOCK_READS = Counter(
         # its definition and two decision-relevant calls: target_truth's stated-deadline closure and
         # configured_note_window_passed (M90, #1128), both resolved through the patched module attribute
         ("src/evidence.py", "_today()"): 3,
-        ("src/evidence.py", "datetime.now("): 2,  # _today's body and the seen_at metadata stamp
+        # _today's body, target_truth's exact program cutoff, and the seen_at metadata stamp
+        ("src/evidence.py", "datetime.now("): 3,
+        ("src/urap_windows.py", "datetime.now("): 1,  # window_phase's default now
+        # an attempt stamp the collectors write, and two "not dated in the future" checks
+        ("src/contact_instructions.py", "datetime.now("): 3,
+        ("backend/lib/contact_visibility.py", "datetime.now("): 2,  # future-stamp refusal, default now
     }
 )
 
@@ -144,11 +150,36 @@ def test_configured_note_window_follows_the_frozen_date():
     assert public_projection.configured_note_window_passed is evidence.configured_note_window_passed
 
 
+def test_exact_instants_follow_the_frozen_date():
+    from src import urap_windows
+
+    frozen_modules = [importlib.import_module(name) for name in clock.DATETIME_PATCH_MODULES]
+    window = {"status": "open", "deadline_at": "2026-11-20T12:00:00-08:00"}
+    with clock.frozen_evaluation_date(dt.date(2026, 11, 19)):
+        assert {m.datetime.now(dt.UTC) for m in frozen_modules} == {clock.frozen_instant(dt.date(2026, 11, 19))}
+        assert all(isinstance(dt.datetime(2026, 1, 1), m.datetime) for m in frozen_modules)
+        assert urap_windows.window_phase(window) == "open"
+    with clock.frozen_evaluation_date(dt.date(2026, 11, 20)):  # a cutoff during the day has passed
+        assert urap_windows.window_phase(window) == "closed"
+    assert all(m.datetime is dt.datetime for m in frozen_modules)
+
+
+def test_an_exact_program_cutoff_follows_the_frozen_date(monkeypatch):
+    cutoff = dt.datetime(2027, 1, 12, 5, 59, tzinfo=dt.UTC)
+    monkeypatch.setattr(evidence, "reviewed_program_cutoff", lambda record: cutoff)
+    record = _opp(deadline="2027-01-11")
+    with clock.frozen_evaluation_date(dt.date(2027, 1, 11)):
+        assert evidence.target_truth(record).actionable
+    with clock.frozen_evaluation_date(dt.date(2027, 1, 12)):
+        assert not evidence.target_truth(record).actionable
+
+
 def test_patch_targets_exist():
-    import importlib
 
     for name in clock.DATE_PATCH_MODULES:
         assert importlib.import_module(name).date is dt.date
+    for name in clock.DATETIME_PATCH_MODULES:
+        assert importlib.import_module(name).datetime is dt.datetime
     for name, attr in clock.FUNCTION_PATCHES:
         assert callable(getattr(importlib.import_module(name), attr))
 
