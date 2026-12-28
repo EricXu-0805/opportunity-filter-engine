@@ -15,9 +15,9 @@
     },
     "asu": {
       "listing_count": 6,
-      "faculty_contact_count": 2447,
+      "faculty_contact_count": 2507,
       "unreviewed_count": 0,
-      "total_count": 2453
+      "total_count": 2513
     },
     "barnard": {
       "listing_count": 6,
@@ -81,9 +81,9 @@
     },
     "carleton": {
       "listing_count": 5,
-      "faculty_contact_count": 297,
+      "faculty_contact_count": 295,
       "unreviewed_count": 0,
-      "total_count": 302
+      "total_count": 300
     },
     "casewestern": {
       "listing_count": 4,
@@ -231,9 +231,9 @@
     },
     "iastate": {
       "listing_count": 4,
-      "faculty_contact_count": 671,
+      "faculty_contact_count": 670,
       "unreviewed_count": 0,
-      "total_count": 675
+      "total_count": 674
     },
     "indiana": {
       "listing_count": 3,
@@ -297,9 +297,9 @@
     },
     "ncsu": {
       "listing_count": 5,
-      "faculty_contact_count": 2196,
+      "faculty_contact_count": 2200,
       "unreviewed_count": 0,
-      "total_count": 2201
+      "total_count": 2205
     },
     "nd": {
       "listing_count": 7,
@@ -525,9 +525,9 @@
     },
     "uiowa": {
       "listing_count": 3,
-      "faculty_contact_count": 935,
+      "faculty_contact_count": 934,
       "unreviewed_count": 0,
-      "total_count": 938
+      "total_count": 937
     },
     "uiuc": {
       "listing_count": 1,
@@ -692,5 +692,5 @@
       "total_count": 1241
     }
   },
-  "national_count": 6254
+  "national_count": 6281
 }
