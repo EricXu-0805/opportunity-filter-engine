@@ -3894,14 +3894,25 @@ _ACCENT_FOLDS = _accent_folds()
 _ACCENTED_RE = re.compile("[\u00c0-\u024f\u0300-\u036f\u1e00-\u1eff]")
 
 
+def search_texts(text: str) -> tuple[str, str]:
+    """``text`` folded (lowercase, no diacritics) and as stored (lowercase),
+    the one string twice when folding changes nothing.
+
+    Folded, a stored "José" answers a typed "jose", and the other way round.
+    It is done letter by letter, so text that held a string still holds it,
+    but not always as a word of its own: where "Gökçe" is stored as letters
+    each followed by its mark, "go" ends at a mark, and folded it is the
+    start of "gokce". A search that reads both forms loses no row to the
+    folding.
+    """
+    stored = text.lower()
+    if stored.isascii() or not _ACCENTED_RE.search(stored):
+        return stored, stored
+    return stored.translate(_ACCENT_FOLDS), stored
+
+
 def fold_search_text(text: str) -> str:
-    """Lowercase and without diacritics, for both sides of a search: a stored
-    "José" answers a typed "jose", and the other way round. Letter by letter,
-    so a string that held the query before still holds it after."""
-    text = text.lower()
-    if text.isascii() or not _ACCENTED_RE.search(text):
-        return text
-    return text.translate(_ACCENT_FOLDS)
+    return search_texts(text)[0]
 
 
 _NAME_PREFIXES = frozenset({"prof", "professor", "dr"})

@@ -814,3 +814,50 @@ def test_a_typed_word_of_any_length_is_a_whole_word_of_the_title():
     assert _found([program], "robot arm") == []
     assert _found([program], "armstrong robotics") == ["robotics"]
 
+
+# Text a directory stores with two spaces, a no-break space, a tab, or a
+# letter and a mark in place of an accented letter.
+STORED_ODDLY = [
+    _faculty("two-spaces", title="Placid Ferreira — MechSE", pi_name="Placid Ferreira",
+             description_clean="Faculty research profile.", keywords=["nanoscale manufacturing", "dynamics  & controls"]),
+    _faculty("no-break", title="Carla Caceres — IB", pi_name="Carla Caceres",
+             description_clean="Faculty research profile.", keywords=["Ecology\u00a0and Evolutionary Biology"]),
+    _listing("tab", title="Surgical Devices Lab", keywords=[], description_clean="Soft\trobotics for surgery."),
+    _faculty("marks", title="Go\u0308kc\u0327e Dayan\u0131kl\u0131 — STAT", pi_name="Go\u0308kc\u0327e Dayan\u0131kl\u0131",
+             description_clean="Faculty research profile.", keywords=["statistics"]),
+    _faculty("dotted", title="\u0130dil \u00d6zkan — JS", pi_name="\u0130dil \u00d6zkan",
+             description_clean="Faculty research profile.", keywords=["history"]),
+]
+
+
+@pytest.mark.parametrize("query,expected", [
+    ("dynamics  & controls", ["two-spaces"]),
+    (" dynamics  & controls ", ["two-spaces"]),
+    ("Ecology\u00a0and Evolutionary Biology", ["no-break"]),
+    ("soft\trobotics", ["tab"]),
+    ("\u0130", ["dotted"]),
+    ("Idil Ozkan", ["dotted"]),
+    ("Gokce", ["marks"]),
+    ("Go\u0308kc\u0327e", ["marks"]),
+])
+def test_a_search_typed_the_way_a_record_stores_its_text_finds_the_record(query, expected):
+    assert _found(STORED_ODDLY, query) == expected
+
+
+def test_a_combining_mark_alone_is_a_search_not_an_empty_box():
+    assert _found(STORED_ODDLY, "\u0301") == []
+    assert _found(STORED_ODDLY, "\u0308") == ["marks"]
+
+
+@pytest.mark.parametrize("query", [
+    "dynamics  & controls", " dynamics  & controls ", "Ecology\u00a0and Evolutionary Biology", "soft\trobotics",
+    "\u0130", "i", "go", "e", "go ", "statistics", "robotics ", "Dayan\u0131kl\u0131",
+])
+def test_the_results_page_lists_every_record_its_saved_search_reports(query):
+    """The digest keeps the whole-term rule; the page reads the query that
+    way too, beside its folded form, so it never lists less."""
+    from src.saved_searches.filter import matching_ids
+
+    reported = set(matching_ids(STORED_ODDLY, {}, query))
+    assert reported
+    assert reported <= set(_found(STORED_ODDLY, query))

@@ -110,6 +110,7 @@ from src.matcher.ranker import (
     rank_visible_universe,
     registered_corpus_identity,
     registered_corpus_identity_nowait,
+    search_texts,
     search_title_words,
     served_sort_key,
     without_web_addresses,
@@ -1951,6 +1952,20 @@ def _apply_match_view_rows(
             title_word_matchers.append(_title_words_matcher(words))
         if name_words:
             name_word_matchers.append(_title_words_matcher(name_words))
+    # The query as typed, which is all the search read before it folded
+    # accents and spaces, and without the spaces around it, as a saved search
+    # reads it. Folding is not always a superset: a keyword stored with two
+    # spaces is found by two, and a short term can end at a combining mark
+    # (search_texts). Read against the text as stored, these keep every row
+    # either of them finds.
+    typed_terms = list(dict.fromkeys(
+        term
+        for query in (view.search_query, view.search_query.strip())
+        for term in expand_search_aliases(query)
+        if term.strip()
+    ))
+    typed_matchers = [_search_matcher(term) for term in typed_terms]
+    typed_only_matchers = [_search_matcher(term) for term in typed_terms if term not in search_terms]
 
     source_counts: dict[str, int] = {}
     scope_available = False
@@ -2060,32 +2075,32 @@ def _apply_match_view_rows(
         if not _in_view_scope(row, view.scope, home_school):
             continue
 
-        if search_matchers:
-            # The card's own text, after its contact boundary.
-            title = fold_search_text(row.title)
-            organization = fold_search_text(row.organization)
-            department = fold_search_text(row.department)
-            keywords = [fold_search_text(keyword) for keyword in row.keywords]
-            description = fold_search_text(row.description)
-            # Not the countdown or the season line: they turn with the
-            # server's calendar while the result-set id holds.
-            reasons = fold_search_text(" ".join(
-                _served_fit_reason(reason)
-                for reason in result.reasons_fit
-                if not is_dated_fit_reason(reason)
-            ))
-            if not any(
-                matches(title)
-                or matches(organization)
-                or matches(department)
-                or any(matches(keyword) for keyword in keywords)
-                or matches(description)
-                or matches(reasons)
-                for matches in search_matchers
-            ) and not any(
-                matches(title) for matches in title_word_matchers
-            ) and not (
-                row.kind == "faculty_contact" and any(matches(title) for matches in name_word_matchers)
+        if typed_matchers:
+            # The card's own text, after its contact boundary, each field
+            # folded and as stored.
+            fields = [
+                search_texts(row.title),
+                search_texts(row.organization),
+                search_texts(row.department),
+                *(search_texts(keyword) for keyword in row.keywords),
+                search_texts(row.description),
+                # Not the countdown or the season line: they turn with the
+                # server's calendar while the result-set id holds.
+                search_texts(" ".join(
+                    _served_fit_reason(reason)
+                    for reason in result.reasons_fit
+                    if not is_dated_fit_reason(reason)
+                )),
+            ]
+            title = fields[0][0]
+            if not (
+                any(matches(folded) for matches in search_matchers for folded, _ in fields)
+                or any(matches(title) for matches in title_word_matchers)
+                or (row.kind == "faculty_contact" and any(matches(title) for matches in name_word_matchers))
+                # Only where the folded pass above did not already ask the
+                # same question: a term folding changed, a field it changed.
+                or any(matches(stored) for matches in typed_only_matchers for _, stored in fields)
+                or any(matches(stored) for matches in typed_matchers for folded, stored in fields if stored is not folded)
             ):
                 continue
 
