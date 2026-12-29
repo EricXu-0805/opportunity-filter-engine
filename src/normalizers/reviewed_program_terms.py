@@ -33,6 +33,7 @@ class International:
     page: str
     quote: str | None = None   # None: the page says nothing about nationality
     notes_quote: str | None = None   # the words behind the notes, when not `quote`
+    listed: str = ""           # the directory's citizenship field as the stored row held it that day
 
 
 @dataclass(frozen=True)
@@ -62,6 +63,8 @@ _READ = date(2026, 12, 29)
 _MSRP = "https://oge.mit.edu/msrp/application/"
 _SRP = "https://siebelschool.illinois.edu/research/undergraduate-research/srp"
 _UCSD = "https://dbmi.ucsd.edu/education/internships/index.html"
+_CITIZENS_ONLY = "US Citizen, National, or Permanent Resident required"
+_NO_REQUIREMENT = "No Citizenship Requirements"
 REVIEWS = {
     # The directory's citizenship field says citizens, nationals or permanent
     # residents only. The program's FAQ lists international undergraduates.
@@ -77,6 +80,7 @@ REVIEWS = {
             "one of the 50 U.S. states",
             "(i.e., per the time of this web publishing, applicants must be CPT eligible per US immigration "
             "regulations) and financial support requirements. Pre-completion OPT is NOT an option.",
+            listed=_CITIZENS_ONLY,
         ),
         # The directory gives the day only.
         deadline_note=(
@@ -92,7 +96,7 @@ REVIEWS = {
         international=International(
             "no", "U.S. citizen or permanent resident",
             "https://www.tamusa.edu/student-research/reu-inspire/application.html",
-            "A US Citizen of permanent resident",
+            "A US Citizen of permanent resident", listed=_NO_REQUIREMENT,
         ),
     ),
     # The directory's 2028 date is its own anticipated one.
@@ -110,7 +114,7 @@ REVIEWS = {
             "International students with appropriate visa and work authorization are eligible. "
             "F-1 students need CPT or OPT approval by May 15, 2027.",
             _MSRP, "international student with appropriate visa and work authorizations",
-            "You must have CPT or OPT approval by May 15, 2027.",
+            "You must have CPT or OPT approval by May 15, 2027.", listed=_CITIZENS_ONLY,
         ),
         min_gpa=(3.5, Stated(_MSRP, "Have a minimum 3.5 overall or major GPA (on a 4.0 scale).")),
     ),
@@ -126,7 +130,7 @@ REVIEWS = {
     "sro-21b46758": Review(
         "uiuc_sro", _SRO + "illinois-computer-science-summer-research-program-srp", _READ, (None,),
         ("https://cs.illinois.edu/research/undergraduate-research/srp",),
-        international=International("unknown", "", _SRP),
+        international=International("unknown", "", _SRP, listed=_NO_REQUIREMENT),
         duration=("Summer (June 1 to July 30, 2027)",
                   Stated(_SRP, "The SRP will take place from June 1 to July 30, 2027.")),
         drop_deadline_note=True,
@@ -167,9 +171,12 @@ def apply_terms(record: dict) -> None:
     if review.international and isinstance(eligibility, dict):
         answer = review.international
         previous = eligibility.get("work_auth_notes")
-        if previous and previous != answer.notes:
+        # A list-only merge hands this row the corrected notes without the
+        # record of the wording they replaced.
+        fresh = bool(previous) and previous != answer.notes
+        if fresh or "superseded_work_auth_notes" not in metadata:
             metadata["superseded_work_auth_notes"] = {
-                "value": previous, "source_url": record["url"], "basis": "directory"}
+                "value": previous if fresh else answer.listed, "source_url": record["url"], "basis": "directory"}
         eligibility.update(
             international_friendly=answer.answer,
             citizenship_required={"yes": False, "no": True}.get(answer.answer),

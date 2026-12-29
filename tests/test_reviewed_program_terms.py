@@ -7,11 +7,12 @@ produces the row and not on a stored copy.
 
 import copy
 import json
-from datetime import date
+from datetime import UTC, date, datetime
 
 import pytest
 
 from backend.data_loader import _sanitize_opportunity
+from backend.lib.email_target_conditions import build_target_conditions
 from backend.lib.opportunity_detail import build_detail_fields
 from backend.lib.public_projection import project_public_opportunity_payload
 from src import evidence
@@ -211,12 +212,44 @@ def test_deep_and_list_only_refreshes_keep_the_reviewed_terms(tmp_path, monkeypa
         assert after[SRP]["duration"] == "Summer (June 1 to July 30, 2027)"
         assert "deadline_note" not in after[SRP]["metadata"]
         assert after[MSRP]["eligibility"]["min_gpa"] == 3.5
+        for oid, listed in ((RISS, CITIZENS_ONLY), (TAMUSA, NO_REQUIREMENT), (MSRP, CITIZENS_ONLY),
+                            (SRP, NO_REQUIREMENT)):
+            assert after[oid]["metadata"]["superseded_work_auth_notes"] == {
+                "value": listed, "source_url": after[oid]["url"], "basis": "directory"}, (oid, deep, cell)
         for oid, (reason, _) in WITHDRAWN.items():
             assert after[oid]["metadata"]["deactivation_reason"] == reason
             assert after[oid]["metadata"]["deactivated_at"] == "2026-12-29"
             assert "deadline_note" not in after[oid]["metadata"]
     # The directory collector does not write the hand-entered row.
     assert after[MSRP_MANUAL] == _manual_msrp()
+
+
+@pytest.mark.parametrize("oid", [RISS, MSRP])
+@pytest.mark.parametrize("cell", [True, False])
+def test_a_list_only_refresh_does_not_bring_the_replaced_directory_wording_back_as_evidence(
+        oid, cell, tmp_path, monkeypatch):
+    store = tmp_path / "opportunities.json"
+    stored = _directory_row(oid)
+    # The directory page as the last deep read retained it for the email evidence list.
+    stored["metadata"]["contact_instruction_sources"] = [{
+        "source_url": stored["url"], "record_source_url": stored["url"],
+        "checked_at": "2026-12-20T12:00:00+00:00",
+        "sections": [{"heading": "Deadline", "text": DIRECTORY[oid][3]},
+                     {"heading": "Citizenship Requirement", "text": CITIZENS_ONLY}],
+    }]
+    store.write_text(json.dumps([stored]), encoding="utf-8")
+
+    def evidence_quotes(row):
+        conditions = build_target_conditions(_sanitize_opportunity(copy.deepcopy(row)),
+                                             now=datetime(2026, 12, 30, 12, tzinfo=UTC))["conditions"]
+        return [source["quote"] for condition in conditions for source in condition["sources"]]
+
+    assert evidence_quotes(stored) == [DIRECTORY[oid][3]]
+    for _ in range(2):
+        merge_into_processed([_directory_row(oid, deep=False, cell=cell)], str(store))
+        [row] = json.loads(store.read_text(encoding="utf-8"))
+        assert row["eligibility"]["international_friendly"] == "yes"
+        assert evidence_quotes(row) == [DIRECTORY[oid][3]]
 
 
 @pytest.mark.parametrize(("oid", "changed", "directory_terms"), [
@@ -285,6 +318,9 @@ def test_every_review_names_the_program_page_its_words_and_the_day():
         # An answer other than "unknown" is one the page gives in words.
         if review.international and review.international.answer != "unknown":
             assert review.international.quote, oid
+        # The wording a correction replaced is the directory's citizenship field, word for word.
+        if review.international:
+            assert review.international.listed == DIRECTORY[oid][5], oid
 
 
 @pytest.mark.parametrize(("oid", "field", "page", "words"), [
