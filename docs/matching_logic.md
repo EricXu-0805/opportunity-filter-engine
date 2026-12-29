@@ -241,9 +241,20 @@ at least two interest words and the profile is not exploring.
      "our", "he", "she", "his", "her", "Dr.", "Prof." or a form of "to be" or
      "to have" is not a list. The check reads the page's own case, so "HER",
      "AM" and "IS" are items.
+   - a line of the person's record is not a list either. A sentence that
+     holds a doctorate as the pages abbreviate it ("Ph.D.", "PhD", "D.Phil",
+     "Sc.D", "DrPH") or a degree spelled out ("Master of Science") is the
+     person's education and is left out whole, the subject of the degree with
+     it; the full stop of "PhD." does not end it. Elsewhere an item is left
+     out when it holds a year from 1960 on, "university" or "institute",
+     "college of", "school of" or "department of", or "award", "honors" or
+     "prize"; the items beside it are read. A year before 1960 and a decade
+     ("since 1945", "the 1960s") are periods and stay.
 
    Prose with none of those words ("Research in this group focuses on ...")
-   is still read item by item.
+   is still read item by item, and so is a line of abbreviated master's and
+   bachelor's degrees ("MS", "BA") with no doctorate in it: its institutions
+   and years are left out, its subjects are read.
 4. Otherwise the row is a mismatch.
 
 Not read for alignment: the quick-pick interest fields (`desired_fields`),
@@ -254,9 +265,10 @@ intelligence" are different words to it.
 
 `POST /matches/view` filters the snapshot by `search_query`
 (`_apply_match_view_rows`). The query is lower-cased, loses its diacritics
-(`fold_search_text`, as does the text it is compared with) and has its spaces
-collapsed, then expands through `SEARCH_ALIASES` ("ml" also matches "machine
-learning"). A row matches a term when:
+(`fold_search_text`, as does the text it is compared with) and then has its
+spaces collapsed, so a query of combining marks and spaces folds to no term
+and is read only as typed. It expands through `SEARCH_ALIASES` ("ml" also
+matches "machine learning"). A row matches a term when:
 
 - the whole term is in its title, organization, department, a keyword, the
   description (web addresses left out) or an undated fit reason. A term of
