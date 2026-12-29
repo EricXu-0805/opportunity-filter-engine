@@ -19,7 +19,7 @@ from backend.lib.public_projection import project_public_opportunity_payload
 from src import evidence
 from src.collectors.base import RawOpportunity
 from src.collectors.uiuc_sro import merge_into_processed, raw_to_normalized
-from src.evidence import is_actionable_target
+from src.evidence import is_actionable_target, target_truth
 from src.matcher import ranker
 from src.normalizers import host_program_terms, reviewed_program_terms
 from src.normalizers.deactivate_stale_faculty import DUPLICATE_REASON
@@ -29,10 +29,23 @@ SRO = "https://researchops.web.illinois.edu/opportunity/"
 RISS, TAMUSA, UCSD, MSRP, SRP, EQUITECH = (
     "sro-4aedf110", "sro-ba9f844f", "sro-a1fe1780", "sro-2d9de5f4", "sro-21b46758", "sro-5ff7bc35")
 MSRP_MANUAL = "ext-mit-msrp"
+REUSE, MASS_MEDIA, HCII, CCAS, WAKE, ENTRY_POINT, DREU, SURGE, SRAII = (
+    "sro-26a1762d", "sro-4ed95428", "sro-96965113", "sro-7b7d80d3", "sro-aa125d06", "sro-fe57ca6e",
+    "sro-cfebd508", "sro-f4c60360", "sro-4588fefd")
 # Their program pages refused every read on 2026-12-29, so no review covers them.
 JHU_SIP, MICHIGAN_CANCER = "sro-5f5d94ab", "sro-8f3e8a46"
 CITIZENS_ONLY = "US Citizen, National, or Permanent Resident required"
 NO_REQUIREMENT = "No Citizenship Requirements"
+REUSE_PAGE = "https://www.cmu.edu/scs/s3d/reuse/index.html"
+HCII_PAGE = "https://hcii.cmu.edu/summer-research-program"
+CCAS_PAGE = "https://ccas.nd.edu/outreach/surf-program/"
+WAKE_PAGE = ("https://school.wakehealth.edu/departments/biomedical-engineering/center-for-injury-biomechanics/"
+             "summer-research-opportunities")
+MASS_MEDIA_PAGE = "https://www.aaas.org/programs/mass-media-fellowship"
+ENTRY_POINT_PAGE = "https://www.aaas.org/programs/entry-point"
+DREU_PAGE = "https://cra.org/cra-wp/dreu/"
+SURGE_PAGE = "https://genetics.tamu.edu/summer-undergraduate-research-program/"
+SRAII_PAGE = "https://reu.ant.isi.edu/index.html"
 # slug, title, link to opportunity, deadline, anticipated deadline?, citizenship requirement, timing, duration
 DIRECTORY = {
     RISS: ("carnegie-mellon-robotics-institute-summer-scholars-riss",
@@ -52,6 +65,31 @@ DIRECTORY = {
           "Rolling", "No", NO_REQUIREMENT, "Spring", "10 weeks"),
     EQUITECH: ("equitech-scholars-program", "Equitech Scholars Program",
                "https://www.equitechfutures.com/programs/esp", "4/1/27", "Yes", NO_REQUIREMENT, "Summer", "8 weeks"),
+    REUSE: ("research-experiences-undergraduates-software-engineering-reuse",
+            "Research Experiences for Undergraduates in Software Engineering (REUSE)", REUSE_PAGE,
+            "1/28/27", "No", CITIZENS_ONLY, "Summer", "10 weeks"),
+    MASS_MEDIA: ("mass-media-science-engineering-fellowship-through-aaas",
+                 "Mass Media Science & Engineering Fellowship through AAAS", MASS_MEDIA_PAGE,
+                 "1/4/27", "No", CITIZENS_ONLY, "Summer", "10 weeks"),
+    HCII: ("human-computer-interaction-institute-hcii-summer-undergraduate-research-program",
+           "Human-Computer Interaction Institute (HCII) Summer Undergraduate Research Program", HCII_PAGE,
+           "1/20/27", "No", NO_REQUIREMENT, "Summer", "10 weeks"),
+    CCAS: ("center-computer-assisted-synthesis-c-cas-summer-undergraduate-research-fellowship-surf",
+           "Center for Computer Assisted Synthesis (C-CAS) Summer Undergraduate Research Fellowship (SURF)",
+           CCAS_PAGE, "1/29/27", "No", NO_REQUIREMENT, "Summer", "10 weeks"),
+    WAKE: ("biomedical-engineering-and-informatics-summer-research-internship-program-bme-reu",
+           "Biomedical Engineering and Informatics Summer Research Internship Program (BME-REU)", WAKE_PAGE,
+           "1/29/27", "No", NO_REQUIREMENT, "Summer", "10 weeks"),
+    ENTRY_POINT: ("entry-point-program-students-disabilities", "Entry Point! Program for Students with Disabilities",
+                  ENTRY_POINT_PAGE, "2/12/27", "No", NO_REQUIREMENT, "Summer", "10 weeks"),
+    DREU: ("distributed-research-experiences-undergraduates-dreu",
+           "Distributed Research Experiences for Undergraduates (DREU)", DREU_PAGE,
+           "3/1/27", "No", NO_REQUIREMENT, "Summer", "10 weeks"),
+    SURGE: ("summer-undergraduate-research-genetics-and-genomics-surge-texas-am-university",
+            "Summer Undergraduate Research in Genetics and Genomics (SURGe) at Texas A&M University", SURGE_PAGE,
+            "2/5/27", "No", NO_REQUIREMENT, "Summer", "10 weeks"),
+    SRAII: ("safe-and-reliable-ai-and-internet-sraii-reu", "Safe and Reliable AI and the Internet (SRAII) REU",
+            SRAII_PAGE, "1/18/27", "No", CITIZENS_ONLY, "Summer", "10 weeks"),
 }
 UNREAD = {
     JHU_SIP: ("johns-hopkins-summer-internship-program-sip", "Johns Hopkins Summer Internship Program (SIP)",
@@ -64,19 +102,32 @@ UNREAD = {
 }
 # The directory's own description, where it names citizens beside "No Citizenship Requirements".
 DESCRIPTION = {
+    HCII: "You are currently an undergraduate student at an institution of higher education in the United States "
+          "(or you are a U.S. Citizen, U.S. National, or U.S. Permanent Resident and currently enrolled as an "
+          "undergraduate student at an institution of higher education outside the United States).",
+    CCAS: "In order to be eligible for this program, students must either be a current US citizen/permanent "
+          "resident, or must be studying at a US-based institution.",
+    WAKE: "Open to U.S. citizens, nationals, permanent residents, or international students with a valid J-1 or "
+          "F-1 visa currently studying in the U.S.",
+    ENTRY_POINT: "Must be living in the United States and legally authorized to work in the United States.",
+    DREU: "International students are welcome to apply; however, because most program funding is restricted to "
+          "U.S. citizens and permanent residents, participation for non-U.S. students will be limited.",
+    SURGE: "Due to funding requirements, U.S. citizens and permanent residents receive preference.",
     JHU_SIP: "Some SIP divisions require applicants to be a US citizen or permanent resident; visit program "
              "website for more information.",
     MICHIGAN_CANCER: "Applicants must be U.S. citizens, permanent residents, or currently enrolled as a full-time "
                      "undergraduate student within the U.S. and have, or be able to obtain, a visa that allows "
                      "you to work in the U.S. and/or a valid EAD card",
 }
+TAGGED = (HCII, CCAS, WAKE, ENTRY_POINT, DREU, SURGE, JHU_SIP, MICHIGAN_CANCER)
 WITHDRAWN = {UCSD: ("program_not_offered", "2028-02-07"), EQUITECH: ("program_replaced", "2027-04-01")}
 RISS_CLOSES = "Applications close at 3:00 p.m. on January 20, 2027. The program page gives no time zone."
+SRAII_EXPECTED = "The program page expects applications to be due Monday, January 25, 2027."
 
 
 @pytest.fixture(autouse=True)
 def _on_the_day_after_the_pages_were_read(monkeypatch):
-    # The earliest of these deadlines is 2027-01-08; the rows are described while they are open.
+    # The earliest deadline still ahead is 2027-01-04; the rows are described while they are open.
     monkeypatch.setattr(evidence, "_today", lambda: date(2026, 12, 30))
 
 
@@ -120,11 +171,14 @@ def _manual_msrp() -> dict:
 
 
 def _stored_before_the_review(monkeypatch) -> list[dict]:
-    """The seven rows as a store written before this review holds them."""
+    """The reviewed rows as a store written before the reviews hold them."""
     with monkeypatch.context() as patch:
         patch.setattr(reviewed_program_terms, "REVIEWS", {})
         rows = [_directory_row(oid) for oid in DIRECTORY]
     assert rows[0]["eligibility"]["work_auth_notes"] == CITIZENS_ONLY
+    for row in rows:
+        if row["id"] in TAGGED:
+            _as_the_tagger_left_it(row)
     return [*rows, _manual_msrp()]
 
 
@@ -145,7 +199,17 @@ AFTER = {
     MSRP: ("yes", False, "2027-01-19", True),
     SRP: ("unknown", None, None, True),
     EQUITECH: ("yes", False, None, False),
+    REUSE: ("yes", False, "2027-01-28", True),
+    MASS_MEDIA: ("yes", False, "2027-01-04", True),
+    HCII: ("yes", False, "2027-01-20", True),
+    CCAS: ("yes", False, "2027-01-29", True),
+    WAKE: ("yes", False, "2027-01-29", True),
+    ENTRY_POINT: ("yes", False, "2027-02-12", True),
+    DREU: ("no", True, "2027-03-01", True),
+    SURGE: ("no", True, "2027-02-05", True),
+    SRAII: ("no", True, "2027-01-25", True),
 }
+ANSWERED = tuple(oid for oid in DIRECTORY if oid not in (*WITHDRAWN, SRAII))
 
 
 @pytest.mark.parametrize("oid", DIRECTORY)
@@ -187,9 +251,10 @@ def test_the_illinois_summer_program_is_a_summer_program_with_no_stated_deadline
 
 def test_an_international_student_is_offered_the_programs_that_take_them_and_not_the_one_that_does_not():
     student = _international_student()
-    assert ranker.hard_exclusion(_directory_row(RISS), student) is None
-    assert ranker.hard_exclusion(_directory_row(MSRP), student) is None
-    assert ranker.hard_exclusion(_directory_row(TAMUSA), student) == "citizenship_restricted"
+    for oid in ANSWERED:
+        expected = "citizenship_restricted" if AFTER[oid][0] == "no" else None
+        assert ranker.hard_exclusion(_directory_row(oid), student) == expected, oid
+    assert [oid for oid in ANSWERED if AFTER[oid][0] == "no"] == [TAMUSA, DREU, SURGE]
 
 
 @pytest.mark.parametrize("oid", WITHDRAWN)
@@ -221,9 +286,17 @@ def test_a_store_written_before_the_review_loads_with_the_reviewed_terms(monkeyp
     stored = _stored_before_the_review(monkeypatch)
     assert _terms(stored[0]) == ("no", True, "2027-01-20", True)
     assert stored[2]["deadline"] == "2028-02-07" and stored[2]["metadata"]["is_active"] is True
+    assert {row["id"]: _terms(row)[:2] for row in stored if row["id"] in TAGGED} == dict.fromkeys(
+        TAGGED[:6], ("no", True))
+    student = _international_student()
+    hidden = [row["id"] for row in stored if ranker.hard_exclusion(row, student) == "citizenship_restricted"]
+    assert hidden == [RISS, MSRP, REUSE, MASS_MEDIA, HCII, CCAS, WAKE, ENTRY_POINT, DREU, SURGE, SRAII]
     loaded = [_sanitize_opportunity(copy.deepcopy(row)) for row in stored]
-    assert {row["id"]: _terms(row) for row in loaded[:6]} == AFTER
+    assert {row["id"]: _terms(row) for row in loaded[:-1]} == AFTER
     assert [_sanitize_opportunity(copy.deepcopy(row)) for row in loaded] == loaded
+    for row in loaded[:-1]:
+        stamps = row["metadata"].get("inferred_fields") or {}
+        assert not {"eligibility.international_friendly", "eligibility.citizenship_required"} & set(stamps)
 
 
 def test_deep_and_list_only_refreshes_keep_the_reviewed_terms(tmp_path, monkeypatch):
@@ -241,10 +314,13 @@ def test_deep_and_list_only_refreshes_keep_the_reviewed_terms(tmp_path, monkeypa
         assert after[SRP]["duration"] == "Summer (June 1 to July 30, 2027)"
         assert "deadline_note" not in after[SRP]["metadata"]
         assert after[MSRP]["eligibility"]["min_gpa"] == 3.5
-        for oid, listed in ((RISS, CITIZENS_ONLY), (TAMUSA, NO_REQUIREMENT), (MSRP, CITIZENS_ONLY),
-                            (SRP, NO_REQUIREMENT)):
+        for oid in ANSWERED:
             assert after[oid]["metadata"]["superseded_work_auth_notes"] == {
-                "value": listed, "source_url": after[oid]["url"], "basis": "directory"}, (oid, deep, cell)
+                "value": DIRECTORY[oid][5], "source_url": after[oid]["url"], "basis": "directory"}, (oid, deep, cell)
+            stamps = after[oid]["metadata"].get("inferred_fields") or {}
+            assert "eligibility.international_friendly" not in stamps, (oid, deep, cell)
+        assert after[SRAII]["deadline_is_estimate"] is True and after[SRAII]["is_rolling"] is False
+        assert after[SRAII]["metadata"]["deadline_note"] == SRAII_EXPECTED
         for oid, (reason, _) in WITHDRAWN.items():
             assert after[oid]["metadata"]["deactivation_reason"] == reason
             assert after[oid]["metadata"]["deactivated_at"] == "2026-12-29"
@@ -292,13 +368,28 @@ def test_a_list_only_refresh_does_not_bring_the_replaced_directory_wording_back_
     # The directory no longer gives the date the withdrawal was read against.
     (UCSD, {"deadline_raw": "Rolling"}, ("yes", False, None, True)),
     (EQUITECH, {"deadline_raw": ""}, ("yes", False, None, True)),
+    (REUSE, {"deadline_raw": "1/27/28"}, ("no", True, "2028-01-27", True)),
+    (MASS_MEDIA, {"program_url": "https://www.aaas.org/programs/another-fellowship"},
+     ("no", True, "2027-01-04", True)),
+    # The directory's field and its description dispute these, which the collector stores as unknown.
+    (HCII, {"deadline_raw": "1/19/28"}, ("unknown", None, "2028-01-19", True)),
+    (CCAS, {"program_url": "https://ccas.nd.edu/outreach/another-program/"}, ("unknown", None, "2027-01-29", True)),
+    (WAKE, {"deadline_raw": "1/28/28"}, ("unknown", None, "2028-01-28", True)),
+    (ENTRY_POINT, {"deadline_raw": "2/11/28"}, ("unknown", None, "2028-02-11", True)),
+    (DREU, {"deadline_raw": "3/1/28"}, ("unknown", None, "2028-03-01", True)),
+    (SURGE, {"program_url": "https://genetics.tamu.edu/another-program/"}, ("unknown", None, "2027-02-05", True)),
+    (SRAII, {"deadline_raw": "1/17/28"}, ("no", True, "2028-01-17", True)),
+    (SRAII, {"program_url": "https://reu.ant.isi.edu/another/index.html"}, ("no", True, "2027-01-18", True)),
+    # The directory gives the expected day as a date of its own.
+    (SRAII, {"deadline_raw": "1/25/27"}, ("no", True, "2027-01-25", True)),
 ])
 def test_a_later_cohort_or_a_changed_listing_keeps_the_directorys_own_values(oid, changed, directory_terms):
     row = _directory_row(oid, **changed)
     assert _terms(row) == directory_terms
     assert reviewed_program_terms.reviewed(row) is None
     assert "superseded_work_auth_notes" not in row["metadata"]
-    assert row["metadata"].get("deadline_note") != RISS_CLOSES
+    assert "superseded_directory_deadline" not in row["metadata"]
+    assert row["metadata"].get("deadline_note") not in (RISS_CLOSES, SRAII_EXPECTED)
     for field in ("international_students", "citizenship", "work_authorization_notes", "min_gpa", "duration",
                   "application_window"):
         assert host_program_terms.quote(row, field) is None
@@ -352,6 +443,14 @@ def test_a_refresh_leaves_unknown_what_the_directory_field_and_its_description_d
     assert not apply_updates(row, {"international_friendly": "no", "citizenship_required": True},
                              method="llm:llm_tagger")
     assert _terms(row)[:2] == ("unknown", None)
+
+
+@pytest.mark.parametrize("oid", [HCII, CCAS, WAKE, ENTRY_POINT, DREU, SURGE])
+def test_a_refresh_leaves_a_disputed_row_unknown_once_its_review_no_longer_covers_it(oid):
+    row = _refresh_tags(_directory_row(oid, deadline_raw="1/15/28"))
+    assert reviewed_program_terms.reviewed(row) is None
+    assert _terms(row) == ("unknown", None, "2028-01-15", True)
+    assert ranker.hard_exclusion(row, _international_student()) is None
 
 
 def test_a_refresh_still_reads_a_restriction_where_no_directory_field_denies_it():
@@ -411,7 +510,7 @@ def test_every_review_names_the_program_page_its_words_and_the_day():
     assert set(reviewed_program_terms.REVIEWS) == {*DIRECTORY, MSRP_MANUAL}
     for oid, review in reviewed_program_terms.REVIEWS.items():
         assert review.checked_on == date(2026, 12, 29), oid
-        stated = [fact[1] for fact in (review.duration, review.min_gpa) if fact]
+        stated = [fact[1] for fact in (review.duration, review.min_gpa, review.deadline_note) if fact]
         if review.withdrawn:
             stated.append(review.withdrawn.stated)
         pages = [fact.page for fact in stated] + ([review.international.page] if review.international else [])
@@ -439,6 +538,23 @@ def test_every_review_names_the_program_page_its_words_and_the_day():
     (MSRP, "min_gpa", "https://oge.mit.edu/msrp/application/", "minimum 3.5"),
     (SRP, "duration", "https://siebelschool.illinois.edu/research/undergraduate-research/srp",
      "June 1 to July 30, 2027"),
+    (REUSE, "international_students", REUSE_PAGE, "you will need to apply for CPT or OPT at your home institution"),
+    (REUSE, "work_authorization_notes", REUSE_PAGE, "an institution of higher education in the United States"),
+    (MASS_MEDIA, "international_students", MASS_MEDIA_PAGE,
+     "open to international students who are already studying in the United States"),
+    (MASS_MEDIA, "work_authorization_notes", MASS_MEDIA_PAGE,
+     "visas that allow them to receive payment for work during the summer"),
+    (HCII, "international_students", HCII_PAGE, "you will need to apply for CPT or OPT at your home institution"),
+    (HCII, "work_authorization_notes", HCII_PAGE + "/application", "priority is given to US citizens and residents"),
+    (CCAS, "international_students", CCAS_PAGE, "studetns must either be a current US citizen/permanent resident"),
+    (WAKE, "international_students", WAKE_PAGE, "under a J-1 or F-1 visa"),
+    (WAKE, "work_authorization_notes", WAKE_PAGE, "Limited spots are available for international students"),
+    (ENTRY_POINT, "international_students", ENTRY_POINT_PAGE + "/apply",
+     "legally authorized to work in the United States"),
+    (DREU, "international_students", DREU_PAGE, "U.S. citizens, permanent residents, and nationals."),
+    (DREU, "citizenship", DREU_PAGE, "U.S. citizens, permanent residents, and nationals."),
+    (SURGE, "citizenship", SURGE_PAGE, "Applicants must be U.S. citizens, U.S. nationals, or permanent residents"),
+    (SRAII, "application_window", SRAII_PAGE, "Applications due: expected Monday, January 25, 2027"),
 ])
 def test_a_corrected_fact_is_shown_with_the_program_page_that_states_it(oid, field, page, words):
     row = _directory_row(oid)
@@ -460,9 +576,59 @@ def test_the_page_that_names_no_nationality_gives_no_international_citation():
 
 
 def test_the_reviewed_answer_is_not_labelled_as_our_inference_on_a_card():
-    for oid in (RISS, TAMUSA, MSRP):
+    for oid in ANSWERED:
+        if oid == SRP:
+            continue
         row = _directory_row(oid)
         card = project_public_opportunity_payload(copy.deepcopy(row), row)
         assert card["eligibility"]["international_friendly"] == AFTER[oid][0]
         assert card.get("international_attribution") != "inferred", oid
         assert card.get("citizenship_attribution") != "inferred", oid
+
+
+def test_the_newly_reviewed_answers_carry_the_conditions_the_pages_state():
+    notes = {oid: _directory_row(oid)["eligibility"]["work_auth_notes"] for oid in ANSWERED}
+    for oid in (REUSE, HCII):
+        assert "enrolled at a U.S. institution" in notes[oid] and "CPT or OPT" in notes[oid]
+    assert "Priority is given to U.S. citizens and residents" in notes[HCII] and "Priority" not in notes[REUSE]
+    assert "visa allows them to be paid for work during the summer" in notes[MASS_MEDIA]
+    assert "already studying in the United States" in notes[MASS_MEDIA]
+    assert "or be studying at a U.S.-based institution" in notes[CCAS]
+    assert "J-1 or F-1 visa" in notes[WAKE] and "Places for international students are limited" in notes[WAKE]
+    assert notes[ENTRY_POINT] == (
+        "Applicants must be living in the United States and legally authorized to work in the United States.")
+    assert notes[DREU] == "U.S. citizen, permanent resident or national"
+    assert notes[SURGE] == "U.S. citizen, U.S. national or permanent resident"
+    # The six the tagger had restricted no longer contradict the directory field they were stored beside.
+    for oid in TAGGED[:6]:
+        assert notes[oid] != NO_REQUIREMENT, oid
+
+
+def test_the_sraii_row_carries_the_day_its_page_expects_as_an_estimate(monkeypatch):
+    row = _directory_row(SRAII)
+    assert (row["deadline"], row["deadline_is_estimate"], row["is_rolling"]) == ("2027-01-25", True, False)
+    assert row["metadata"]["deadline_note"] == SRAII_EXPECTED
+    assert row["metadata"]["superseded_directory_deadline"] == {
+        "date": "2027-01-18", "anticipated": False, "source_url": row["url"]}
+    timing = build_detail_fields(project_public_opportunity_payload(copy.deepcopy(row), row), row)["fields"]["timing"]
+    assert timing["inferred"]["deadline"] == {"value": "2027-01-25", "basis": "estimate"}
+    assert timing["explicit"]["application_window"] == SRAII_EXPECTED
+    assert timing["quotes"]["application_window"] == {
+        "text": "Applications due: expected Monday, January 25, 2027", "source_url": SRAII_PAGE,
+        "observed_at": "2026-12-29"}
+    assert "rolling" not in timing["explicit"] and "rolling" not in timing["inferred"]
+    # The directory's own date would have closed the row two days after 2027-01-18.
+    monkeypatch.setattr(evidence, "_today", lambda: date(2027, 1, 21))
+    with monkeypatch.context() as patch:
+        patch.setattr(reviewed_program_terms, "REVIEWS", {})
+        assert target_truth(_directory_row(SRAII)).reason_code == "listing_closed"
+    assert is_actionable_target(row)
+    # The directory comes to mark the same day as anticipated: the page's words still describe it.
+    anticipated = _directory_row(SRAII, deadline_raw="1/25/27", deadline_anticipated="Yes")
+    assert anticipated["metadata"]["deadline_note"] == SRAII_EXPECTED
+    assert "superseded_directory_deadline" not in anticipated["metadata"]
+    # The directory states that day as its own date: the row is no longer an estimate.
+    stated = _directory_row(SRAII, deadline_raw="1/25/27")
+    assert (stated["deadline"], stated["deadline_is_estimate"]) == ("2027-01-25", False)
+    assert "deadline_note" not in stated["metadata"]
+
