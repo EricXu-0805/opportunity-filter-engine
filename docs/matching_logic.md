@@ -228,6 +228,22 @@ at least two interest words and the profile is not exploring.
    words joined by a hyphen or a slash count each, and "the", "of", "and" and
    their like do not count; a department field name is not an item. The list
    can only remove the penalty.
+
+   The field also holds what the page prints around the list, and that is
+   not read as an area:
+   - a label or a heading ("Research Interests:", "Areas of Expertise",
+     "Disease Research Interests") ends an item as a comma does, and its
+     words, with "focus", "expertise" and "specialization", are never among
+     the two shared words;
+   - a sentence in the person's voice or about the person is left out whole.
+     A sentence ends at a line break or at a full stop after a word of three
+     letters or more, which ends an item too. One that holds "I", "my", "we",
+     "our", "he", "she", "his", "her", "Dr.", "Prof." or a form of "to be" or
+     "to have" is not a list. The check reads the page's own case, so "HER",
+     "AM" and "IS" are items.
+
+   Prose with none of those words ("Research in this group focuses on ...")
+   is still read item by item.
 4. Otherwise the row is a mismatch.
 
 Not read for alignment: the quick-pick interest fields (`desired_fields`),
@@ -246,16 +262,25 @@ learning"). A row matches a term when:
   description (web addresses left out) or an undated fit reason. A term of
   three characters or fewer must be a whole word; a longer one may be part of
   a word; or
-- every word of the term is in the title, in any order, split on spaces,
-  commas and hyphens (`search_title_words`): "Adve, Sarita" finds "Sarita V
-  Adve". On a faculty row a leading "Prof.", "Professor" or "Dr." is dropped
-  first.
+- every word of the term is a whole word of the title, in any order, split on
+  spaces, commas and hyphens (`search_title_words`): "Adve, Sarita" finds
+  "Sarita V Adve". A word typed twice has to be there twice: "Wei Wei" is not
+  "Wei He", and "Tong Zhang" is not "Tongxiao Zhang". On a faculty row a
+  leading "Prof.", "Professor" or "Dr." is dropped first.
+
+Folding alone would lose rows: a keyword stored with two spaces is found by
+two spaces, and a short term can end at a combining mark ("go" in a "Gökçe"
+stored as letters and marks). So the first rule is also applied to the query
+as typed, and without the spaces around it, against the text in lower case
+and not folded (`search_texts`). No query finds fewer rows than it did
+before the folding.
 
 The saved-search refresh (`src/saved_searches/filter.py`) uses the first rule
-only, without the folding. Its stored baseline (`last_result_ids`) does not
-record which rule built it, so a wider rule there would report every record
-the rule adds as a new match. A saved search therefore reports a subset of
-what its results page lists.
+only, on the query without the spaces around it and without the folding. Its
+stored baseline (`last_result_ids`) does not record which rule built it, so a
+wider rule there would report every record the rule adds as a new match. The
+page reads the query that way too, so a saved search reports a subset of what
+its results page lists.
 
 ## Ordering & pagination
 
