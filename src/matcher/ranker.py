@@ -10,6 +10,7 @@ import gc
 import math
 import re
 import threading
+import unicodedata
 from collections import Counter, OrderedDict, defaultdict
 from collections.abc import Callable
 from contextlib import contextmanager
@@ -3794,6 +3795,56 @@ def expand_search_aliases(query: str) -> list[str]:
         pattern = re.compile(rf"\b{re.escape(abbreviation)}\b")
         terms.extend(pattern.sub(expansion, query_lower) for expansion in expansions)
     return terms
+
+
+def _accent_folds() -> dict[int, str | None]:
+    """Each accented Latin letter to its base letter, and each combining mark
+    to nothing, for str.translate."""
+    folds: dict[int, str | None] = dict.fromkeys(range(0x0300, 0x0370))
+    for code in (*range(0x00C0, 0x0250), *range(0x1E00, 0x1F00)):
+        letter = chr(code)
+        base = "".join(c for c in unicodedata.normalize("NFD", letter) if not unicodedata.combining(c))
+        if base != letter:
+            folds[code] = base
+    return folds
+
+
+_ACCENT_FOLDS = _accent_folds()
+# Every faculty title holds an em dash, so "not ASCII" alone would send each
+# of them through the table.
+_ACCENTED_RE = re.compile("[\u00c0-\u024f\u0300-\u036f\u1e00-\u1eff]")
+
+
+def fold_search_text(text: str) -> str:
+    """Lowercase and without diacritics, for both sides of a search: a stored
+    "José" answers a typed "jose", and the other way round. Letter by letter,
+    so a string that held the query before still holds it after."""
+    text = text.lower()
+    if text.isascii() or not _ACCENTED_RE.search(text):
+        return text
+    return text.translate(_ACCENT_FOLDS)
+
+
+_NAME_PREFIXES = frozenset({"prof", "professor", "dr"})
+
+
+def search_title_words(term: str) -> tuple[list[str], list[str]]:
+    """The words of ``term`` that a title may hold in any order, and the same
+    without a leading "Prof." or "Dr." (empty when there is none).
+
+    A directory stores "Sarita V Adve" and a student types "Sarita Adve",
+    "Adve, Sarita" or "Prof. Adve": the whole string is in no field, so the
+    whole-string match found nothing for 804 of 2,959 UIUC professors asked
+    for by first and last name. Read against the title only: the same words
+    scattered over a description are not a name. The second list is for a
+    person's row: on a program "research professor" is not "research".
+    """
+    words = [word.rstrip(".;:") for word in re.split(r"[\s,\-]+", term)]
+    words = [word for word in words if word]
+    start = 0
+    while start < len(words) and words[start] in _NAME_PREFIXES:
+        start += 1
+    return words, words[start:] if 0 < start < len(words) else []
 
 
 # A web address in a description: a URL with a scheme or www., or a bare
