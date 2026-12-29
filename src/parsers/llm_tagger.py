@@ -15,7 +15,7 @@ import os
 import re
 from pathlib import Path
 
-from src.evidence import stamp_inferred
+from src.evidence import sro_field_says_no_citizenship_requirement, stamp_inferred
 from src.normalizers.enricher import _skill_source_text, _store_skill_mentions, can_infer_application_fields
 from src.opportunity_terms import extract_skill_requirements
 
@@ -434,7 +434,11 @@ def apply_updates(opp: dict, updates: dict, *, method: str = "rule:llm_tagger") 
 
     elig = opp.setdefault("eligibility", {})
 
-    if "international_friendly" in updates and elig.get("international_friendly") == "unknown":
+    # A directory row is unknown beside its own "No Citizenship Requirements"
+    # field because its description names citizens. A second reading of that
+    # description cannot settle what the directory's two statements dispute.
+    if ("international_friendly" in updates and elig.get("international_friendly") == "unknown"
+            and not sro_field_says_no_citizenship_requirement(opp)):
         elig["international_friendly"] = updates["international_friendly"]
         stamp_inferred(meta, "eligibility.international_friendly", method)
         if updates.get("citizenship_required") is True:

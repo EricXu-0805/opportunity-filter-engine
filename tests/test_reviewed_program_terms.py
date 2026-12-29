@@ -2,7 +2,8 @@
 
 Each row is built by the directory collector from the field values the
 directory showed that day, so the corrections are tested where a refresh
-produces the row and not on a stored copy.
+produces the row and not on a stored copy. Two more rows had pages that
+refused every read: they keep the directory's own values.
 """
 
 import copy
@@ -28,6 +29,8 @@ SRO = "https://researchops.web.illinois.edu/opportunity/"
 RISS, TAMUSA, UCSD, MSRP, SRP, EQUITECH = (
     "sro-4aedf110", "sro-ba9f844f", "sro-a1fe1780", "sro-2d9de5f4", "sro-21b46758", "sro-5ff7bc35")
 MSRP_MANUAL = "ext-mit-msrp"
+# Their program pages refused every read on 2026-12-29, so no review covers them.
+JHU_SIP, MICHIGAN_CANCER = "sro-5f5d94ab", "sro-8f3e8a46"
 CITIZENS_ONLY = "US Citizen, National, or Permanent Resident required"
 NO_REQUIREMENT = "No Citizenship Requirements"
 # slug, title, link to opportunity, deadline, anticipated deadline?, citizenship requirement, timing, duration
@@ -50,6 +53,23 @@ DIRECTORY = {
     EQUITECH: ("equitech-scholars-program", "Equitech Scholars Program",
                "https://www.equitechfutures.com/programs/esp", "4/1/27", "Yes", NO_REQUIREMENT, "Summer", "8 weeks"),
 }
+UNREAD = {
+    JHU_SIP: ("johns-hopkins-summer-internship-program-sip", "Johns Hopkins Summer Internship Program (SIP)",
+              "https://www.hopkinsmedicine.org/som/pathway/sip.html", "2/1/27", "No", NO_REQUIREMENT,
+              "Summer", "10 weeks"),
+    MICHIGAN_CANCER: (
+        "cancer-research-summer-internship-program", "Cancer Research Summer Internship Program",
+        "https://medschool.umich.edu/interdisciplinary-programs/cancer-biology-graduate-program/"
+        "cancer-research-summer-internship-program", "1/25/27", "No", NO_REQUIREMENT, "Summer", "10 weeks"),
+}
+# The directory's own description, where it names citizens beside "No Citizenship Requirements".
+DESCRIPTION = {
+    JHU_SIP: "Some SIP divisions require applicants to be a US citizen or permanent resident; visit program "
+             "website for more information.",
+    MICHIGAN_CANCER: "Applicants must be U.S. citizens, permanent residents, or currently enrolled as a full-time "
+                     "undergraduate student within the U.S. and have, or be able to obtain, a visa that allows "
+                     "you to work in the U.S. and/or a valid EAD card",
+}
 WITHDRAWN = {UCSD: ("program_not_offered", "2028-02-07"), EQUITECH: ("program_replaced", "2027-04-01")}
 RISS_CLOSES = "Applications close at 3:00 p.m. on January 20, 2027. The program page gives no time zone."
 
@@ -65,7 +85,7 @@ def _directory_row(oid: str, deep: bool = True, cell: bool = True, **changed) ->
 
     `cell=False` is a list row whose deadline cell is empty.
     """
-    slug, title, link, deadline, anticipated, citizenship, timing, length = DIRECTORY[oid]
+    slug, title, link, deadline, anticipated, citizenship, timing, length = (DIRECTORY | UNREAD)[oid]
     if deep:
         extra = {"deep_scraped": True, "program_url": link, "deadline_raw": deadline,
                  "deadline_anticipated": anticipated, "citizenship": citizenship, "timing": timing,
@@ -75,7 +95,16 @@ def _directory_row(oid: str, deep: bool = True, cell: bool = True, **changed) ->
                  "deadline_raw": ("Anticipated " if anticipated == "Yes" else "") + deadline if cell else ""}
     return raw_to_normalized(RawOpportunity(
         "uiuc_sro", "https://researchops.web.illinois.edu/?page=1", title,
-        "Students work with faculty mentors over the summer.", SRO + slug, extra_fields=extra))
+        DESCRIPTION.get(oid, "Students work with faculty mentors over the summer."), SRO + slug, extra_fields=extra))
+
+
+def _as_the_tagger_left_it(row: dict) -> dict:
+    """The restriction a refresh used to write over the unknown the collector stores for these rows."""
+    assert _terms(row)[:2] == ("unknown", None) and row["eligibility"]["work_auth_notes"] == NO_REQUIREMENT
+    row["eligibility"].update(international_friendly="no", citizenship_required=True)
+    row["metadata"].setdefault("inferred_fields", {}).update({
+        "eligibility.international_friendly": "rule:llm_tagger", "eligibility.citizenship_required": "rule:llm_tagger"})
+    return row
 
 
 def _manual_msrp() -> dict:
@@ -302,6 +331,80 @@ def test_the_rule_tagger_does_not_answer_what_the_program_page_leaves_unstated()
     stamps = srp["metadata"].get("inferred_fields") or {}
     assert "eligibility.international_friendly" not in stamps
     assert "eligibility.citizenship_required" not in stamps
+
+
+def _refresh_tags(row: dict) -> dict:
+    """The tagging step of a refresh, as `refresh_all` runs it on every row."""
+    if needs_tagging(row):
+        apply_updates(row, rule_based_tag(row))
+    return row
+
+
+@pytest.mark.parametrize("oid", UNREAD)
+def test_a_refresh_leaves_unknown_what_the_directory_field_and_its_description_dispute(oid):
+    row = _refresh_tags(_directory_row(oid))
+    assert _terms(row)[:2] == ("unknown", None)
+    assert row["eligibility"]["work_auth_notes"] == NO_REQUIREMENT
+    stamps = row["metadata"].get("inferred_fields") or {}
+    assert not {"eligibility.international_friendly", "eligibility.citizenship_required"} & set(stamps)
+    assert ranker.hard_exclusion(row, _international_student()) is None
+    # A model's answer is refused as well.
+    assert not apply_updates(row, {"international_friendly": "no", "citizenship_required": True},
+                             method="llm:llm_tagger")
+    assert _terms(row)[:2] == ("unknown", None)
+
+
+def test_a_refresh_still_reads_a_restriction_where_no_directory_field_denies_it():
+    words = DESCRIPTION[MICHIGAN_CANCER]
+    posting = {"source": "manual", "source_type": "summer_program", "opportunity_type": "summer_program",
+               "title": "Cancer Research Summer Internship Program", "description_raw": words, "paid": "unknown",
+               "eligibility": {"international_friendly": "unknown", "work_auth_notes": NO_REQUIREMENT,
+                               "skills_required": [], "skills_preferred": [], "preferred_year": []},
+               "metadata": {}}
+    assert _terms({**_refresh_tags(posting), "deadline": None, "metadata": {"is_active": True}})[:2] == ("no", True)
+    # The directory's list page shows no citizenship field, and the collector scans the description itself.
+    listed = _directory_row(MICHIGAN_CANCER, deep=False)
+    assert _terms(listed)[:2] == ("no", True) and listed["eligibility"]["work_auth_notes"] == ""
+    assert listed["metadata"]["inferred_fields"]["eligibility.international_friendly"] == "rule:sro_citizenship_keywords"
+
+
+@pytest.mark.parametrize("oid", UNREAD)
+def test_a_stored_restriction_the_tagger_wrote_over_the_directory_field_loads_as_unknown(oid, tmp_path):
+    stored = _as_the_tagger_left_it(_directory_row(oid))
+    student = _international_student()
+    assert ranker.hard_exclusion(stored, student) == "citizenship_restricted"
+    loaded = _sanitize_opportunity(copy.deepcopy(stored))
+    assert _terms(loaded) == ("unknown", None, stored["deadline"], True)
+    assert loaded["eligibility"]["work_auth_notes"] == NO_REQUIREMENT
+    assert "inferred_fields" not in loaded["metadata"] or not loaded["metadata"]["inferred_fields"]
+    assert "superseded_work_auth_notes" not in loaded["metadata"]
+    assert ranker.hard_exclusion(loaded, student) is None
+    assert _sanitize_opportunity(copy.deepcopy(loaded)) == loaded
+    # The card shows neither answer; the directory's wording stays on the detail page as the directory's.
+    card = project_public_opportunity_payload(copy.deepcopy(loaded), loaded)
+    assert card["eligibility"]["international_friendly"] == "unknown"
+    assert "international_attribution" not in card and "citizenship_attribution" not in card
+    eligibility = build_detail_fields(card, loaded)["fields"]["eligibility"]
+    assert {"international_students", "citizenship"} <= set(eligibility["unknown"])
+    assert eligibility["explicit"]["work_authorization_notes"] == NO_REQUIREMENT
+    # A refresh that reads the list alone carries the stored answer onto the fresh row.
+    store = tmp_path / "opportunities.json"
+    for deep, cell in ((False, True), (False, False), (True, True)):
+        store.write_text(json.dumps([stored]), encoding="utf-8")
+        merge_into_processed([_directory_row(oid, deep=deep, cell=cell)], str(store))
+        [merged] = json.loads(store.read_text(encoding="utf-8"))
+        assert _terms(_refresh_tags(merged)) == ("unknown", None, stored["deadline"], True), (deep, cell)
+
+
+def test_a_restriction_the_directory_field_states_or_another_reading_produced_is_left_alone():
+    restricted = _directory_row(JHU_SIP, citizenship=CITIZENS_ONLY)
+    assert _terms(_sanitize_opportunity(copy.deepcopy(restricted)))[:2] == ("no", True)
+    welcomed = _directory_row(JHU_SIP)
+    welcomed["eligibility"].update(international_friendly="yes")
+    welcomed["metadata"]["inferred_fields"] = {"eligibility.international_friendly": "llm:llm_tagger"}
+    assert _sanitize_opportunity(copy.deepcopy(welcomed))["eligibility"]["international_friendly"] == "yes"
+    award = {**_as_the_tagger_left_it(_directory_row(JHU_SIP)), "source": "nsf_reu"}
+    assert _terms(_sanitize_opportunity(copy.deepcopy(award)))[:2] == ("no", True)
 
 
 def test_every_review_names_the_program_page_its_words_and_the_day():
