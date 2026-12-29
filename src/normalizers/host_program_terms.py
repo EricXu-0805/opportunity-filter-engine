@@ -1,6 +1,6 @@
 """Student-facing terms checked on the same host pages as reviewed 2027 cohorts."""
 
-from src.normalizers import bu_stars, wisc_biological_interactions
+from src.normalizers import bu_stars, reviewed_program_terms, wisc_biological_interactions
 from src.program_windows import (
     DSI_IDS,
     DSI_SUPPORT,
@@ -13,7 +13,7 @@ from src.program_windows import (
 
 CRISP_ID = "sro-3ec4ea4e"
 SMU_IDS = ("nsf-reu-2447670", "sro-44f176cd")
-IDS = (CRISP_ID, *SMU_IDS, *bu_stars.IDS, *wisc_biological_interactions.IDS)
+IDS = (CRISP_ID, *SMU_IDS, *bu_stars.IDS, *wisc_biological_interactions.IDS, *reviewed_program_terms.IDS)
 _CRISP_PAGE = "https://cancer.iu.edu/education/summer/acs-cancer-research-internship.html"
 _SMU_PAGE = (
     "https://www.smu.edu/provost/saes/academic-enrichment/engaged-learning/"
@@ -82,6 +82,9 @@ def apply_terms(record: dict) -> None:
         return
     if record.get("id") in bu_stars.IDS:
         bu_stars.apply_terms(record)
+        return
+    if record.get("id") in reviewed_program_terms.IDS:
+        reviewed_program_terms.apply_terms(record)
         return
     if checked_window(record) is None:
         return
@@ -157,6 +160,8 @@ def quote(record: dict, field: str) -> dict | None:
         return None
     if record.get("id") in bu_stars.IDS:
         return bu_stars.quote(record, field)
+    if record.get("id") in reviewed_program_terms.IDS:
+        return reviewed_program_terms.quote(record, field)
     window = checked_window(record)
     if window is None:
         return None
