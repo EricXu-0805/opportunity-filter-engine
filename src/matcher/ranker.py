@@ -3415,11 +3415,11 @@ def _topic_candidate(keyword: str) -> tuple[str, str, frozenset[str]]:
 # before "of interest" and its like, or before a colon; "magnetic fields" and
 # "interest rates" are none of the three.
 _AREA_LABEL_NOUN = r"(?:interests?|areas?|fields?|topics?|focus|expertise|speciali[sz]ations?)"
-# An item ends at a comma, a semicolon or a line break, and at a label: the
-# pages print "Research Interests: Genomics" and, between two items, the
+# Inside a sentence an item ends at a comma or a semicolon, and at a label:
+# the pages print "Research Interests: Genomics" and, between two items, the
 # heading "Disease Research Interests".
 _AREA_ITEM_SPLIT_RE = re.compile(
-    r"[,;\n]+"
+    r"[,;]+"
     rf"|\b(?:(?:research|teaching)\s+{_AREA_LABEL_NOUN}"
     rf"|{_AREA_LABEL_NOUN}\s+of\s+(?:interest|expertise|research|study|speciali[sz]ation|focus))\b\s*:?"
     rf"|\b{_AREA_LABEL_NOUN}\s*:"
@@ -3431,6 +3431,18 @@ _AREA_ITEM_SPLIT_RE = re.compile(
 _AREA_LABEL_STEMS = frozenset(
     _stem_align_token(word)
     for word in (*_GENERIC_INTEREST_WORDS, "focus", "expertise", "specialization", "specialisation")
+)
+# Where a sentence ends inside the field: at a line break, and at a full stop
+# after a word of three letters or more or a closing bracket, so "U.S.
+# history", "C. elegans" and "Dr. Wen" go on, and so does "Prof. Wen".
+_AREA_SENTENCE_END_RE = re.compile(r"(?:(?<=[^\W\d_]{3})|(?<=[)\]]))(?<![Pp]rof)\.\s+|\n+")
+# What a sentence in the person's voice or about the person holds and a list
+# of areas does not: a pronoun, a title, a form of "to be" or "to have". Read
+# in the page's own case, where HER is a reaction, AM a process, IS a field
+# and "Type I" a kind.
+_AREA_PROSE_RE = re.compile(
+    r"(?<![\w./-])(?:I(?=['’]|\s+[a-z])"
+    r"|(?:[Mm]y|[Ww]e|[Oo]ur|[Hh]e|[Ss]he|[Hh]is|[Hh]er|Dr|Prof|[Pp]rofessor|is|are|was|were|has|have|had)(?![\w/-]))"
 )
 _AREA_ITEM_LEAD_RE = re.compile(r"^(?:(?:and|or)\s+|&\s*)+")
 # A word and what an apostrophe or an inner full stop joins to it:
@@ -3446,8 +3458,9 @@ _AREA_FILLER_WORDS = _STOP_WORDS - {
 
 def _stated_area_candidates(opp: dict) -> tuple[tuple[str, frozenset[str]], ...]:
     """The areas a faculty page lists for the person
-    (metadata.research_areas_raw), one per comma, semicolon or line, each as
-    (item, its alignment stems) for _topic_alignment_penalty.
+    (metadata.research_areas_raw), one per comma, semicolon, line or
+    sentence, each as (item, its alignment stems) for
+    _topic_alignment_penalty.
 
     Only items of two words or more. One word ("Control", "Architecture",
     "Design") names too many fields to say a row is the student's: a page
@@ -3459,7 +3472,10 @@ def _stated_area_candidates(opp: dict) -> tuple[tuple[str, frozenset[str]], ...]
 
     The field also holds what the page prints around the list. A label
     ("Research Interests:") is not part of the item after it, and its words
-    are never among an item's stems.
+    are never among an item's stems. A sentence in the person's voice or about
+    the person ("My current research utilizes thermomechanical models to
+    better understand the rheological controls on ...") is not a list: none
+    of the pieces its commas cut is read, whichever of them holds the "my".
     """
     if is_inferred(opp, "metadata.research_areas_raw"):
         return ()
@@ -3468,7 +3484,9 @@ def _stated_area_candidates(opp: dict) -> tuple[tuple[str, frozenset[str]], ...]
         return ()
     items = dict.fromkeys(
         _AREA_ITEM_LEAD_RE.sub("", " ".join(part.split())).rstrip(" .")
-        for part in _AREA_ITEM_SPLIT_RE.split(raw.lower())
+        for sentence in _AREA_SENTENCE_END_RE.split(raw)
+        if not _AREA_PROSE_RE.search(sentence)
+        for part in _AREA_ITEM_SPLIT_RE.split(sentence.lower())
     )
     return tuple(
         (item, _topic_candidate(item)[2] - _AREA_LABEL_STEMS)

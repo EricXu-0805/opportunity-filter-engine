@@ -1370,6 +1370,80 @@ class TestAHeadingOfTheAreaListIsNotAnArea:
         assert self._penalty("magnetic fields in tokamak plasmas", "Magnetic Fields") == 1.0
         assert self._penalty("interest rates and monetary policy", "Interest Rates") == 1.0
 
+class TestASentenceInTheAreaFieldIsNotAList:
+    """Some pages put a paragraph where the list goes, or after it. Cut at its
+    commas it gave pieces like "models to better understand the rheological
+    controls on magma reservoir growth", which met a psychology student on
+    "models" and "control"."""
+
+    FRAGMENTS = TestTopicAlignmentReadsThePagesAreaList.FRAGMENTS
+
+    def _penalty(self, interest, areas):
+        return _topic_alignment_penalty(
+            {"research_interests_text": interest},
+            {"opportunity_type": "research", "source_type": "faculty_research", "keywords": self.FRAGMENTS,
+             "metadata": {"research_areas_raw": areas}},
+        )
+
+    GREGG = ("Volcano Geophysics and Geodynamics, Mid-Ocean Ridge Processes, Melt Generation and Migration Through "
+             "the Upper Mantle. My current research utilizes thermomechanical models to better understand the "
+             "rheological controls on magma reservoir growth, pressurization")
+
+    def test_a_sentence_in_the_persons_voice_is_not_a_list(self):
+        psychology = "How children learn language. Memory and attention control in adolescents. AI models of cognition."
+        assert self._penalty(psychology, self.GREGG) == TOPIC_MISMATCH_PENALTY
+        assert self._penalty(psychology, "Research in our group explores how we learn language by focusing on "
+                                         "the cognitive mechanisms that enable, enhance") == TOPIC_MISMATCH_PENALTY
+        assert self._penalty(psychology, "My recent work examines simulation-based inference with generative AI "
+                                         "models.") == TOPIC_MISMATCH_PENALTY
+
+    def test_the_list_before_the_sentence_is_still_read(self):
+        assert self._penalty("mid-ocean ridge processes and seafloor spreading", self.GREGG) == 1.0
+        assert self._penalty("melt generation in the upper mantle", self.GREGG) == 1.0
+
+    def test_no_piece_of_such_a_sentence_is_an_item(self):
+        """The commas of a sentence cut it into pieces that hold no "my"."""
+        areas = ("My current research broadly focuses on student motivation. My most recent papers have been on "
+                 "the topic of student cheating, also on the relationship between mental attention (information "
+                 "framing), motivation; particularly curiosity.")
+        assert self._penalty("attention and mental health in adolescents", areas) == TOPIC_MISMATCH_PENALTY
+
+    def test_a_sentence_about_the_person_is_not_a_list(self):
+        biology = "Single-cell genomics and the biology of gene regulation"
+        assert self._penalty(biology, (
+            "Ruby Mendenhall, is a Professor in Sociology, African American Studies, Urban and Regional Planning, "
+            "Social Work at the University of Illinois at Urbana-Champaign.  She is also an affiliate of the "
+            "Institute for Genomic Biology and the Institute for Computing in Humanities"
+        )) == TOPIC_MISMATCH_PENALTY
+        for areas in (
+            "Dr. Wen has research interests in reliability analysis and reliability-based design",
+            "His research is in reliability analysis and reliability-based design",
+            "Professor Wen studies reliability analysis, reliability-based design",
+            "The group's work is on reliability analysis and reliability-based design",
+        ):
+            assert self._penalty("reliability-based design of bridges", areas) == TOPIC_MISMATCH_PENALTY, areas
+        assert self._penalty("reliability-based design of bridges",
+                             "Reliability analysis, Reliability-based design") == 1.0
+
+    def test_an_abbreviation_is_not_a_pronoun_or_a_verb(self):
+        """HER is a reaction, AM a process, IS a field, and "Type I" a kind."""
+        interest = "additive manufacturing of lattice structures"
+        for areas in (
+            "Hydrogen evolution reaction (HER), Additive manufacturing (AM)",
+            "Information systems (IS), Additive manufacturing, Demand response (DR)",
+            "WE-Heraeus lectures, Additive manufacturing, HE physics",
+            "Type I, II superconductors; Additive manufacturing",
+            "U.S. history. Additive manufacturing",
+            "I-V curves, additive manufacturing",
+        ):
+            assert self._penalty(interest, areas) == 1.0, areas
+
+    def test_a_full_stop_between_two_items_ends_the_first(self):
+        assert self._penalty("machine learning for health", "Machine learning. Robot perception") == 1.0
+        assert self._penalty("robot perception outdoors", "Machine learning. Robot perception.") == 1.0
+        assert self._penalty("how robots walk on sand", "Machine learning. Robot perception") == TOPIC_MISMATCH_PENALTY
+
+
 class TestAlignmentWordFamilies:
     """The alignment stem folds a field's noun, adjective and plural into one
     word. "robot perception" did not meet a "robotics" keyword, "genome
