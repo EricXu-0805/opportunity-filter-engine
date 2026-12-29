@@ -1222,9 +1222,9 @@ class TestTopicAlignmentReadsThePagesAreaList:
         assert self._penalty("student well-being and sleep", "Well-being") == 1.0
 
     def test_an_abbreviation_with_full_stops_is_one_word(self):
-        interest = "I plan a Ph.D. on U.S. history and chip design"
-        assert self._penalty(interest, "Ph.D., U.S., Ph.D") == TOPIC_MISMATCH_PENALTY
-        assert self._penalty(interest, "Ph.D., U.S. History") == 1.0
+        interest = "I plan a Ph.D. on U.S. history and chip design in the U.K."
+        assert self._penalty(interest, "U.K., U.S., U.K") == TOPIC_MISMATCH_PENALTY
+        assert self._penalty(interest, "U.K., U.S. History") == 1.0
 
     def test_the_full_stop_that_ends_the_list_is_not_part_of_the_item(self):
         interest = "computer architecture and chip design"
@@ -1442,6 +1442,107 @@ class TestASentenceInTheAreaFieldIsNotAList:
         assert self._penalty("machine learning for health", "Machine learning. Robot perception") == 1.0
         assert self._penalty("robot perception outdoors", "Machine learning. Robot perception.") == 1.0
         assert self._penalty("how robots walk on sand", "Machine learning. Robot perception") == TOPIC_MISMATCH_PENALTY
+
+
+class TestALineOfThePersonsRecordIsNotAnArea:
+    """Some pages put the person's degrees, awards or affiliation where the
+    list goes. Cut at its commas, a degree line gave "University of Georgia"
+    as an area, and a student who wrote "I am a junior at the University of
+    Georgia" was told 17 professors of political science, epidemiology and
+    health promotion do what the student does."""
+
+    FRAGMENTS = TestTopicAlignmentReadsThePagesAreaList.FRAGMENTS
+
+    def _penalty(self, interest, areas):
+        return _topic_alignment_penalty(
+            {"research_interests_text": interest},
+            {"opportunity_type": "research", "source_type": "faculty_research", "keywords": self.FRAGMENTS,
+             "metadata": {"research_areas_raw": areas}},
+        )
+
+    MARINE = "I am a junior at the University of Georgia. Interested in marine ecology and coral reef restoration."
+
+    def test_a_degree_line_is_not_a_list(self):
+        for areas in (
+            "PhD., University of South Carolina, Political Science, 1993 MPA., University of West Florida, "
+            "1985 BA, University of Georgia, Political Science, 1982",
+            "Ph.D., University of Georgia, 2019, Epidemiology",
+            "PhD, Demography, Princeton University MPH, Global Health, Emory University BA, International "
+            "Relations & History, University of Georgia",
+            "Doctor of Philosophy, Public Health Education and Promotion, University of Georgia, 2017 Master of "
+            "Science, Human Nutrition, University of Georgia, 2002",
+            "BBA, University of Georgia, Terry College of Business, 1997 MBA, Georgia State University, 2007",
+        ):
+            assert self._penalty(self.MARINE, areas) == TOPIC_MISMATCH_PENALTY, areas
+
+    def test_the_subject_of_a_degree_is_not_a_stated_area(self):
+        """No piece of the line is read, whichever of them holds the degree."""
+        for interest, areas in [
+            ("marine science and coral reef restoration",
+             "PhD, Environmental Health, University of Georgia, 2017 MPH, Environmental Health Sciences, "
+             "University of South Carolina, 2013 BS, Marine Science, University of South Carolina, 2011"),
+            ("global health and vaccine policy",
+             "PhD, Demography, Princeton University MPH, Global Health, Emory University"),
+            ("human nutrition and food security",
+             "Doctor of Philosophy, Public Health Education and Promotion, Emory, 2017 Master of Science, "
+             "Human Nutrition, Emory, 2002"),
+            ("slavic languages and literatures", "Lecturer (Ph.D., Columbia, Slavic Languages and Literatures)"),
+            ("evolution and animal behavior",
+             "PhD. Ecology, Evolution & Behavior, Tufts, 2018 B.A. Environmental Science, Connecticut College, 2010"),
+        ]:
+            assert self._penalty(interest, areas) == TOPIC_MISMATCH_PENALTY, areas
+
+    def test_the_list_beside_a_degree_line_is_still_read(self):
+        areas = "Coral reef ecology, Fisheries management. Ph.D., University of Georgia, 2019"
+        assert self._penalty("coral reef ecology in the Caribbean", areas) == 1.0
+        assert self._penalty("I am a junior at the University of Georgia. Medieval manuscripts and paleography.",
+                             areas) == TOPIC_MISMATCH_PENALTY
+
+    def test_an_institution_or_a_unit_of_one_is_not_an_area(self):
+        for interest, areas in [
+            ("I am a sophomore at the University of Illinois at Urbana-Champaign. Marine ecology and coral reefs.",
+             "2009 Distinguished Research Board Award, University of Illinois at Urbana-Champaign"),
+            ("Emory University transfer student interested in coral reefs", "Emory University, Atlanta"),
+            ("Kelley School of Business sophomore interested in coral reefs", "Kelley School of Business Indianapolis"),
+            ("I study at the Stevens Institute of Technology and like coral reefs",
+             "Director, Security and System Lab, Stevens Institute of Technology"),
+            ("College of Humanities and Social Sciences student, interested in coral reefs",
+             "Associate Dean, College of Humanities and Social Sciences; American Religious History"),
+            ("I am in the Department of Chemistry and want to study coral reefs",
+             "Courtesy appointment in the Department of Chemistry"),
+        ]:
+            assert self._penalty(interest, areas) == TOPIC_MISMATCH_PENALTY, areas
+        assert self._penalty("american religious history and the civil war",
+                             "Associate Dean, College of Humanities and Social Sciences; American Religious "
+                             "History") == 1.0
+
+    def test_an_award_or_a_dated_line_is_not_an_area(self):
+        honors = "Computers and Education, Research Honors, National Science Foundation CAREER Award (2017)"
+        assert self._penalty("foundation models, and a career in national security", honors) == TOPIC_MISMATCH_PENALTY
+        assert self._penalty("I am in the research honors program and like coral reefs",
+                             honors) == TOPIC_MISMATCH_PENALTY
+        assert self._penalty("computers and education: how students learn to program", honors) == 1.0
+        for interest, areas in [
+            ("operating systems principles and kernel design",
+             "Best Paper Award, 30th Symposium on Operating Systems Principles (SOSP 2024) (2024)"),
+            ("quantum dynamics of small molecules",
+             "Honors and Awards: Society in Science Fellowship, 2018 – 2023 Fellow of the International Research "
+             "School for Quantum Dynamics, 2013 – 2017"),
+            ("ethnic and racial diversity in schools",
+             "2009 Section on Ethnic and Racial Diversity Outstanding Contribution to Scholarship"),
+            ("poetry and the poetry prize culture", "Winner of the Summers Poetry Prize"),
+        ]:
+            assert self._penalty(interest, areas) == TOPIC_MISMATCH_PENALTY, areas
+
+    def test_a_period_is_not_a_date(self):
+        """A year before 1960 is no date of a degree or an award of anyone on
+        a faculty page, and "the 1960s" is a decade."""
+        for interest, areas in [
+            ("american literature and the modern novel", "American literature 1870-1945; Women's writing"),
+            ("visual culture and performance art", "Art and visual culture since 1950"),
+            ("history of the 1960s and its social movements", "History of the 1960s"),
+        ]:
+            assert self._penalty(interest, areas) == 1.0, areas
 
 
 class TestAlignmentWordFamilies:

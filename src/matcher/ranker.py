@@ -3434,8 +3434,9 @@ _AREA_LABEL_STEMS = frozenset(
 )
 # Where a sentence ends inside the field: at a line break, and at a full stop
 # after a word of three letters or more or a closing bracket, so "U.S.
-# history", "C. elegans" and "Dr. Wen" go on, and so does "Prof. Wen".
-_AREA_SENTENCE_END_RE = re.compile(r"(?:(?<=[^\W\d_]{3})|(?<=[)\]]))(?<![Pp]rof)\.\s+|\n+")
+# history", "C. elegans" and "Dr. Wen" go on, and so do "Prof. Wen" and
+# "PhD. Ecology", a degree and its subject.
+_AREA_SENTENCE_END_RE = re.compile(r"(?:(?<=[^\W\d_]{3})|(?<=[)\]]))(?<![Pp]rof)(?<!\bPhD)\.\s+|\n+")
 # What a sentence in the person's voice or about the person holds and a list
 # of areas does not: a pronoun, a title, a form of "to be" or "to have". Read
 # in the page's own case, where HER is a reaction, AM a process, IS a field
@@ -3443,6 +3444,23 @@ _AREA_SENTENCE_END_RE = re.compile(r"(?:(?<=[^\W\d_]{3})|(?<=[)\]]))(?<![Pp]rof)
 _AREA_PROSE_RE = re.compile(
     r"(?<![\w./-])(?:I(?=['’]|\s+[a-z])"
     r"|(?:[Mm]y|[Ww]e|[Oo]ur|[Hh]e|[Ss]he|[Hh]is|[Hh]er|Dr|Prof|[Pp]rofessor|is|are|was|were|has|have|had)(?![\w/-]))"
+)
+# A doctorate as the pages abbreviate it, or a degree spelled out. The
+# sentence that holds one is the person's education: its commas cut it into
+# the degree, where it was taken, its subject and its year. Only these
+# spellings: "MS", "MA" and "MD" are also a method, a state and a simulation.
+_AREA_DEGREE_RE = re.compile(
+    r"(?<!\w)(?:Ph\.?\s?D|D\.?Phil|Sc\.?D|Dr\.?P\.?H)(?!\w)|\b(?:Doctor|Master|Bachelor) of [A-Z]"
+)
+# What an item of the person's record holds and an area does not: a year a
+# degree or an award of someone on a faculty page can carry (1960 or later;
+# "since 1945" and "the 1960s" are periods), an institution or a unit of one,
+# an award. "university" is no topic word to the alignment, so an item that
+# is a university's name aligned whenever a student wrote where they study.
+_AREA_RECORD_RE = re.compile(
+    r"\b(?:19[6-9]\d|20\d\d)\b"
+    r"|\b(?:university|institute|awards?|honou?rs|prizes?)\b"
+    r"|\b(?:college|school|department) of\b"
 )
 _AREA_ITEM_LEAD_RE = re.compile(r"^(?:(?:and|or)\s+|&\s*)+")
 # A word and what an apostrophe or an inner full stop joins to it:
@@ -3476,6 +3494,12 @@ def _stated_area_candidates(opp: dict) -> tuple[tuple[str, frozenset[str]], ...]
     the person ("My current research utilizes thermomechanical models to
     better understand the rheological controls on ...") is not a list: none
     of the pieces its commas cut is read, whichever of them holds the "my".
+
+    Some pages put the person's record there instead. A sentence that holds
+    a degree ("PhD, Environmental Health, University of Georgia, 2017 MPH,
+    ...") is left out the same way, its subjects with it. Elsewhere an item
+    that names an institution or a unit of one, an award, or a year of the
+    person's career is not read; the items beside it are.
     """
     if is_inferred(opp, "metadata.research_areas_raw"):
         return ()
@@ -3485,13 +3509,14 @@ def _stated_area_candidates(opp: dict) -> tuple[tuple[str, frozenset[str]], ...]
     items = dict.fromkeys(
         _AREA_ITEM_LEAD_RE.sub("", " ".join(part.split())).rstrip(" .")
         for sentence in _AREA_SENTENCE_END_RE.split(raw)
-        if not _AREA_PROSE_RE.search(sentence)
+        if not _AREA_PROSE_RE.search(sentence) and not _AREA_DEGREE_RE.search(sentence)
         for part in _AREA_ITEM_SPLIT_RE.split(sentence.lower())
     )
     return tuple(
         (item, _topic_candidate(item)[2] - _AREA_LABEL_STEMS)
         for item in items
         if item not in _BROAD_FIELDS
+        and not _AREA_RECORD_RE.search(item)
         and sum(word not in _AREA_FILLER_WORDS for word in _AREA_WORD_RE.findall(item)) >= 2
     )
 
