@@ -150,6 +150,24 @@ def test_a_departure_review_is_for_the_named_person_at_that_school_from_the_day_
     assert rows[1:] == before[1:]
 
 
+def test_a_departure_holds_while_another_departments_roster_lists_the_person_as_current():
+    """Chemistry lists him as emeritus and Bioengineering as Professor, which keeps the merged row live."""
+    ident = "faculty-chemistry-6076d2c3"
+    _, name, quote = DEPARTURES[ident]
+    row = normalize_faculty(
+        {"name": name, "title": "Professor", "email": "person2@illinois.edu",
+         "url": "https://chemistry.illinois.edu/directory/profile/yi-lu"},
+        DEPARTMENTS["chemistry"], keywords=["nanotechnology"])
+    assert row["id"] == ident and row["metadata"]["is_active"] is True
+    before = deepcopy(row)
+    assert apply_reviewed_faculty_profiles([row], today=date(2026, 12, 29)) == 0 and row == before
+    retired = {"is_active": False, "deactivated_at": "2026-12-30", "deactivation_reason": DEPARTED_REASON}
+    assert apply_reviewed_faculty_profiles([row], lambda school: school == "uiuc", today=quote.read_on) == 1
+    assert _state(row) == retired and row["contact_email"] == "person2@illinois.edu"
+    loaded = _sanitize_opportunity({**before, "school": "uiuc", "audience": "unknown"})
+    assert _state(loaded) == retired and not verified_send_target(loaded)
+
+
 def test_every_departure_names_the_page_its_words_and_the_day():
     for ident, (school, name, quote) in DEPARTURES.items():
         assert ident.startswith("faculty-") and school and name

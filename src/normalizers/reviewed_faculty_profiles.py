@@ -699,6 +699,12 @@ DEPARTURES = {
     # lists him as Professor, Computer Science and Engineering.
     "faculty-cs-bbc2c2c8": ("uiuc", "Steven M. LaValle", PageQuote(
         "I was a professor there from 2001 until 2018", "https://lavalle.pl/bio.html", date(2026, 12, 29))),
+    # Chemistry lists him as emeritus and Bioengineering as Professor, which
+    # keeps the row live. His page at the University of Texas at Austin names
+    # the Illinois chair he held until then.
+    "faculty-chemistry-6076d2c3": ("uiuc", "Yi Lu", PageQuote(
+        "In August of 2021, Lu joined The University of Texas at Austin",
+        "https://chemistry.utexas.edu/directory/yi-lu", date(2026, 12, 30))),
 }
 
 

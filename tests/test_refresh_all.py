@@ -2762,7 +2762,8 @@ def test_a_uiuc_refresh_retires_a_reviewed_departure_the_roster_still_lists(monk
     from src.collectors.uiuc_faculty import DEPARTMENTS, normalize_faculty
     from src.normalizers.reviewed_faculty_profiles import DEPARTED_REASON, DEPARTURES
 
-    (ident, (_, name, quote)), = DEPARTURES.items()
+    ident = "faculty-cs-bbc2c2c8"
+    _, name, quote = DEPARTURES[ident]
     listed = normalize_faculty({"name": name, "title": "Professor", "email": "person1@illinois.edu",
                                 "url": "https://cs.illinois.edu/about/people/department-faculty/lavalle"},
                                DEPARTMENTS["cs"], keywords=["robotics"])
