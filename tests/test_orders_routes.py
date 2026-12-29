@@ -876,7 +876,7 @@ class TestAdminConfirm:
         )
         r = client.post(f"/api/admin/orders/{ORDER_ID}/confirm", headers=ADMIN_AUTH)
         assert r.status_code == 200
-        assert r.json()["paid_at"] == "2026-07-04T00:00:00+00:00"
+        assert r.json() == {"id": ORDER_ID, "status": "paid", "paid_at": "2026-07-04T00:00:00+00:00"}
         assert patches == []
 
     def test_happy_path_sets_paid_and_paid_at(self, monkeypatch):
@@ -1007,8 +1007,8 @@ class TestAdminConfirm:
     def test_a_confirm_repeated_after_a_lost_answer_reads_as_paid(self, monkeypatch):
         _set_env(monkeypatch)
         stored = [_order(status="awaiting_confirm")]
-        writes = []
-        _install_client(monkeypatch, orders=stored)
+        writes, gets = [], []
+        _install_client(monkeypatch, orders=stored, gets=gets)
 
         class _AnswerLost(httpx.AsyncClient):
             async def patch(self, url, **kwargs):
@@ -1026,6 +1026,8 @@ class TestAdminConfirm:
         assert second.status_code == 200
         assert second.json() == {"id": ORDER_ID, "status": "paid", "paid_at": paid_at}
         assert len(writes) == 1
+        # Each confirm read the row for itself: the second is not answered from memory.
+        assert len(gets) == 2
 
 
 class TestPaymentsAdapter:

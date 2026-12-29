@@ -57,6 +57,43 @@ describe('adminFetch', () => {
   });
 });
 
+describe('adminFetch: the reason shown for a refusal', () => {
+  const refused = (status: number, body: unknown) => {
+    fetchMock.mockResolvedValue({ ok: false, status, text: async () => JSON.stringify(body) });
+    return adminFetch('/admin/orders/o1/confirm', 'tok', { method: 'POST' });
+  };
+
+  it('shows the words of a refusal whose detail is text', async () => {
+    expect(await refused(502, { detail: 'Order storage unreachable' }))
+      .toEqual({ status: 502, error: 'Order storage unreachable' });
+  });
+
+  it('shows the words of a refusal whose detail carries a code beside them', async () => {
+    // What the order routes answer: the confirm of an order while the payment channel is closed.
+    expect(await refused(503, { detail: { code: 'PAYMENT_NOT_OPEN', message: 'Payment is not open yet', retryable: false } }))
+      .toEqual({ status: 503, error: 'Payment is not open yet' });
+  });
+
+  it.each([
+    ['no words', { detail: { code: 'PAYMENT_NOT_OPEN' } }],
+    ['words that are not text', { detail: { message: { nested: 'x' } } }],
+    ['a list, as a request the server could not read gets', { detail: [{ loc: ['body'], msg: 'Field required' }] }],
+    ['nothing', { detail: null }],
+    ['only spaces', { detail: { message: '   ' } }],
+  ])('falls back to the status for a detail with %s', async (_what, body) => {
+    expect(await refused(503, body)).toEqual({ status: 503, error: 'HTTP 503' });
+  });
+
+  it('caps the words of either kind at 120 characters, on one line', async () => {
+    const long = `line one\n${'x'.repeat(200)}`;
+    const asText = await refused(503, { detail: long });
+    const asObject = await refused(503, { detail: { message: long } });
+    expect(asObject).toEqual(asText);
+    expect(asObject.error).toHaveLength(120);
+    expect(asObject.error?.startsWith('line one xxx')).toBe(true);
+  });
+});
+
 describe('admin actor label', () => {
   it('defaults to the shared placeholder when nothing is stored', () => {
     expect(getAdminActor()).toBe(DEFAULT_ACTOR);

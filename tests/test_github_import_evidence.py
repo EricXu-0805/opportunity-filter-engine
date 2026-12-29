@@ -131,13 +131,29 @@ def test_a_name_github_could_not_have_is_refused_before_any_lookup(github_return
     assert calls == []
 
 
+@pytest.mark.parametrize("username", ["octocat\n", "octocat ", "a" * 40])
+def test_a_refused_name_spends_none_of_the_addresss_lookups(github_returns, username):
+    from types import SimpleNamespace
+
+    calls = github_returns([])
+    spent = []
+    request = SimpleNamespace(state=SimpleNamespace(reserve_github_request=lambda: spent.append(1) or True))
+    with pytest.raises(resume_module.HTTPException) as refused:
+        asyncio.run(resume_module.parse_github_profile(username, request))
+    assert (refused.value.status_code, refused.value.detail) == (400, "Invalid GitHub username format")
+    assert spent == [] and calls == []
+    # The same request with a name GitHub could have does spend one.
+    asyncio.run(resume_module.parse_github_profile("octocat", request))
+    assert spent == [1] and len(calls) == 1
+
+
 @pytest.mark.parametrize("failure", [
     resume_module.httpx.ConnectError("refused"),
     resume_module.httpx.ReadError("reset"),
     resume_module.httpx.RemoteProtocolError("closed early"),
     resume_module.httpx.DecodingError("bad gzip body"),
 ])
-def test_a_connection_github_drops_is_an_answer_and_not_a_crash(github_returns, monkeypatch, failure):
+def test_a_lookup_that_fails_in_transit_is_an_answer_and_not_a_crash(github_returns, monkeypatch, failure):
     class _Unreachable:
         async def __aenter__(self):
             return self

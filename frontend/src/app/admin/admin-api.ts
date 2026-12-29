@@ -63,8 +63,12 @@ export async function adminFetch<T>(
       let reason = '';
       if (text) {
         try {
-          const parsed = JSON.parse(text) as { detail?: unknown };
-          if (typeof parsed.detail === 'string') reason = parsed.detail;
+          const { detail } = JSON.parse(text) as { detail?: unknown };
+          // The order routes answer {code, message}: the words are in `message`.
+          const words = typeof detail === 'object' && detail !== null
+            ? (detail as { message?: unknown }).message
+            : detail;
+          if (typeof words === 'string') reason = words;
         } catch {
           reason = text;
         }

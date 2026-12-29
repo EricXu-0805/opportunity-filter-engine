@@ -59,6 +59,13 @@ describe('translate', () => {
     expect(translate('zh', 'nav.dashboard')).toBe('仪表盘');
   });
 
+  it('names the order page, not Home, where a sign-in ends on the order page', () => {
+    expect(translate('en', 'auth.callback.autoRedirectOrder', { seconds: 3 })).toBe('Going to the order page in 3s');
+    expect(translate('zh', 'auth.callback.autoRedirectOrder', { seconds: 3 })).toBe('3 秒后前往下单页');
+    expect(translate('en', 'auth.callback.goToOrderNow')).toBe('Go to the order page now');
+    expect(translate('zh', 'auth.callback.goToOrderNow')).toBe('立即前往下单页');
+  });
+
   it('falls back to EN when key missing in ZH', () => {
     const out = translate('zh', 'common.loading');
     expect(out).toBe('加载中...');
