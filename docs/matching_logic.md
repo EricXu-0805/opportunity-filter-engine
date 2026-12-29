@@ -189,7 +189,7 @@ silently converted to eligible or ineligible — and traced in `unknowns`:
 | opportunity `majors` empty (open posting) | 30, and NO "Prefers …" gap |
 | `international_friendly` unknown (F-1 student) | verify-don't-rule-out: 60 (72 for internships) + verify reason; never a hard exclusion unless `citizenship_required` is explicit |
 | `paid` null / missing / unrecognized | all collapse to `unknown` → 40; UI renders "Not disclosed", never "Unpaid" |
-| research topic unknown | multiplier 1.0; heuristic absence of meaningful keyword overlap can apply .8 when sufficient explicit interests exist |
+| research topic unknown | multiplier 1.0; heuristic absence of meaningful keyword overlap can apply .8 when sufficient explicit interests exist (see Topic alignment) |
 | `deadline` missing, invalid, estimated, or inference-stamped | no expiry/urgency conclusion, no deadline penalty, no seasonal boost; traced as `opportunity.deadline` unknown |
 | `min_gpa` present on the record | NOT evaluated (the product doesn't collect student GPA) — surfaced as `profile.gpa` in `unknowns` |
 
@@ -202,6 +202,60 @@ listing deadline still receives the existing .7 penalty and verification gap;
 an explicit closed status still excludes the record. Future stated dates retain
 the existing near-deadline reason and seasonal lift. Metadata `expires_at` is not
 currently an automatic expiry gate; this patch does not introduce a new TTL policy.
+
+## Topic alignment
+
+`_topic_alignment_penalty` multiplies a research row's stretched score by
+`TOPIC_MISMATCH_PENALTY` (.8) and adds the gap "Research area looks different
+from your stated interests". It applies only when the student's free text has
+at least two interest words and the profile is not exploring.
+
+1. A row with no specific keyword (none, or only a department field such as
+   "computer science") is the unknown case: `TOPIC_UNKNOWN_PENALTY` (1.0). Its
+   area list is not read.
+2. A keyword aligns when it equals an interest word, or its skill-synonym form
+   does ("nlp" and "natural language processing"), or it appears in the text,
+   or it shares one meaningful word with it. A word is compared by its stem:
+   plurals are folded, and so are robot/robotic/robotics, genome/genomic/
+   genomics, battery/batteries and chemistry/chemical. "securities" stays
+   apart from "security". Broad words (`_LOW_SIGNAL_ALIGN_TOKENS`: data,
+   science, systems, ...) never align alone.
+3. If no keyword aligns, the areas the faculty page lists for the person
+   (`metadata.research_areas_raw`, unless inference-stamped) are read, split
+   on commas, semicolons and line breaks. An item aligns when it shares two
+   meaningful words with the text, or when the whole item is in the text as
+   whole words. Items of one word are not read ("Architecture", "Control");
+   words joined by a hyphen or a slash count each, and "the", "of", "and" and
+   their like do not count; a department field name is not an item. The list
+   can only remove the penalty.
+4. Otherwise the row is a mismatch.
+
+Not read for alignment: the quick-pick interest fields (`desired_fields`),
+the row's department, and one-word area items. "AI" and "artificial
+intelligence" are different words to it.
+
+## Results search
+
+`POST /matches/view` filters the snapshot by `search_query`
+(`_apply_match_view_rows`). The query is lower-cased, loses its diacritics
+(`fold_search_text`, as does the text it is compared with) and has its spaces
+collapsed, then expands through `SEARCH_ALIASES` ("ml" also matches "machine
+learning"). A row matches a term when:
+
+- the whole term is in its title, organization, department, a keyword, the
+  description (web addresses left out) or an undated fit reason. A term of
+  three characters or fewer must be a whole word; a longer one may be part of
+  a word; or
+- every word of the term is in the title, in any order, split on spaces,
+  commas and hyphens (`search_title_words`): "Adve, Sarita" finds "Sarita V
+  Adve". On a faculty row a leading "Prof.", "Professor" or "Dr." is dropped
+  first.
+
+The saved-search refresh (`src/saved_searches/filter.py`) uses the first rule
+only, without the folding. Its stored baseline (`last_result_ids`) does not
+record which rule built it, so a wider rule there would report every record
+the rule adds as a new match. A saved search therefore reports a subset of
+what its results page lists.
 
 ## Ordering & pagination
 
