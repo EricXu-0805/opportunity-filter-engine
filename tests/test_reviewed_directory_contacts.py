@@ -160,8 +160,8 @@ def test_a_departure_holds_while_another_departments_roster_lists_the_person_as_
         DEPARTMENTS["chemistry"], keywords=["nanotechnology"])
     assert row["id"] == ident and row["metadata"]["is_active"] is True
     before = deepcopy(row)
-    assert apply_reviewed_faculty_profiles([row], today=date(2026, 12, 29)) == 0 and row == before
-    retired = {"is_active": False, "deactivated_at": "2026-12-30", "deactivation_reason": DEPARTED_REASON}
+    assert apply_reviewed_faculty_profiles([row], today=date(2026, 12, 28)) == 0 and row == before
+    retired = {"is_active": False, "deactivated_at": "2026-12-29", "deactivation_reason": DEPARTED_REASON}
     assert apply_reviewed_faculty_profiles([row], lambda school: school == "uiuc", today=quote.read_on) == 1
     assert _state(row) == retired and row["contact_email"] == "person2@illinois.edu"
     loaded = _sanitize_opportunity({**before, "school": "uiuc", "audience": "unknown"})

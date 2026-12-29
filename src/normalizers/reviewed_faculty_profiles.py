@@ -704,7 +704,7 @@ DEPARTURES = {
     # the Illinois chair he held until then.
     "faculty-chemistry-6076d2c3": ("uiuc", "Yi Lu", PageQuote(
         "In August of 2021, Lu joined The University of Texas at Austin",
-        "https://chemistry.utexas.edu/directory/yi-lu", date(2026, 12, 30))),
+        "https://chemistry.utexas.edu/directory/yi-lu", date(2026, 12, 29))),
 }
 
 
