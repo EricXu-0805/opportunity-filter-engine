@@ -42,6 +42,7 @@ import {
 } from '@/lib/supabase';
 import { advanceOwnerEpochIfUnchanged, captureOwnerToken, syncLocalIdentityOwner } from '@/lib/identity-owner';
 import { recordMergedGuestProfile } from '@/lib/merged-guest-profile';
+import { takeOrderReturn } from '@/lib/order-return';
 import { forgetMergedGuestRevision, hydrateProfile } from '@/lib/profile-sync';
 import { synchronizePushOwner } from '@/lib/push';
 import { RELEASE_SCOPE } from '@/lib/release-scope';
@@ -66,6 +67,11 @@ function CallbackInner() {
   const [linkProvider, setLinkProvider] = useState<OAuthProvider | null>(null);
   const [retrying, setRetrying] = useState(false);
   const [mergeRetrying, setMergeRetrying] = useState(false);
+  // Where the success screen sends the visitor: the order page a sign-in was
+  // started on, or null for Home. Read once for a page load, by the first
+  // pass that reaches success: the read uses up what was kept.
+  const [backTo, setBackTo] = useState<string | null>(null);
+  const backToRead = useRef(false);
   const cancelledRef = useRef(false);
 
   // Shared success path for all three entry points (preflight short-circuit,
@@ -149,6 +155,10 @@ function CallbackInner() {
     // whichever identity actually IS current now.
     const inv = await getDataInventory().catch(() => null);
     if (cancelledRef.current) return;
+    if (!backToRead.current) {
+      backToRead.current = true;
+      setBackTo(takeOrderReturn());
+    }
     setSignedInEmail(email);
     setInventory(inv);
     setMergeSummary(merge && merge.merged ? merge : null);
@@ -323,11 +333,11 @@ function CallbackInner() {
       setRemainingMs(left);
       if (left <= 0) {
         window.clearInterval(interval);
-        router.replace('/');
+        router.replace(backTo ?? '/');
       }
     }, TICK_MS);
     return () => window.clearInterval(interval);
-  }, [status, router]);
+  }, [status, router, backTo]);
 
   // ============ identity-conflict recovery ============
   // Plain sign-in to the account that already owns the OAuth identity.
@@ -395,15 +405,15 @@ function CallbackInner() {
             </p>
           )}
           <p className="mt-5 text-xs text-gray-600" aria-live="polite">
-            {t('auth.callback.autoRedirect', { seconds: secondsLeft })}
+            {t(backTo ? 'auth.callback.autoRedirectOrder' : 'auth.callback.autoRedirect', { seconds: secondsLeft })}
           </p>
           <div className="mt-3 flex items-center justify-center gap-3">
             <Link
-              href="/"
+              href={backTo ?? '/'}
               replace
               className="px-4 py-2 rounded-full bg-gray-900 text-white text-sm font-medium hover:bg-black transition-colors"
             >
-              {t('auth.callback.goHomeNow')}
+              {t(backTo ? 'auth.callback.goToOrderNow' : 'auth.callback.goHomeNow')}
             </Link>
           </div>
         </div>
