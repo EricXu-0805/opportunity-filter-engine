@@ -1938,8 +1938,11 @@ def _apply_match_view_rows(
     dismissed_ids = set(view.dismissed_ids)
     today = date.fromisoformat(view.today)
     research_topic = view.research_topic.strip().casefold()
+    # Folded before its spaces are closed up: a combining mark typed alone
+    # folds to nothing, and between two spaces it left a term that was one
+    # space, which every title holds.
     search_terms = [
-        term for term in expand_search_aliases(fold_search_text(" ".join(view.search_query.split()))) if term
+        term for term in expand_search_aliases(" ".join(fold_search_text(view.search_query).split())) if term
     ]
     search_matchers = [_search_matcher(term) for term in search_terms]
     # Each term's words, for the title alone (see search_title_words): on any

@@ -849,6 +849,17 @@ def test_a_combining_mark_alone_is_a_search_not_an_empty_box():
     assert _found(STORED_ODDLY, "\u0308") == ["marks"]
 
 
+@pytest.mark.parametrize("query", ["\u0301 \u0308", "\u0301 \u0301", " \u0301  \u0301 ", "\u0301\t\u0308"])
+def test_combining_marks_and_spaces_are_a_search_not_an_empty_box(query):
+    """Folded, they are spaces alone, and a space is in every title."""
+    assert _found(STORED_ODDLY, query) == []
+
+
+def test_a_combining_mark_between_two_words_is_a_stray_space():
+    records = [_listing("plain", title="Robotics Lab", keywords=["robotics"], description_clean="Robot arms.")]
+    assert _found(records, "robot \u0301 arms") == ["plain"]
+
+
 @pytest.mark.parametrize("query", [
     "dynamics  & controls", " dynamics  & controls ", "Ecology\u00a0and Evolutionary Biology", "soft\trobotics",
     "\u0130", "i", "go", "e", "go ", "statistics", "robotics ", "Dayan\u0131kl\u0131",
