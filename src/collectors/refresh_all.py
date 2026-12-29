@@ -411,6 +411,7 @@ from .uiuc_faculty import (
     _null_unit_inbox_emails,
     _strip_furniture_keywords,
     deactivate_gone_profiles,
+    deactivate_unlisted_emeritus,
     enforce_final_shared_keyword_invariant,
 )
 from .uiuc_faculty import fetch_and_normalize as fetch_faculty
@@ -1989,6 +1990,11 @@ def refresh_all(
         # preserved untouched, and it counts them to tell that department from
         # one that never had rows.
         if "uiuc_faculty" in summary["sources"]:
+            # First, so a row retired on its stored emeritus title is not
+            # asked about below. Only rows of a department this run read.
+            summary["sources"]["uiuc_faculty"]["unlisted_emeritus"] = deactivate_unlisted_emeritus(
+                all_opps, summary["sources"]["uiuc_faculty"].get("stale_unit_ledger") or (),
+            )
             profile_gone = deactivate_gone_profiles(
                 all_opps,
                 unread_departments=summary["sources"]["uiuc_faculty"].get("empty_departments") or (),

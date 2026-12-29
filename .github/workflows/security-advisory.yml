@@ -74,7 +74,23 @@ jobs:
         # about WHERE the audit runs, not which findings are accepted — but it
         # is an undocumented exception, so the next person to touch it should
         # confirm the advisory still applies and write down why it is accepted.
-        run: pip-audit --requirement requirements.txt --strict --ignore-vuln GHSA-4xh5-x5gv-qwph
+        #
+        # GHSA-rr9w-vmjp-9cg9 (Pillow <= 13.0.0): ImageMath integer division or
+        # modulo can crash the process. No fixed release existed on 2026-12-29.
+        # Pillow is installed only because fpdf2 requires it. Nothing in this
+        # repository imports PIL or calls ImageMath (`git grep -i imagemath`
+        # and `git grep -E "(from|import) PIL"` matched nothing but this
+        # comment, 2026-12-29), and the pinned fpdf2 2.8.8 does not contain the
+        # word ImageMath either. The ignore is passed through 2027-01-28 UTC.
+        # From 2027-01-29 it is not passed and the finding fails this job
+        # again: move to a fixed Pillow, or re-check the two greps and set a
+        # new date.
+        run: |
+          pillow_ignore=""
+          if [ "$(date -u +%Y%m%d)" -le 20270128 ]; then
+            pillow_ignore="--ignore-vuln GHSA-rr9w-vmjp-9cg9"
+          fi
+          pip-audit --requirement requirements.txt --strict --ignore-vuln GHSA-4xh5-x5gv-qwph $pillow_ignore
 
       # A pip finding must not hide the npm result. Preserve the job failure
       # and run each npm step only if its own prerequisite succeeded.

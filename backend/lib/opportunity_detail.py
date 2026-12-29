@@ -840,6 +840,7 @@ def _timing(payload: dict, canonical: dict, source: str) -> _Field:
     note = _text(_dict(payload.get("metadata")).get("deadline_note"))
     if note:
         configured, quote = _configured(canonical, "application_window")
+        quote = quote or host_program_terms.quote(canonical, "application_window")
         field.put("application_window", note, configured, quote)
         # Rolling is claimed only on a source note that says so. `is_rolling`
         # is a collector default (True on every Simplify and campus-graph row,

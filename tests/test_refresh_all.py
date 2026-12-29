@@ -2716,6 +2716,69 @@ def test_a_uiuc_refresh_retires_an_unlisted_row_only_when_its_profile_page_is_go
     assert "deactivation_reason" not in saved["live"]
 
 
+def test_a_uiuc_refresh_retires_an_unlisted_row_stored_under_an_all_emeritus_title(monkeypatch, tmp_path):
+    """The collector's emeritus rule reads a card. A row whose card left its
+    roster keeps the title it was stored with, so the refresh reads that title
+    once the row's own department is read without the person. A current rank
+    beside the emeritus one, a recent sighting or an unread department keeps
+    the row."""
+    def row(ident, title, days_ago=60, department="Test Department"):
+        seeded = {**_unlisted_uiuc_row(ident), "department": department,
+                  "contact_email": f"{ident}@illinois.edu"}
+        seeded["metadata"].update(_seed_faculty("uiuc_faculty", ident, days_ago)["metadata"], faculty_title=title)
+        return seeded
+
+    emeritus = row("emeritus", "Professor Emeritus of Voice")
+    retired = row("retired", "Professor of Viola, Retired")
+    current = row("current", "Research Professor, Professor Emeritus")
+    listed = row("listed", "Professor Emeritus", days_ago=0)
+    unread = row("unread", "Professor Emeritus", department="Department of Tides")
+    processed = _stub_with_processed_file(monkeypatch, tmp_path, [emeritus, retired, current, listed, unread])
+    monkeypatch.setattr(refresh_all, "fetch_faculty", lambda *a, **k: [listed])
+    monkeypatch.setattr("src.collectors.uiuc_faculty.profile_page_answer", lambda url: (200, url))
+
+    summary = refresh_all.refresh_all(deep=False, schools={"uiuc"})
+
+    faculty = summary["sources"]["uiuc_faculty"]
+    assert faculty["unlisted_emeritus"] == {"deactivated": 2, "deactivated_ids": ["emeritus", "retired"]}
+    # Retired rows are not asked about; the two unlisted rows that stay are.
+    assert faculty["profile_gone"]["candidates"] == 2 and faculty["profile_gone"]["deactivated"] == 0
+    assert summary["sources"]["deactivate_stale_faculty"]["deactivation_not_authorized"] == ["uiuc_faculty"]
+    saved = {o["id"]: o for o in json.loads(processed.read_text(encoding="utf-8"))}
+    for ident in ("emeritus", "retired"):
+        assert {k: saved[ident]["metadata"].get(k) for k in ("is_active", "deactivation_reason", "deactivated_at")} == {
+            "is_active": False, "deactivation_reason": "listed_as_emeritus",
+            "deactivated_at": date.today().isoformat()}
+        assert saved[ident]["contact_email"] == f"{ident}@illinois.edu"
+    for ident in ("current", "listed", "unread"):
+        assert saved[ident]["metadata"]["is_active"] is True
+        assert "deactivation_reason" not in saved[ident]["metadata"]
+
+
+def test_a_uiuc_refresh_retires_a_reviewed_departure_the_roster_still_lists(monkeypatch, tmp_path):
+    """The directory card puts the row back live in the merge, with no
+    ``school`` yet; the reviewed departure retires it before anything counts
+    active rows, on the day of the review whatever day the refresh runs."""
+    from src.collectors.uiuc_faculty import DEPARTMENTS, normalize_faculty
+    from src.normalizers.reviewed_faculty_profiles import DEPARTED_REASON, DEPARTURES
+
+    ident = "faculty-cs-bbc2c2c8"
+    _, name, quote = DEPARTURES[ident]
+    listed = normalize_faculty({"name": name, "title": "Professor", "email": "person1@illinois.edu",
+                                "url": "https://cs.illinois.edu/about/people/department-faculty/lavalle"},
+                               DEPARTMENTS["cs"], keywords=["robotics"])
+    assert listed["id"] == ident and "school" not in listed
+    processed = _stub_with_processed_file(monkeypatch, tmp_path, [listed])
+    monkeypatch.setattr(refresh_all, "fetch_faculty", lambda *a, **k: [listed])
+
+    refresh_all.refresh_all(deep=False, schools={"uiuc"})
+
+    [saved] = json.loads(processed.read_text(encoding="utf-8"))
+    assert {k: saved["metadata"].get(k) for k in ("is_active", "deactivation_reason", "deactivated_at")} == {
+        "is_active": False, "deactivation_reason": DEPARTED_REASON, "deactivated_at": quote.read_on.isoformat()}
+    assert saved["contact_email"] == "person1@illinois.edu"
+
+
 def test_a_refresh_that_does_not_collect_uiuc_faculty_asks_for_no_profile_page(monkeypatch, tmp_path):
     # The stubbed requester fails the test when asked.
     processed = _stub_with_processed_file(monkeypatch, tmp_path, [_unlisted_uiuc_row("gone")])

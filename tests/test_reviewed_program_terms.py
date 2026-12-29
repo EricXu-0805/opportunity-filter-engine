@@ -1,0 +1,365 @@
+"""Directory rows whose terms were read on the program's own pages on 2026-12-29.
+
+Each row is built by the directory collector from the field values the
+directory showed that day, so the corrections are tested where a refresh
+produces the row and not on a stored copy.
+"""
+
+import copy
+import json
+from datetime import UTC, date, datetime
+
+import pytest
+
+from backend.data_loader import _sanitize_opportunity
+from backend.lib.email_target_conditions import build_target_conditions
+from backend.lib.opportunity_detail import build_detail_fields
+from backend.lib.public_projection import project_public_opportunity_payload
+from src import evidence
+from src.collectors.base import RawOpportunity
+from src.collectors.uiuc_sro import merge_into_processed, raw_to_normalized
+from src.evidence import is_actionable_target
+from src.matcher import ranker
+from src.normalizers import host_program_terms, reviewed_program_terms
+from src.normalizers.deactivate_stale_faculty import DUPLICATE_REASON
+from src.parsers.llm_tagger import apply_updates, needs_tagging, rule_based_tag
+
+SRO = "https://researchops.web.illinois.edu/opportunity/"
+RISS, TAMUSA, UCSD, MSRP, SRP, EQUITECH = (
+    "sro-4aedf110", "sro-ba9f844f", "sro-a1fe1780", "sro-2d9de5f4", "sro-21b46758", "sro-5ff7bc35")
+MSRP_MANUAL = "ext-mit-msrp"
+CITIZENS_ONLY = "US Citizen, National, or Permanent Resident required"
+NO_REQUIREMENT = "No Citizenship Requirements"
+# slug, title, link to opportunity, deadline, anticipated deadline?, citizenship requirement, timing, duration
+DIRECTORY = {
+    RISS: ("carnegie-mellon-robotics-institute-summer-scholars-riss",
+           "Carnegie Mellon Robotics Institute Summer Scholars (RISS)", "https://riss.ri.cmu.edu/apply/",
+           "1/20/27", "No", CITIZENS_ONLY, "Summer", "11 weeks"),
+    TAMUSA: ("inspire-tamusa-ecology-restoration-reu", "INSPIRE @ TAMUSA - Ecology Restoration REU",
+             "https://www.tamusa.edu/student-research/reu-inspire/index.html",
+             "1/8/27", "No", NO_REQUIREMENT, "Summer", "14 weeks"),
+    UCSD: ("uc-san-diego-healths-summer-internship-program", "UC San Diego Health's Summer Internship Program",
+           "https://dbmi.ucsd.edu/education/internships/index.html",
+           "2/7/28", "Yes", NO_REQUIREMENT, "Spring", "7 weeks"),
+    MSRP: ("mit-summer-research-program-msrp", "The MIT Summer Research Program (MSRP)",
+           "https://oge.mit.edu/msrp/msrp-overview/", "1/19/27", "No", CITIZENS_ONLY, "Summer", "10 weeks"),
+    SRP: ("illinois-computer-science-summer-research-program-srp",
+          "Illinois Computer Science Summer Research Program (SRP)",
+          "https://cs.illinois.edu/research/undergraduate-research/srp",
+          "Rolling", "No", NO_REQUIREMENT, "Spring", "10 weeks"),
+    EQUITECH: ("equitech-scholars-program", "Equitech Scholars Program",
+               "https://www.equitechfutures.com/programs/esp", "4/1/27", "Yes", NO_REQUIREMENT, "Summer", "8 weeks"),
+}
+WITHDRAWN = {UCSD: ("program_not_offered", "2028-02-07"), EQUITECH: ("program_replaced", "2027-04-01")}
+RISS_CLOSES = "Applications close at 3:00 p.m. on January 20, 2027. The program page gives no time zone."
+
+
+@pytest.fixture(autouse=True)
+def _on_the_day_after_the_pages_were_read(monkeypatch):
+    # The earliest of these deadlines is 2027-01-08; the rows are described while they are open.
+    monkeypatch.setattr(evidence, "_today", lambda: date(2026, 12, 30))
+
+
+def _directory_row(oid: str, deep: bool = True, cell: bool = True, **changed) -> dict:
+    """The row the collector builds from the directory's detail page, or from its list alone.
+
+    `cell=False` is a list row whose deadline cell is empty.
+    """
+    slug, title, link, deadline, anticipated, citizenship, timing, length = DIRECTORY[oid]
+    if deep:
+        extra = {"deep_scraped": True, "program_url": link, "deadline_raw": deadline,
+                 "deadline_anticipated": anticipated, "citizenship": citizenship, "timing": timing,
+                 "duration": length, **changed}
+    else:
+        extra = {"timing": timing,
+                 "deadline_raw": ("Anticipated " if anticipated == "Yes" else "") + deadline if cell else ""}
+    return raw_to_normalized(RawOpportunity(
+        "uiuc_sro", "https://researchops.web.illinois.edu/?page=1", title,
+        "Students work with faculty mentors over the summer.", SRO + slug, extra_fields=extra))
+
+
+def _manual_msrp() -> dict:
+    return {
+        "id": MSRP_MANUAL, "source": "manual", "source_type": "manual", "source_url": "https://oge.mit.edu/msrp/",
+        "url": "https://oge.mit.edu/msrp/", "title": "MIT Summer Research Program (MSRP)", "organization": "MIT",
+        "opportunity_type": "summer_program", "deadline": None, "is_rolling": True, "duration": "9 weeks",
+        "eligibility": {"citizenship_required": False, "international_friendly": "yes",
+                        "work_auth_notes": "F-1/J-1 visa holders at US institutions eligible"},
+        "application": {"application_url": "https://oge.mit.edu/msrp/"},
+        "metadata": {"is_active": True, "manually_reviewed": True, "last_verified": "2026-03-24T05:50:23.427592"},
+    }
+
+
+def _stored_before_the_review(monkeypatch) -> list[dict]:
+    """The seven rows as a store written before this review holds them."""
+    with monkeypatch.context() as patch:
+        patch.setattr(reviewed_program_terms, "REVIEWS", {})
+        rows = [_directory_row(oid) for oid in DIRECTORY]
+    assert rows[0]["eligibility"]["work_auth_notes"] == CITIZENS_ONLY
+    return [*rows, _manual_msrp()]
+
+
+def _international_student():
+    return ranker._filter_context({"home_school": "uiuc", "international_student": True, "preferences": {}})
+
+
+def _terms(row: dict) -> tuple:
+    eligibility = row["eligibility"]
+    return (eligibility["international_friendly"], eligibility["citizenship_required"], row["deadline"],
+            row["metadata"]["is_active"])
+
+
+AFTER = {
+    RISS: ("yes", False, "2027-01-20", True),
+    TAMUSA: ("no", True, "2027-01-08", True),
+    UCSD: ("yes", False, None, False),
+    MSRP: ("yes", False, "2027-01-19", True),
+    SRP: ("unknown", None, None, True),
+    EQUITECH: ("yes", False, None, False),
+}
+
+
+@pytest.mark.parametrize("oid", DIRECTORY)
+def test_a_deep_read_of_the_directory_yields_the_reviewed_terms(oid):
+    assert _terms(_directory_row(oid)) == AFTER[oid]
+
+
+def test_the_reviewed_international_answers_carry_the_conditions_the_pages_state():
+    riss, tamusa, msrp, srp = (_directory_row(oid) for oid in (RISS, TAMUSA, MSRP, SRP))
+    assert "CPT eligible" in riss["eligibility"]["work_auth_notes"]
+    assert "Pre-completion OPT is not accepted" in riss["eligibility"]["work_auth_notes"]
+    assert tamusa["eligibility"]["work_auth_notes"] == "U.S. citizen or permanent resident"
+    assert "CPT or OPT approval by May 15, 2027" in msrp["eligibility"]["work_auth_notes"]
+    assert msrp["eligibility"]["min_gpa"] == 3.5
+    assert srp["eligibility"]["work_auth_notes"] == ""
+    for row, directory in ((riss, CITIZENS_ONLY), (tamusa, NO_REQUIREMENT), (msrp, CITIZENS_ONLY),
+                           (srp, NO_REQUIREMENT)):
+        assert row["metadata"]["superseded_work_auth_notes"] == {
+            "value": directory, "source_url": row["url"], "basis": "directory"}
+
+
+def test_the_riss_row_says_the_hour_its_applications_close():
+    riss = _directory_row(RISS)
+    assert riss["deadline"] == "2027-01-20" and riss["metadata"]["deadline_note"] == RISS_CLOSES
+    timing = build_detail_fields(project_public_opportunity_payload(copy.deepcopy(riss), riss), riss)["fields"][
+        "timing"]
+    assert timing["explicit"]["application_window"] == RISS_CLOSES
+    assert "rolling" not in timing["explicit"] and "rolling" not in timing["inferred"]
+
+
+def test_the_illinois_summer_program_is_a_summer_program_with_no_stated_deadline():
+    srp = _directory_row(SRP)
+    assert srp["duration"] == "Summer (June 1 to July 30, 2027)"
+    assert srp["deadline"] is None and srp["is_rolling"] is True
+    assert "deadline_note" not in srp["metadata"]
+    assert is_actionable_target(srp)
+    assert ranker.hard_exclusion(srp, _international_student()) is None
+
+
+def test_an_international_student_is_offered_the_programs_that_take_them_and_not_the_one_that_does_not():
+    student = _international_student()
+    assert ranker.hard_exclusion(_directory_row(RISS), student) is None
+    assert ranker.hard_exclusion(_directory_row(MSRP), student) is None
+    assert ranker.hard_exclusion(_directory_row(TAMUSA), student) == "citizenship_restricted"
+
+
+@pytest.mark.parametrize("oid", WITHDRAWN)
+def test_a_program_that_is_not_running_is_withdrawn_without_the_directorys_anticipated_date(oid):
+    reason, anticipated = WITHDRAWN[oid]
+    row = _directory_row(oid)
+    assert row["deadline"] is None and row["deadline_is_estimate"] is False and row["is_rolling"] is False
+    assert "deadline_note" not in row["metadata"]
+    assert row["metadata"]["deactivation_reason"] == reason
+    assert row["metadata"]["deactivated_at"] == "2026-12-29"
+    assert row["metadata"]["superseded_directory_deadline"] == {
+        "date": anticipated, "anticipated": True, "source_url": row["url"]}
+    assert not is_actionable_target(row)
+    assert ranker.hard_exclusion(row, _international_student()) == "inactive"
+
+
+def test_one_msrp_row_is_offered_and_it_carries_the_stated_deadline(monkeypatch):
+    stored = {row["id"]: row for row in _stored_before_the_review(monkeypatch)}
+    directory, manual = (_sanitize_opportunity(stored[oid]) for oid in (MSRP, MSRP_MANUAL))
+    assert [row["id"] for row in (directory, manual) if is_actionable_target(row)] == [MSRP]
+    assert _terms(directory) == ("yes", False, "2027-01-19", True)
+    assert manual["metadata"]["duplicate_of"] == MSRP
+    assert manual["metadata"]["deactivation_reason"] == DUPLICATE_REASON
+    assert manual["metadata"]["deactivated_at"] == "2026-12-29"
+    assert manual["deadline"] is None and manual["is_rolling"] is False
+
+
+def test_a_store_written_before_the_review_loads_with_the_reviewed_terms(monkeypatch):
+    stored = _stored_before_the_review(monkeypatch)
+    assert _terms(stored[0]) == ("no", True, "2027-01-20", True)
+    assert stored[2]["deadline"] == "2028-02-07" and stored[2]["metadata"]["is_active"] is True
+    loaded = [_sanitize_opportunity(copy.deepcopy(row)) for row in stored]
+    assert {row["id"]: _terms(row) for row in loaded[:6]} == AFTER
+    assert [_sanitize_opportunity(copy.deepcopy(row)) for row in loaded] == loaded
+
+
+def test_deep_and_list_only_refreshes_keep_the_reviewed_terms(tmp_path, monkeypatch):
+    store = tmp_path / "opportunities.json"
+    store.write_text(json.dumps(_stored_before_the_review(monkeypatch)), encoding="utf-8")
+
+    def merged(rows):
+        merge_into_processed(rows, str(store))
+        return {row["id"]: row for row in json.loads(store.read_text(encoding="utf-8"))}
+
+    for deep, cell in ((True, True), (False, True), (False, False)):
+        after = merged([_directory_row(oid, deep=deep, cell=cell) for oid in DIRECTORY])
+        assert {oid: _terms(after[oid]) for oid in DIRECTORY} == AFTER, (deep, cell)
+        assert after[RISS]["metadata"]["deadline_note"] == RISS_CLOSES
+        assert after[SRP]["duration"] == "Summer (June 1 to July 30, 2027)"
+        assert "deadline_note" not in after[SRP]["metadata"]
+        assert after[MSRP]["eligibility"]["min_gpa"] == 3.5
+        for oid, listed in ((RISS, CITIZENS_ONLY), (TAMUSA, NO_REQUIREMENT), (MSRP, CITIZENS_ONLY),
+                            (SRP, NO_REQUIREMENT)):
+            assert after[oid]["metadata"]["superseded_work_auth_notes"] == {
+                "value": listed, "source_url": after[oid]["url"], "basis": "directory"}, (oid, deep, cell)
+        for oid, (reason, _) in WITHDRAWN.items():
+            assert after[oid]["metadata"]["deactivation_reason"] == reason
+            assert after[oid]["metadata"]["deactivated_at"] == "2026-12-29"
+            assert "deadline_note" not in after[oid]["metadata"]
+    # The directory collector does not write the hand-entered row.
+    assert after[MSRP_MANUAL] == _manual_msrp()
+
+
+@pytest.mark.parametrize("oid", [RISS, MSRP])
+@pytest.mark.parametrize("cell", [True, False])
+def test_a_list_only_refresh_does_not_bring_the_replaced_directory_wording_back_as_evidence(
+        oid, cell, tmp_path, monkeypatch):
+    store = tmp_path / "opportunities.json"
+    stored = _directory_row(oid)
+    # The directory page as the last deep read retained it for the email evidence list.
+    stored["metadata"]["contact_instruction_sources"] = [{
+        "source_url": stored["url"], "record_source_url": stored["url"],
+        "checked_at": "2026-12-20T12:00:00+00:00",
+        "sections": [{"heading": "Deadline", "text": DIRECTORY[oid][3]},
+                     {"heading": "Citizenship Requirement", "text": CITIZENS_ONLY}],
+    }]
+    store.write_text(json.dumps([stored]), encoding="utf-8")
+
+    def evidence_quotes(row):
+        conditions = build_target_conditions(_sanitize_opportunity(copy.deepcopy(row)),
+                                             now=datetime(2026, 12, 30, 12, tzinfo=UTC))["conditions"]
+        return [source["quote"] for condition in conditions for source in condition["sources"]]
+
+    assert evidence_quotes(stored) == [DIRECTORY[oid][3]]
+    for _ in range(2):
+        merge_into_processed([_directory_row(oid, deep=False, cell=cell)], str(store))
+        [row] = json.loads(store.read_text(encoding="utf-8"))
+        assert row["eligibility"]["international_friendly"] == "yes"
+        assert evidence_quotes(row) == [DIRECTORY[oid][3]]
+
+
+@pytest.mark.parametrize(("oid", "changed", "directory_terms"), [
+    (RISS, {"deadline_raw": "1/19/28"}, ("no", True, "2028-01-19", True)),
+    (RISS, {"program_url": "https://example.edu/another-program"}, ("no", True, "2027-01-20", True)),
+    (TAMUSA, {"deadline_raw": "1/7/28"}, ("yes", False, "2028-01-07", True)),
+    (UCSD, {"deadline_anticipated": "No"}, ("yes", False, "2028-02-07", True)),
+    (UCSD, {"deadline_raw": "2/9/28"}, ("yes", False, "2028-02-09", True)),
+    (EQUITECH, {"program_url": "https://www.equitechfutures.com/programs/efi"}, ("yes", False, "2027-04-01", True)),
+    (SRP, {"deadline_raw": "2/1/27"}, ("yes", False, "2027-02-01", True)),
+    # The directory no longer gives the date the withdrawal was read against.
+    (UCSD, {"deadline_raw": "Rolling"}, ("yes", False, None, True)),
+    (EQUITECH, {"deadline_raw": ""}, ("yes", False, None, True)),
+])
+def test_a_later_cohort_or_a_changed_listing_keeps_the_directorys_own_values(oid, changed, directory_terms):
+    row = _directory_row(oid, **changed)
+    assert _terms(row) == directory_terms
+    assert reviewed_program_terms.reviewed(row) is None
+    assert "superseded_work_auth_notes" not in row["metadata"]
+    assert row["metadata"].get("deadline_note") != RISS_CLOSES
+    for field in ("international_students", "citizenship", "work_authorization_notes", "min_gpa", "duration",
+                  "application_window"):
+        assert host_program_terms.quote(row, field) is None
+
+
+@pytest.mark.parametrize("oid", WITHDRAWN)
+def test_a_withdrawn_program_is_listed_again_once_the_directory_drops_its_date(oid, tmp_path, monkeypatch):
+    store = tmp_path / "opportunities.json"
+    store.write_text(json.dumps(_stored_before_the_review(monkeypatch)), encoding="utf-8")
+
+    def merged(row):
+        merge_into_processed([row], str(store))
+        return next(row for row in json.loads(store.read_text(encoding="utf-8")) if row["id"] == oid)
+
+    withdrawn = merged(_directory_row(oid))
+    assert withdrawn["metadata"]["is_active"] is False and withdrawn["is_rolling"] is False
+    # An empty list cell proves nothing about the date; a detail page that says Rolling does.
+    assert merged(_directory_row(oid, deep=False, cell=False))["metadata"]["is_active"] is False
+    relisted = merged(_directory_row(oid, deadline_raw="Rolling"))
+    assert relisted["metadata"]["is_active"] is True and "deactivation_reason" not in relisted["metadata"]
+    assert relisted["deadline"] is None and relisted["is_rolling"] is True
+    assert merged(_directory_row(oid, deep=False, cell=False))["metadata"]["is_active"] is True
+
+
+def test_the_rule_tagger_does_not_answer_what_the_program_page_leaves_unstated():
+    srp = _directory_row(SRP)
+    if needs_tagging(srp):
+        apply_updates(srp, rule_based_tag(srp))
+    assert _terms(srp) == AFTER[SRP]
+    stamps = srp["metadata"].get("inferred_fields") or {}
+    assert "eligibility.international_friendly" not in stamps
+    assert "eligibility.citizenship_required" not in stamps
+
+
+def test_every_review_names_the_program_page_its_words_and_the_day():
+    assert set(reviewed_program_terms.REVIEWS) == {*DIRECTORY, MSRP_MANUAL}
+    for oid, review in reviewed_program_terms.REVIEWS.items():
+        assert review.checked_on == date(2026, 12, 29), oid
+        stated = [fact[1] for fact in (review.duration, review.min_gpa) if fact]
+        if review.withdrawn:
+            stated.append(review.withdrawn.stated)
+        pages = [fact.page for fact in stated] + ([review.international.page] if review.international else [])
+        assert pages, oid
+        assert all(page.startswith("https://") and "researchops.web.illinois.edu" not in page for page in pages), oid
+        assert all(fact.quote.strip() for fact in stated), oid
+        # An answer other than "unknown" is one the page gives in words.
+        if review.international and review.international.answer != "unknown":
+            assert review.international.quote, oid
+        # The wording a correction replaced is the directory's citizenship field, word for word.
+        if review.international:
+            assert review.international.listed == DIRECTORY[oid][5], oid
+
+
+@pytest.mark.parametrize(("oid", "field", "page", "words"), [
+    (RISS, "international_students", "https://riss.ri.cmu.edu/faq/", "International undergraduate students"),
+    (RISS, "work_authorization_notes", "https://riss.ri.cmu.edu/faq/", "Pre-completion OPT is NOT an option."),
+    (RISS, "application_window", "https://riss.ri.cmu.edu/apply/", "through January 20 at 3:00 p.m."),
+    (TAMUSA, "international_students", "https://www.tamusa.edu/student-research/reu-inspire/application.html",
+     "A US Citizen of permanent resident"),
+    (TAMUSA, "citizenship", "https://www.tamusa.edu/student-research/reu-inspire/application.html",
+     "A US Citizen of permanent resident"),
+    (MSRP, "international_students", "https://oge.mit.edu/msrp/application/", "international student"),
+    (MSRP, "work_authorization_notes", "https://oge.mit.edu/msrp/application/", "CPT or OPT approval by May 15, 2027"),
+    (MSRP, "min_gpa", "https://oge.mit.edu/msrp/application/", "minimum 3.5"),
+    (SRP, "duration", "https://siebelschool.illinois.edu/research/undergraduate-research/srp",
+     "June 1 to July 30, 2027"),
+])
+def test_a_corrected_fact_is_shown_with_the_program_page_that_states_it(oid, field, page, words):
+    row = _directory_row(oid)
+    quote = host_program_terms.quote(row, field)
+    assert quote["source_url"] == page and quote["observed_at"] == "2026-12-29" and words in quote["text"]
+    public = project_public_opportunity_payload(copy.deepcopy(row), row)
+    facets = build_detail_fields(public, row)["fields"]
+    assert any(cited == quote for facet in facets.values() for cited in facet["quotes"].values())
+
+
+def test_the_page_that_names_no_nationality_gives_no_international_citation():
+    srp = _directory_row(SRP)
+    for field in ("international_students", "citizenship", "work_authorization_notes"):
+        assert host_program_terms.quote(srp, field) is None
+    eligibility = build_detail_fields(project_public_opportunity_payload(copy.deepcopy(srp), srp), srp)["fields"][
+        "eligibility"]
+    assert not {"international_students", "citizenship", "work_authorization_notes"} & {
+        *eligibility["explicit"], *eligibility["inferred"]}
+
+
+def test_the_reviewed_answer_is_not_labelled_as_our_inference_on_a_card():
+    for oid in (RISS, TAMUSA, MSRP):
+        row = _directory_row(oid)
+        card = project_public_opportunity_payload(copy.deepcopy(row), row)
+        assert card["eligibility"]["international_friendly"] == AFTER[oid][0]
+        assert card.get("international_attribution") != "inferred", oid
+        assert card.get("citizenship_attribution") != "inferred", oid

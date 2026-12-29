@@ -495,9 +495,9 @@
     },
     "ucsc": {
       "listing_count": 3,
-      "faculty_contact_count": 740,
+      "faculty_contact_count": 739,
       "unreviewed_count": 0,
-      "total_count": 743
+      "total_count": 742
     },
     "ucsd": {
       "listing_count": 30,
@@ -531,9 +531,9 @@
     },
     "uiuc": {
       "listing_count": 1,
-      "faculty_contact_count": 2959,
+      "faculty_contact_count": 2952,
       "unreviewed_count": 0,
-      "total_count": 2960
+      "total_count": 2953
     },
     "uky": {
       "listing_count": 3,
@@ -692,5 +692,5 @@
       "total_count": 1241
     }
   },
-  "national_count": 6364
+  "national_count": 6361
 }

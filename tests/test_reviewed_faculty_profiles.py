@@ -203,6 +203,19 @@ def test_a_changed_ucsc_appointment_is_outside_the_review():
     assert row == before
 
 
+def test_the_abbreviated_ucsc_emerita_title_is_retired_by_the_title_rule_not_this_review():
+    # On 2026-12-04 the directory dropped "Research Professor and" from the
+    # title, so the review above stopped matching and the row was listed again.
+    row = _old(HERSHATTER)
+    row["metadata"]["faculty_title"] = "Distinguished Professor of History Emer."
+    assert apply_reviewed_faculty_profiles([row], today=ALL_REVIEWS_AS_OF) == 0
+    assert row["metadata"]["is_active"] is True
+    assert deactivate_retired_title_faculty([row], lambda school: school == "ucsc", today=date(2026, 12, 29)) == {
+        "deactivated": 1, "by_school": {"ucsc": 1}, "held": {}}
+    assert {k: row["metadata"][k] for k in ("is_active", "deactivation_reason", "deactivated_at")} == {
+        "is_active": False, "deactivation_reason": "retired_title", "deactivated_at": "2026-12-29"}
+
+
 def test_unrelated_archive_is_preserved():
     row = _old(BEISE)
     row["metadata"].update(is_active=False, deactivation_reason="duplicate_of")
