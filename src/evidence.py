@@ -236,12 +236,16 @@ def is_deceased_listing(name: object, title: object) -> bool:
 # An emeritus or retired title, in the spellings the corpus's directories
 # write: "Emeritus", "Emerita", Wisconsin's "Emerit", the plural "Emeriti" and
 # the misspellings "Emeritas" and "Emertius". Whole words only, so never
-# "Emergency", "Emerging" or "Emerson"; a bare "Emer." also abbreviates
-# "Emergency" and is not read. MSU also uses the standalone title "Professor
-# Emeritum"; an emeritum administrative appointment can accompany active teaching.
-# NC State titles a card "Retiree"; a "phased retiree" elsewhere still works.
+# "Emergency", "Emerging" or "Emerson". "Emer." also abbreviates "Emergency",
+# so it is read only where it ends the title after a professor rank, with no
+# semicolon between ("Distinguished Professor of History Emer.", UC Santa
+# Cruz), never mid-title ("Clinical Professor, Emer. Med."). MSU also uses the
+# standalone title "Professor Emeritum"; an emeritum administrative appointment
+# can accompany active teaching. NC State titles a card "Retiree"; a "phased
+# retiree" elsewhere still works.
 _EMERITUS_OR_RETIRED_RE = re.compile(
-    r"\b(?:emerit(?:us|a|i|as|x)?|emertius|retired)\b|^\s*(?:professor\s+emeritum|retiree)\s*$",
+    r"\b(?:emerit(?:us|a|i|as|x)?|emertius|retired)\b|^\s*(?:professor\s+emeritum|retiree)\s*$"
+    r"|\bprofessor\b[^;]*\bemer\.\s*$",
     re.IGNORECASE)
 
 RETIRED_TITLE_REASON = "retired_title"

@@ -689,6 +689,37 @@ def _reject_directory_contact(row: dict, selected, today: date | None) -> bool:
     return True
 
 
+# The school's directory still lists the person; a page of their own says
+# they left.
+DEPARTED_REASON = "reviewed_departure"
+DEPARTURES = {
+    # The Siebel School directory lists him as Professor. His biography says
+    # he was a professor at Illinois from 2001 until 2018 and became one at
+    # the University of Oulu in 2018; https://www.oulu.fi/en/researchers/steven-lavalle
+    # lists him as Professor, Computer Science and Engineering.
+    "faculty-cs-bbc2c2c8": ("uiuc", "Steven M. LaValle", PageQuote(
+        "I was a professor there from 2001 until 2018", "https://lavalle.pl/bio.html", date(2026, 12, 29))),
+}
+
+
+def _retire_departed(row: dict, selected, today: date | None) -> bool:
+    """Retire the row again each time its roster's card puts it back.
+
+    The id and the name are the person: the collector builds the same id from
+    the same card, and the row a UIUC merge leaves carries no ``school`` yet.
+    The address stays on the row, as on an emeritus one.
+    """
+    school, name, quote = DEPARTURES[row["id"]]
+    meta = row.get("metadata")
+    if (not isinstance(meta, dict) or meta.get("is_active") is False
+            or row.get("source_type") != "faculty_research" or row.get("source") != school + "_faculty"
+            or row.get("pi_name") != name or (selected is not None and not selected(school))
+            or (today or date.today()) < quote.read_on):
+        return False
+    meta.update(is_active=False, deactivated_at=quote.read_on.isoformat(), deactivation_reason=DEPARTED_REASON)
+    return True
+
+
 def _withdraw_legacy_literature_scan(row: dict, selected, today: date | None) -> bool:
     """The old biography still exists, but no longer lists a contact.
 
@@ -720,6 +751,8 @@ def apply_reviewed_faculty_profile(row: dict, selected=None, *, today: date | No
         return _withdraw_legacy_literature_scan(row, selected, today)
     if row.get("id") in _DIRECTORY_CONTACTS:
         return _reject_directory_contact(row, selected, today)
+    if row.get("id") in DEPARTURES:
+        return _retire_departed(row, selected, today)
     review = REVIEWS.get(row.get("id"))
     if (not review or (today or date.today()) < review.reviewed_on or not _matches_review(row, review)
             or (selected and not selected(review.school))):
