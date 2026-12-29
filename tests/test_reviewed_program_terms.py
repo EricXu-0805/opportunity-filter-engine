@@ -132,6 +132,14 @@ def _on_the_day_after_the_pages_were_read(monkeypatch):
     # The earliest deadline still ahead is 2027-01-04; the rows are described while they are open.
     monkeypatch.setattr(evidence, "_today", lambda: date(2026, 12, 30))
 
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 12, 30, tzinfo=UTC).astimezone(tz)
+
+    # A row with a closing hour is closed by the instant, which the day above does not set.
+    monkeypatch.setattr(evidence, "datetime", Clock)
+
 
 def _directory_row(oid: str, deep: bool = True, cell: bool = True, **changed) -> dict:
     """The row the collector builds from the directory's detail page, or from its list alone.
