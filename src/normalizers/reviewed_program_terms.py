@@ -5,6 +5,11 @@ application link and the deadline it had on the day the pages were read. A
 later cohort, a changed link or a date the listing no longer marks as
 anticipated is not covered, and the row keeps the listing's own values. Every
 corrected value names the page it was read on, the page's words and the day.
+
+A withdrawn row is stored without its date. It stays covered while it is
+dateless and not rolling, which is how this module leaves it and how a refresh
+that read no deadline carries it. The directory collector marks every dateless
+row it reads as rolling, so a listing that drops the date is not covered.
 Standard library only.
 """
 from dataclasses import dataclass
@@ -48,6 +53,7 @@ class Review:
     international: International | None = None
     duration: tuple | None = None    # (value, Stated)
     min_gpa: tuple | None = None     # (value, Stated)
+    deadline_note: tuple | None = None   # (metadata.deadline_note, Stated)
     drop_deadline_note: bool = False
     withdrawn: Withdrawn | None = None
 
@@ -71,6 +77,12 @@ REVIEWS = {
             "one of the 50 U.S. states",
             "(i.e., per the time of this web publishing, applicants must be CPT eligible per US immigration "
             "regulations) and financial support requirements. Pre-completion OPT is NOT an option.",
+        ),
+        # The directory gives the day only.
+        deadline_note=(
+            "Applications close at 3:00 p.m. on January 20, 2027. The program page gives no time zone.",
+            Stated("https://riss.ri.cmu.edu/apply/",
+                   "2027 applications will be accepted through January 20 at 3:00 p.m."),
         ),
     ),
     # The directory says no citizenship requirement. The quote keeps the page's own "of".
@@ -136,7 +148,7 @@ def reviewed(record: dict) -> Review | None:
     if review is None or record.get("source") != review.source or record.get("url") != review.url:
         return None
     deadline = record.get("deadline")
-    if review.withdrawn and deadline is None:
+    if review.withdrawn and deadline is None and record.get("is_rolling") is False:
         pass  # the row as this review leaves it
     elif deadline not in review.deadlines or (review.anticipated and record.get("deadline_is_estimate") is not True):
         return None
@@ -173,6 +185,8 @@ def apply_terms(record: dict) -> None:
         record["duration"] = review.duration[0]
     if review.drop_deadline_note:
         metadata.pop("deadline_note", None)
+    if review.deadline_note:
+        metadata["deadline_note"] = review.deadline_note[0]
     if review.withdrawn:
         if record.get("deadline"):
             metadata["superseded_directory_deadline"] = {
@@ -210,6 +224,10 @@ def quote(record: dict, field: str) -> dict | None:
         stated = review.min_gpa[1]
     elif field == "duration" and review.duration and record.get("duration") == review.duration[0]:
         stated = review.duration[1]
+    elif field == "application_window" and review.deadline_note:
+        metadata = record.get("metadata")
+        if isinstance(metadata, dict) and metadata.get("deadline_note") == review.deadline_note[0]:
+            stated = review.deadline_note[1]
     if stated is None:
         return None
     return {"text": stated.quote, "source_url": stated.page, "observed_at": review.checked_on.isoformat()}

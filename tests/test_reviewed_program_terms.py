@@ -50,6 +50,7 @@ DIRECTORY = {
                "https://www.equitechfutures.com/programs/esp", "4/1/27", "Yes", NO_REQUIREMENT, "Summer", "8 weeks"),
 }
 WITHDRAWN = {UCSD: ("program_not_offered", "2028-02-07"), EQUITECH: ("program_replaced", "2027-04-01")}
+RISS_CLOSES = "Applications close at 3:00 p.m. on January 20, 2027. The program page gives no time zone."
 
 
 @pytest.fixture(autouse=True)
@@ -58,15 +59,19 @@ def _on_the_day_after_the_pages_were_read(monkeypatch):
     monkeypatch.setattr(evidence, "_today", lambda: date(2026, 12, 30))
 
 
-def _directory_row(oid: str, deep: bool = True, **changed) -> dict:
-    """The row the collector builds from the directory's detail page, or from its list alone."""
+def _directory_row(oid: str, deep: bool = True, cell: bool = True, **changed) -> dict:
+    """The row the collector builds from the directory's detail page, or from its list alone.
+
+    `cell=False` is a list row whose deadline cell is empty.
+    """
     slug, title, link, deadline, anticipated, citizenship, timing, length = DIRECTORY[oid]
     if deep:
         extra = {"deep_scraped": True, "program_url": link, "deadline_raw": deadline,
                  "deadline_anticipated": anticipated, "citizenship": citizenship, "timing": timing,
                  "duration": length, **changed}
     else:
-        extra = {"timing": timing, "deadline_raw": ("Anticipated " if anticipated == "Yes" else "") + deadline}
+        extra = {"timing": timing,
+                 "deadline_raw": ("Anticipated " if anticipated == "Yes" else "") + deadline if cell else ""}
     return raw_to_normalized(RawOpportunity(
         "uiuc_sro", "https://researchops.web.illinois.edu/?page=1", title,
         "Students work with faculty mentors over the summer.", SRO + slug, extra_fields=extra))
@@ -132,6 +137,15 @@ def test_the_reviewed_international_answers_carry_the_conditions_the_pages_state
             "value": directory, "source_url": row["url"], "basis": "directory"}
 
 
+def test_the_riss_row_says_the_hour_its_applications_close():
+    riss = _directory_row(RISS)
+    assert riss["deadline"] == "2027-01-20" and riss["metadata"]["deadline_note"] == RISS_CLOSES
+    timing = build_detail_fields(project_public_opportunity_payload(copy.deepcopy(riss), riss), riss)["fields"][
+        "timing"]
+    assert timing["explicit"]["application_window"] == RISS_CLOSES
+    assert "rolling" not in timing["explicit"] and "rolling" not in timing["inferred"]
+
+
 def test_the_illinois_summer_program_is_a_summer_program_with_no_stated_deadline():
     srp = _directory_row(SRP)
     assert srp["duration"] == "Summer (June 1 to July 30, 2027)"
@@ -190,9 +204,10 @@ def test_deep_and_list_only_refreshes_keep_the_reviewed_terms(tmp_path, monkeypa
         merge_into_processed(rows, str(store))
         return {row["id"]: row for row in json.loads(store.read_text(encoding="utf-8"))}
 
-    for deep in (True, False):
-        after = merged([_directory_row(oid, deep=deep) for oid in DIRECTORY])
-        assert {oid: _terms(after[oid]) for oid in DIRECTORY} == AFTER, deep
+    for deep, cell in ((True, True), (False, True), (False, False)):
+        after = merged([_directory_row(oid, deep=deep, cell=cell) for oid in DIRECTORY])
+        assert {oid: _terms(after[oid]) for oid in DIRECTORY} == AFTER, (deep, cell)
+        assert after[RISS]["metadata"]["deadline_note"] == RISS_CLOSES
         assert after[SRP]["duration"] == "Summer (June 1 to July 30, 2027)"
         assert "deadline_note" not in after[SRP]["metadata"]
         assert after[MSRP]["eligibility"]["min_gpa"] == 3.5
@@ -212,14 +227,38 @@ def test_deep_and_list_only_refreshes_keep_the_reviewed_terms(tmp_path, monkeypa
     (UCSD, {"deadline_raw": "2/9/28"}, ("yes", False, "2028-02-09", True)),
     (EQUITECH, {"program_url": "https://www.equitechfutures.com/programs/efi"}, ("yes", False, "2027-04-01", True)),
     (SRP, {"deadline_raw": "2/1/27"}, ("yes", False, "2027-02-01", True)),
+    # The directory no longer gives the date the withdrawal was read against.
+    (UCSD, {"deadline_raw": "Rolling"}, ("yes", False, None, True)),
+    (EQUITECH, {"deadline_raw": ""}, ("yes", False, None, True)),
 ])
 def test_a_later_cohort_or_a_changed_listing_keeps_the_directorys_own_values(oid, changed, directory_terms):
     row = _directory_row(oid, **changed)
     assert _terms(row) == directory_terms
     assert reviewed_program_terms.reviewed(row) is None
     assert "superseded_work_auth_notes" not in row["metadata"]
-    for field in ("international_students", "citizenship", "work_authorization_notes", "min_gpa", "duration"):
+    assert row["metadata"].get("deadline_note") != RISS_CLOSES
+    for field in ("international_students", "citizenship", "work_authorization_notes", "min_gpa", "duration",
+                  "application_window"):
         assert host_program_terms.quote(row, field) is None
+
+
+@pytest.mark.parametrize("oid", WITHDRAWN)
+def test_a_withdrawn_program_is_listed_again_once_the_directory_drops_its_date(oid, tmp_path, monkeypatch):
+    store = tmp_path / "opportunities.json"
+    store.write_text(json.dumps(_stored_before_the_review(monkeypatch)), encoding="utf-8")
+
+    def merged(row):
+        merge_into_processed([row], str(store))
+        return next(row for row in json.loads(store.read_text(encoding="utf-8")) if row["id"] == oid)
+
+    withdrawn = merged(_directory_row(oid))
+    assert withdrawn["metadata"]["is_active"] is False and withdrawn["is_rolling"] is False
+    # An empty list cell proves nothing about the date; a detail page that says Rolling does.
+    assert merged(_directory_row(oid, deep=False, cell=False))["metadata"]["is_active"] is False
+    relisted = merged(_directory_row(oid, deadline_raw="Rolling"))
+    assert relisted["metadata"]["is_active"] is True and "deactivation_reason" not in relisted["metadata"]
+    assert relisted["deadline"] is None and relisted["is_rolling"] is True
+    assert merged(_directory_row(oid, deep=False, cell=False))["metadata"]["is_active"] is True
 
 
 def test_the_rule_tagger_does_not_answer_what_the_program_page_leaves_unstated():
@@ -251,6 +290,7 @@ def test_every_review_names_the_program_page_its_words_and_the_day():
 @pytest.mark.parametrize(("oid", "field", "page", "words"), [
     (RISS, "international_students", "https://riss.ri.cmu.edu/faq/", "International undergraduate students"),
     (RISS, "work_authorization_notes", "https://riss.ri.cmu.edu/faq/", "Pre-completion OPT is NOT an option."),
+    (RISS, "application_window", "https://riss.ri.cmu.edu/apply/", "through January 20 at 3:00 p.m."),
     (TAMUSA, "international_students", "https://www.tamusa.edu/student-research/reu-inspire/application.html",
      "A US Citizen of permanent resident"),
     (TAMUSA, "citizenship", "https://www.tamusa.edu/student-research/reu-inspire/application.html",
