@@ -3012,12 +3012,27 @@ _BROAD_FIELDS = frozenset({
 
 
 def _stem_align_token(t: str) -> str:
-    """Fold trivial plurals for alignment comparisons so "robotics" meets
+    """Fold a word to its family for alignment comparisons so "robotics" meets
     "robotic manipulation" (2026-07 audit: morphology mismatches re-inverted
     the topic penalty — the only robotics-keyworded ME prof was demoted while
-    keywordless REUs escaped)."""
+    keywordless REUs escaped).
+
+    Plurals, and the endings that turn a field's noun into its adjective:
+    "robot perception" did not meet "robotics", "genome organization" did not
+    meet "genomics", "electrochemistry" did not meet "electrochemical", and
+    "batteries" folded to "batterie", which is not "battery". "securities"
+    (finance) is left out of "security"."""
     if len(t) > 4 and t.endswith("s") and not t.endswith("ss"):
-        return t[:-1]
+        t = t[:-1]
+    if len(t) > 4 and t.endswith("ie") and t != "securitie":
+        t = t[:-2] + "y"
+    if len(t) >= 7:
+        if t.endswith("otic"):
+            return t[:-2]
+        if t.endswith("omic"):
+            return t[:-2] + "e"
+    if t.endswith("chemical"):
+        return t[:-8] + "chemistry"
     return t
 
 
