@@ -3917,6 +3917,8 @@ def search_title_words(term: str) -> tuple[list[str], list[str]]:
     for by first and last name. Read against the title only: the same words
     scattered over a description are not a name. The second list is for a
     person's row: on a program "research professor" is not "research".
+
+    A word typed twice is in the list twice: "Wei Wei" asks for two.
     """
     words = [word.rstrip(".;:") for word in re.split(r"[\s,\-]+", term)]
     words = [word for word in words if word]

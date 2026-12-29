@@ -12,6 +12,7 @@ import re
 import threading
 import time
 from bisect import bisect_right
+from collections import Counter
 from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -1794,6 +1795,22 @@ def _search_matcher(term: str) -> Callable[[str], bool]:
     return lambda haystack: pattern.search(haystack) is not None
 
 
+def _title_words_matcher(words: list[str]) -> Callable[[str], bool]:
+    """Whether a title holds each of ``words`` as a word of its own, as many
+    times as it was typed. Read as a term is, inside longer words, "Tong
+    Zhang" was also Tongxiao Zhang and "Chen Cheng" was Zuofu Cheng; counted
+    once, "Wei Wei" was everyone named Wei."""
+    needed = [(_word_re(word), count) for word, count in Counter(words).items()]
+
+    def matches(title: str) -> bool:
+        return all(
+            pattern.search(title) is not None if count == 1 else len(pattern.findall(title)) >= count
+            for pattern, count in needed
+        )
+
+    return matches
+
+
 # A snapshot keeps fit reasons as the ranker wrote them, and they quote record
 # fields (keywords, lab, department); a response redacts each line on the way
 # out. The search reads the served line. Lines repeat heavily across rows and
@@ -1926,14 +1943,14 @@ def _apply_match_view_rows(
     search_matchers = [_search_matcher(term) for term in search_terms]
     # Each term's words, for the title alone (see search_title_words): on any
     # row, and without a leading "Prof." on a person's row.
-    title_word_matchers: list[list[Callable[[str], bool]]] = []
-    name_word_matchers: list[list[Callable[[str], bool]]] = []
+    title_word_matchers: list[Callable[[str], bool]] = []
+    name_word_matchers: list[Callable[[str], bool]] = []
     for term in search_terms:
         words, name_words = search_title_words(term)
         if words:
-            title_word_matchers.append([_search_matcher(word) for word in words])
+            title_word_matchers.append(_title_words_matcher(words))
         if name_words:
-            name_word_matchers.append([_search_matcher(word) for word in name_words])
+            name_word_matchers.append(_title_words_matcher(name_words))
 
     source_counts: dict[str, int] = {}
     scope_available = False
@@ -2066,10 +2083,9 @@ def _apply_match_view_rows(
                 or matches(reasons)
                 for matches in search_matchers
             ) and not any(
-                all(matches(title) for matches in words) for words in title_word_matchers
+                matches(title) for matches in title_word_matchers
             ) and not (
-                row.kind == "faculty_contact"
-                and any(all(matches(title) for matches in words) for words in name_word_matchers)
+                row.kind == "faculty_contact" and any(matches(title) for matches in name_word_matchers)
             ):
                 continue
 

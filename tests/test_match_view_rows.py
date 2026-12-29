@@ -775,3 +775,42 @@ def test_stray_spaces_in_a_search_change_nothing():
     records = [_listing("plain", title="Robotics Lab", keywords=["robotics"], description_clean="Robot arms.")]
     for query in ("robotics", "robotics ", "  robotics", "robot  arms"):
         assert _found(records, query) == ["plain"], query
+
+
+def _person(ident: str, name: str, **overrides) -> dict:
+    return _faculty(ident, title=f"{name} — ECE", pi_name=name, description_clean="Faculty research profile.",
+                    keywords=["queueing"], **overrides)
+
+
+def test_a_word_typed_twice_needs_two_words_of_the_title():
+    """"Wei Wei" is one person, not everyone named Wei."""
+    people = [_person("wei-wei", "Wei Wei"), _person("wei-he", "Wei He"), _person("na-wei", "Na Wei"),
+              _person("ciao-wei", "Ciao-Wei Chen")]
+    for query in ("Wei Wei", "wei, wei", "Prof. Wei Wei"):
+        assert _found(people, query) == ["wei-wei"], query
+    assert _found(people, "Wei") == ["ciao-wei", "na-wei", "wei-he", "wei-wei"]
+    programs = [_listing("twice", title="Research Experience in Cancer Research", keywords=[], description_clean="A summer."),
+                _listing("once", title="Summer Research Program", keywords=[], description_clean="A summer.")]
+    assert _found(programs, "research research") == ["twice"]
+
+
+def test_a_typed_word_of_any_length_is_a_whole_word_of_the_title():
+    """"Tong Zhang" is not Tongxiao Zhang and "Chen Cheng" is not Zuofu Cheng.
+    A term typed whole is read inside longer words as before."""
+    people = [_person("tong-zhang", "Tong Zhang"), _person("tongxiao-zhang", "Tongxiao Zhang"),
+              _person("chen-cheng", "Chen Cheng"), _person("zuofu-cheng", "Zuofu Cheng"),
+              _person("chengxiang-zhai", "Chengxiang Zhai"), _person("li-chen", "Li Chen"),
+              _person("jiachen-li", "Jiachen Li")]
+    assert _found(people, "Tong Zhang") == ["tong-zhang"]
+    assert _found(people, "Zhang, Tong") == ["tong-zhang"]
+    assert _found(people, "Chen Cheng") == ["chen-cheng"]
+    assert _found(people, "Cheng Chen") == ["chen-cheng"]
+    assert _found(people, "Li Chen") == ["li-chen"]
+    assert _found(people, "Chen, Li") == ["li-chen"]
+    assert _found(people, "Prof. Zhang") == ["tong-zhang", "tongxiao-zhang"]
+    assert _found(people, "Tong") == ["tong-zhang", "tongxiao-zhang"]
+    assert _found(people, "Cheng") == ["chen-cheng", "chengxiang-zhai", "zuofu-cheng"]
+    program = _listing("robotics", title="Robotics and Armstrong Lab", keywords=[], description_clean="A summer.")
+    assert _found([program], "robot arm") == []
+    assert _found([program], "armstrong robotics") == ["robotics"]
+
