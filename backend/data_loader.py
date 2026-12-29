@@ -12,6 +12,7 @@ from src.collectors.ucb_campus import apply_reviewed_program_move
 from src.collectors.uiuc_faculty import stamp_department_field_keywords
 from src.evidence import (
     faculty_summary_inferred_keywords,
+    leave_sro_citizenship_conflict_unknown,
     neutralize_unverified_faculty_claims,
     stamp_collector_templates,
 )
@@ -93,6 +94,7 @@ def _sanitize_opportunity(opp: dict) -> dict:
     # Same idea for listing collectors: a constant the collector writes on
     # every row (Simplify's "stipend") is stamped as ours, not the posting's.
     stamp_collector_templates(opp)
+    leave_sro_citizenship_conflict_unknown(opp)
     # Committed shards predate a window or a reviewed audience until the
     # school's next refresh.
     apply_program_window(opp)

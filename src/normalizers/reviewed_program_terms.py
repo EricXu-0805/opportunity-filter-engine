@@ -10,6 +10,8 @@ A withdrawn row is stored without its date. It stays covered while it is
 dateless and not rolling, which is how this module leaves it and how a refresh
 that read no deadline carries it. The directory collector marks every dateless
 row it reads as rolling, so a listing that drops the date is not covered.
+A row given the date its program page calls expected stays covered while it
+carries that date as an estimate.
 Standard library only.
 """
 from dataclasses import dataclass
@@ -34,6 +36,7 @@ class International:
     quote: str | None = None   # None: the page says nothing about nationality
     notes_quote: str | None = None   # the words behind the notes, when not `quote`
     listed: str = ""           # the directory's citizenship field as the stored row held it that day
+    notes_page: str | None = None    # where `notes_quote` was read, when not `page`
 
 
 @dataclass(frozen=True)
@@ -55,6 +58,7 @@ class Review:
     duration: tuple | None = None    # (value, Stated)
     min_gpa: tuple | None = None     # (value, Stated)
     deadline_note: tuple | None = None   # (metadata.deadline_note, Stated)
+    expected_deadline: str | None = None   # the date the page behind `deadline_note` calls expected
     drop_deadline_note: bool = False
     withdrawn: Withdrawn | None = None
 
@@ -65,6 +69,18 @@ _SRP = "https://siebelschool.illinois.edu/research/undergraduate-research/srp"
 _UCSD = "https://dbmi.ucsd.edu/education/internships/index.html"
 _CITIZENS_ONLY = "US Citizen, National, or Permanent Resident required"
 _NO_REQUIREMENT = "No Citizenship Requirements"
+_REUSE = "https://www.cmu.edu/scs/s3d/reuse/index.html"
+_HCII = "https://hcii.cmu.edu/summer-research-program"
+_CCAS = "https://ccas.nd.edu/outreach/surf-program/"
+_WAKE = (
+    "https://school.wakehealth.edu/departments/biomedical-engineering/center-for-injury-biomechanics/"
+    "summer-research-opportunities"
+)
+_MASS_MEDIA = "https://www.aaas.org/programs/mass-media-fellowship"
+_ENTRY_POINT = "https://www.aaas.org/programs/entry-point"
+_DREU = "https://cra.org/cra-wp/dreu/"
+_SURGE = "https://genetics.tamu.edu/summer-undergraduate-research-program/"
+_SRAII = "https://reu.ant.isi.edu/index.html"
 REVIEWS = {
     # The directory's citizenship field says citizens, nationals or permanent
     # residents only. The program's FAQ lists international undergraduates.
@@ -143,6 +159,118 @@ REVIEWS = {
         withdrawn=Withdrawn("program_replaced", Stated(
             "https://www.equitechfutures.com/programs/efi", "Global, cohort-based online learning")),
     ),
+    # The directory's citizenship field says citizens, nationals or permanent
+    # residents only.
+    "sro-26a1762d": Review(
+        "uiuc_sro", _SRO + "research-experiences-undergraduates-software-engineering-reuse", _READ,
+        ("2027-01-28",), (_REUSE,),
+        international=International(
+            "yes",
+            "Undergraduates enrolled at a U.S. institution may apply. Students on a student visa need CPT or "
+            "OPT from their home institution before the program starts.",
+            _REUSE,
+            "If you are on a student visa and you are accepted to REUSE, you will need to apply for CPT or OPT "
+            "at your home institution before the program starts.",
+            "You are currently an undergraduate student at an institution of higher education in the United States",
+            listed=_CITIZENS_ONLY,
+        ),
+    ),
+    "sro-4ed95428": Review(
+        "uiuc_sro", _SRO + "mass-media-science-engineering-fellowship-through-aaas", _READ,
+        ("2027-01-04",), (_MASS_MEDIA,),
+        international=International(
+            "yes",
+            "International students already studying in the United States may apply if their visa allows "
+            "them to be paid for work during the summer.",
+            _MASS_MEDIA,
+            "open to international students who are already studying in the United States and who hold visas "
+            "that allow them to receive payment for work during the summer.",
+            listed=_CITIZENS_ONLY,
+        ),
+    ),
+    # The directory says no citizenship requirement beside a description that
+    # names citizens, and the six rows below were stored as restricted.
+    "sro-96965113": Review(
+        "uiuc_sro", _SRO + "human-computer-interaction-institute-hcii-summer-undergraduate-research-program",
+        _READ, ("2027-01-20",), (_HCII,),
+        international=International(
+            "yes",
+            "Undergraduates enrolled at a U.S. institution may apply. Students on a student visa need CPT or "
+            "OPT from their home institution before the program starts. Priority is given to U.S. citizens "
+            "and residents.",
+            _HCII,
+            "If you are on a student visa and you are accepted to the HCII REU program, you will need to apply "
+            "for CPT or OPT at your home institution before the program starts.",
+            "Applications from all undergraduate majors and countries are welcome, however due to the nature "
+            "of our funding, priority is given to US citizens and residents.",
+            listed=_NO_REQUIREMENT, notes_page=_HCII + "/application",
+        ),
+    ),
+    # The quote keeps the page's own "studetns".
+    "sro-7b7d80d3": Review(
+        "uiuc_sro",
+        _SRO + "center-computer-assisted-synthesis-c-cas-summer-undergraduate-research-fellowship-surf",
+        _READ, ("2027-01-29",), (_CCAS,),
+        international=International(
+            "yes",
+            "Applicants must be a U.S. citizen or permanent resident, or be studying at a U.S.-based "
+            "institution.",
+            _CCAS,
+            "studetns must either be a current US citizen/permanent resident, or must be studying at a "
+            "US-based institution.",
+            listed=_NO_REQUIREMENT,
+        ),
+    ),
+    "sro-aa125d06": Review(
+        "uiuc_sro",
+        _SRO + "biomedical-engineering-and-informatics-summer-research-internship-program-bme-reu",
+        _READ, ("2027-01-29",), (_WAKE,),
+        international=International(
+            "yes",
+            "International students attending a U.S. institution on a J-1 or F-1 visa may apply. Places for "
+            "international students are limited.",
+            _WAKE,
+            "international students attending a U.S. institution under a J-1 or F-1 visa",
+            "Limited spots are available for international students due to grant eligibility.",
+            listed=_NO_REQUIREMENT,
+        ),
+    ),
+    # The page names neither citizenship nor international students.
+    "sro-fe57ca6e": Review(
+        "uiuc_sro", _SRO + "entry-point-program-students-disabilities", _READ, ("2027-02-12",), (_ENTRY_POINT,),
+        international=International(
+            "yes",
+            "Applicants must be living in the United States and legally authorized to work in the United States.",
+            _ENTRY_POINT + "/apply",
+            "Must be living in the United States and legally authorized to work in the United States.",
+            listed=_NO_REQUIREMENT,
+        ),
+    ),
+    "sro-cfebd508": Review(
+        "uiuc_sro", _SRO + "distributed-research-experiences-undergraduates-dreu", _READ, ("2027-03-01",), (_DREU,),
+        international=International(
+            "no", "U.S. citizen, permanent resident or national", _DREU,
+            "U.S. citizens, permanent residents, and nationals.", listed=_NO_REQUIREMENT,
+        ),
+    ),
+    "sro-f4c60360": Review(
+        "uiuc_sro", _SRO + "summer-undergraduate-research-genetics-and-genomics-surge-texas-am-university",
+        _READ, ("2027-02-05",), (_SURGE,),
+        international=International(
+            "no", "U.S. citizen, U.S. national or permanent resident", _SURGE,
+            "Applicants must be U.S. citizens, U.S. nationals, or permanent residents of the United States.",
+            listed=_NO_REQUIREMENT,
+        ),
+    ),
+    # The directory gives 2027-01-18 as a stated date.
+    "sro-4588fefd": Review(
+        "uiuc_sro", _SRO + "safe-and-reliable-ai-and-internet-sraii-reu", _READ, ("2027-01-18",), (_SRAII,),
+        deadline_note=(
+            "The program page expects applications to be due Monday, January 25, 2027.",
+            Stated(_SRAII, "Applications due: expected Monday, January 25, 2027"),
+        ),
+        expected_deadline="2027-01-25",
+    ),
 }
 IDS = tuple(REVIEWS)
 
@@ -154,6 +282,8 @@ def reviewed(record: dict) -> Review | None:
     deadline = record.get("deadline")
     if review.withdrawn and deadline is None and record.get("is_rolling") is False:
         pass  # the row as this review leaves it
+    elif deadline and deadline == review.expected_deadline and record.get("deadline_is_estimate") is True:
+        pass  # likewise
     elif deadline not in review.deadlines or (review.anticipated and record.get("deadline_is_estimate") is not True):
         return None
     application = record.get("application")
@@ -190,6 +320,13 @@ def apply_terms(record: dict) -> None:
         eligibility["min_gpa"] = review.min_gpa[0]
     if review.duration:
         record["duration"] = review.duration[0]
+    if review.expected_deadline:
+        if record.get("deadline") != review.expected_deadline:
+            metadata["superseded_directory_deadline"] = {
+                "date": record["deadline"], "anticipated": record.get("deadline_is_estimate") is True,
+                "source_url": record["url"],
+            }
+        record.update(deadline=review.expected_deadline, deadline_is_estimate=True, is_rolling=False)
     if review.drop_deadline_note:
         metadata.pop("deadline_note", None)
     if review.deadline_note:
@@ -225,8 +362,10 @@ def quote(record: dict, field: str) -> dict | None:
             "citizenship": answer.answer == "no" and eligibility.get("citizenship_required") is True,
             "work_authorization_notes": eligibility.get("work_auth_notes") == answer.notes,
         }[field]
-        words = answer.notes_quote if field == "work_authorization_notes" and answer.notes_quote else answer.quote
-        stated = Stated(answer.page, words) if carried else None
+        stated = Stated(answer.page, answer.quote)
+        if field == "work_authorization_notes" and answer.notes_quote:
+            stated = Stated(answer.notes_page or answer.page, answer.notes_quote)
+        stated = stated if carried else None
     elif field == "min_gpa" and review.min_gpa and eligibility.get("min_gpa") == review.min_gpa[0]:
         stated = review.min_gpa[1]
     elif field == "duration" and review.duration and record.get("duration") == review.duration[0]:
