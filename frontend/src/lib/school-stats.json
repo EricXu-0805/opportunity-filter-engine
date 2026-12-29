@@ -363,9 +363,9 @@
     },
     "psu": {
       "listing_count": 9,
-      "faculty_contact_count": 2715,
+      "faculty_contact_count": 2777,
       "unreviewed_count": 0,
-      "total_count": 2724
+      "total_count": 2786
     },
     "purdue": {
       "listing_count": 60,
@@ -447,9 +447,9 @@
     },
     "ucb": {
       "listing_count": 69,
-      "faculty_contact_count": 2158,
+      "faculty_contact_count": 2157,
       "unreviewed_count": 0,
-      "total_count": 2227
+      "total_count": 2226
     },
     "ucf": {
       "listing_count": 1,
@@ -477,9 +477,9 @@
     },
     "uconn": {
       "listing_count": 5,
-      "faculty_contact_count": 1165,
+      "faculty_contact_count": 1164,
       "unreviewed_count": 0,
-      "total_count": 1170
+      "total_count": 1169
     },
     "ucr": {
       "listing_count": 4,
@@ -585,9 +585,9 @@
     },
     "usc": {
       "listing_count": 6,
-      "faculty_contact_count": 1595,
+      "faculty_contact_count": 1594,
       "unreviewed_count": 0,
-      "total_count": 1601
+      "total_count": 1600
     },
     "usf": {
       "listing_count": 5,
@@ -692,5 +692,5 @@
       "total_count": 1241
     }
   },
-  "national_count": 6281
+  "national_count": 6364
 }
