@@ -1147,6 +1147,165 @@ class TestTopicAlignmentPenalty:
         assert _topic_alignment_penalty(prof, opp) == 1.0
 
 
+class TestTopicAlignmentReadsThePagesAreaList:
+    """A faculty row's keywords can be concepts from its papers, or a cut of
+    the areas its page lists. A student of computer architecture was told a
+    professor whose page lists "Computer architecture" looks different,
+    because the keywords were "Pool Allocation" and "Data Structure". The
+    list (metadata.research_areas_raw) is read when no keyword aligns, and
+    more strictly than a keyword: two shared words, or the whole item."""
+
+    FRAGMENTS = ["Information Retrieval", "Affine Invariant", "Flickr30K", "Object Category"]
+    MISMATCH_GAP = "Research area looks different from your stated interests"
+
+    def _professor(self, areas, keywords=None, **metadata):
+        return {
+            "opportunity_type": "research", "source_type": "faculty_research",
+            "keywords": self.FRAGMENTS if keywords is None else keywords,
+            "metadata": {"research_areas_raw": areas, **metadata},
+        }
+
+    def _penalty(self, interest, areas, **kwargs):
+        return _topic_alignment_penalty({"research_interests_text": interest}, self._professor(areas, **kwargs))
+
+    def test_an_item_that_is_whole_in_the_students_text_aligns(self):
+        assert self._penalty("computer architecture and chip design", "") == TOPIC_MISMATCH_PENALTY
+        assert self._penalty("computer architecture and chip design", None) == TOPIC_MISMATCH_PENALTY
+        areas = "Communications, Computer architecture, Networking and distributed computing"
+        assert self._penalty("computer architecture and chip design", areas) == 1.0
+        assert self._penalty("Second interest: Computer Architecture; chip design.", areas) == 1.0
+
+    def test_an_item_sharing_two_words_with_the_students_text_aligns(self):
+        areas = "Computer Vision and Machine Learning for Monitoring Construction and Operations"
+        assert self._penalty("3D vision, robot perception and trustworthy machine learning", areas) == 1.0
+        assert self._penalty("Programming languages; formal verification methods",
+                             "Compilers, Programming Languages / Formal Methods") == 1.0
+
+    def test_one_shared_word_in_a_longer_item_does_not_align(self):
+        """The list holds sentences and award lines; one shared word is chance."""
+        for interest, areas in [
+            ("pattern formation in embryos and cell signaling", "Computer Vision and Pattern Recognition"),
+            ("world history and the Atlantic slave trade", "Embodied agents and world models"),
+            ("which genes control a phenotype", "Flow control in turbomachinery"),
+        ]:
+            assert self._penalty(interest, areas) == TOPIC_MISMATCH_PENALTY, areas
+        assert self._penalty("pattern recognition in embryo images and cell signaling",
+                             "Computer Vision and Pattern Recognition") == 1.0
+
+    def test_a_one_word_item_does_not_lift_the_penalty(self):
+        """One word names too many fields: "Architecture" is buildings and
+        processors, "Control" is a verb. Held until the owner decides
+        otherwise; the same page with the two-word item is read."""
+        interest = "computer architecture and chip design"
+        keywords = ["parallel computing", "compilers"]
+        assert self._penalty(interest, "Compilers, Architecture, Parallel Computing",
+                             keywords=keywords) == TOPIC_MISMATCH_PENALTY
+        assert self._penalty("which genes control a phenotype", "Control, Signal Processing") == TOPIC_MISMATCH_PENALTY
+        assert self._penalty(interest, "Compilers, Computer Architecture, Parallel Computing",
+                             keywords=keywords) == 1.0
+
+    def test_a_leading_and_does_not_make_a_one_word_item_two(self):
+        assert self._penalty("sensing and control of gene circuits", "Robotics, and Control") == TOPIC_MISMATCH_PENALTY
+        assert self._penalty("sensing and optimal control of gene circuits",
+                             "Robotics, and Optimal Control") == 1.0
+
+    def test_an_article_or_a_preposition_does_not_make_a_one_word_item_two(self):
+        """A list scraped from prose holds "the body", "in particular", "how
+        to": phrases any student's paragraph can contain whole."""
+        for interest, areas in [
+            ("how the body responds to exercise, in particular muscle repair", "The Body, In particular, Narrative"),
+            ("the control of gene expression in yeast", "The Control, of Control"),
+            ("I want to learn how to build compilers for example", "How to, For example, Ph.D."),
+        ]:
+            assert self._penalty(interest, areas) == TOPIC_MISMATCH_PENALTY, areas
+        assert self._penalty("program analysis for memory safety", "Program Analysis") == 1.0
+        assert self._penalty("student well-being and sleep", "Well-being") == 1.0
+
+    def test_an_abbreviation_with_full_stops_is_one_word(self):
+        interest = "I plan a Ph.D. on U.S. history and chip design"
+        assert self._penalty(interest, "Ph.D., U.S., Ph.D") == TOPIC_MISMATCH_PENALTY
+        assert self._penalty(interest, "Ph.D., U.S. History") == 1.0
+
+    def test_the_full_stop_that_ends_the_list_is_not_part_of_the_item(self):
+        interest = "computer architecture and chip design"
+        assert self._penalty(interest, "VLSI Testing, Computer architecture.") == 1.0
+        assert self._penalty(interest, "VLSI Testing, Architecture.") == TOPIC_MISMATCH_PENALTY
+        assert self._penalty("materials science and battery electrolytes", "Materials Science.") == TOPIC_MISMATCH_PENALTY
+
+    def test_a_hyphen_or_a_slash_joins_two_words_not_one(self):
+        """"Bioinformatics/Genomics" is two words and is read; "Nano-materials"
+        is two words, so sharing "materials" alone is not the whole of it."""
+        assert self._penalty("statistical genomics and bioinformatics for crop breeding",
+                             "Bioinformatics/Genomics") == 1.0
+        assert self._penalty("battery materials and solid electrolytes", "Nano-materials") == TOPIC_MISMATCH_PENALTY
+        assert self._penalty("nano-materials for solid electrolytes", "Nano-materials") == 1.0
+
+    def test_the_whole_item_is_whole_words(self):
+        areas = "Linear Systems"
+        assert self._penalty("nonlinear systems, chaos and linear algebra", areas) == TOPIC_MISMATCH_PENALTY
+        assert self._penalty("linear systems, chaos and linear algebra", areas) == 1.0
+
+    def test_a_department_name_in_the_list_is_no_area(self):
+        interest = "materials science and battery electrolytes"
+        assert self._penalty(interest, "Materials Science, Electrical Engineering") == TOPIC_MISMATCH_PENALTY
+        assert self._penalty(interest, "Materials Science, Battery Electrolytes") == 1.0
+
+    def test_an_inferred_list_is_not_read(self):
+        areas = "Computer architecture"
+        interest = "computer architecture and chip design"
+        assert self._penalty(interest, areas) == 1.0
+        assert self._penalty(
+            interest, areas, inferred_fields={"metadata.research_areas_raw": "derived:openalex_topics"},
+        ) == TOPIC_MISMATCH_PENALTY
+
+    def test_a_row_with_only_broad_keywords_stays_unknown_whatever_its_list_says(self, monkeypatch):
+        """The list can lift a mismatch. It is not read for a row that has no
+        specific keyword: that row is the unknown case, aligned list or not."""
+        import src.matcher.ranker as rk
+
+        monkeypatch.setattr(rk, "TOPIC_UNKNOWN_PENALTY", 0.9)
+        interest = "computer architecture and chip design"
+        for areas in ("Computer architecture", "Medieval manuscripts", ""):
+            assert self._penalty(interest, areas, keywords=["computer science"]) == 0.9, areas
+            assert self._penalty(interest, areas, keywords=[]) == 0.9, areas
+        assert self._penalty(interest, "Computer architecture") == 1.0
+
+    def test_no_text_one_word_of_text_and_exploring_are_as_before(self):
+        """Nothing is aligned against, so the list changes nothing for them."""
+        aligned, unrelated = "Computer architecture", "Medieval manuscripts"
+        for areas in (aligned, unrelated, ""):
+            assert self._penalty("", areas) == 1.0
+            assert self._penalty("architecture", areas) == 1.0
+            assert _topic_alignment_penalty(
+                {"research_interests_text": "computer architecture and chip design", "exploring": True},
+                self._professor(areas),
+            ) == 1.0
+        assert self._penalty("computer architecture and chip design", aligned) == 1.0
+        assert self._penalty("computer architecture and chip design", unrelated) == TOPIC_MISMATCH_PENALTY
+
+    def test_the_penalty_and_its_sentence_leave_the_ranked_row_together(self):
+        profile = {
+            "year": "sophomore", "major": "Computer Engineering", "seeking_type": ["research"],
+            "research_interests_text": "computer architecture and chip design",
+        }
+
+        def ranked(areas):
+            row = {**self._professor(areas), "id": "prof", "title": "Jane Doe — CS", "eligibility": {},
+                   "application": {}}
+            return rank_opportunity(profile, row)
+
+        listed, one_word = ranked("Computer architecture, Compilers"), ranked("Architecture, Compilers")
+        assert self.MISMATCH_GAP not in listed.reasons_gap
+        assert self.MISMATCH_GAP in one_word.reasons_gap
+        assert listed.final_score > one_word.final_score
+
+    def test_the_matcher_version_moved_for_the_rule(self):
+        """No hashed knob sees it, and cached lists were ranked without it."""
+        from src.matcher.config import MATCHER_VERSION
+
+        assert int(MATCHER_VERSION.split(".")[0]) >= 47
+
+
 class TestAlignmentWordFamilies:
     """The alignment stem folds a field's noun, adjective and plural into one
     word. "robot perception" did not meet a "robotics" keyword, "genome

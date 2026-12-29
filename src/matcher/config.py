@@ -426,7 +426,13 @@ LLM_RERANK_CACHE_MAX = int(_env_float("OFE_LLM_RERANK_CACHE_MAX", 1000))
 # the class-year list names their own level or graduate students generally,
 # not on every graduate-level list. The score is the same; a sentence no
 # hashed knob sees.
-_MATCHER_VERSION_BASE = "46"
+# 47: the topic-alignment check also reads the areas a faculty page lists
+# (two shared words or the whole item, items of two words or more), and its
+# stem joins robot/robotics, genome/genomics, battery/batteries and
+# chemistry/chemical, so rows lose the mismatch penalty. The results search
+# folds accents and finds a term's words in any order in a title. Rules no
+# hashed knob sees.
+_MATCHER_VERSION_BASE = "47"
 
 
 def _matcher_fingerprint() -> str:
