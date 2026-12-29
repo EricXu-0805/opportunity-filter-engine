@@ -1306,6 +1306,70 @@ class TestTopicAlignmentReadsThePagesAreaList:
         assert int(MATCHER_VERSION.split(".")[0]) >= 47
 
 
+class TestAHeadingOfTheAreaListIsNotAnArea:
+    """The field also holds what a page prints around its list: a heading
+    ("Disease Research Interests"), a label before an item ("Research
+    Interests: Genomics"). Neither is an area. A student who wrote "My
+    research interests: ... in disease" was told 34 professors whose pages
+    carry that heading do what they do."""
+
+    FRAGMENTS = TestTopicAlignmentReadsThePagesAreaList.FRAGMENTS
+
+    def _penalty(self, interest, areas):
+        return _topic_alignment_penalty(
+            {"research_interests_text": interest},
+            {"opportunity_type": "research", "source_type": "faculty_research", "keywords": self.FRAGMENTS,
+             "metadata": {"research_areas_raw": areas}},
+        )
+
+    def test_a_heading_among_the_items_is_not_an_area(self):
+        areas = "Archaea, Genome Organization, Virology, Disease Research Interests, Infectious Diseases"
+        interest = "My research interests are memory and Alzheimer's disease in aging adults."
+        assert self._penalty(interest, areas) == TOPIC_MISMATCH_PENALTY
+        assert self._penalty("My research interests: infectious diseases and vaccines", areas) == 1.0
+
+    def test_a_heading_alone_is_not_an_area(self):
+        for interest, areas in [
+            ("My areas of interest are polymers and rheology", "Areas of Interest\nCeramics"),
+            ("My research interests include polymers and rheology", "Research Interests\nCeramics"),
+            ("Research focus: polymers. Fields of study: rheology", "Research Focus, Fields of Study, Ceramics"),
+            ("Areas of expertise: none yet, I am new to polymers", "Areas of Expertise: Ceramics"),
+        ]:
+            assert self._penalty(interest, areas) == TOPIC_MISMATCH_PENALTY, areas
+
+    def test_one_word_behind_a_label_is_still_one_word(self):
+        """Typed the way the page prints it, the label and its word were the
+        whole item."""
+        for interest, areas in [
+            ("Research interests: genomics, proteomics and mass spectrometry", "Research Interests: Genomics"),
+            ("Research fields econometrics and labor", "Research Fields Econometrics"),
+            ("Expertise: nanotechnology and thin films", "Expertise: Nanotechnology"),
+            ("Specialization: biochemistry of membrane proteins", "Specialization: Biochemistry"),
+        ]:
+            assert self._penalty(interest, areas) == TOPIC_MISMATCH_PENALTY, areas
+
+    def test_what_follows_a_label_is_read_as_the_item(self):
+        for interest, areas in [
+            ("cell biology of the cytoskeleton", "Research Interests: Cell and Molecular Biology"),
+            ("machine learning for health", "Research Interests: Machine Learning"),
+            ("modern german history and memory", "Fields of Interest: Modern German History"),
+            ("galaxy formation, astrophysics and cosmology", "Research Areas: Astrophysics & Cosmology"),
+            ("chemical biology of natural products", "Specialization: Chemical Biology"),
+            ("solar cells and electronic materials", "Research Interests Electronic materials and their devices"),
+        ]:
+            assert self._penalty(interest, areas) == 1.0, areas
+
+    def test_a_labels_word_is_never_one_of_the_two_shared_words(self):
+        for interest, areas in [
+            ("My interests: combinatorics on words", "Algebraic geometry, with side interests in combinatorics"),
+            ("I want to focus on zeolites", "Catalysis with a focus on zeolites"),
+            ("My fields: plasma physics", "Plasma turbulence in magnetic fields"),
+            ("Topics I like: algebra", "Selected topics in algebra"),
+        ]:
+            assert self._penalty(interest, areas) == TOPIC_MISMATCH_PENALTY, areas
+        assert self._penalty("magnetic fields in tokamak plasmas", "Magnetic Fields") == 1.0
+        assert self._penalty("interest rates and monetary policy", "Interest Rates") == 1.0
+
 class TestAlignmentWordFamilies:
     """The alignment stem folds a field's noun, adjective and plural into one
     word. "robot perception" did not meet a "robotics" keyword, "genome

@@ -3410,7 +3410,28 @@ def _topic_candidate(keyword: str) -> tuple[str, str, frozenset[str]]:
     )
 
 
-_AREA_ITEM_SPLIT_RE = re.compile(r"[,;\n]+")
+# What a page calls its list: "Research Interests", "Areas of Expertise",
+# "Specialization:". One of these nouns after "research" or "teaching",
+# before "of interest" and its like, or before a colon; "magnetic fields" and
+# "interest rates" are none of the three.
+_AREA_LABEL_NOUN = r"(?:interests?|areas?|fields?|topics?|focus|expertise|speciali[sz]ations?)"
+# An item ends at a comma, a semicolon or a line break, and at a label: the
+# pages print "Research Interests: Genomics" and, between two items, the
+# heading "Disease Research Interests".
+_AREA_ITEM_SPLIT_RE = re.compile(
+    r"[,;\n]+"
+    rf"|\b(?:(?:research|teaching)\s+{_AREA_LABEL_NOUN}"
+    rf"|{_AREA_LABEL_NOUN}\s+of\s+(?:interest|expertise|research|study|speciali[sz]ation|focus))\b\s*:?"
+    rf"|\b{_AREA_LABEL_NOUN}\s*:"
+)
+# The words that name a list or say nothing of a topic, as stems. The
+# alignment drops "interest", "area", "field" and "topic" before it stems;
+# "interests", "areas", "fields" and "topics" came through and stemmed back to
+# them, so a heading met a student who wrote "my research interests".
+_AREA_LABEL_STEMS = frozenset(
+    _stem_align_token(word)
+    for word in (*_GENERIC_INTEREST_WORDS, "focus", "expertise", "specialization", "specialisation")
+)
 _AREA_ITEM_LEAD_RE = re.compile(r"^(?:(?:and|or)\s+|&\s*)+")
 # A word and what an apostrophe or an inner full stop joins to it:
 # "parkinson's" and "ph.d" are one word each.
@@ -3435,6 +3456,10 @@ def _stated_area_candidates(opp: dict) -> tuple[tuple[str, frozenset[str]], ...]
     "of", "and" and their like do not, so "the body" is one word. The full
     stop that ends a list is not part of its last item. A department's name
     is no area here either, as among the keywords.
+
+    The field also holds what the page prints around the list. A label
+    ("Research Interests:") is not part of the item after it, and its words
+    are never among an item's stems.
     """
     if is_inferred(opp, "metadata.research_areas_raw"):
         return ()
@@ -3446,7 +3471,7 @@ def _stated_area_candidates(opp: dict) -> tuple[tuple[str, frozenset[str]], ...]
         for part in _AREA_ITEM_SPLIT_RE.split(raw.lower())
     )
     return tuple(
-        (item, _topic_candidate(item)[2])
+        (item, _topic_candidate(item)[2] - _AREA_LABEL_STEMS)
         for item in items
         if item not in _BROAD_FIELDS
         and sum(word not in _AREA_FILLER_WORDS for word in _AREA_WORD_RE.findall(item)) >= 2
