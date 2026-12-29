@@ -15,9 +15,9 @@
     },
     "asu": {
       "listing_count": 6,
-      "faculty_contact_count": 2447,
+      "faculty_contact_count": 2507,
       "unreviewed_count": 0,
-      "total_count": 2453
+      "total_count": 2513
     },
     "barnard": {
       "listing_count": 6,
@@ -81,15 +81,15 @@
     },
     "carleton": {
       "listing_count": 5,
-      "faculty_contact_count": 297,
+      "faculty_contact_count": 295,
       "unreviewed_count": 0,
-      "total_count": 302
+      "total_count": 300
     },
     "casewestern": {
       "listing_count": 4,
-      "faculty_contact_count": 724,
+      "faculty_contact_count": 731,
       "unreviewed_count": 0,
-      "total_count": 728
+      "total_count": 735
     },
     "cincinnati": {
       "listing_count": 2,
@@ -111,9 +111,9 @@
     },
     "cmu": {
       "listing_count": 44,
-      "faculty_contact_count": 858,
+      "faculty_contact_count": 846,
       "unreviewed_count": 0,
-      "total_count": 902
+      "total_count": 890
     },
     "colby": {
       "listing_count": 4,
@@ -135,9 +135,9 @@
     },
     "colostate": {
       "listing_count": 5,
-      "faculty_contact_count": 942,
+      "faculty_contact_count": 944,
       "unreviewed_count": 0,
-      "total_count": 947
+      "total_count": 949
     },
     "columbia": {
       "listing_count": 6,
@@ -189,9 +189,9 @@
     },
     "gatech": {
       "listing_count": 18,
-      "faculty_contact_count": 1344,
+      "faculty_contact_count": 1375,
       "unreviewed_count": 0,
-      "total_count": 1362
+      "total_count": 1393
     },
     "georgetown": {
       "listing_count": 6,
@@ -231,9 +231,9 @@
     },
     "iastate": {
       "listing_count": 4,
-      "faculty_contact_count": 671,
+      "faculty_contact_count": 670,
       "unreviewed_count": 0,
-      "total_count": 675
+      "total_count": 674
     },
     "indiana": {
       "listing_count": 3,
@@ -297,9 +297,9 @@
     },
     "ncsu": {
       "listing_count": 5,
-      "faculty_contact_count": 2196,
+      "faculty_contact_count": 2200,
       "unreviewed_count": 0,
-      "total_count": 2201
+      "total_count": 2205
     },
     "nd": {
       "listing_count": 7,
@@ -309,9 +309,9 @@
     },
     "neu": {
       "listing_count": 7,
-      "faculty_contact_count": 2079,
+      "faculty_contact_count": 2085,
       "unreviewed_count": 0,
-      "total_count": 2086
+      "total_count": 2092
     },
     "njit": {
       "listing_count": 4,
@@ -339,9 +339,9 @@
     },
     "osu": {
       "listing_count": 6,
-      "faculty_contact_count": 2515,
+      "faculty_contact_count": 2516,
       "unreviewed_count": 0,
-      "total_count": 2521
+      "total_count": 2522
     },
     "pitt": {
       "listing_count": 3,
@@ -363,9 +363,9 @@
     },
     "psu": {
       "listing_count": 9,
-      "faculty_contact_count": 2715,
+      "faculty_contact_count": 2777,
       "unreviewed_count": 0,
-      "total_count": 2724
+      "total_count": 2786
     },
     "purdue": {
       "listing_count": 60,
@@ -447,9 +447,9 @@
     },
     "ucb": {
       "listing_count": 69,
-      "faculty_contact_count": 2158,
+      "faculty_contact_count": 2157,
       "unreviewed_count": 0,
-      "total_count": 2227
+      "total_count": 2226
     },
     "ucf": {
       "listing_count": 1,
@@ -459,9 +459,9 @@
     },
     "uchicago": {
       "listing_count": 10,
-      "faculty_contact_count": 1189,
+      "faculty_contact_count": 1169,
       "unreviewed_count": 0,
-      "total_count": 1199
+      "total_count": 1179
     },
     "uci": {
       "listing_count": 15,
@@ -477,9 +477,9 @@
     },
     "uconn": {
       "listing_count": 5,
-      "faculty_contact_count": 1165,
+      "faculty_contact_count": 1164,
       "unreviewed_count": 0,
-      "total_count": 1170
+      "total_count": 1169
     },
     "ucr": {
       "listing_count": 4,
@@ -488,10 +488,10 @@
       "total_count": 1181
     },
     "ucsb": {
-      "listing_count": 101,
+      "listing_count": 102,
       "faculty_contact_count": 819,
       "unreviewed_count": 0,
-      "total_count": 920
+      "total_count": 921
     },
     "ucsc": {
       "listing_count": 3,
@@ -513,9 +513,9 @@
     },
     "uf": {
       "listing_count": 5,
-      "faculty_contact_count": 2126,
+      "faculty_contact_count": 2127,
       "unreviewed_count": 0,
-      "total_count": 2131
+      "total_count": 2132
     },
     "uga": {
       "listing_count": 5,
@@ -525,9 +525,9 @@
     },
     "uiowa": {
       "listing_count": 3,
-      "faculty_contact_count": 935,
+      "faculty_contact_count": 934,
       "unreviewed_count": 0,
-      "total_count": 938
+      "total_count": 937
     },
     "uiuc": {
       "listing_count": 1,
@@ -585,9 +585,9 @@
     },
     "usc": {
       "listing_count": 6,
-      "faculty_contact_count": 1595,
+      "faculty_contact_count": 1594,
       "unreviewed_count": 0,
-      "total_count": 1601
+      "total_count": 1600
     },
     "usf": {
       "listing_count": 5,
@@ -692,5 +692,5 @@
       "total_count": 1241
     }
   },
-  "national_count": 5676
+  "national_count": 6364
 }
