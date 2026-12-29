@@ -248,6 +248,27 @@ def test_dependency_audits_live_in_a_non_required_advisory_job():
         assert "npm audit " not in job_runs, job_id
 
 
+@pytest.mark.parametrize(("today", "passed"), [("20270128", True), ("20270129", False)])
+def test_the_pillow_exception_is_no_longer_passed_after_its_date(today, passed, tmp_path):
+    """GHSA-rr9w-vmjp-9cg9 had no fixed Pillow on 2026-12-29. It is accepted
+    through 2027-01-28 UTC and reported again from the next day."""
+    step = _named_step(ADVISORY_WORKFLOW, "(pip-audit)")
+    tools = tmp_path / "bin"
+    tools.mkdir()
+    for name, body in (("date", f'[ "$*" = "-u +%Y%m%d" ] || exit 64\necho {today}'),
+                       ("pip-audit", 'echo "$@"')):
+        (tools / name).write_text(f"#!/bin/sh\n{body}\n", encoding="utf-8")
+        (tools / name).chmod(0o755)
+    audit = subprocess.run(["bash", "-e", "-c", str(step["run"])], capture_output=True, text=True,
+                           timeout=30, check=False, env={"PATH": f"{tools}:{os.environ['PATH']}"})
+    assert audit.returncode == 0, audit.stderr
+    arguments = audit.stdout.split()
+    assert ("GHSA-rr9w-vmjp-9cg9" in arguments) is passed
+    assert arguments[:3] == ["--requirement", "requirements.txt", "--strict"]
+    ignored = [arguments[i + 1] for i, word in enumerate(arguments) if word == "--ignore-vuln"]
+    assert ignored == ["GHSA-4xh5-x5gv-qwph"] + ["GHSA-rr9w-vmjp-9cg9"] * passed
+
+
 def test_python_findings_do_not_skip_the_npm_audit():
     # The advisory job must record both ecosystems, even when pip-audit
     # already failed. Failed prerequisites must still block their own steps.
