@@ -17,7 +17,9 @@ that function across these dimensions:
     ``_in_view_scope`` and view rows, against the student's home school
   - query text search across title/organization/keywords/description,
     read as the card serves them (after the public contact boundary), with
-    web addresses in the description left out as the results page does
+    web addresses in the description left out as the results page does;
+    whole terms only, without the view's accent folding and title-word
+    match (see ``_matches_query``)
 
 Not applied: filters.minScore, nor the results page's low-fit cut (it leaves
 out records the ranking puts in its low_fit bucket). Both read the match
@@ -230,7 +232,15 @@ def _matches_query(opp: dict, query_lower: str, served: dict | None = None) -> b
     # word. Every faculty description ends "...opportunities are currently
     # available", which contains av-AI-lable, re-SE-arch and depart-ME-nt, so
     # a saved search for "ai" was mailing the student 92% of the corpus. Same
-    # rule and same threshold as the /matches/view predicate.
+    # rule and same threshold as the /matches/view predicate's whole-term
+    # match.
+    #
+    # The view also folds accents and reads a term's words in any order in
+    # the title (search_title_words). This does neither: last_result_ids does
+    # not say which rule built it, so the first refresh under a wider rule
+    # would report every record the rule added as new (up to 185 for one
+    # query, measured 2026-12-30). A saved search therefore reports a subset
+    # of what its results page lists.
     #
     # Aliases come from the same place the route gets them. The results page
     # tells the student their search is "(also matching: machine learning)",

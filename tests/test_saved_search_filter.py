@@ -448,3 +448,36 @@ class TestTheSavedScopeIsTheMatchViews:
 
         assert filter_module._in_view_scope is matches._in_view_scope
         assert filter_module._match_view_row is matches._match_view_row
+
+
+class TestASavedSearchKeepsTheWholeTermRule:
+    """The results page also folds accents and reads a term's words in any
+    order in the title. The refresh does not: its stored baseline was built
+    by the whole-term rule, and a wider rule here would mail every record it
+    adds as a new match (tests/test_saved_search_digest.py holds the route)."""
+
+    OPP = {
+        "id": "adve", "title": "Sarita V Adve — CS (parallel computing, compilers)",
+        "organization": "Example University", "department": "Computer Science",
+        "description_clean": "Faculty research profile for Sarita V Adve.", "keywords": ["compilers"],
+    }
+
+    def test_the_stored_name_still_matches(self):
+        assert _matches_query(self.OPP, "sarita v adve") is True
+        assert _matches_query(self.OPP, "adve") is True
+
+    def test_a_name_in_another_order_or_under_a_title_does_not(self):
+        for query in ("sarita adve", "adve, sarita", "prof. adve", "sarita  adve"):
+            assert _matches_query(self.OPP, query) is False, query
+
+    def test_an_accent_on_one_side_only_does_not(self):
+        stored = {**self.OPP, "title": "José Schutt-Ainé — ECE", "description_clean": "Faculty research profile."}
+        assert _matches_query(stored, "josé schutt-ainé") is True
+        assert _matches_query(stored, "jose schutt-aine") is False
+        assert _matches_query({**stored, "title": "Jose Schutt-Aine — ECE"}, "josé schutt-ainé") is False
+
+    def test_the_words_of_a_term_apart_in_the_title_do_not(self):
+        program = {**self.OPP, "title": "Summer Undergraduate Research Fellowship",
+                   "description_clean": "Ten weeks in a laboratory."}
+        assert _matches_query(program, "summer research") is False
+        assert _matches_query({**program, "title": "Summer Research Fellowship"}, "summer research") is True
