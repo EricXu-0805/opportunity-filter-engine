@@ -3,7 +3,8 @@
 Each row is built by the directory collector from the field values the
 directory showed that day, so the corrections are tested where a refresh
 produces the row and not on a stored copy. Two more rows had pages that
-refused every read: they keep the directory's own values.
+refused every read: they keep the directory's own values. Five rows differ
+from their program page in the date alone.
 """
 
 import copy
@@ -24,6 +25,7 @@ from src.matcher import ranker
 from src.normalizers import host_program_terms, reviewed_program_terms
 from src.normalizers.deactivate_stale_faculty import DUPLICATE_REASON
 from src.parsers.llm_tagger import apply_updates, needs_tagging, rule_based_tag
+from src.program_windows import apply_program_window, reviewed_program_cutoff, reviewed_window
 
 SRO = "https://researchops.web.illinois.edu/opportunity/"
 RISS, TAMUSA, UCSD, MSRP, SRP, EQUITECH = (
@@ -632,3 +634,194 @@ def test_the_sraii_row_carries_the_day_its_page_expects_as_an_estimate(monkeypat
     assert (stated["deadline"], stated["deadline_is_estimate"]) == ("2027-01-25", False)
     assert "deadline_note" not in stated["metadata"]
 
+
+WAVE, PRITZKER, STOWERS, QSURE, BRI_SURE = (
+    "sro-2dc0f649", "sro-77a8cb9c", "sro-02cfe029", "sro-e8d10e51", "sro-207838fe")
+# slug, title, organization, link, the directory's date, anticipated, the page's date, the page, its words
+DATED = {
+    WAVE: ("caltech-wave-fellows-program", "Caltech WAVE Fellows Program", "Caltech",
+           "https://sfp.caltech.edu/undergraduate-research/programs/wavefellows", "1/9/27", "No", "2027-01-08",
+           "https://sfp.caltech.edu/undergraduate-research/programs/wavefellows/application_information",
+           "Applications are due on or before January 8."),
+    PRITZKER: ("pritzker-school-molecular-engineering-reu", "Pritzker School of Molecular Engineering REU",
+               "University of Chicago",
+               "https://pme.uchicago.edu/educational-outreach/research-experiences-undergraduates",
+               "1/15/27", "No", "2027-02-15",
+               "https://pme.uchicago.edu/academics/stem-education-community-outreach/"
+               "summer-research-experiences-programs/research",
+               "complete the online application by February 15, 2027"),
+    STOWERS: ("stowers-summer-scholars-program", "Stowers Summer Scholars Program", "Stowers Graduate School",
+              "https://www.stowers.org/gradschool/summer-scholars", "1/17/27", "No", "2027-01-16",
+              "https://www.stowers.org/gradschool/summer-scholars",
+              "The final deadline for all completed applications is 11:59 pm (Eastern Time) on January 16, 2027."),
+    QSURE: ("quantitative-sciences-undergraduate-research-experience-qsure",
+            "Quantitative Sciences Undergraduate Research Experience (QSURE)",
+            "Memorial Sloan Kettering Cancer Center",
+            "https://www.mskcc.org/departments/epidemiology-biostatistics/educational-opportunities/"
+            "quantitative-sciences-summer-undergraduate-research-experience-qsure"
+            "?trk=feed-detail_main-feed-card-text", "1/18/27", "No", "2027-01-19",
+            "https://www.mskcc.org/departments/epidemiology-biostatistics/educational-opportunities/"
+            "quantitative-sciences-summer-undergraduate-research-experience-qsure",
+            "Applications will close at 8:00 a.m. (Eastern time) on Tuesday, January 19th."),
+    BRI_SURE: ("brain-research-institute-summer-undergraduate-research-experience-bri-sure",
+               "Brain Research Institute Summer Undergraduate Research Experience (BRI-SURE)",
+               "University of California, Los Angeles",
+               "https://bri.ucla.edu/outreach/undergraduate-summer-research-programs/bri-sure/",
+               "12/4/27", "Yes", "2026-12-04",
+               "https://bri.ucla.edu/outreach/undergraduate-summer-research-programs/bri-sure/",
+               "Applications are due by December 04, 2026, at 11:59 PM PST."),
+}
+
+
+def _iso(written: str) -> str:
+    month, day, year = written.split("/")
+    return f"20{year}-{int(month):02d}-{int(day):02d}"
+
+
+def _dated_row(oid: str, deep: bool = True, cell: bool = True, **changed) -> dict:
+    """As `_directory_row`, for a row whose page differs in the date. The list shows no sponsor or link."""
+    slug, title, organization, link, deadline, anticipated = DATED[oid][:6]
+    organization = changed.pop("organization", organization)
+    deadline, anticipated = changed.pop("deadline_raw", deadline), changed.pop("deadline_anticipated", anticipated)
+    if deep:
+        extra = {"deep_scraped": True, "program_url": link, "deadline_raw": deadline,
+                 "deadline_anticipated": anticipated, "citizenship": NO_REQUIREMENT, "timing": "Summer",
+                 "duration": "10 weeks", **changed}
+    else:
+        organization = ""
+        extra = {"timing": "Summer",
+                 "deadline_raw": ("Anticipated " if anticipated == "Yes" else "") + deadline if cell else ""}
+    return raw_to_normalized(RawOpportunity(
+        "uiuc_sro", "https://researchops.web.illinois.edu/?page=2", title,
+        "Students work with faculty mentors over the summer.", SRO + slug, organization=organization,
+        extra_fields=extra))
+
+
+def _stored_with_the_directorys_date(oid: str, monkeypatch) -> dict:
+    from src import program_windows
+
+    with monkeypatch.context() as patch:
+        patch.setattr(program_windows, "_AGGREGATOR_WINDOWS", {})
+        row = _dated_row(oid)
+    assert (row["deadline"], row["deadline_is_estimate"]) == (_iso(DATED[oid][4]), DATED[oid][5] == "Yes")
+    return row
+
+
+@pytest.mark.parametrize("oid", DATED)
+def test_a_directory_row_carries_the_date_its_program_page_states(oid):
+    directory_date, anticipated, page_date, page, words = DATED[oid][4:]
+    row = _dated_row(oid)
+    assert (row["deadline"], row["deadline_is_estimate"], row["is_rolling"]) == (page_date, False, False)
+    assert row["metadata"]["superseded_directory_deadline"] == {
+        "date": _iso(directory_date), "anticipated": anticipated == "Yes", "source_url": row["url"]}
+    assert "deadline_note" not in row["metadata"]
+    assert row["application"]["application_url"] == DATED[oid][3]
+    timing = build_detail_fields(project_public_opportunity_payload(copy.deepcopy(row), row), row)["fields"]["timing"]
+    assert timing["explicit"]["deadline"] == page_date and "deadline" not in timing["inferred"]
+    assert timing["quotes"]["deadline"] == {"text": words, "source_url": page, "observed_at": "2026-12-29"}
+    again = copy.deepcopy(row)
+    apply_program_window(again)
+    assert again == row
+
+
+@pytest.mark.parametrize("oid", DATED)
+def test_a_stored_directory_date_gives_way_to_the_pages_when_loaded_and_on_any_refresh(oid, tmp_path, monkeypatch):
+    directory_date, anticipated, page_date = DATED[oid][4:7]
+    stored = _stored_with_the_directorys_date(oid, monkeypatch)
+    marker = {"date": _iso(directory_date), "anticipated": anticipated == "Yes", "source_url": stored["url"]}
+    loaded = _sanitize_opportunity(copy.deepcopy(stored))
+    assert (loaded["deadline"], loaded["deadline_is_estimate"], loaded["is_rolling"]) == (page_date, False, False)
+    assert loaded["metadata"]["superseded_directory_deadline"] == marker
+    assert _terms(loaded)[:2] == _terms(stored)[:2] and loaded["application"] == stored["application"]
+    assert _sanitize_opportunity(copy.deepcopy(loaded)) == loaded
+    store = tmp_path / "opportunities.json"
+    for before in (stored, loaded):
+        for deep, cell in ((True, True), (False, True), (False, False)):
+            store.write_text(json.dumps([before]), encoding="utf-8")
+            merge_into_processed([_dated_row(oid, deep=deep, cell=cell)], str(store))
+            [merged] = json.loads(store.read_text(encoding="utf-8"))
+            assert (merged["deadline"], merged["deadline_is_estimate"], merged["is_rolling"]) == (
+                page_date, False, False), (deep, cell)
+            assert merged["metadata"]["superseded_directory_deadline"] == marker, (deep, cell)
+            assert "deadline_note" not in merged["metadata"], (deep, cell)
+            assert merged["organization"] == DATED[oid][2], (deep, cell)
+
+
+@pytest.mark.parametrize("oid", DATED)
+def test_a_later_cohort_another_link_or_another_sponsor_keeps_the_directorys_date(oid, tmp_path):
+    directory_date, anticipated, page_date = DATED[oid][4:7]
+    month, day, year = directory_date.split("/")
+    later = f"{month}/{day}/{int(year) + 1}"
+    for changed, deadline in (
+        ({"deadline_raw": later}, _iso(later)),
+        ({"program_url": "https://www.example.edu/another-program"}, _iso(directory_date)),
+        ({"organization": "Another sponsor"}, _iso(directory_date)),
+    ):
+        row = _dated_row(oid, **changed)
+        assert reviewed_window(row) is None and reviewed_program_cutoff(row) is None, changed
+        assert (row["deadline"], row["deadline_is_estimate"]) == (deadline, anticipated == "Yes"), changed
+        assert "superseded_directory_deadline" not in row["metadata"], changed
+        quotes = build_detail_fields(copy.deepcopy(row), row)["fields"]["timing"]["quotes"]
+        assert "deadline" not in quotes, changed
+    # The list alone shows the later cohort's date over the stored correction.
+    store = tmp_path / "opportunities.json"
+    store.write_text(json.dumps([_dated_row(oid)]), encoding="utf-8")
+    merge_into_processed([_dated_row(oid, deep=False, deadline_raw=later)], str(store))
+    [merged] = json.loads(store.read_text(encoding="utf-8"))
+    assert reviewed_window(merged) is None
+    assert (merged["deadline"], merged["deadline_is_estimate"]) == (_iso(later), anticipated == "Yes")
+    assert "superseded_directory_deadline" not in merged["metadata"]
+
+
+def test_a_directory_date_covered_only_as_anticipated_is_kept_once_the_directory_states_it():
+    stated = _dated_row(BRI_SURE, deadline_anticipated="No")
+    assert reviewed_window(stated) is None
+    assert (stated["deadline"], stated["deadline_is_estimate"]) == ("2027-12-04", False)
+    # The directory comes to give the page's own date: nothing is superseded.
+    agreed = _dated_row(WAVE, deadline_raw="1/8/27")
+    assert agreed["deadline"] == "2027-01-08" and "superseded_directory_deadline" not in agreed["metadata"]
+
+
+def test_the_page_dates_decide_when_each_row_stops_being_offered(monkeypatch):
+    rows = {oid: _dated_row(oid) for oid in DATED}
+    stored = {oid: _stored_with_the_directorys_date(oid, monkeypatch) for oid in DATED}
+    # The 2027 summer's applications were due on 2026-12-04; the directory anticipates 2027-12-04.
+    assert is_actionable_target(stored[BRI_SURE])
+    closed = target_truth(rows[BRI_SURE])
+    assert (closed.actionable, closed.reason_code, closed.evidence_value) == (False, "listing_closed", "2026-12-04")
+    assert all(is_actionable_target(rows[oid]) for oid in (WAVE, PRITZKER, STOWERS, QSURE))
+    # A date without an hour closes once it has ended everywhere, two UTC days later.
+    monkeypatch.setattr(evidence, "_today", lambda: date(2027, 1, 10))
+    assert is_actionable_target(stored[WAVE]) and not is_actionable_target(rows[WAVE])
+    monkeypatch.setattr(evidence, "_today", lambda: date(2027, 1, 18))
+    assert is_actionable_target(stored[STOWERS]) and not is_actionable_target(rows[STOWERS])
+    assert not is_actionable_target(stored[PRITZKER]) and is_actionable_target(rows[PRITZKER])
+    monkeypatch.setattr(evidence, "_today", lambda: date(2027, 2, 16))
+    assert is_actionable_target(rows[PRITZKER])
+    monkeypatch.setattr(evidence, "_today", lambda: date(2027, 2, 17))
+    assert not is_actionable_target(rows[PRITZKER])
+
+
+def test_qsure_closes_at_the_hour_its_page_states(monkeypatch):
+    row = _dated_row(QSURE)
+    cutoff = datetime(2027, 1, 19, 13, 0, tzinfo=UTC)
+    assert reviewed_program_cutoff(row) == cutoff
+    assert reviewed_program_cutoff(row).isoformat() == "2027-01-19T08:00:00-05:00"
+    moment = cutoff.replace(hour=12, minute=59, second=59)
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return moment.astimezone(tz)
+
+    monkeypatch.setattr(evidence, "datetime", Clock)
+    # The directory's 2027-01-18 would have been offered through 2027-01-19, anywhere on Earth.
+    monkeypatch.setattr(evidence, "_today", lambda: moment.date())
+    assert target_truth(row).actionable and is_actionable_target(_stored_with_the_directorys_date(QSURE, monkeypatch))
+    moment = cutoff
+    truth = target_truth(row)
+    assert (truth.actionable, truth.reason_code) == (False, "listing_closed")
+    assert datetime.fromisoformat(truth.expires_at) == cutoff
+    assert is_actionable_target(_stored_with_the_directorys_date(QSURE, monkeypatch))
+    # Stowers gives an hour on its closing day too. It is offered by the date, which ends later.
+    assert reviewed_program_cutoff(_dated_row(STOWERS)) is None
