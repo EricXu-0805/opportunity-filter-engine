@@ -4648,6 +4648,15 @@ def _histogram_thresholds(score_counts: Counter[float]) -> tuple[float, float, f
     return _bucket_thresholds(sum(score_counts.values()), score_at)
 
 
+def _shortlistable(result: MatchResult) -> bool:
+    """A summer program is something to act on first only while its source
+    states when applications close (owner's decision, 2026-12-30). An estimate
+    or a page with no date leaves the row a Good Match at best. Internships,
+    fellowships and research listings carry almost no dates in this corpus, so
+    the rule is not read on them."""
+    return result.opportunity_type != "summer_program" or "opportunity.deadline" not in result.unknowns
+
+
 def _assign_type_bands(
     ordered: list[MatchResult],
     thresholds_by_type: dict[str, tuple[float, float, float]],
@@ -4657,24 +4666,27 @@ def _assign_type_bands(
     Cutoffs come from each type's own scores, so ticking another type can no
     longer move a row in or out of view, or between Good Match and Reach: a
     shared p40 did both (F2, 2026-09-30). What a selection shares is the High
-    Priority shortlist. Each type nominates the rows it would shortlist alone,
-    and the first HIGH_PRIORITY_TARGET_COUNT nominees in canonical order keep
-    the label; a nominee past them cleared its type's high cutoff, so it is a
-    Good Match.
+    Priority shortlist. Each type nominates the rows it would shortlist alone:
+    its first HIGH_PRIORITY_TARGET_COUNT ``_shortlistable`` rows that clear the
+    absolute High floor and the type's Good cutoff. The first
+    HIGH_PRIORITY_TARGET_COUNT nominees in canonical order keep the label; a
+    nominee past them is a Good Match.
 
     ``ordered`` may leave out rows below the absolute Reach floor, but never a
     row ranked above one it keeps, because a row's place in its type is
     counted here.
     """
-    type_rank: Counter[str] = Counter()
+    floor_high = float(BUCKET_THRESHOLDS[0][0])
+    nominees: Counter[str] = Counter()
     shortlisted = 0
     for result in ordered:
-        high, good, reach = thresholds_by_type[result.opportunity_type]
+        _, good, reach = thresholds_by_type[result.opportunity_type]
         nominated = (
-            type_rank[result.opportunity_type] < HIGH_PRIORITY_TARGET_COUNT
-            and result.final_score >= high
+            nominees[result.opportunity_type] < HIGH_PRIORITY_TARGET_COUNT
+            and result.final_score >= max(floor_high, good)
+            and _shortlistable(result)
         )
-        type_rank[result.opportunity_type] += 1
+        nominees[result.opportunity_type] += nominated
         if nominated and shortlisted < HIGH_PRIORITY_TARGET_COUNT:
             result.bucket = "high_priority"
             shortlisted += 1

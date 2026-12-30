@@ -293,6 +293,20 @@ describe('MatchCard', () => {
       expect(screen.queryByText('badges.deadlinePassed')).toBeNull();
     });
 
+    it('a summer program with no stated deadline says the date is to be checked', () => {
+      const card = (opportunity: Parameters<typeof makeMatch>[0]) => (
+        <MatchCard match={makeMatch(opportunity)} onDraftEmail={() => {}} />
+      );
+      const { rerender } = render(card({ opportunity_type: 'summer_program', deadline: undefined }));
+      expect(screen.getByText('badges.deadlineToCheck')).toBeInTheDocument();
+      rerender(card({ opportunity_type: 'summer_program', deadline: '2099-02-01', deadline_is_estimate: true }));
+      expect(screen.getByText('2099-02-01 · badges.estimated · badges.deadlineToCheck')).toBeInTheDocument();
+      rerender(card({ opportunity_type: 'summer_program', deadline: '2099-02-01', deadline_is_estimate: false }));
+      expect(screen.queryByText(/deadlineToCheck/)).not.toBeInTheDocument();
+      rerender(card({ opportunity_type: 'internship', deadline: undefined }));
+      expect(screen.queryByText(/deadlineToCheck/)).not.toBeInTheDocument();
+    });
+
     it('estimated near deadline renders the est marker, never a countdown', () => {
       const soon = new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10);
       render(

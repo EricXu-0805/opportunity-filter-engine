@@ -123,12 +123,13 @@ labelled as its own type labels it, except for the shared shortlist below.
   changes `MATCHER_VERSION`, see below).
 - **High Priority is one shortlist for the whole selection.** Each type
   nominates its first `HIGH_PRIORITY_TARGET_COUNT` (20) results in canonical
-  order that clear its high cutoff; `high_priority` is the first 20 nominees in
+  order that score at least 70, clear its good cutoff, and may be shortlisted;
+  a summer program whose source states no deadline may not (see "Unknown semantics"
+  below), and the next one takes its place. `high_priority` is the first 20 nominees in
   canonical order across the selection. Boundary ties do not expand the
   shortlist: evidence strength, then opportunity id, decide which tied rows
   occupy the remaining places. A nominee past the twentieth place, and any
-  other tied row, falls through to `good_match`. Equivalently, the shortlist is
-  the selection's first 20 results that score at least 70.
+  other tied row, falls through to `good_match`.
 
 `low_fit` results are counted but never returned by `/matches`.
 
@@ -190,7 +191,7 @@ silently converted to eligible or ineligible — and traced in `unknowns`:
 | `international_friendly` unknown (F-1 student) | verify-don't-rule-out: 60 (72 for internships) + verify reason; never a hard exclusion unless `citizenship_required` is explicit |
 | `paid` null / missing / unrecognized | all collapse to `unknown` → 40; UI renders "Not disclosed", never "Unpaid" |
 | research topic unknown | multiplier 1.0; heuristic absence of meaningful keyword overlap can apply .8 when sufficient explicit interests exist (see Topic alignment) |
-| `deadline` missing, invalid, estimated, or inference-stamped | no expiry/urgency conclusion, no deadline penalty, no seasonal boost; traced as `opportunity.deadline` unknown |
+| `deadline` missing, invalid, estimated, or inference-stamped | no expiry/urgency conclusion, no deadline penalty, no seasonal boost; traced as `opportunity.deadline` unknown. A summer program in this state is never `high_priority`: it is a `good_match` at best, its score unchanged, and its card says the date is to be checked |
 | `min_gpa` present on the record | NOT evaluated (the product doesn't collect student GPA) — surfaced as `profile.gpa` in `unknowns` |
 
 `eligibility: null`, `metadata: null`, `application: null`, and null list

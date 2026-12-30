@@ -289,6 +289,57 @@ class TestHighPriorityIsAStrictStableShortlist:
         assert sum(r.final_score == 100.0 and r.bucket == "good_match" for r in outcome.results) == 3
 
 
+def _program(ident, score, *unknowns, kind="summer_program"):
+    return replace(_result(ident, score), opportunity_type=kind, unknowns=list(unknowns))
+
+
+class TestASummerProgramWithoutAStatedDeadlineIsNotHighPriority:
+    """A deliberate contract change (owner's decision, 2026-12-30): High
+    Priority is the list to act on first, and a program whose source gives no
+    date, or only an estimate, gives nothing to act by. Its score stands."""
+
+    @pytest.mark.parametrize("listing", [
+        {}, {"deadline": "2099-02-01", "deadline_is_estimate": True},
+        {"deadline": "2099-02-01", "metadata": {"is_active": True, "inferred_fields": {
+            "deadline": "estimate:award_start_date"}}},
+    ])
+    def test_it_is_a_good_match_at_the_score_a_dated_one_is_high_priority_at(self, listing, pinned_scores):
+        corpus = [_opp("undated", opportunity_type="summer_program", **listing),
+                  _opp("dated", opportunity_type="summer_program", deadline="2099-02-01")]
+        pinned_scores.update({"undated": (95.0, 1), "dated": (75.0, 1)})
+        profile = _profile(seeking_type=["summer_program"])
+        for ranked in (ranker.rank_all(profile, corpus), ranker.rank_visible_universe(profile, corpus).visible):
+            assert [(r.opportunity_id, r.bucket, r.final_score) for r in ranked] == [
+                ("dated", "high_priority", 75.0), ("undated", "good_match", 95.0)]
+
+    @pytest.mark.parametrize("kind", ["internship", "research", "fellowship"])
+    def test_the_rule_is_for_summer_programs_only(self, kind):
+        rows = [_program("undated", 95.0, "opportunity.deadline", kind=kind)]
+        ranker._assign_buckets(rows)
+        assert rows[0].bucket == "high_priority"
+
+    def test_the_next_dated_program_takes_the_place(self):
+        rows = [_program(f"row-{i:02}", 99.0 - i * 0.5, *(["opportunity.deadline"] if i < 12 else []))
+                for i in range(60)]
+        ranker._assign_buckets(rows)
+        assert [r.opportunity_id for r in rows if r.bucket == "high_priority"] == [
+            f"row-{i:02}" for i in range(12, 32)]
+        assert all(r.bucket == "good_match" for r in rows[:12])
+
+    def test_a_place_is_not_filled_from_below_the_types_good_cutoff(self):
+        # The Good cutoff is the 31st score, 84. Four dated programs clear it;
+        # the ones below it score over 70 and stay Reach.
+        rows = [_program(f"row-{i:02}", 99.0 - i * 0.5, *(["opportunity.deadline"] if i < 27 else []))
+                for i in range(20)]
+        rows += [_program(f"row-{i:02}", 85.0 - (i - 20) * 0.1, *(["opportunity.deadline"] if i < 27 else []))
+                 for i in range(20, 100)]
+        _, good, _ = ranker._bucket_thresholds(len(rows), lambda index: rows[index].final_score)
+        assert good == rows[30].final_score == 84.0
+        ranker._assign_buckets(rows)
+        assert [r.opportunity_id for r in rows if r.bucket == "high_priority"] == [f"row-{i}" for i in range(27, 31)]
+        assert rows[31].final_score > 70 and rows[31].bucket == "reach"
+
+
 class TestEachTypeIsBandedOnItsOwnScores:
     """F2 (2026-09-30): the Reach cut was the 40th percentile of every ticked
     type at once, so a record's visibility and label moved with the other
@@ -362,7 +413,7 @@ class TestEachTypeIsBandedOnItsOwnScores:
         ):
             for index in range(count):
                 ident = f"{kind}-{index:02}"
-                corpus.append(_opp(ident, opportunity_type=kind))
+                corpus.append(_opp(ident, opportunity_type=kind, deadline="2099-02-01"))
                 pinned_scores[ident] = (score, index % 3)
         shortlist = [f"research-{i:02}" for i in (2, 5, 8, 11, 1, 4, 7, 10, 0, 3, 6, 9)]
         shortlist += [f"internship-{i:02}" for i in (2, 5, 8, 11, 14)]

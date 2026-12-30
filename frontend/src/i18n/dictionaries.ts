@@ -100,6 +100,8 @@ export const en = {
     // deadline_is_estimate (NSF projected dates) — an estimated date must
     // never yield a confident "passed"/countdown assertion.
     estimated: 'est.',
+    // A summer program whose source states no deadline, or only an estimate.
+    deadlineToCheck: 'Check deadline',
     new: 'New',
   },
   auth: {
@@ -5727,6 +5729,7 @@ export const zh = {
     // deadline_is_estimate（NSF 预测日期）时附在日期徽章后的简短标记 ——
     // 估算日期绝不能给出确定的"已过截止"/倒计时断言。
     estimated: '预估',
+    deadlineToCheck: '日期待核',
     new: '新',
   },
   auth: {
