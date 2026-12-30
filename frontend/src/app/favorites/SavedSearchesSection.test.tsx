@@ -109,6 +109,12 @@ describe('saved query summaries', () => {
     expect(summarizeSavedSearchFilters(saved, t)).toEqual(t('results.minScore.buttonActive', { value: 100 }));
   });
 
+  it('says when a saved search lists professors of every research area', () => {
+    const filters = { ...SEARCH.filters, allProfessors: true };
+    expect(summarizeSavedSearchFilters({ ...SEARCH, filters }, t)).toContain(t('results.offTopic.summary'));
+    expect(summarizeSavedSearchFilters(SEARCH, t)).not.toContain(t('results.offTopic.summary'));
+  });
+
   it.each(['7', '14', '30', 'passed'] as const)('preserves the expiry label on an older saved search (%s)', (deadline) => {
     const label = deadline === 'passed' ? 'Passed' : deadline;
     const filters = { ...SEARCH.filters, deadline };

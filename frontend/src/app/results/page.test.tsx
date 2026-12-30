@@ -26,10 +26,12 @@ vi.mock('@/i18n/client', () => {
   return { useT: () => ({ t, locale: 'en' }) };
 });
 
+// The address the page is opened at. Reset in beforeEach.
+const arrival = vi.hoisted(() => ({ params: new URLSearchParams('') }));
 const routerRef = { replace: vi.fn(), refresh: vi.fn(), push: vi.fn() };
 vi.mock('next/navigation', () => ({
   useRouter: () => routerRef,
-  useSearchParams: () => new URLSearchParams(''),
+  useSearchParams: () => arrival.params,
 }));
 
 vi.mock('@/lib/auth-modal-context', () => ({
@@ -234,6 +236,7 @@ beforeEach(() => {
   lastMatchListProps = null;
   acceptedProfile.current = null;
   acceptedProfile.cleared = false;
+  arrival.params = new URLSearchParams('');
   // Calls from an earlier test must not satisfy this test's waitFor: a
   // "was called" that is already true lets a deferred mock go unconsumed and
   // the assertion that follows pass for nothing.
@@ -476,6 +479,22 @@ describe('ResultsPage — professors of another research area', () => {
     await waitFor(() => expect(lastView()).toMatchObject({ professors: 'on_topic' }));
   });
 
+  it.each(['tab=starred', 'q=robotics&tab=all'])('says nothing where the choice changes nothing (%s)', async (query) => {
+    arrival.params = new URLSearchParams(`${query}&prof=all`);
+    render(<ResultsPage />);
+    await waitFor(() => expect(screen.getByTestId('mock-match-list')).toBeInTheDocument());
+    expect(screen.queryByTestId('off-topic-professors')).toBeNull();
+  });
+
+  it('counts one professor in the singular', async () => {
+    mockGetMatchView.mockResolvedValue({
+      ...MATCH_VIEW_RESPONSE,
+      view_counts: { ...MATCH_VIEW_RESPONSE.view_counts, off_topic_professors: 1 },
+    });
+    render(<ResultsPage />);
+    expect(await screen.findByTestId('off-topic-professors')).toHaveTextContent('results.offTopic.leftOutOne');
+  });
+
   it('says nothing when none was left out, or the backend does not count them', async () => {
     render(<ResultsPage />);
     await waitFor(() => expect(screen.getByTestId('mock-match-list')).toBeInTheDocument());
@@ -495,6 +514,22 @@ describe('ResultsPage — an empty High Priority list', () => {
     counted(0, 7);
     render(<ResultsPage />);
     await waitFor(() => expect(lastTab()).toBe('good_match'));
+  });
+
+  it('decides again for the next account', async () => {
+    counted(0, 7);
+    const { rerender } = render(<ResultsPage />);
+    await waitFor(() => expect(lastTab()).toBe('good_match'));
+    const onIdentityChange = mockUseResultsInteractions.mock.calls.at(-1)?.[0] as () => void;
+    act(() => onIdentityChange());
+    mockGetMatchView.mockClear();
+    counted(9, 7);
+    acceptedProfile.current = { ...TEST_PROFILE, major: 'U2 major' };
+    acceptedProfile.cleared = false;
+    mockUseResultsInteractions.mockReturnValue(baseInteractions({ identityGeneration: 1, ownerScopeKey: 'u2' }));
+    rerender(<ResultsPage />);
+    await waitFor(() => expect(screen.getByTestId('mock-match-list')).toBeInTheDocument());
+    expect(mockGetMatchView.mock.calls.map(call => call[1].tab)).toEqual(['high_priority']);
   });
 
   it.each([

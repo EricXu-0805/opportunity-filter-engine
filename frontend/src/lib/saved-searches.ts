@@ -19,6 +19,8 @@ export interface SavedSearchFilters {
   // The nightly refresh (src/saved_searches/filter.py) applies it with the
   // match view's own rule; minScore it leaves to the view when results open.
   scope?: '' | 'campus' | 'open';
+  // The nightly refresh leaves this one to the view as well.
+  allProfessors?: boolean;
 }
 
 export type SortBy = 'score' | 'deadline' | 'newest';
@@ -365,7 +367,7 @@ export async function markSavedSearchSeen(id: string): Promise<boolean> {
 // URL serialisation for the "Apply saved search" flow: produces a /results
 // URL whose query string matches the params /results writes back to history
 // when filters change. Keep keys in sync with the writer in
-// app/results/use-results-url.ts (paid/intl/source/loc/dl/min/scope/sort/q/tab) —
+// app/results/use-results-url.ts (type/topic/paid/intl/source/loc/dl/min/scope/prof/sort/q/tab) —
 // any drift here means saved searches won't roundtrip cleanly through the
 // existing URL-driven state init.
 //
@@ -395,6 +397,7 @@ export function savedSearchToUrl(
   if (s.filters.source) params.set('source', s.filters.source);
   if (s.filters.opportunityType) params.set('type', s.filters.opportunityType);
   if (s.filters.researchTopic) params.set('topic', s.filters.researchTopic);
+  if (s.filters.allProfessors) params.set('prof', 'all');
   if (s.filters.onCampus) params.set('loc', s.filters.onCampus);
   if (s.filters.deadline) params.set('dl', s.filters.deadline);
   if (s.filters.minScore > 0) params.set('min', String(s.filters.minScore));

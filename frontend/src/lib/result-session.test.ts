@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { advanceOwnerEpoch, captureOwnerToken, syncLocalIdentityOwner } from './identity-owner';
+import { buildResultsUrl } from '@/app/results/use-results-url';
 import { discardResultSession, publicResultsUrl, readResultSession, RESULT_SESSION_PREFIX, resultListKey, resultRequestKey, resultSessionUrl, writeResultSession } from './result-session';
 import type { MatchViewRequestState } from './api';
 import type { ProfileData } from './types';
@@ -84,6 +85,16 @@ describe('public results return links', () => {
     expect(publicResultsUrl('/results?q=robotics&paid=yes&returnSession=private&page=2&uid=alice#anchor'))
       .toBe('/results?q=robotics&paid=yes');
     expect(resultSessionUrl('/results?q=robotics', '0123456789abcdef')).toBe('/results?q=robotics&returnSession=0123456789abcdef');
+  });
+  it('keeps every filter the results page writes', () => {
+    const url = buildResultsUrl({
+      activeTab: 'good_match', debouncedQuery: 'robotics', sortBy: 'deadline', semanticRerank: true, semanticSettled: true,
+      filters: {
+        opportunityType: 'research', researchTopic: 'vision', paid: 'yes', intl: 'yes', source: 'uiuc_faculty',
+        onCampus: 'yes', deadline: '30', minScore: 40, scope: 'campus', allProfessors: true,
+      },
+    });
+    expect(publicResultsUrl(url)).toBe(url);
   });
   it.each(['https://evil.example/results', '//evil.example/results', '/results/other', '/results\\evil',
     '/results?q=hi\nthere', '/results?q=hi%0athere', '/results?q=%5Cevil', 'javascript:alert(1)'])('refuses unsafe route %s', (url) => {

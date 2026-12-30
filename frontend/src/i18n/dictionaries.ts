@@ -3299,9 +3299,11 @@ export const en = {
     },
     offTopic: {
       leftOut: '{count} professors in other research areas are not listed.',
+      leftOutOne: '1 professor in another research area is not listed.',
       showAll: 'List them too',
-      allListed: 'Professors in every research area are listed.',
+      allListed: 'Professors are not narrowed to your interests.',
       showOnTopic: 'Only my interests',
+      summary: 'Professors in every research area',
     },
     empty: {
       withFilters: 'No matches with these filters.',
@@ -8901,9 +8903,11 @@ export const zh = {
     },
     offTopic: {
       leftOut: '另有 {count} 位教授的研究方向和你的兴趣不同，没有列出。',
+      leftOutOne: '另有 1 位教授的研究方向和你的兴趣不同，没有列出。',
       showAll: '也列出来',
-      allListed: '正在列出所有方向的教授。',
+      allListed: '现在不按你的兴趣筛教授。',
       showOnTopic: '只看对口的',
+      summary: '所有方向的教授',
     },
     empty: {
       withFilters: '当前筛选无匹配。',

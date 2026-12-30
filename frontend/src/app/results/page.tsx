@@ -184,8 +184,11 @@ function ResultsContent() {
   const profileAvailable = hasStoredProfile !== false && profile !== null;
 
   const initialUrl = useMemo(() => readInitialFiltersFromUrl(searchParams), [searchParams]);
-  const [activeTab, setActiveTab] = useState<Tab>(initialUrl.activeTab);
-  const [tabChosen, setTabChosen] = useState(() => searchParams.get('tab') !== null);
+  // The tab somebody named, in the address or by hand, and failing that the
+  // one the first list settles on (see below handleTabChange).
+  const [chosenTab, setActiveTab] = useState<Tab | null>(() => (searchParams.get('tab') === null ? null : initialUrl.activeTab));
+  const [openingTab, setOpeningTab] = useState<Tab | null>(null);
+  const activeTab = chosenTab ?? openingTab ?? initialUrl.activeTab;
   const [searchQuery, setSearchQuery] = useState(initialUrl.searchQuery);
   const debouncedQuery = useDebounce(searchQuery, 250);
   const [filters, setFilters] = useState<Filters>(initialUrl.filters);
@@ -277,6 +280,7 @@ function ResultsContent() {
     clearFeedbackRef.current();
     clearDataRef.current();
     clearResultSessionRef.current();
+    setOpeningTab(null);
     setPage(1);
   }, [clearProfileView]);
   const {
@@ -671,17 +675,15 @@ function ResultsContent() {
     (filters.scope ? 1 : 0);
 
   const handleTabChange = useCallback((next: Tab) => {
-    setTabChosen(true);
     setPage(1);
     setActiveTab(next);
   }, []);
   // High Priority can be empty for a student who gave no interests. The first
   // list then opens on Good Match, once, and only if nobody named a tab: the
   // address did not, and no filter or search is what emptied it.
-  if (!tabChosen && data !== null && !loading) {
-    setTabChosen(true);
-    if (activeTab === 'high_priority' && counts.high_priority === 0 && counts.good_match > 0
-      && !debouncedQuery && activeFilterCount === 0) setActiveTab('good_match');
+  if (chosenTab === null && openingTab === null && data !== null && !loading) {
+    const empty = counts.high_priority === 0 && counts.good_match > 0 && !debouncedQuery && activeFilterCount === 0;
+    setOpeningTab(empty ? 'good_match' : 'high_priority');
   }
   const handleSearchQueryChange = useCallback((next: string) => {
     setPage(1);
@@ -1080,11 +1082,11 @@ function ResultsContent() {
           {scopeOptions.length > 0 && (
             <p className="text-[12px] text-gray-600">{scopeIndicator}</p>
           )}
-          {(filters.allProfessors || offTopicProfessors > 0) && (
+          {(filters.allProfessors ? activeTab !== 'starred' && !debouncedQuery : offTopicProfessors > 0) && (
             <p className="text-[13px] text-gray-700" data-testid="off-topic-professors">
               {filters.allProfessors
                 ? t('results.offTopic.allListed')
-                : t('results.offTopic.leftOut', { count: offTopicProfessors.toLocaleString(locale) })}{' '}
+                : t(offTopicProfessors === 1 ? 'results.offTopic.leftOutOne' : 'results.offTopic.leftOut', { count: offTopicProfessors.toLocaleString(locale) })}{' '}
               <button
                 type="button"
                 className="font-medium text-indigo-600 underline hover:text-indigo-700"

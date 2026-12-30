@@ -829,7 +829,8 @@ describe('a saved search restores every condition it was saved with', () => {
   const DEADLINES = ['', 'rolling', '7', '14', '30', 'passed'] as const;
 
   function states() {
-    const out: Array<{ query: string; filters: Required<SavedSearchFilters>; sort_by: SortKey; tab: Tab }> = [];
+    type Every = Required<Omit<SavedSearchFilters, 'allProfessors'>> & Pick<SavedSearchFilters, 'allProfessors'>;
+    const out: Array<{ query: string; filters: Every; sort_by: SortKey; tab: Tab }> = [];
     TABS.forEach((tab, ti) => SORTS.forEach((sort_by, si) => DEADLINES.forEach((deadline, di) => {
       const n = ti + si + di;
       out.push({
@@ -846,6 +847,7 @@ describe('a saved search restores every condition it was saved with', () => {
           deadline,
           minScore: (n % 5) * 20,
           scope: (['', 'campus', 'open'] as const)[n % 3],
+          ...(n % 2 === 0 && { allProfessors: true }),
         },
       });
     })));
