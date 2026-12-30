@@ -324,6 +324,10 @@ class MatchViewState(BaseModel):
     scope: Literal["", "campus", "open"] = ""
     sort_by: Literal["score", "deadline", "newest"] = "score"
     show_dismissed: bool = False
+    # "on_topic" leaves out the professors whose card says their research area
+    # looks different from the student's interests. A search or a star names a
+    # professor, so neither is narrowed.
+    professors: Literal["", "on_topic"] = ""
     favorite_ids: list[str] = Field(default_factory=list)
     dismissed_ids: list[str] = Field(default_factory=list)
     # Browser-local calendar date. Deadline filters use calendar-day

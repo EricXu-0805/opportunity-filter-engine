@@ -3011,6 +3011,11 @@ _BROAD_FIELDS = frozenset({
 })
 
 
+# The one line that tells a student a row's area is not theirs. The results
+# view reads it to list on-topic professors only, so what it leaves out is
+# exactly what a card would say this about.
+TOPIC_MISMATCH_GAP = "Research area looks different from your stated interests"
+
 _IES_TOPICS = frozenset({"batterie", "galaxie", "injurie", "documentarie"})
 
 
@@ -4212,7 +4217,7 @@ def _rank_opportunity_unlocked(
     if topic_penalty < 1.0:
         final *= topic_penalty
         if topic_penalty <= TOPIC_MISMATCH_PENALTY:
-            elig_gap.append("Research area looks different from your stated interests")
+            elig_gap.append(TOPIC_MISMATCH_GAP)
 
     if st.deadline_date is not None:
         days_left = (st.deadline_date - date.today()).days

@@ -872,3 +872,60 @@ def test_the_results_page_lists_every_record_its_saved_search_reports(query):
     reported = set(matching_ids(STORED_ODDLY, {}, query))
     assert reported
     assert reported <= set(_found(STORED_ODDLY, query))
+
+
+class TestOnTopicProfessorsOnly:
+    """The view that leaves out professors whose card says their area looks
+    different. Off unless the page asks for it."""
+
+    RECORDS = [
+        _faculty("on", title="Prof. Ada On", pi_name="Ada On"),
+        _faculty("off", title="Prof. Bo Off", pi_name="Bo Off"),
+        _faculty("off-starred", title="Prof. Cy Star", pi_name="Cy Star"),
+        _listing("off-listing"),
+    ]
+
+    def _apply(self, **view):
+        results = _results(self.RECORDS)
+        for result in results[1:]:
+            result.reasons_gap = [ranker.TOPIC_MISMATCH_GAP]
+        rows = {record["id"]: m_module._match_view_row(record) for record in self.RECORDS}
+        filtered, counts, *_ = m_module._apply_match_view_rows(
+            results, rows, MatchViewState(today=_TODAY, **{"tab": "all", "favorite_ids": ["off-starred"], **view}), "uiuc",
+        )
+        return [result.opportunity_id for result in filtered], counts
+
+    def test_the_default_view_lists_everyone_and_counts_nothing_new(self):
+        listed, counts = self._apply()
+        assert listed == ["on", "off", "off-starred", "off-listing"]
+        assert "off_topic_professors" not in counts
+
+    def test_it_leaves_out_the_professor_of_another_area_and_says_how_many(self):
+        listed, counts = self._apply(professors="on_topic")
+        assert listed == ["on", "off-starred", "off-listing"]
+        assert counts["all"] == 3
+        assert counts["off_topic_professors"] == 1
+
+    def test_the_count_follows_the_other_filters(self):
+        _, counts = self._apply(professors="on_topic", opportunity_type="internship")
+        assert counts["off_topic_professors"] == 0
+
+    def test_a_search_still_finds_the_professor_by_name(self):
+        listed, counts = self._apply(professors="on_topic", search_query="Bo Off")
+        assert listed == ["off"]
+        assert counts["off_topic_professors"] == 0
+
+    def test_a_star_keeps_the_professor_in_the_starred_tab(self):
+        listed, _ = self._apply(professors="on_topic", tab="starred")
+        assert listed == ["off-starred"]
+
+    def test_the_identity_of_a_page_that_does_not_ask_is_unchanged(self):
+        assert "professors" not in m_module._normalized_view_payload(MatchViewState(today=_TODAY))
+        assert m_module._match_view_id(MatchViewState(today=_TODAY, professors="on_topic")) != (
+            m_module._match_view_id(MatchViewState(today=_TODAY)))
+
+
+def test_the_line_the_view_reads_is_the_line_the_ranker_writes():
+    row = _faculty("x", keywords=["medieval history"], opportunity_type="research")
+    result = ranker.rank_opportunity({"research_interests_text": "robot perception, compilers"}, row)
+    assert ranker.TOPIC_MISMATCH_GAP in result.reasons_gap

@@ -91,6 +91,7 @@ from src.matcher.config import (
     THIN_INVENTORY_FLOOR,
 )
 from src.matcher.ranker import (
+    TOPIC_MISMATCH_GAP,
     MatchResult,
     _assign_buckets,
     _diversify_explore,
@@ -1125,6 +1126,8 @@ def _normalized_view_payload(view: MatchViewState) -> dict:
     if not view.opportunity_type:
         # Preserve the identity of existing unfiltered pages and cursors.
         payload.pop("opportunity_type")
+    if not view.professors:
+        payload.pop("professors")
     # Set semantics: insertion order from local storage must not mint a new
     # view generation for the same favorites/dismissals.
     payload["favorite_ids"] = sorted(payload["favorite_ids"])
@@ -1982,6 +1985,7 @@ def _apply_match_view_rows(
     # empty page. Sending the counts lets the rail render on the evidence, and
     # bring the chips back by itself the day real summer-program deadlines land.
     deadline_counts = {"7": 0, "14": 0, "30": 0, "passed": 0}
+    off_topic_professors = 0
     base: list[MatchResult] = []
     starred: list[MatchResult] = []
     if pairs is None:
@@ -2107,6 +2111,16 @@ def _apply_match_view_rows(
             ):
                 continue
 
+        if (
+            view.professors == "on_topic"
+            and row.kind == "faculty_contact"
+            and not typed_matchers
+            and TOPIC_MISMATCH_GAP in result.reasons_gap
+            and result.opportunity_id not in favorite_ids
+        ):
+            off_topic_professors += 1
+            continue
+
         if result.opportunity_id in member_ids:
             program_positions[result.opportunity_id] = len(base)
         base.append(result)
@@ -2134,6 +2148,10 @@ def _apply_match_view_rows(
     for result in base:
         if result.bucket in {"high_priority", "good_match", "reach"}:
             view_counts[result.bucket] += 1
+
+    if view.professors == "on_topic":
+        # How many the switch would bring back, under the other filters.
+        view_counts["off_topic_professors"] = off_topic_professors
 
     if view.tab == "starred":
         filtered = starred
