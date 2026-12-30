@@ -6321,6 +6321,17 @@ class TestResponsePayloadTrim:
         assert flag("Mid-February annually") is None and flag(None) is None
         assert flag("Rolling", metadata=None) is None
 
+    def test_a_card_does_not_say_rolling_on_our_listings_word(self):
+        """Northwestern BME's note opens "Rolling acceptance" and goes on to a
+        2026 close and unposted 2027 dates; the page states none of it."""
+        from backend.data_loader import load_opportunities
+        from backend.routes.matches import _match_card
+
+        rows = {o["id"]: o for o in load_opportunities() if o["id"] in {"northwestern-7f961348caa3", "sro-7012b0e4"}}
+        assert all("rolling" in o["metadata"]["deadline_note"].lower() and not o.get("deadline") for o in rows.values())
+        flags = {i: _match_card(o).get("deadline_note_rolling") for i, o in rows.items()}
+        assert flags == {"northwestern-7f961348caa3": None, "sro-7012b0e4": True}
+
     def test_card_serves_works_only_with_verified_attribution(self):
         """Publication trust boundary at the card projection: verified works
         ride with their status; name_match / legacy / junk statuses fail

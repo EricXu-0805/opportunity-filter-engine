@@ -75,6 +75,7 @@ from src import reviewed_program_pairs as program_pairs
 from src.evidence import (
     configured_note_last_date,
     configured_note_window_passed,
+    configured_value_unstated,
     faculty_safe_eligibility,
     faculty_safe_public_record,
     record_kind,
@@ -192,9 +193,13 @@ def _match_card(opp: dict) -> dict:
     app = opp.get("application")
     if isinstance(app, dict):
         out["application"] = {k: app[k] for k in _CARD_APP_FIELDS if k in app}
-    # The note itself stays off the card; the badge needs only what it says.
-    if out.get("opportunity_type") == "summer_program" and not out.get("deadline") and note_says_rolling(
-        (opp.get("metadata") or {}).get("deadline_note")
+    # The note itself stays off the card; the badge needs only what it says. A
+    # note only our listing wrote is not enough: the detail page can say whose
+    # it is, a badge cannot.
+    if (
+        out.get("opportunity_type") == "summer_program" and not out.get("deadline")
+        and note_says_rolling((opp.get("metadata") or {}).get("deadline_note"))
+        and not configured_value_unstated(opp, "application_window")
     ):
         out["deadline_note_rolling"] = True
     # Recent-paper titles make the card read as a concrete lab, not a keyword
