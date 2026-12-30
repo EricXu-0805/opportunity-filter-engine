@@ -219,7 +219,9 @@ at least two interest words and the profile is not exploring.
    or it shares one meaningful word with it. A word is compared by its stem:
    plurals are folded, and so are robot/robotic/robotics, genome/genomic/
    genomics, battery/batteries and chemistry/chemical. "securities" stays
-   apart from "security". Broad words (`_LOW_SIGNAL_ALIGN_TOKENS`: data,
+   apart from "security". "AI", "A.I." and "artificial intelligence" are one
+   term, here and in the area list; a student who writes "AI" does not meet
+   "artificial" or "intelligence" alone. Broad words (`_LOW_SIGNAL_ALIGN_TOKENS`: data,
    science, systems, ...) never align alone.
 3. If no keyword aligns, the areas the faculty page lists for the person
    (`metadata.research_areas_raw`, unless inference-stamped) are read, split

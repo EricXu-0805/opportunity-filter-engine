@@ -3120,7 +3120,7 @@ def _topic_alignment_penalty(
     if areas is None:
         areas = st.area_candidates = _stated_area_candidates(opportunity)
     for item, item_stems in areas:
-        shared = len(item_stems & interest_stems)
+        shared = len(item_stems & interests.area_stems)
         # Every stem shared is what "all of it in the text" implies, and is
         # cheaper to ask first.
         if shared >= 2 or (shared == len(item_stems) and interests.whole_in_topic_text[item]):
@@ -3397,6 +3397,18 @@ def _course_signal_words(label: str) -> frozenset[str]:
     return frozenset(_COURSE_WORD_RE.findall(label))
 
 
+# "AI" and "artificial intelligence" are one term (owner's decision,
+# 2026-12-30). A text that spells it out also carries the word "ai", so either
+# spelling meets the other by one shared word. "artificial" and "intelligence"
+# are not added for a student who writes "AI": alone they meet "artificial
+# organs" and "business intelligence".
+_AI_SPELLED_RE = re.compile(r"\bartificial[\s\-]+intelligence\b|\ba\.i\.?(?!\w)")
+
+
+def _ai_word(text: str) -> frozenset[str]:
+    return frozenset({"ai"}) if _AI_SPELLED_RE.search(text) else frozenset()
+
+
 @lru_cache(maxsize=4096)
 def _topic_candidate(keyword: str) -> tuple[str, str, frozenset[str]]:
     """Corpus labels repeat across records. Only the label determines this match input."""
@@ -3406,7 +3418,7 @@ def _topic_candidate(keyword: str) -> tuple[str, str, frozenset[str]]:
         frozenset(
             _stem_align_token(token) for token in _tokenize(keyword)
             if token not in _GENERIC_INTEREST_WORDS and token not in _LOW_SIGNAL_ALIGN_TOKENS
-        ),
+        ) | _ai_word(keyword),
     )
 
 
@@ -4161,7 +4173,7 @@ class _ProfileInterests:
 
     __slots__ = (
         "desired", "chips", "research_text", "in_research_text", "bonus_tokens",
-        "topic_tokens", "topic_canon", "topic_stems", "in_topic_text", "whole_in_topic_text", "tfidf_query",
+        "topic_tokens", "topic_canon", "topic_stems", "area_stems", "in_topic_text", "whole_in_topic_text", "tfidf_query",
         "confirmed_methods",
     )
 
@@ -4180,7 +4192,11 @@ class _ProfileInterests:
         # keyword side is pre-stemmed into topic_candidates at corpus load.
         self.topic_stems = frozenset(
             _stem_align_token(t) for t in self.topic_tokens - _LOW_SIGNAL_ALIGN_TOKENS
-        )
+        ) | _ai_word(topic_text)
+        # A page's list item aligns on two shared words, so there the two words
+        # of the spelled-out term are safe to read for "AI".
+        self.area_stems = self.topic_stems | (
+            {"artificial", "intelligence"} if "ai" in self.topic_stems else frozenset())
         self.in_topic_text = _InText(topic_text)
         self.whole_in_topic_text = _WholeInText(topic_text)
         # The TF-IDF vector of research_text, made by the first chunk that needs it.

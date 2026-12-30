@@ -434,7 +434,8 @@ LLM_RERANK_CACHE_MAX = int(_env_float("OFE_LLM_RERANK_CACHE_MAX", 1000))
 # hashed knob sees.
 # 48: a summer program whose source states no deadline (none, or only an
 # estimate) is a Good Match at best, and the next dated program takes its
-# High Priority place.
+# High Priority place. The topic-alignment check reads "AI" and "artificial
+# intelligence" as one term.
 _MATCHER_VERSION_BASE = "48"
 
 

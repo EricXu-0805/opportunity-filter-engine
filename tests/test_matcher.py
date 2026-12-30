@@ -1599,6 +1599,36 @@ class TestAlignmentWordFamilies:
         assert self._penalty(interest, ["battery recycling"]) == 1.0
 
 
+class TestAIIsArtificialIntelligence:
+    """Either spelling meets the other (owner's decision, 2026-12-30)."""
+
+    @staticmethod
+    def _penalty(text, keywords, areas=""):
+        row = {"id": "x", "source_type": "faculty_research", "opportunity_type": "research", "title": "t",
+               "keywords": keywords, "metadata": {"research_areas_raw": areas}}
+        return _topic_alignment_penalty({"research_interests_text": text}, row)
+
+    @pytest.mark.parametrize("text", ["AI, web development", "A.I. and web development",
+                                      "Artificial-Intelligence, web development"])
+    @pytest.mark.parametrize("keywords, areas", [
+        (["artificial intelligence", "graph drawing"], ""), (["AI in education"], ""),
+        (["artificial intelligence for climate"], ""), (["a.i. data-intensive storage"], ""),
+        (["Flickr30K"], "Graph Drawing; Artificial Intelligence"),
+    ])
+    def test_a_student_of_either_spelling_meets_a_page_of_either(self, text, keywords, areas):
+        assert self._penalty(text, keywords, areas) == 1.0
+
+    @pytest.mark.parametrize("keywords, areas", [
+        (["artificial organs"], ""), (["business intelligence"], ""), (["aircraft icing"], ""),
+        (["Flickr30K"], "Artificial Organs; Business Intelligence"),
+    ])
+    def test_ai_does_not_meet_one_word_of_the_term_or_a_word_holding_it(self, keywords, areas):
+        assert self._penalty("AI, web development", keywords, areas) == TOPIC_MISMATCH_PENALTY
+
+    def test_a_student_who_names_neither_is_judged_as_before(self):
+        assert self._penalty("web development, databases", ["AI in education"]) == TOPIC_MISMATCH_PENALTY
+
+
 class TestTopicAlignmentRankingRegression:
     """Golden regression: the topic penalty must move final_score in the right
     direction — an aligned research posting ranks above a confirmed mismatch,
