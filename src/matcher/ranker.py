@@ -10,12 +10,14 @@ import gc
 import math
 import re
 import threading
+import unicodedata
 from collections import Counter, OrderedDict, defaultdict
 from collections.abc import Callable
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from functools import lru_cache
+from itertools import pairwise
 
 from backend.lib.contact_visibility import send_target_strength
 from backend.lib.opportunity_detail import (
@@ -209,6 +211,10 @@ class MatchResult:
     # reads. Buckets are cut per type (see _assign_buckets).
     opportunity_type: str = ""
     experience_basis: dict | None = None
+    # The row carries TOPIC_MISMATCH_GAP and nothing else it says of its areas
+    # meets the student's either (_area_may_match). The results view may leave
+    # such a professor out; the score does not read it.
+    off_topic: bool = False
 
 
 def canonical_sort_key(r: "MatchResult"):
@@ -229,8 +235,8 @@ def served_sort_key(r: "MatchResult"):
     Priority, then Good Match, then Reach, each in canonical_sort_key order.
     Each type is banded on its own scores and the types score on different
     scales, so a score-ordered mixed list put an internship Reach above a
-    research Good Match. For a single type the labels already follow the
-    scores, so this is exactly the canonical order there."""
+    research Good Match. Within a single type only a summer program kept out
+    of the shortlist (``_shortlistable``) can stand below a lower score."""
     return (_BUCKET_ORDER[r.bucket], *canonical_sort_key(r))
 
 
@@ -3010,13 +3016,37 @@ _BROAD_FIELDS = frozenset({
 })
 
 
+# The one line that tells a student a row's area is not theirs.
+TOPIC_MISMATCH_GAP = "Research area looks different from your stated interests"
+
+_IES_TOPICS = frozenset({"batterie", "galaxie", "injurie", "documentarie"})
+
+
 def _stem_align_token(t: str) -> str:
-    """Fold trivial plurals for alignment comparisons so "robotics" meets
+    """Fold a word to its family for alignment comparisons so "robotics" meets
     "robotic manipulation" (2026-07 audit: morphology mismatches re-inverted
     the topic penalty — the only robotics-keyworded ME prof was demoted while
-    keywordless REUs escaped)."""
+    keywordless REUs escaped).
+
+    Plurals, and the endings that turn a field's noun into its adjective:
+    "robot perception" did not meet "robotics", "genome organization" did not
+    meet "genomics", "electrochemistry" did not meet "electrochemical", and
+    "batteries" folded to "batterie", which is not "battery". Only the plurals
+    in _IES_TOPICS are folded that way: "communities", "families" and "cities"
+    are everyday words in a student's text, and "securities" is not
+    "security". "chemical" alone stays apart from "chemistry", as in "chemical
+    dependency"."""
     if len(t) > 4 and t.endswith("s") and not t.endswith("ss"):
-        return t[:-1]
+        t = t[:-1]
+    if t in _IES_TOPICS:
+        t = t[:-2] + "y"
+    if len(t) >= 7:
+        if t.endswith("otic"):
+            return t[:-2]
+        if t.endswith("omic"):
+            return t[:-2] + "e"
+    if t.endswith("chemical") and t != "chemical":
+        return t[:-8] + "chemistry"
     return t
 
 
@@ -3093,6 +3123,26 @@ def _topic_alignment_penalty(
         if exact or substring or (keyword_stems & interest_stems):
             return 1.0
     return TOPIC_MISMATCH_PENALTY
+
+
+def _area_may_match(opportunity: dict, interests: "_ProfileInterests") -> bool:
+    """Whether any topic word of the row's keywords or of the area list on its
+    page meets the student's text or chosen fields, or any pair of words that
+    names a field only together ("information theory", "data science").
+
+    Looser than _topic_alignment_penalty on purpose, and never part of the
+    score. A professor scored too low is still on the list; one left out of it
+    is not seen, and rows' keywords can be a poor cut of the page ("Flickr30K"
+    for one whose page says Artificial Intelligence).
+    """
+    said = [str(keyword) for keyword in opportunity.get("keywords") or ()]
+    if not is_inferred(opportunity, "metadata.research_areas_raw"):
+        said.append(str((opportunity.get("metadata") or {}).get("research_areas_raw") or ""))
+    text = ", ".join(said).lower()
+    return bool(
+        _topic_word_stems(text) & interests.area_stems
+        or interests.area_pairs and _low_signal_pairs(text) & interests.area_pairs
+    )
 
 
 def _program_already_started(opportunity: dict) -> bool:
@@ -3361,17 +3411,43 @@ def _course_signal_words(label: str) -> frozenset[str]:
     return frozenset(_COURSE_WORD_RE.findall(label))
 
 
+# "AI" and "artificial intelligence" are one term (owner's decision,
+# 2026-12-30). A text that spells it out also carries the word "ai", so either
+# spelling meets the other by one shared word. "artificial" and "intelligence"
+# are not added for a student who writes "AI": alone they meet "artificial
+# organs" and "business intelligence".
+_AI_SPELLED_RE = re.compile(r"\bartificial[\s\-]+intelligence\b|\ba\.i\.?(?!\w)")
+
+
+def _ai_word(text: str) -> frozenset[str]:
+    return frozenset({"ai"}) if _AI_SPELLED_RE.search(text) else frozenset()
+
+
+def _topic_word_stems(text: str) -> frozenset[str]:
+    return frozenset(
+        _stem_align_token(token) for token in _tokenize(text)
+        if token not in _GENERIC_INTEREST_WORDS and token not in _LOW_SIGNAL_ALIGN_TOKENS
+    ) | _ai_word(text)
+
+
+# "learning" is generic beside "interested in", and half of "learning theory".
+_PAIR_TOKENS = (_LOW_SIGNAL_ALIGN_TOKENS - _GENERIC_INTEREST_WORDS) | {"learning"}
+
+
+def _low_signal_pairs(text: str) -> frozenset[tuple[str, str]]:
+    """Two words in a row that _topic_word_stems drops one by one, skipping
+    "and", "of" and their like between them."""
+    pairs: set[tuple[str, str]] = set()
+    for part in re.split(r"[,;.:\n]", text):
+        words = [_stem_align_token(word) if word in _PAIR_TOKENS else "" for word in _tokenize(part)]
+        pairs.update(pair for pair in pairwise(words) if all(pair))
+    return frozenset(pairs)
+
+
 @lru_cache(maxsize=4096)
 def _topic_candidate(keyword: str) -> tuple[str, str, frozenset[str]]:
     """Corpus labels repeat across records. Only the label determines this match input."""
-    return (
-        keyword,
-        _canonicalize_skill(keyword),
-        frozenset(
-            _stem_align_token(token) for token in _tokenize(keyword)
-            if token not in _GENERIC_INTEREST_WORDS and token not in _LOW_SIGNAL_ALIGN_TOKENS
-        ),
-    )
+    return keyword, _canonicalize_skill(keyword), _topic_word_stems(keyword)
 
 
 def _target_experience_terms(opp: dict) -> tuple[tuple[str, str], ...]:
@@ -3796,6 +3872,69 @@ def expand_search_aliases(query: str) -> list[str]:
     return terms
 
 
+def _accent_folds() -> dict[int, str | None]:
+    """Each accented Latin letter to its base letter, and each combining mark
+    to nothing, for str.translate."""
+    folds: dict[int, str | None] = dict.fromkeys(range(0x0300, 0x0370))
+    for code in (*range(0x00C0, 0x0250), *range(0x1E00, 0x1F00)):
+        letter = chr(code)
+        base = "".join(c for c in unicodedata.normalize("NFD", letter) if not unicodedata.combining(c))
+        if base != letter:
+            folds[code] = base
+    return folds
+
+
+_ACCENT_FOLDS = _accent_folds()
+# Many descriptions hold an em dash or a curly quote and no accent; "not
+# ASCII" alone would send each of them through the table.
+_ACCENTED_RE = re.compile("[\u00c0-\u024f\u0300-\u036f\u1e00-\u1eff]")
+
+
+def search_texts(text: str) -> tuple[str, str]:
+    """``text`` folded (lowercase, no diacritics) and as stored (lowercase),
+    the one string twice when folding changes nothing.
+
+    Folded, a stored "José" answers a typed "jose", and the other way round.
+    It is done letter by letter, so text that held a string still holds it,
+    but not always as a word of its own: where "Gökçe" is stored as letters
+    each followed by its mark, "go" ends at a mark, and folded it is the
+    start of "gokce". A search that reads both forms loses no row to the
+    folding.
+    """
+    stored = text.lower()
+    if stored.isascii() or not _ACCENTED_RE.search(stored):
+        return stored, stored
+    return stored.translate(_ACCENT_FOLDS), stored
+
+
+def fold_search_text(text: str) -> str:
+    return search_texts(text)[0]
+
+
+_NAME_PREFIXES = frozenset({"prof", "professor", "dr"})
+
+
+def search_title_words(term: str) -> tuple[list[str], list[str]]:
+    """The words of ``term`` that a title may hold in any order, and the same
+    without a leading "Prof." or "Dr." (empty when there is none).
+
+    A directory stores "Sarita V Adve" and a student types "Sarita Adve",
+    "Adve, Sarita" or "Prof. Adve": the whole string is in no field, so the
+    whole-string match found nothing for 804 of 2,959 UIUC professors asked
+    for by first and last name. Read against the title only: the same words
+    scattered over a description are not a name. The second list is for a
+    person's row: on a program "research professor" is not "research".
+
+    A word typed twice is in the list twice: "Wei Wei" asks for two.
+    """
+    words = [word.rstrip(".;:") for word in re.split(r"[\s,\-]+", term)]
+    words = [word for word in words if word]
+    start = 0
+    while start < len(words) and words[start] in _NAME_PREFIXES:
+        start += 1
+    return words, words[start:] if 0 < start < len(words) else []
+
+
 # A web address in a description: a URL with a scheme or www., or a bare
 # domain (illinois.edu, go.illinois.edu/FGSRP) whose last label is a common
 # web suffix written in lower case. Measured 2026-10-17 on the served corpus,
@@ -3932,7 +4071,8 @@ class _ProfileInterests:
 
     __slots__ = (
         "desired", "chips", "research_text", "in_research_text", "bonus_tokens",
-        "topic_tokens", "topic_canon", "topic_stems", "in_topic_text", "tfidf_query", "confirmed_methods",
+        "topic_tokens", "topic_canon", "topic_stems", "area_stems", "area_pairs", "in_topic_text", "tfidf_query",
+        "confirmed_methods",
     )
 
     def __init__(self, profile: dict) -> None:
@@ -3950,7 +4090,9 @@ class _ProfileInterests:
         # keyword side is pre-stemmed into topic_candidates at corpus load.
         self.topic_stems = frozenset(
             _stem_align_token(t) for t in self.topic_tokens - _LOW_SIGNAL_ALIGN_TOKENS
-        )
+        ) | _ai_word(topic_text)
+        self.area_stems = self.topic_stems.union(*(_topic_word_stems(field) for field in self.desired))
+        self.area_pairs = _low_signal_pairs("\n".join((topic_text, *self.desired)))
         self.in_topic_text = _InText(topic_text)
         # The TF-IDF vector of research_text, made by the first chunk that needs it.
         self.tfidf_query = None
@@ -4111,11 +4253,13 @@ def _rank_opportunity_unlocked(
     # sigmoid. Now the order is uniform.
     final = _stretch_score(raw)
 
+    off_topic = False
     topic_penalty = _topic_alignment_penalty(profile, opportunity, interests)
     if topic_penalty < 1.0:
         final *= topic_penalty
         if topic_penalty <= TOPIC_MISMATCH_PENALTY:
-            elig_gap.append("Research area looks different from your stated interests")
+            elig_gap.append(TOPIC_MISMATCH_GAP)
+            off_topic = not _area_may_match(opportunity, interests)
 
     if st.deadline_date is not None:
         days_left = (st.deadline_date - date.today()).days
@@ -4196,7 +4340,7 @@ def _rank_opportunity_unlocked(
     if not field_relevant and precomputed_sim is not None and precomputed_sim > 0.15:
         field_relevant = True
 
-    return MatchResult(
+    result = MatchResult(
         opportunity_id=opportunity.get("id", ""),
         eligibility_score=round(elig_score, 1),
         readiness_score=round(ready_score, 1),
@@ -4212,7 +4356,11 @@ def _rank_opportunity_unlocked(
         evidence_rank=evidence_rank,
         unknowns=_decision_unknowns(profile, opportunity),
         opportunity_type=_normalize_type_key(opportunity.get("opportunity_type") or ""),
+        off_topic=off_topic,
     )
+    if bucket == "high_priority" and not _shortlistable(result):
+        result.bucket = "good_match"
+    return result
 
 
 def rank_opportunity(
@@ -4417,6 +4565,15 @@ def _histogram_thresholds(score_counts: Counter[float]) -> tuple[float, float, f
     return _bucket_thresholds(sum(score_counts.values()), score_at)
 
 
+def _shortlistable(result: MatchResult) -> bool:
+    """A summer program is something to act on first only while its record
+    has a confirmed closing date (owner's decision, 2026-12-30). An estimate
+    or an empty date leaves the row a Good Match at best. Internships,
+    fellowships and research listings carry almost no dates in this corpus, so
+    the rule is not read on them."""
+    return result.opportunity_type != "summer_program" or "opportunity.deadline" not in result.unknowns
+
+
 def _assign_type_bands(
     ordered: list[MatchResult],
     thresholds_by_type: dict[str, tuple[float, float, float]],
@@ -4426,24 +4583,27 @@ def _assign_type_bands(
     Cutoffs come from each type's own scores, so ticking another type can no
     longer move a row in or out of view, or between Good Match and Reach: a
     shared p40 did both (F2, 2026-09-30). What a selection shares is the High
-    Priority shortlist. Each type nominates the rows it would shortlist alone,
-    and the first HIGH_PRIORITY_TARGET_COUNT nominees in canonical order keep
-    the label; a nominee past them cleared its type's high cutoff, so it is a
-    Good Match.
+    Priority shortlist. Each type nominates the rows it would shortlist alone:
+    its first HIGH_PRIORITY_TARGET_COUNT ``_shortlistable`` rows that clear the
+    absolute High floor and the type's Good cutoff. The first
+    HIGH_PRIORITY_TARGET_COUNT nominees in canonical order keep the label; a
+    nominee past them is a Good Match.
 
     ``ordered`` may leave out rows below the absolute Reach floor, but never a
-    row ranked above one it keeps, because a row's place in its type is
-    counted here.
+    row ranked above one it keeps, because each type's nominees are counted
+    here.
     """
-    type_rank: Counter[str] = Counter()
+    floor_high = float(BUCKET_THRESHOLDS[0][0])
+    nominees: Counter[str] = Counter()
     shortlisted = 0
     for result in ordered:
-        high, good, reach = thresholds_by_type[result.opportunity_type]
+        _, good, reach = thresholds_by_type[result.opportunity_type]
         nominated = (
-            type_rank[result.opportunity_type] < HIGH_PRIORITY_TARGET_COUNT
-            and result.final_score >= high
+            nominees[result.opportunity_type] < HIGH_PRIORITY_TARGET_COUNT
+            and result.final_score >= max(floor_high, good)
+            and _shortlistable(result)
         )
-        type_rank[result.opportunity_type] += 1
+        nominees[result.opportunity_type] += nominated
         if nominated and shortlisted < HIGH_PRIORITY_TARGET_COUNT:
             result.bucket = "high_priority"
             shortlisted += 1

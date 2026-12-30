@@ -302,7 +302,7 @@ SCHOOL: dict = {
                     eligibility_majors=["chemistry", "physics", "materials science", "engineering"],
                     preferred_year=["sophomore", "junior"],
                     international_friendly="no",
-                    deadline_note="Summer 2026 deadline was Feb 9, 2026; Summer 2027 deadline not posted yet",
+                    deadline_note="Applications for summer 2027 are due February 8, 2027.",
                     keywords=["nanotechnology", "REU", "NSF", "summer research", "Argonne"],
                 ),
                 program(

@@ -12,6 +12,7 @@ import re
 import threading
 import time
 from bisect import bisect_right
+from collections import Counter
 from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -35,7 +36,7 @@ from backend.lib.blocking import (
 )
 from backend.lib.build_info import release_sha
 from backend.lib.llm import _resolve, chat_completion
-from backend.lib.opportunity_detail import pay_is_inferred, stated_pi_name
+from backend.lib.opportunity_detail import note_says_rolling, pay_is_inferred, stated_pi_name
 from backend.lib.position_truth import displayed_title, stated_rank
 from backend.lib.prompt_budget import PromptInputTooLarge, check_prompt_size
 from backend.lib.prompt_safety import sanitize_field as _sanitize_field
@@ -74,6 +75,7 @@ from src import reviewed_program_pairs as program_pairs
 from src.evidence import (
     configured_note_last_date,
     configured_note_window_passed,
+    configured_value_unstated,
     faculty_safe_eligibility,
     faculty_safe_public_record,
     record_kind,
@@ -100,6 +102,7 @@ from src.matcher.ranker import (
     citizenship_restriction_reason,
     corpus_generation_lock,
     expand_search_aliases,
+    fold_search_text,
     hard_exclusion,
     is_dated_fit_reason,
     prepare_static_texts,
@@ -108,6 +111,8 @@ from src.matcher.ranker import (
     rank_visible_universe,
     registered_corpus_identity,
     registered_corpus_identity_nowait,
+    search_texts,
+    search_title_words,
     served_sort_key,
     without_web_addresses,
 )
@@ -187,6 +192,15 @@ def _match_card(opp: dict) -> dict:
     app = opp.get("application")
     if isinstance(app, dict):
         out["application"] = {k: app[k] for k in _CARD_APP_FIELDS if k in app}
+    # The note itself stays off the card; the badge needs only what it says. A
+    # note only our listing wrote is not enough: the detail page can say whose
+    # it is, a badge cannot.
+    if (
+        out.get("opportunity_type") == "summer_program" and not out.get("deadline")
+        and note_says_rolling((opp.get("metadata") or {}).get("deadline_note"))
+        and not configured_value_unstated(opp, "application_window")
+    ):
+        out["deadline_note_rolling"] = True
     # Recent-paper titles make the card read as a concrete lab, not a keyword
     # pile. Two title/year pairs, tightly capped — ~100 bytes/card of egress.
     # Publication trust boundary: verified attribution only — name-matched /
@@ -1121,6 +1135,8 @@ def _normalized_view_payload(view: MatchViewState) -> dict:
     if not view.opportunity_type:
         # Preserve the identity of existing unfiltered pages and cursors.
         payload.pop("opportunity_type")
+    if not view.professors:
+        payload.pop("professors")
     # Set semantics: insertion order from local storage must not mint a new
     # view generation for the same favorites/dismissals.
     payload["favorite_ids"] = sorted(payload["favorite_ids"])
@@ -1792,6 +1808,22 @@ def _search_matcher(term: str) -> Callable[[str], bool]:
     return lambda haystack: pattern.search(haystack) is not None
 
 
+def _title_words_matcher(words: list[str]) -> Callable[[str], bool]:
+    """Whether a title holds each of ``words`` as a word of its own, as many
+    times as it was typed. Read as a term is, inside longer words, "Tong
+    Zhang" was also Tongxiao Zhang and "Chen Cheng" was Zuofu Cheng; counted
+    once, "Wei Wei" was everyone named Wei."""
+    needed = [(_word_re(word), count) for word, count in Counter(words).items()]
+
+    def matches(title: str) -> bool:
+        return all(
+            pattern.search(title) is not None if count == 1 else len(pattern.findall(title)) >= count
+            for pattern, count in needed
+        )
+
+    return matches
+
+
 # A snapshot keeps fit reasons as the ranker wrote them, and they quote record
 # fields (keywords, lab, department); a response redacts each line on the way
 # out. The search reads the served line. Lines repeat heavily across rows and
@@ -1918,14 +1950,37 @@ def _apply_match_view_rows(
     dismissed_ids = set(view.dismissed_ids)
     today = date.fromisoformat(view.today)
     research_topic = view.research_topic.strip().casefold()
-    search_matchers = [
-        _search_matcher(term)
-        for term in (
-            expand_search_aliases(view.search_query)
-            if view.search_query.strip()
-            else []
-        )
+    # Folded before its spaces are closed up: a combining mark typed alone
+    # folds to nothing, and between two spaces it left a term that was one
+    # space, which every title holds.
+    search_terms = [
+        term for term in expand_search_aliases(" ".join(fold_search_text(view.search_query).split())) if term
     ]
+    search_matchers = [_search_matcher(term) for term in search_terms]
+    # Each term's words, for the title alone (see search_title_words): on any
+    # row, and without a leading "Prof." on a person's row.
+    title_word_matchers: list[Callable[[str], bool]] = []
+    name_word_matchers: list[Callable[[str], bool]] = []
+    for term in search_terms:
+        words, name_words = search_title_words(term)
+        if words:
+            title_word_matchers.append(_title_words_matcher(words))
+        if name_words:
+            name_word_matchers.append(_title_words_matcher(name_words))
+    # The query as typed, which is all the search read before it folded
+    # accents and spaces, and without the spaces around it, as a saved search
+    # reads it. Folding is not always a superset: a keyword stored with two
+    # spaces is found by two, and a short term can end at a combining mark
+    # (search_texts). Read against the text as stored, these keep every row
+    # either of them finds.
+    typed_terms = list(dict.fromkeys(
+        term
+        for query in (view.search_query, view.search_query.strip())
+        for term in expand_search_aliases(query)
+        if term.strip()
+    ))
+    typed_matchers = [_search_matcher(term) for term in typed_terms]
+    typed_only_matchers = [_search_matcher(term) for term in typed_terms if term not in search_terms]
 
     source_counts: dict[str, int] = {}
     scope_available = False
@@ -1939,6 +1994,7 @@ def _apply_match_view_rows(
     # empty page. Sending the counts lets the rail render on the evidence, and
     # bring the chips back by itself the day real summer-program deadlines land.
     deadline_counts = {"7": 0, "14": 0, "30": 0, "passed": 0}
+    off_topic_professors = 0
     base: list[MatchResult] = []
     starred: list[MatchResult] = []
     if pairs is None:
@@ -2035,30 +2091,44 @@ def _apply_match_view_rows(
         if not _in_view_scope(row, view.scope, home_school):
             continue
 
-        if search_matchers:
-            # The card's own text, after its contact boundary.
-            title = row.title.lower()
-            organization = row.organization.lower()
-            department = row.department.lower()
-            keywords = [keyword.lower() for keyword in row.keywords]
-            description = row.description.lower()
-            # Not the countdown or the season line: they turn with the
-            # server's calendar while the result-set id holds.
-            reasons = " ".join(
-                _served_fit_reason(reason)
-                for reason in result.reasons_fit
-                if not is_dated_fit_reason(reason)
-            ).lower()
-            if not any(
-                matches(title)
-                or matches(organization)
-                or matches(department)
-                or any(matches(keyword) for keyword in keywords)
-                or matches(description)
-                or matches(reasons)
-                for matches in search_matchers
+        if typed_matchers:
+            # The card's own text, after its contact boundary, each field
+            # folded and as stored.
+            fields = [
+                search_texts(row.title),
+                search_texts(row.organization),
+                search_texts(row.department),
+                *(search_texts(keyword) for keyword in row.keywords),
+                search_texts(row.description),
+                # Not the countdown or the season line: they turn with the
+                # server's calendar while the result-set id holds.
+                search_texts(" ".join(
+                    _served_fit_reason(reason)
+                    for reason in result.reasons_fit
+                    if not is_dated_fit_reason(reason)
+                )),
+            ]
+            title = fields[0][0]
+            if not (
+                any(matches(folded) for matches in search_matchers for folded, _ in fields)
+                or any(matches(title) for matches in title_word_matchers)
+                or (row.kind == "faculty_contact" and any(matches(title) for matches in name_word_matchers))
+                # Only where the folded pass above did not already ask the
+                # same question: a term folding changed, a field it changed.
+                or any(matches(stored) for matches in typed_only_matchers for _, stored in fields)
+                or any(matches(stored) for matches in typed_matchers for folded, stored in fields if stored is not folded)
             ):
                 continue
+
+        if (
+            view.professors == "on_topic"
+            and row.kind == "faculty_contact"
+            and not typed_matchers
+            and result.off_topic
+            and result.opportunity_id not in favorite_ids
+        ):
+            off_topic_professors += view.tab in ("all", result.bucket)
+            continue
 
         if result.opportunity_id in member_ids:
             program_positions[result.opportunity_id] = len(base)
@@ -2087,6 +2157,10 @@ def _apply_match_view_rows(
     for result in base:
         if result.bucket in {"high_priority", "good_match", "reach"}:
             view_counts[result.bucket] += 1
+
+    if view.professors == "on_topic":
+        # How many the switch would bring back to this tab, under the other filters.
+        view_counts["off_topic_professors"] = off_topic_professors
 
     if view.tab == "starred":
         filtered = starred

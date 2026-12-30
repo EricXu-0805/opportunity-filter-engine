@@ -650,3 +650,350 @@ def test_research_topics_match_published_whole_tags_in_results_and_saved_searche
         ):
             assert {r.opportunity_id for r in filtered} == expected
         assert set(matching_ids(records, {"researchTopic": topic, "opportunityType": "research"})) == expected
+
+
+# A directory stores the name as its page prints it; a student types it the
+# way they say it.
+NAME_RECORDS = [
+    _faculty("adve", title="Sarita V Adve — CS (parallel computing, compilers)", pi_name="Sarita V Adve",
+             description_clean="Faculty research profile for Sarita V Adve in the Siebel School.",
+             keywords=["parallel computing", "compilers"]),
+    _faculty("schutt", title="José E. Schutt-Ainé — ECE", pi_name="José E. Schutt-Ainé",
+             description_clean="Faculty research profile.", keywords=["signal integrity"]),
+    _faculty("tenorio", title="Maria Cecilia Tenorio — Spanish", pi_name="Maria Cecilia Tenorio",
+             description_clean="Faculty research profile.", keywords=["phonology"]),
+    _faculty("kumar", title="Rakesh Kumar — ECE", pi_name="Rakesh Kumar",
+             description_clean="Faculty research profile. Works with Sarita on Adve-style memory models.",
+             keywords=["computer architecture"]),
+]
+
+
+def _found(records: list[dict], query: str) -> list[str]:
+    rows = {record["id"]: m_module._match_view_row(record) for record in records}
+    view = MatchViewState(today=_TODAY, tab="all", search_query=query)
+    filtered, *_ = m_module._apply_match_view_rows(_results(records), rows, view, "ucb")
+    return sorted(result.opportunity_id for result in filtered)
+
+
+@pytest.mark.parametrize("query", [
+    "Sarita Adve", "sarita v. adve", "Adve, Sarita", "Adve Sarita", "Prof. Sarita Adve", "Professor Adve",
+    "Dr. Adve", "Sarita  Adve", " Sarita Adve ", "Sarita\tAdve", "Sarita V Adve",
+])
+def test_a_name_is_found_without_its_middle_initial_in_another_order_or_under_a_title(query):
+    assert _found(NAME_RECORDS, query) == ["adve"]
+
+
+@pytest.mark.parametrize("query,expected", [
+    ("Jose Schutt-Aine", "schutt"), ("José Schutt-Ainé", "schutt"), ("Schutt Aine", "schutt"),
+    ("schutt-aine, jose", "schutt"), ("JOSE E SCHUTT-AINE", "schutt"), ("Jose\u0301 Schutt-Aine\u0301", "schutt"),
+    ("María Tenório", "tenorio"), ("Cecília", "tenorio"),
+])
+def test_a_name_is_found_with_or_without_its_accents_and_hyphen(query, expected):
+    assert _found(NAME_RECORDS, query) == [expected]
+
+
+def test_folding_changes_accented_latin_letters_and_nothing_else():
+    assert ranker.fold_search_text("José Schutt-Ainé — ECE") == "jose schutt-aine — ece"
+    # Typed on a keyboard that composes, or stored as a letter and a mark.
+    assert ranker.fold_search_text("Tenório") == ranker.fold_search_text("Teno\u0301rio") == "tenorio"
+    assert ranker.fold_search_text("İlker") == "ilker"
+    for untouched in ("c++ / c# — “robotics”", "机器学习", "ロボット", "αβγ"):
+        assert ranker.fold_search_text(untouched) == untouched
+    # Letter by letter, so the text around an accent is as it was.
+    whole = "Ünïted 机器学习 Résumé"
+    assert ranker.fold_search_text(whole) == "".join(ranker.fold_search_text(char) for char in whole)
+
+
+def test_the_words_of_a_name_must_all_be_in_one_title():
+    """Another card's description naming both words is not that person."""
+    assert _found(NAME_RECORDS, "Sarita Kumar") == []
+    assert _found(NAME_RECORDS, "Rakesh Adve") == []
+    assert _found(NAME_RECORDS, "Kumar, Rakesh") == ["kumar"]
+
+
+def test_a_short_word_of_a_name_is_a_whole_word_of_the_title():
+    """"Yi Lu" is two short words: neither may sit inside a longer name, the
+    rule one short term already follows."""
+    records = [
+        _faculty("yi-lu", title="Yi Lu — ECE", pi_name="Yi Lu", description_clean="Faculty research profile.",
+                 keywords=["queueing"]),
+        _faculty("yiling-lu", title="Yiling Lu — CS", pi_name="Yiling Lu", description_clean="Faculty research profile.",
+                 keywords=["databases"]),
+        _faculty("yi-luo", title="Yi M. Luo — Physics", pi_name="Yi M. Luo", description_clean="Faculty research profile.",
+                 keywords=["optics"]),
+        _faculty("luyi", title="Luyi Zhang — MSE (yield)", pi_name="Luyi Zhang",
+                 description_clean="Faculty research profile.", keywords=["yield"]),
+    ]
+    assert _found(records, "Yi Lu") == ["yi-lu"]
+    assert _found(records, "Lu, Yi") == ["yi-lu"]
+    assert _found(records, "Lu Yi") == ["yi-lu"]
+
+
+def test_a_title_before_a_name_is_dropped_on_a_persons_row_only():
+    """"Prof. Adve" asks for Adve. On a program "research professor" still
+    asks for both words: without "professor" it would be every title that
+    says research."""
+    records = [
+        NAME_RECORDS[0],
+        _listing("program", title="Undergraduate Research Apprenticeship", keywords=["mentoring"],
+                 description_clean="Work beside a graduate mentor."),
+        _listing("shadow", title="Shadow a Research Professor", keywords=["mentoring"],
+                 description_clean="A week in a lab."),
+    ]
+    assert _found(records, "Prof. Adve") == ["adve"]
+    assert _found(records, "research professor") == ["shadow"]
+    assert _found(records, "professor research") == ["shadow"]
+    assert _found(records, "Dr. Research") == []
+    assert ranker.search_title_words("prof. adve") == (["prof", "adve"], ["adve"])
+    assert ranker.search_title_words("professor") == (["professor"], [])
+    assert ranker.search_title_words("adve") == (["adve"], [])
+
+
+@pytest.mark.parametrize("query", [",", "-", " , - ", ". ;"])
+def test_punctuation_alone_has_no_title_words(query):
+    """No words is not "every word is in the title"."""
+    assert ranker.search_title_words(query) == ([], [])
+    record = _listing("plain", title="Alpha Lab", organization="Org", department="Dept",
+                      description_clean="words only", keywords=["kw"])
+    assert _found([record], query) == []
+
+
+def test_a_topic_of_several_words_is_still_a_phrase_outside_the_title():
+    """`computer` in one keyword and `vision` in the description is not
+    computer vision; the title-word rule does not reach other fields."""
+    records = [
+        _listing("apart", title="Imaging Lab", keywords=["computer engineering"],
+                 description_clean="Night vision sensors."),
+        _listing("phrase", title="Imaging Lab", keywords=["computer vision"], description_clean="Sensors."),
+        _listing("titled", title="Vision and Computer Graphics Lab", keywords=[], description_clean="Sensors."),
+    ]
+    assert _found(records, "computer vision") == ["phrase", "titled"]
+    assert _found(records, "cv") == ["phrase", "titled"]
+
+
+def test_stray_spaces_in_a_search_change_nothing():
+    records = [_listing("plain", title="Robotics Lab", keywords=["robotics"], description_clean="Robot arms.")]
+    for query in ("robotics", "robotics ", "  robotics", "robot  arms"):
+        assert _found(records, query) == ["plain"], query
+
+
+def _person(ident: str, name: str, **overrides) -> dict:
+    return _faculty(ident, title=f"{name} — ECE", pi_name=name, description_clean="Faculty research profile.",
+                    keywords=["queueing"], **overrides)
+
+
+def test_a_word_typed_twice_needs_two_words_of_the_title():
+    """"Wei Wei" is one person, not everyone named Wei."""
+    people = [_person("wei-wei", "Wei Wei"), _person("wei-he", "Wei He"), _person("na-wei", "Na Wei"),
+              _person("ciao-wei", "Ciao-Wei Chen")]
+    for query in ("Wei Wei", "wei, wei", "Prof. Wei Wei"):
+        assert _found(people, query) == ["wei-wei"], query
+    assert _found(people, "Wei") == ["ciao-wei", "na-wei", "wei-he", "wei-wei"]
+    programs = [_listing("twice", title="Research Experience in Cancer Research", keywords=[], description_clean="A summer."),
+                _listing("once", title="Summer Research Program", keywords=[], description_clean="A summer.")]
+    assert _found(programs, "research research") == ["twice"]
+
+
+def test_a_typed_word_of_any_length_is_a_whole_word_of_the_title():
+    """"Tong Zhang" is not Tongxiao Zhang and "Chen Cheng" is not Zuofu Cheng.
+    A term typed whole is read inside longer words as before."""
+    people = [_person("tong-zhang", "Tong Zhang"), _person("tongxiao-zhang", "Tongxiao Zhang"),
+              _person("chen-cheng", "Chen Cheng"), _person("zuofu-cheng", "Zuofu Cheng"),
+              _person("chengxiang-zhai", "Chengxiang Zhai"), _person("li-chen", "Li Chen"),
+              _person("jiachen-li", "Jiachen Li")]
+    assert _found(people, "Tong Zhang") == ["tong-zhang"]
+    assert _found(people, "Zhang, Tong") == ["tong-zhang"]
+    assert _found(people, "Chen Cheng") == ["chen-cheng"]
+    assert _found(people, "Cheng Chen") == ["chen-cheng"]
+    assert _found(people, "Li Chen") == ["li-chen"]
+    assert _found(people, "Chen, Li") == ["li-chen"]
+    assert _found(people, "Prof. Zhang") == ["tong-zhang", "tongxiao-zhang"]
+    assert _found(people, "Tong") == ["tong-zhang", "tongxiao-zhang"]
+    assert _found(people, "Cheng") == ["chen-cheng", "chengxiang-zhai", "zuofu-cheng"]
+    program = _listing("robotics", title="Robotics and Armstrong Lab", keywords=[], description_clean="A summer.")
+    assert _found([program], "robot arm") == []
+    assert _found([program], "armstrong robotics") == ["robotics"]
+
+
+# Text a directory stores with two spaces, a no-break space, a tab, or a
+# letter and a mark in place of an accented letter.
+STORED_ODDLY = [
+    _faculty("two-spaces", title="Placid Ferreira — MechSE", pi_name="Placid Ferreira",
+             description_clean="Faculty research profile.", keywords=["nanoscale manufacturing", "dynamics  & controls"]),
+    _faculty("no-break", title="Carla Caceres — IB", pi_name="Carla Caceres",
+             description_clean="Faculty research profile.", keywords=["Ecology\u00a0and Evolutionary Biology"]),
+    _listing("tab", title="Surgical Devices Lab", keywords=[], description_clean="Soft\trobotics for surgery."),
+    _faculty("marks", title="Go\u0308kc\u0327e Dayan\u0131kl\u0131 — STAT", pi_name="Go\u0308kc\u0327e Dayan\u0131kl\u0131",
+             description_clean="Faculty research profile.", keywords=["statistics"]),
+    _faculty("dotted", title="\u0130dil \u00d6zkan — JS", pi_name="\u0130dil \u00d6zkan",
+             description_clean="Faculty research profile.", keywords=["history"]),
+]
+
+
+@pytest.mark.parametrize("query,expected", [
+    ("dynamics  & controls", ["two-spaces"]),
+    (" dynamics  & controls ", ["two-spaces"]),
+    ("Ecology\u00a0and Evolutionary Biology", ["no-break"]),
+    ("soft\trobotics", ["tab"]),
+    ("\u0130", ["dotted"]),
+    ("Idil Ozkan", ["dotted"]),
+    ("Gokce", ["marks"]),
+    ("Go\u0308kc\u0327e", ["marks"]),
+])
+def test_a_search_typed_the_way_a_record_stores_its_text_finds_the_record(query, expected):
+    assert _found(STORED_ODDLY, query) == expected
+
+
+def test_a_combining_mark_alone_is_a_search_not_an_empty_box():
+    assert _found(STORED_ODDLY, "\u0301") == []
+    assert _found(STORED_ODDLY, "\u0308") == ["marks"]
+
+
+@pytest.mark.parametrize("query", ["\u0301 \u0308", "\u0301 \u0301", " \u0301  \u0301 ", "\u0301\t\u0308"])
+def test_combining_marks_and_spaces_are_a_search_not_an_empty_box(query):
+    """Folded, they are spaces alone, and a space is in every title."""
+    assert _found(STORED_ODDLY, query) == []
+
+
+def test_a_combining_mark_between_two_words_is_a_stray_space():
+    records = [_listing("plain", title="Robotics Lab", keywords=["robotics"], description_clean="Robot arms.")]
+    assert _found(records, "robot \u0301 arms") == ["plain"]
+
+
+@pytest.mark.parametrize("query", [
+    "dynamics  & controls", " dynamics  & controls ", "Ecology\u00a0and Evolutionary Biology", "soft\trobotics",
+    "\u0130", "i", "go", "e", "go ", "statistics", "robotics ", "Dayan\u0131kl\u0131",
+])
+def test_the_results_page_lists_every_record_its_saved_search_reports(query):
+    """The digest keeps the whole-term rule; the page reads the query that
+    way too, beside its folded form, so it never lists less."""
+    from src.saved_searches.filter import matching_ids
+
+    reported = set(matching_ids(STORED_ODDLY, {}, query))
+    assert reported
+    assert reported <= set(_found(STORED_ODDLY, query))
+
+
+class TestOnTopicProfessorsOnly:
+    """The view that leaves out professors whose card says their area looks
+    different. Off unless the page asks for it."""
+
+    RECORDS = [
+        _faculty("on", title="Prof. Ada On", pi_name="Ada On"),
+        _faculty("off", title="Prof. Bo Off", pi_name="Bo Off"),
+        _faculty("off-starred", title="Prof. Cy Star", pi_name="Cy Star"),
+        _listing("off-listing"),
+    ]
+
+    def _apply(self, **view):
+        results = _results(self.RECORDS)
+        for result in results[1:]:
+            result.off_topic = True
+        rows = {record["id"]: m_module._match_view_row(record) for record in self.RECORDS}
+        filtered, counts, *_ = m_module._apply_match_view_rows(
+            results, rows, MatchViewState(today=_TODAY, **{"tab": "all", "favorite_ids": ["off-starred"], **view}), "uiuc",
+        )
+        return [result.opportunity_id for result in filtered], counts
+
+    def test_the_default_view_lists_everyone_and_counts_nothing_new(self):
+        listed, counts = self._apply()
+        assert listed == ["on", "off", "off-starred", "off-listing"]
+        assert "off_topic_professors" not in counts
+
+    def test_it_leaves_out_the_professor_of_another_area_and_says_how_many(self):
+        listed, counts = self._apply(professors="on_topic")
+        assert listed == ["on", "off-starred", "off-listing"]
+        assert counts["all"] == 3
+        assert counts["off_topic_professors"] == 1
+
+    def test_the_count_is_the_tab_on_screen(self):
+        """`_results` deals the buckets in turn: "off" is the Good Match."""
+        counted = {tab: self._apply(professors="on_topic", tab=tab)[1]["off_topic_professors"]
+                   for tab in ("all", "high_priority", "good_match", "reach", "starred")}
+        assert counted == {"all": 1, "high_priority": 0, "good_match": 1, "reach": 0, "starred": 0}
+
+    def test_the_count_follows_the_other_filters(self):
+        _, counts = self._apply(professors="on_topic", opportunity_type="internship")
+        assert counts["off_topic_professors"] == 0
+
+    def test_a_search_still_finds_the_professor_by_name(self):
+        listed, counts = self._apply(professors="on_topic", search_query="Bo Off")
+        assert listed == ["off"]
+        assert counts["off_topic_professors"] == 0
+
+    def test_a_star_keeps_the_professor_in_the_starred_tab(self):
+        listed, _ = self._apply(professors="on_topic", tab="starred")
+        assert listed == ["off-starred"]
+
+    def test_the_identity_of_a_page_that_does_not_ask_is_unchanged(self):
+        assert "professors" not in m_module._normalized_view_payload(MatchViewState(today=_TODAY))
+        assert m_module._match_view_id(MatchViewState(today=_TODAY, professors="on_topic")) != (
+            m_module._match_view_id(MatchViewState(today=_TODAY)))
+
+
+OWNER = {"research_interests_text": "robot perception, compilers", "desired_fields": ["Computer Architecture"]}
+
+
+@pytest.mark.parametrize(("keywords", "areas", "fields", "off_topic"), [
+    (["medieval history"], "Medieval History, Archives", None, True),
+    # Lazebnik's and Adve's rows: the page names the area and the keywords do not.
+    (["Flickr30K", "Affine Invariant"], "Robotics", None, False),
+    (["parallel computing"], "Compilers, Architecture, Parallel Computing", None, False),
+    # A field the student chose, which the alignment does not read beside a text.
+    (["parallel computing"], "Architecture", None, False),
+    (["parallel computing"], "Architecture", {}, True),
+    # The keywords alone can meet it too.
+    (["parallel architecture"], None, None, False),
+    (["medieval history"], None, None, True),
+])
+def test_a_professor_is_off_topic_only_when_nothing_on_the_row_meets_the_student(keywords, areas, fields, off_topic):
+    row = _faculty("x", keywords=keywords, opportunity_type="research")
+    row["metadata"] = {**(row.get("metadata") or {}), "research_areas_raw": areas}
+    profile = OWNER if fields is None else {**OWNER, "desired_fields": []}
+    result = ranker.rank_opportunity(profile, row)
+    assert ranker.TOPIC_MISMATCH_GAP in result.reasons_gap
+    assert result.off_topic is off_topic
+
+
+@pytest.mark.parametrize(("text", "areas", "off_topic"), [
+    # Raginsky's page for a student of information theory: neither word is a
+    # topic alone.
+    ("information theory, signal processing", "Information theory, Statistical learning", False),
+    ("social computing, information systems", "Data and Information Systems", False),
+    ("data science", "Data Science and Big Data Analytics", False),
+    ("learning theory", "Statistical Learning Theory", False),
+    ("information system", "Information Systems", False),
+    ("information theory", "Theory of Information", True),
+    ("information theory", "Information and coding theory", True),
+    ("information theory", "Theory of computation, Information retrieval", True),
+    ("data, science", "Data Science", True),
+    ("crop data", "Census data", True),
+])
+def test_two_words_that_name_a_field_only_together_count_as_a_pair(text, areas, off_topic):
+    row = _faculty("x", keywords=["medieval history"], opportunity_type="research")
+    row["metadata"] = {**(row.get("metadata") or {}), "research_areas_raw": areas}
+    result = ranker.rank_opportunity({"research_interests_text": f"compilers, {text}"}, row)
+    assert ranker.TOPIC_MISMATCH_GAP in result.reasons_gap
+    assert result.off_topic is off_topic
+
+
+def test_a_pair_in_a_chosen_field_counts_too():
+    row = _faculty("x", keywords=["medieval history"], opportunity_type="research")
+    row["metadata"] = {**(row.get("metadata") or {}), "research_areas_raw": "Data Science"}
+    profile = {"research_interests_text": "compilers, robotics", "desired_fields": ["Data Science"]}
+    assert ranker.rank_opportunity(profile, row).off_topic is False
+    assert ranker.rank_opportunity({**profile, "desired_fields": []}, row).off_topic is True
+
+
+def test_an_area_we_inferred_does_not_keep_a_professor():
+    row = _faculty("x", keywords=["medieval history"], opportunity_type="research")
+    row["metadata"] = {**(row.get("metadata") or {}), "research_areas_raw": "Robotics"}
+    assert ranker.rank_opportunity(OWNER, row).off_topic is False
+    row["metadata"]["inferred_fields"] = {"metadata.research_areas_raw": "rule:test"}
+    assert ranker.rank_opportunity(OWNER, row).off_topic is True
+
+
+def test_a_professor_who_meets_the_student_is_never_off_topic():
+    row = _faculty("x", keywords=["compilers"], opportunity_type="research")
+    result = ranker.rank_opportunity(OWNER, row)
+    assert ranker.TOPIC_MISMATCH_GAP not in result.reasons_gap and result.off_topic is False

@@ -1147,6 +1147,100 @@ class TestTopicAlignmentPenalty:
         assert _topic_alignment_penalty(prof, opp) == 1.0
 
 
+class TestAlignmentWordFamilies:
+    """The alignment stem folds a field's noun, adjective and plural into one
+    word. "robot perception" did not meet a "robotics" keyword, "genome
+    organization" did not meet "genomics", and "batteries" became "batterie"."""
+
+    def _penalty(self, interest, keywords):
+        return _topic_alignment_penalty(
+            {"research_interests_text": interest}, {"opportunity_type": "research", "keywords": keywords},
+        )
+
+    def test_the_families(self):
+        from src.matcher.ranker import _stem_align_token as stem
+
+        assert stem("robot") == stem("robots") == stem("robotic") == stem("robotics")
+        assert stem("genome") == stem("genomes") == stem("genomic") == stem("genomics")
+        assert stem("battery") == stem("batteries")
+        assert stem("electrochemistry") == stem("electrochemical") == stem("electrochemicals")
+
+    def test_what_stays_apart(self):
+        """Each beside the family its ending would put it in."""
+        from src.matcher.ranker import _stem_align_token as stem
+
+        assert stem("batteries") == stem("battery") and stem("securities") != stem("security")
+        assert stem("genomics") == stem("genome") and stem("economics") != stem("economy")
+        assert stem("robotic") == stem("robot") and stem("atomic") != stem("atom")
+        assert stem("biochemical") == stem("biochemistry") and stem("chemical") != stem("chemistry")
+        assert stem("class") == "class"
+
+    def test_a_word_the_old_stem_joined_is_still_joined(self):
+        from src.matcher.ranker import _stem_align_token as stem
+
+        for one, other in [("network", "networks"), ("polymer", "polymers"), ("robotic", "robotics"),
+                           ("economic", "economics"), ("antibiotic", "antibiotics")]:
+            assert stem(one) == stem(other), one
+
+    def test_a_robot_interest_meets_a_robotics_keyword(self):
+        assert self._penalty("robot perception and SLAM", ["rehabilitation robotics", "controls"]) == 1.0
+
+    def test_a_genome_interest_meets_a_genomics_keyword(self):
+        assert self._penalty("genome organization in archaea", ["comparative genomics"]) == 1.0
+
+    def test_a_plural_in_ies_meets_its_singular(self):
+        assert self._penalty("solid-state batteries and electrolytes", ["battery degradation"]) == 1.0
+
+    def test_chemical_dependency_is_not_chemistry(self):
+        interest = "chemical dependency and addiction counseling, group therapy"
+        assert self._penalty(interest, ["DNA as a catalyst", "organic chemistry"]) < 1.0
+
+    def test_electrochemistry_meets_electrochemical(self):
+        assert self._penalty("electrochemistry of thin films", ["microbial electrochemical technologies"]) == 1.0
+
+    @pytest.mark.parametrize("interest, keyword", [
+        ("plant science from a farming family", "computing families of algorithms"),
+        ("teaching in rural communities", "community ecology"),
+        ("housing policy in the city", "european cities"),
+    ])
+    def test_an_everyday_plural_in_ies_is_not_folded(self, interest, keyword):
+        assert self._penalty(interest, [keyword]) == TOPIC_MISMATCH_PENALTY
+
+    def test_securities_does_not_meet_security(self):
+        """The same ending as "batteries", and another field."""
+        interest = "securities markets and batteries"
+        assert self._penalty(interest, ["computer security", "network security"]) == TOPIC_MISMATCH_PENALTY
+        assert self._penalty(interest, ["battery recycling"]) == 1.0
+
+
+class TestAIIsArtificialIntelligence:
+    """Either spelling meets the other (owner's decision, 2026-12-30)."""
+
+    @staticmethod
+    def _penalty(text, keywords):
+        row = {"id": "x", "source_type": "faculty_research", "opportunity_type": "research", "title": "t",
+               "keywords": keywords}
+        return _topic_alignment_penalty({"research_interests_text": text}, row)
+
+    @pytest.mark.parametrize("text", ["AI, web development", "A.I. and web development",
+                                      "Artificial-Intelligence, web development"])
+    @pytest.mark.parametrize("keywords", [
+        ["artificial intelligence", "graph drawing"], ["AI in education"],
+        ["artificial intelligence for climate"], ["a.i. data-intensive storage"],
+    ])
+    def test_a_student_of_either_spelling_meets_a_page_of_either(self, text, keywords):
+        assert self._penalty(text, keywords) == 1.0
+
+    @pytest.mark.parametrize("keywords", [
+        ["artificial organs"], ["business intelligence"], ["aircraft icing"],
+    ])
+    def test_ai_does_not_meet_one_word_of_the_term_or_a_word_holding_it(self, keywords):
+        assert self._penalty("AI, web development", keywords) == TOPIC_MISMATCH_PENALTY
+
+    def test_a_student_who_names_neither_is_judged_as_before(self):
+        assert self._penalty("web development, databases", ["AI in education"]) == TOPIC_MISMATCH_PENALTY
+
+
 class TestTopicAlignmentRankingRegression:
     """Golden regression: the topic penalty must move final_score in the right
     direction — an aligned research posting ranks above a confirmed mismatch,

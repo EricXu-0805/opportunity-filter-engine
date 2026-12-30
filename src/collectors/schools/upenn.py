@@ -72,7 +72,7 @@ SCHOOL: dict = {
                     eligibility_majors=["all"],
                     preferred_year=["freshman", "sophomore"],
                     international_friendly="yes",
-                    deadline_note="Mid-February annually",
+                    deadline_note="Student applications for summer 2027 are due February 17, 2027 at 11:59 p.m. (tentative).",
                     keywords=["summer research", "faculty mentored", "first-year", "PURM", "paid"],
                 ),
                 program(
@@ -96,7 +96,7 @@ SCHOOL: dict = {
                     eligibility_majors=["humanities", "history", "english", "art history", "sociology"],
                     preferred_year=["freshman", "sophomore", "junior"],
                     international_friendly="yes",
-                    deadline_note="Late February annually",
+                    deadline_note="Applications for summer 2027 are due February 21, 2027.",
                     keywords=["humanities", "archival research", "museums", "summer internship", "paid"],
                 ),
             ],

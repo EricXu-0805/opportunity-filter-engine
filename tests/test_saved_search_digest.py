@@ -1029,6 +1029,81 @@ class TestRefreshAccumulatesNewMatches:
         assert len(patches) == 1
 
 
+class TestAWiderResultsSearchIsNotNewsToASavedSearch:
+    """The results page finds a name typed in another order or without its
+    accents, and a term whose words are all in one title. A saved search's
+    last_result_ids was built by the whole-term rule and does not say so:
+    refreshed under the page's rule, every record that rule adds would be
+    mailed as a new match the night it shipped."""
+
+    PHRASE = {"id": "phrase", "title": "Summer Research Program in Optics", "organization": "Example University",
+              "source_type": "campus_program", "deadline": "2099-07-01", "keywords": ["optics"],
+              "description_clean": "Ten weeks in a laboratory."}
+    APART = {**PHRASE, "id": "apart", "title": "Summer Undergraduate Research Fellowship"}
+    FRESH = {**PHRASE, "id": "fresh", "title": "Summer Research Internship in Acoustics"}
+    NAMED = {"id": "named", "title": "José E. Schutt-Ainé — ECE", "organization": "Example University",
+             "source_type": "faculty_research", "keywords": ["signal integrity"],
+             "description_clean": "Faculty research profile."}
+
+    def _refreshed(self, monkeypatch, query, baseline, opportunities):
+        _set_digest_env(monkeypatch)
+        patches: list = []
+        row = {
+            "id": "11111111-2222-3333-4444-555555555555", "filters_json": {}, "query": query,
+            "last_result_ids": baseline, "new_match_ids": [], "last_run_at": "2026-12-01T00:00:00+00:00",
+        }
+        _install_stubs(monkeypatch, rows=[row], patches=patches, opportunities=opportunities)
+        response = client.get("/api/cron/saved-searches/refresh", headers=AUTH)
+        assert response.status_code == 200, response.text
+        return response.json(), patches[0]["json"]
+
+    @staticmethod
+    def _on_the_results_page(query, opportunities):
+        from backend.routes import matches
+        from backend.schemas import MatchViewState
+        from src.matcher.ranker import MatchResult
+
+        results = [
+            MatchResult(opportunity_id=record["id"], eligibility_score=60.0, readiness_score=60.0,
+                        upside_score=60.0, final_score=60.0, bucket="good_match", reasons_fit=[],
+                        reasons_gap=[], next_steps=[])
+            for record in opportunities
+        ]
+        rows = {record["id"]: matches._match_view_row(record) for record in opportunities}
+        view = MatchViewState(today="2026-12-30", tab="all", search_query=query)
+        filtered, *_ = matches._apply_match_view_rows(results, rows, view, "uiuc")
+        return sorted(result.opportunity_id for result in filtered)
+
+    def test_a_record_only_the_wider_rule_finds_is_not_reported_as_new(self, monkeypatch):
+        opportunities = [self.PHRASE, self.APART]
+        # The page does list it, so the refresh below is not passing by accident.
+        assert self._on_the_results_page("summer research", opportunities) == ["apart", "phrase"]
+
+        answer, body = self._refreshed(monkeypatch, "summer research", ["phrase"], opportunities)
+
+        assert answer["new_matches"] == 0
+        assert body["new_match_ids"] == []
+        assert body["last_result_ids"] == ["phrase"]
+
+    def test_a_name_in_another_order_or_without_accents_is_not_reported_as_new(self, monkeypatch):
+        for query in ("Schutt-Aine, Jose", "jose schutt-aine", "Prof. Schutt-Ainé"):
+            assert self._on_the_results_page(query, [self.NAMED]) == ["named"], query
+
+            answer, body = self._refreshed(monkeypatch, query, [], [self.NAMED])
+
+            assert answer["new_matches"] == 0, query
+            assert body["new_match_ids"] == [] and body["last_result_ids"] == [], query
+
+    def test_a_record_new_under_the_whole_term_rule_is_still_reported(self, monkeypatch):
+        answer, body = self._refreshed(
+            monkeypatch, "summer research", ["phrase"], [self.PHRASE, self.APART, self.FRESH],
+        )
+
+        assert answer["new_matches"] == 1
+        assert body["new_match_ids"] == ["fresh"]
+        assert body["last_result_ids"] == ["phrase", "fresh"]
+
+
 SID = "11111111-2222-3333-4444-555555555555"
 
 

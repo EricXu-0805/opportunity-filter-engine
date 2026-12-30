@@ -81,6 +81,10 @@ _ENTRY_POINT = "https://www.aaas.org/programs/entry-point"
 _DREU = "https://cra.org/cra-wp/dreu/"
 _SURGE = "https://genetics.tamu.edu/summer-undergraduate-research-program/"
 _SRAII = "https://reu.ant.isi.edu/index.html"
+_READ_AGAIN = date(2026, 12, 30)
+_SURI = "https://www.houstonmethodist.org/academic-institute/education/research/summer-internship-program/suri/"
+_UCONN_HEALTH = "https://health.uconn.edu/graduate-school/academics/programs/summer/"
+_UTSW = "https://gsbs.utsouthwestern.edu/research-opportunities/surf/"
 REVIEWS = {
     # The directory's citizenship field says citizens, nationals or permanent
     # residents only. The program's FAQ lists international undergraduates.
@@ -270,6 +274,47 @@ REVIEWS = {
             Stated(_SRAII, "Applications due: expected Monday, January 25, 2027"),
         ),
         expected_deadline="2027-01-25",
+    ),
+    # The directory limits the three below to citizens and permanent residents.
+    "sro-60b27da7": Review(
+        "uiuc_sro", _SRO + "houston-methodist-summer-undergraduate-research-internship-suri", _READ_AGAIN,
+        ("2027-01-29",), (_SURI,),
+        international=International(
+            "yes",
+            "U.S. citizens, permanent residents, and foreign nationals who already hold a legal visa status "
+            "(F-1, J-1, EAD) may apply.",
+            _SURI,
+            "Only US citizens, legal permanent residents, and Foreign Nationals who already hold a legal visa "
+            "status (F-1, J-1, EADs) are eligible to apply to any of the internship programs",
+            listed=_CITIZENS_ONLY,
+        ),
+        min_gpa=(3.5, Stated(_SURI, "Minimum 3.5 GPA")),
+    ),
+    "sro-95040d5a": Review(
+        "uiuc_sro",
+        _SRO + "undergraduate-summer-research-internship-program-biological-and-biomedical-sciences",
+        _READ_AGAIN, ("2027-02-01",), (_UCONN_HEALTH,),
+        international=International(
+            "yes",
+            "U.S. citizens, permanent residents, and international students on an F-1 visa may apply. F-1 "
+            "students enrolled at a U.S. college need CPT authorization from it.",
+            _UCONN_HEALTH,
+            "Only U.S. citizens, permanent residents, and international students on F-1 student visas are "
+            "eligible to apply.",
+            "International students holding an F-1 student visa and currently enrolled as undergraduates at a "
+            "U.S. college or university must obtain Curricular Practical Training (CPT) authorization from "
+            "their institution.",
+            listed=_CITIZENS_ONLY,
+        ),
+    ),
+    # The page names citizens and F-1 students, and does not mention permanent residents.
+    "sro-ad27144a": Review(
+        "uiuc_sro", _SRO + "ut-southwestern-summer-undergraduate-research-fellowship-surf", _READ_AGAIN,
+        ("2027-02-01",), (_UTSW,),
+        international=International(
+            "yes", "Applicants must be U.S. citizens or hold an F-1 visa.", _UTSW,
+            "Applicants must also be U.S. citizens or possess an F1 visa.", listed=_CITIZENS_ONLY,
+        ),
     ),
 }
 IDS = tuple(REVIEWS)

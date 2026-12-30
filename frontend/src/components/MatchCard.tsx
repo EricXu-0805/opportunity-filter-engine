@@ -432,7 +432,10 @@ export default function MatchCard({ detailHref, isViewed, onViewOpportunity, mat
             // confident "Deadline passed" / countdown claim — always the
             // neutral gray date with an explicit estimate marker.
             if (opp.deadline_is_estimate) {
-              return <Badge variant="gray"><Clock className="w-3 h-3" />{`${opp.deadline} · ${t('badges.estimated')}`}</Badge>;
+              const marker = opp.opportunity_type === 'summer_program'
+                ? `${t('badges.estimated')} · ${t('badges.deadlineToCheck')}`
+                : t('badges.estimated');
+              return <Badge variant="gray"><Clock className="w-3 h-3" />{`${opp.deadline} · ${marker}`}</Badge>;
             }
             const dl = new Date(opp.deadline + 'T00:00:00');
             const now = new Date();
@@ -441,6 +444,11 @@ export default function MatchCard({ detailHref, isViewed, onViewOpportunity, mat
             if (daysLeft <= 14) return <Badge variant="orange"><Clock className="w-3 h-3" />{t('badges.dueInDays', { count: daysLeft })}</Badge>;
             return <Badge variant="gray"><Clock className="w-3 h-3" />{opp.deadline}</Badge>;
           })()}
+          {/* The ranker keeps a program without a confirmed date out of High
+              Priority; the card says why. */}
+          {isCurrentListing && opp.opportunity_type === 'summer_program' && !opp.deadline && (
+            <Badge variant="gray"><Clock className="w-3 h-3" />{t(opp.deadline_note_rolling ? 'badges.rolling' : 'badges.deadlineToCheck')}</Badge>
+          )}
           {opening && (
             <Badge variant="blue"><Clock className="w-3 h-3" />{t('badges.applicationsOpenOn', { date: opening.text })}</Badge>
           )}

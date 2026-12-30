@@ -123,16 +123,17 @@ labelled as its own type labels it, except for the shared shortlist below.
   changes `MATCHER_VERSION`, see below).
 - **High Priority is one shortlist for the whole selection.** Each type
   nominates its first `HIGH_PRIORITY_TARGET_COUNT` (20) results in canonical
-  order that clear its high cutoff; `high_priority` is the first 20 nominees in
+  order that score at least 70, clear its good cutoff, and may be shortlisted;
+  a summer program whose source states no deadline may not (see "Unknown semantics"
+  below), and the next one takes its place. `high_priority` is the first 20 nominees in
   canonical order across the selection. Boundary ties do not expand the
   shortlist: evidence strength, then opportunity id, decide which tied rows
   occupy the remaining places. A nominee past the twentieth place, and any
-  other tied row, falls through to `good_match`. Equivalently, the shortlist is
-  the selection's first 20 results that score at least 70.
+  other tied row, falls through to `good_match`.
 
 `low_fit` results are counted but never returned by `/matches`.
 
-For 100 equal scores of 75, exactly 20 are high and 80 are good. Reordering the
+For 100 equal scores of 75 that may all be shortlisted, exactly 20 are high and 80 are good. Reordering the
 source corpus cannot change those 20 ids. Semantic and LLM reranking reapply
 the same per-type bands and cap after updating scores; the histogram-based
 public path keeps one histogram per type and sorts its retained rows
@@ -189,8 +190,8 @@ silently converted to eligible or ineligible — and traced in `unknowns`:
 | opportunity `majors` empty (open posting) | 30, and NO "Prefers …" gap |
 | `international_friendly` unknown (F-1 student) | verify-don't-rule-out: 60 (72 for internships) + verify reason; never a hard exclusion unless `citizenship_required` is explicit |
 | `paid` null / missing / unrecognized | all collapse to `unknown` → 40; UI renders "Not disclosed", never "Unpaid" |
-| research topic unknown | multiplier 1.0; heuristic absence of meaningful keyword overlap can apply .8 when sufficient explicit interests exist |
-| `deadline` missing, invalid, estimated, or inference-stamped | no expiry/urgency conclusion, no deadline penalty, no seasonal boost; traced as `opportunity.deadline` unknown |
+| research topic unknown | multiplier 1.0; heuristic absence of meaningful keyword overlap can apply .8 when sufficient explicit interests exist (see Topic alignment) |
+| `deadline` missing, invalid, estimated, or inference-stamped | no expiry/urgency conclusion, no deadline penalty, no seasonal boost; traced as `opportunity.deadline` unknown. A summer program in this state is never `high_priority`: it is a `good_match` at best, its score unchanged, and its card says the date is to be checked, or that admission is rolling when its deadline note says so |
 | `min_gpa` present on the record | NOT evaluated (the product doesn't collect student GPA) — surfaced as `profile.gpa` in `unknowns` |
 
 `eligibility: null`, `metadata: null`, `application: null`, and null list
@@ -202,6 +203,78 @@ listing deadline still receives the existing .7 penalty and verification gap;
 an explicit closed status still excludes the record. Future stated dates retain
 the existing near-deadline reason and seasonal lift. Metadata `expires_at` is not
 currently an automatic expiry gate; this patch does not introduce a new TTL policy.
+
+## Topic alignment
+
+`/matches/view` with `professors: "on_topic"` leaves out the professors who carry
+the gap below, unless a topic word of their keywords or of the area list on their
+page (`metadata.research_areas_raw`), or a pair of words that names a field only
+together ("information theory"), meets the student's text or chosen fields. That
+second look is loose and never scored: a professor ranked too low is still
+listed, one left out is not seen. `view_counts.off_topic_professors` says how many
+the tab on screen would show without the option. A typed search or a star names a
+professor, so neither is narrowed. The default lists everyone.
+
+`_topic_alignment_penalty` multiplies a research row's stretched score by
+`TOPIC_MISMATCH_PENALTY` (.8) and adds the gap "Research area looks different
+from your stated interests". It applies only when the student's free text has
+at least two interest words and the profile is not exploring.
+
+1. A row with no specific keyword (none, or only a department field such as
+   "computer science") is the unknown case: `TOPIC_UNKNOWN_PENALTY` (1.0).
+2. A keyword aligns when it equals an interest word, or its skill-synonym form
+   does ("nlp" and "natural language processing"), or it appears in the text,
+   or it shares one meaningful word with it. A word is compared by its stem:
+   plurals in -s are folded, and so are robot/robotic/robotics, genome/
+   genomic/genomics and electrochemistry/electrochemical (any compound;
+   "chemical" alone stays apart). Of the plurals in -ies only
+   batteries, galaxies, injuries and documentaries are (`_IES_TOPICS`):
+   "families" and "communities" are everyday words, and "securities" is not
+   "security". "AI", "A.I." and "artificial intelligence" are one term; a
+   student who writes "AI" does not meet "artificial" or "intelligence"
+   alone. A broad word (`_LOW_SIGNAL_ALIGN_TOKENS`: data, science, systems,
+   ...) is never the shared word; a keyword that is itself one still aligns
+   when the student wrote that word.
+3. Otherwise the row is a mismatch.
+
+Not read for alignment: the quick-pick interest fields (`desired_fields`),
+the row's department, and the areas its page lists
+(`metadata.research_areas_raw`). That field also holds sentences, school names
+and contact lines, and three ways of reading only the areas in it each let
+unrelated rows through.
+
+## Results search
+
+`POST /matches/view` filters the snapshot by `search_query`
+(`_apply_match_view_rows`). The query is lower-cased, loses its diacritics
+(`fold_search_text`, as does the text it is compared with) and then has its
+spaces collapsed, so a query of combining marks and spaces folds to no term
+and is read only as typed. It expands through `SEARCH_ALIASES` ("ml" also
+matches "machine learning"). A row matches a term when:
+
+- the whole term is in its title, organization, department, a keyword, the
+  description (web addresses left out) or an undated fit reason. A term of
+  three characters or fewer must be a whole word; a longer one may be part of
+  a word; or
+- every word of the term is a whole word of the title, in any order, split on
+  spaces, commas and hyphens (`search_title_words`): "Adve, Sarita" finds
+  "Sarita V Adve". A word typed twice has to be there twice: "Wei Wei" is not
+  "Wei He", and "Tong Zhang" is not "Tongxiao Zhang". On a faculty row a
+  leading "Prof.", "Professor" or "Dr." is dropped first.
+
+Folding alone would lose rows: a keyword stored with two spaces is found by
+two spaces, and a short term can end at a combining mark ("go" in a "Gökçe"
+stored as letters and marks). So the first rule is also applied to the query
+as typed, and without the spaces around it, against the text in lower case
+and not folded (`search_texts`). No query finds fewer rows than it did
+before the folding.
+
+The saved-search refresh (`src/saved_searches/filter.py`) uses the first rule
+only, on the query without the spaces around it and without the folding. Its
+stored baseline (`last_result_ids`) does not record which rule built it, so a
+wider rule there would report every record the rule adds as a new match. The
+page reads the query that way too, so a saved search reports a subset of what
+its results page lists.
 
 ## Ordering & pagination
 

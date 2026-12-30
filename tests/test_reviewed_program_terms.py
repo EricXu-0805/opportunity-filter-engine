@@ -34,6 +34,8 @@ MSRP_MANUAL = "ext-mit-msrp"
 REUSE, MASS_MEDIA, HCII, CCAS, WAKE, ENTRY_POINT, DREU, SURGE, SRAII = (
     "sro-26a1762d", "sro-4ed95428", "sro-96965113", "sro-7b7d80d3", "sro-aa125d06", "sro-fe57ca6e",
     "sro-cfebd508", "sro-f4c60360", "sro-4588fefd")
+SURI, UCONN_HEALTH, UTSW = "sro-60b27da7", "sro-95040d5a", "sro-ad27144a"
+READ_AGAIN = (SURI, UCONN_HEALTH, UTSW)   # read on 2026-12-30, the others a day earlier
 # Their program pages refused every read on 2026-12-29, so no review covers them.
 JHU_SIP, MICHIGAN_CANCER = "sro-5f5d94ab", "sro-8f3e8a46"
 CITIZENS_ONLY = "US Citizen, National, or Permanent Resident required"
@@ -48,6 +50,9 @@ ENTRY_POINT_PAGE = "https://www.aaas.org/programs/entry-point"
 DREU_PAGE = "https://cra.org/cra-wp/dreu/"
 SURGE_PAGE = "https://genetics.tamu.edu/summer-undergraduate-research-program/"
 SRAII_PAGE = "https://reu.ant.isi.edu/index.html"
+SURI_PAGE = "https://www.houstonmethodist.org/academic-institute/education/research/summer-internship-program/suri/"
+UCONN_HEALTH_PAGE = "https://health.uconn.edu/graduate-school/academics/programs/summer/"
+UTSW_PAGE = "https://gsbs.utsouthwestern.edu/research-opportunities/surf/"
 # slug, title, link to opportunity, deadline, anticipated deadline?, citizenship requirement, timing, duration
 DIRECTORY = {
     RISS: ("carnegie-mellon-robotics-institute-summer-scholars-riss",
@@ -92,6 +97,15 @@ DIRECTORY = {
             "2/5/27", "No", NO_REQUIREMENT, "Summer", "10 weeks"),
     SRAII: ("safe-and-reliable-ai-and-internet-sraii-reu", "Safe and Reliable AI and the Internet (SRAII) REU",
             SRAII_PAGE, "1/18/27", "No", CITIZENS_ONLY, "Summer", "10 weeks"),
+    SURI: ("houston-methodist-summer-undergraduate-research-internship-suri",
+           "Houston Methodist Summer Undergraduate Research Internship (SURI)", SURI_PAGE,
+           "1/29/27", "No", CITIZENS_ONLY, "Summer", "10 weeks"),
+    UCONN_HEALTH: ("undergraduate-summer-research-internship-program-biological-and-biomedical-sciences",
+                   "Undergraduate Summer Research Internship Program in Biological and Biomedical Sciences",
+                   UCONN_HEALTH_PAGE, "2/1/27", "No", CITIZENS_ONLY, "Summer", "10 weeks"),
+    UTSW: ("ut-southwestern-summer-undergraduate-research-fellowship-surf",
+           "UT Southwestern Summer Undergraduate Research Fellowship (SURF)", UTSW_PAGE,
+           "2/1/27", "No", CITIZENS_ONLY, "Summer", "10 weeks"),
 }
 UNREAD = {
     JHU_SIP: ("johns-hopkins-summer-internship-program-sip", "Johns Hopkins Summer Internship Program (SIP)",
@@ -218,6 +232,9 @@ AFTER = {
     DREU: ("no", True, "2027-03-01", True),
     SURGE: ("no", True, "2027-02-05", True),
     SRAII: ("no", True, "2027-01-25", True),
+    SURI: ("yes", False, "2027-01-29", True),
+    UCONN_HEALTH: ("yes", False, "2027-02-01", True),
+    UTSW: ("yes", False, "2027-02-01", True),
 }
 ANSWERED = tuple(oid for oid in DIRECTORY if oid not in (*WITHDRAWN, SRAII))
 
@@ -300,7 +317,7 @@ def test_a_store_written_before_the_review_loads_with_the_reviewed_terms(monkeyp
         TAGGED[:6], ("no", True))
     student = _international_student()
     hidden = [row["id"] for row in stored if ranker.hard_exclusion(row, student) == "citizenship_restricted"]
-    assert hidden == [RISS, MSRP, REUSE, MASS_MEDIA, HCII, CCAS, WAKE, ENTRY_POINT, DREU, SURGE, SRAII]
+    assert hidden == [RISS, MSRP, REUSE, MASS_MEDIA, HCII, CCAS, WAKE, ENTRY_POINT, DREU, SURGE, SRAII, *READ_AGAIN]
     loaded = [_sanitize_opportunity(copy.deepcopy(row)) for row in stored]
     assert {row["id"]: _terms(row) for row in loaded[:-1]} == AFTER
     assert [_sanitize_opportunity(copy.deepcopy(row)) for row in loaded] == loaded
@@ -392,6 +409,9 @@ def test_a_list_only_refresh_does_not_bring_the_replaced_directory_wording_back_
     (SRAII, {"program_url": "https://reu.ant.isi.edu/another/index.html"}, ("no", True, "2027-01-18", True)),
     # The directory gives the expected day as a date of its own.
     (SRAII, {"deadline_raw": "1/25/27"}, ("no", True, "2027-01-25", True)),
+    (SURI, {"deadline_raw": "1/28/28"}, ("no", True, "2028-01-28", True)),
+    (UCONN_HEALTH, {"program_url": "https://health.uconn.edu/another-program/"}, ("no", True, "2027-02-01", True)),
+    (UTSW, {"deadline_raw": "2/1/28"}, ("no", True, "2028-02-01", True)),
 ])
 def test_a_later_cohort_or_a_changed_listing_keeps_the_directorys_own_values(oid, changed, directory_terms):
     row = _directory_row(oid, **changed)
@@ -519,7 +539,7 @@ def test_a_restriction_the_directory_field_states_or_another_reading_produced_is
 def test_every_review_names_the_program_page_its_words_and_the_day():
     assert set(reviewed_program_terms.REVIEWS) == {*DIRECTORY, MSRP_MANUAL}
     for oid, review in reviewed_program_terms.REVIEWS.items():
-        assert review.checked_on == date(2026, 12, 29), oid
+        assert review.checked_on == date(2026, 12, 30 if oid in READ_AGAIN else 29), oid
         stated = [fact[1] for fact in (review.duration, review.min_gpa, review.deadline_note) if fact]
         if review.withdrawn:
             stated.append(review.withdrawn.stated)
@@ -565,11 +585,17 @@ def test_every_review_names_the_program_page_its_words_and_the_day():
     (DREU, "citizenship", DREU_PAGE, "U.S. citizens, permanent residents, and nationals."),
     (SURGE, "citizenship", SURGE_PAGE, "Applicants must be U.S. citizens, U.S. nationals, or permanent residents"),
     (SRAII, "application_window", SRAII_PAGE, "Applications due: expected Monday, January 25, 2027"),
+    (SURI, "min_gpa", SURI_PAGE, "Minimum 3.5 GPA"),
+    (SURI, "international_students", SURI_PAGE, "already hold a legal visa status (F-1, J-1, EADs)"),
+    (UCONN_HEALTH, "international_students", UCONN_HEALTH_PAGE, "international students on F-1 student visas"),
+    (UCONN_HEALTH, "work_authorization_notes", UCONN_HEALTH_PAGE, "Curricular Practical Training (CPT)"),
+    (UTSW, "international_students", UTSW_PAGE, "U.S. citizens or possess an F1 visa"),
 ])
 def test_a_corrected_fact_is_shown_with_the_program_page_that_states_it(oid, field, page, words):
     row = _directory_row(oid)
     quote = host_program_terms.quote(row, field)
-    assert quote["source_url"] == page and quote["observed_at"] == "2026-12-29" and words in quote["text"]
+    read_on = "2026-12-30" if oid in READ_AGAIN else "2026-12-29"
+    assert quote["source_url"] == page and quote["observed_at"] == read_on and words in quote["text"]
     public = project_public_opportunity_payload(copy.deepcopy(row), row)
     facets = build_detail_fields(public, row)["fields"]
     assert any(cited == quote for facet in facets.values() for cited in facet["quotes"].values())
@@ -609,6 +635,9 @@ def test_the_newly_reviewed_answers_carry_the_conditions_the_pages_state():
         "Applicants must be living in the United States and legally authorized to work in the United States.")
     assert notes[DREU] == "U.S. citizen, permanent resident or national"
     assert notes[SURGE] == "U.S. citizen, U.S. national or permanent resident"
+    assert "foreign nationals who already hold a legal visa status (F-1, J-1, EAD)" in notes[SURI]
+    assert "F-1 students enrolled at a U.S. college need CPT authorization" in notes[UCONN_HEALTH]
+    assert notes[UTSW] == "Applicants must be U.S. citizens or hold an F-1 visa."
     # The six the tagger had restricted no longer contradict the directory field they were stored beside.
     for oid in TAGGED[:6]:
         assert notes[oid] != NO_REQUIREMENT, oid

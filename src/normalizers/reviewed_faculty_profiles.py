@@ -7,6 +7,7 @@ from src.evidence import (
     DECEASED_REASON,
     DEPARTMENT_FIELD_METHOD,
     FACULTY_PROFILE_CLOSINGS,
+    RETIRED_TITLE_REASON,
     inferred_method,
     is_retired_title,
     stamp_inferred,
@@ -708,6 +709,61 @@ DEPARTURES = {
 }
 
 
+# A named chair beside "Emeritus" reads as a current role: the UIUC collector
+# cannot tell a chair someone holds from one kept as an honour. Each of these
+# pages heads the profile with the emeritus title below, and none says the
+# person takes students. Bognar's biography still calls the chair current; the
+# page's own badge and title say emeritus, and they were followed. A different
+# title on the card needs its own review.
+_DEC_30 = date(2026, 12, 30)
+EMERITUS_CHAIRS = {
+    "faculty-chbe-61b22662": ("uiuc", "Richard C Alkire", PageQuote(
+        "Charles and Dorothy Prizer Chair Emeritus Professor",
+        "https://chbe.illinois.edu/people/profile/r-alkire", _DEC_30)),
+    "faculty-chbe-65f0ba46": ("uiuc", "Charles F Zukoski", PageQuote(
+        "Elio Eliakim Tarika Chair, Emeritus Professor",
+        "https://chbe.illinois.edu/people/profile/czukoski", _DEC_30)),
+    "faculty-economics-87548e05": ("uiuc", "Firouz Gahvari", PageQuote(
+        "Leiby S. Hall Endowed Chair and Professor Emeritus",
+        "https://economics.illinois.edu/profile/fgahvari", _DEC_30)),
+    "faculty-media-d68c97bf": ("uiuc", "Leon Dash", PageQuote(
+        "Swanlund Chair Professor Emeritus", "https://www.media.illinois.edu/dash-leon/", _DEC_30)),
+    "faculty-architecture-32e334b0": ("uiuc", "Botond Bognar", PageQuote(
+        "Professor Emeritus Edgar A. Tafel Endowed Chair in Architecture",
+        "https://arch.illinois.edu/people/profiles/botond-bognar/", _DEC_30)),
+}
+
+
+# The Law School's page for a person above, whose card still gives the titles
+# held before. Consolidation points one row at the other; with both withdrawn
+# neither is a live record's duplicate.
+_CHAIR_CARDS = {
+    "faculty-law-a3cb8403": (
+        "Swanlund Chair Professor of Journalism; Professor, Center for Advanced Study; Professor, "
+        "African American Studies; Research Program Professor, Center of African Studies; Professor, "
+        "Institute of Government and Public Affairs; Professor, College of Law (by courtesy)"),
+}
+EMERITUS_CHAIRS["faculty-law-a3cb8403"] = EMERITUS_CHAIRS["faculty-media-d68c97bf"]
+
+
+def _retire_emeritus_chair(row: dict, selected, today: date | None) -> bool:
+    """``_retire_departed`` for an emeritus chair, while the card's title is
+    still the reviewed one. A card may put the person's name before it."""
+    meta = row.get("metadata")
+    if not isinstance(meta, dict):
+        return False
+    title = " ".join(str(meta.get("faculty_title") or "").split())
+    school, name, quote = EMERITUS_CHAIRS[row["id"]]
+    if title.removeprefix(name).strip() != _CHAIR_CARDS.get(row["id"], quote.text):
+        return False
+    if (meta.get("is_active") is False and meta.get("duplicate_of") in EMERITUS_CHAIRS
+            and (selected is None or selected(school)) and (today or date.today()) >= quote.read_on):
+        del meta["duplicate_of"]
+        meta.update(deactivated_at=quote.read_on.isoformat(), deactivation_reason=RETIRED_TITLE_REASON)
+        return True
+    return _retire_reviewed(row, EMERITUS_CHAIRS[row["id"]], RETIRED_TITLE_REASON, selected, today)
+
+
 def _retire_departed(row: dict, selected, today: date | None) -> bool:
     """Retire the row again each time its roster's card puts it back.
 
@@ -715,14 +771,18 @@ def _retire_departed(row: dict, selected, today: date | None) -> bool:
     the same card, and the row a UIUC merge leaves carries no ``school`` yet.
     The address stays on the row, as on an emeritus one.
     """
-    school, name, quote = DEPARTURES[row["id"]]
+    return _retire_reviewed(row, DEPARTURES[row["id"]], DEPARTED_REASON, selected, today)
+
+
+def _retire_reviewed(row: dict, review: tuple[str, str, PageQuote], reason: str, selected, today: date | None) -> bool:
+    school, name, quote = review
     meta = row.get("metadata")
     if (not isinstance(meta, dict) or meta.get("is_active") is False
             or row.get("source_type") != "faculty_research" or row.get("source") != school + "_faculty"
             or row.get("pi_name") != name or (selected is not None and not selected(school))
             or (today or date.today()) < quote.read_on):
         return False
-    meta.update(is_active=False, deactivated_at=quote.read_on.isoformat(), deactivation_reason=DEPARTED_REASON)
+    meta.update(is_active=False, deactivated_at=quote.read_on.isoformat(), deactivation_reason=reason)
     return True
 
 
@@ -759,6 +819,8 @@ def apply_reviewed_faculty_profile(row: dict, selected=None, *, today: date | No
         return _reject_directory_contact(row, selected, today)
     if row.get("id") in DEPARTURES:
         return _retire_departed(row, selected, today)
+    if row.get("id") in EMERITUS_CHAIRS:
+        return _retire_emeritus_chair(row, selected, today)
     review = REVIEWS.get(row.get("id"))
     if (not review or (today or date.today()) < review.reviewed_on or not _matches_review(row, review)
             or (selected and not selected(review.school))):
