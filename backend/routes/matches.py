@@ -36,7 +36,7 @@ from backend.lib.blocking import (
 )
 from backend.lib.build_info import release_sha
 from backend.lib.llm import _resolve, chat_completion
-from backend.lib.opportunity_detail import pay_is_inferred, stated_pi_name
+from backend.lib.opportunity_detail import note_says_rolling, pay_is_inferred, stated_pi_name
 from backend.lib.position_truth import displayed_title, stated_rank
 from backend.lib.prompt_budget import PromptInputTooLarge, check_prompt_size
 from backend.lib.prompt_safety import sanitize_field as _sanitize_field
@@ -192,6 +192,11 @@ def _match_card(opp: dict) -> dict:
     app = opp.get("application")
     if isinstance(app, dict):
         out["application"] = {k: app[k] for k in _CARD_APP_FIELDS if k in app}
+    # The note itself stays off the card; the badge needs only what it says.
+    if out.get("opportunity_type") == "summer_program" and not out.get("deadline") and note_says_rolling(
+        (opp.get("metadata") or {}).get("deadline_note")
+    ):
+        out["deadline_note_rolling"] = True
     # Recent-paper titles make the card read as a concrete lab, not a keyword
     # pile. Two title/year pairs, tightly capped — ~100 bytes/card of egress.
     # Publication trust boundary: verified attribution only — name-matched /

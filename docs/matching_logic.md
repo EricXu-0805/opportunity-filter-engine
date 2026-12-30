@@ -133,7 +133,7 @@ labelled as its own type labels it, except for the shared shortlist below.
 
 `low_fit` results are counted but never returned by `/matches`.
 
-For 100 equal scores of 75, exactly 20 are high and 80 are good. Reordering the
+For 100 equal scores of 75 that may all be shortlisted, exactly 20 are high and 80 are good. Reordering the
 source corpus cannot change those 20 ids. Semantic and LLM reranking reapply
 the same per-type bands and cap after updating scores; the histogram-based
 public path keeps one histogram per type and sorts its retained rows
@@ -191,7 +191,7 @@ silently converted to eligible or ineligible — and traced in `unknowns`:
 | `international_friendly` unknown (F-1 student) | verify-don't-rule-out: 60 (72 for internships) + verify reason; never a hard exclusion unless `citizenship_required` is explicit |
 | `paid` null / missing / unrecognized | all collapse to `unknown` → 40; UI renders "Not disclosed", never "Unpaid" |
 | research topic unknown | multiplier 1.0; heuristic absence of meaningful keyword overlap can apply .8 when sufficient explicit interests exist (see Topic alignment) |
-| `deadline` missing, invalid, estimated, or inference-stamped | no expiry/urgency conclusion, no deadline penalty, no seasonal boost; traced as `opportunity.deadline` unknown. A summer program in this state is never `high_priority`: it is a `good_match` at best, its score unchanged, and its card says the date is to be checked |
+| `deadline` missing, invalid, estimated, or inference-stamped | no expiry/urgency conclusion, no deadline penalty, no seasonal boost; traced as `opportunity.deadline` unknown. A summer program in this state is never `high_priority`: it is a `good_match` at best, its score unchanged, and its card says the date is to be checked, or that admission is rolling when its deadline note says so |
 | `min_gpa` present on the record | NOT evaluated (the product doesn't collect student GPA) — surfaced as `profile.gpa` in `unknowns` |
 
 `eligibility: null`, `metadata: null`, `application: null`, and null list
@@ -222,7 +222,8 @@ at least two interest words and the profile is not exploring.
    does ("nlp" and "natural language processing"), or it appears in the text,
    or it shares one meaningful word with it. A word is compared by its stem:
    plurals in -s are folded, and so are robot/robotic/robotics, genome/
-   genomic/genomics and chemistry/chemical. Of the plurals in -ies only
+   genomic/genomics and electrochemistry/electrochemical (any compound;
+   "chemical" alone stays apart). Of the plurals in -ies only
    batteries, galaxies, injuries and documentaries are (`_IES_TOPICS`):
    "families" and "communities" are everyday words, and "securities" is not
    "security". "AI", "A.I." and "artificial intelligence" are one term; a

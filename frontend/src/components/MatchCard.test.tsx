@@ -305,6 +305,14 @@ describe('MatchCard', () => {
       expect(screen.queryByText(/deadlineToCheck/)).not.toBeInTheDocument();
       rerender(card({ opportunity_type: 'internship', deadline: undefined }));
       expect(screen.queryByText(/deadlineToCheck/)).not.toBeInTheDocument();
+      rerender(card({ opportunity_type: 'summer_program', deadline: undefined, deadline_note_rolling: true }));
+      expect(screen.getByText('badges.rolling')).toBeInTheDocument();
+      expect(screen.queryByText(/deadlineToCheck/)).not.toBeInTheDocument();
+      rerender(card({
+        opportunity_type: 'summer_program', deadline: undefined,
+        target_truth: { ...ACTIONABLE_TRUTH, listing_state: 'closed', actionable: false, reason_code: 'inactive' },
+      }));
+      expect(screen.queryByText(/deadlineToCheck|badges\.rolling/)).not.toBeInTheDocument();
     });
 
     it('estimated near deadline renders the est marker, never a countdown', () => {

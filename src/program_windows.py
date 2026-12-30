@@ -92,6 +92,14 @@ _SSRP_WINDOW = ProgramWindow(
 _MCNAIR_APPLICATION = "https://ucsd-research.academicworks.com/opportunities/2368"
 _DART = "https://mga1.wlu.edu/campusnotices/view/web.php?id=9865&view=web"
 _GRG = "https://undergradresearch.northwestern.edu/funding/grg/"
+_SURG = "https://undergradresearch.northwestern.edu/funding/surg/"
+_LURIE = "https://www.cancer.northwestern.edu/research/education-training/summer-research/lyric.html"
+_IIN = "https://www.iinano.org/reu/"
+_MRSEC = "https://mrsec.northwestern.edu/education/undergraduate-opportunities.html"
+_COLUMBIA_AMGEN = "https://amgenscholars.com/university/columbia-university/"
+_SPUR = "https://undergrad-inside.wharton.upenn.edu/research/spur/"
+_SHIP = "https://curf.upenn.edu/content/summer-humanities-internship-program-ship"
+_DEC_30 = date(2026, 12, 30)
 
 # A page that writes its dates without a year ("March 1: Application
 # deadline.") names the cycle elsewhere on the same page ("View the 2027
@@ -148,6 +156,38 @@ WINDOWS: dict[tuple[str, str], ProgramWindow] = {
     ("northwestern", "nu_circumnavigator_grant"): ProgramWindow(
         _GRG, _GRG, date(2026, 11, 16), date(2026, 11, 19),
         "DEADLINE Thursday, November 19, 2026 (11:59 PM CST)",
+    ),
+    ("northwestern", "nu_surg"): ProgramWindow(
+        _SURG, _SURG, _DEC_30, date(2027, 3, 5),
+        "The deadline for Summer 2027 is Friday, March 5 (11:59 PM CST).",
+    ),
+    ("northwestern", "nu_surg_advanced"): ProgramWindow(
+        _SURG + "summer-urg-advanced/", _SURG + "summer-urg-advanced/", _DEC_30, date(2027, 3, 5),
+        "The deadline for Summer 2027 is Friday, March 5 (11:59 PM CST).",
+    ),
+    ("northwestern", "nu_lurie_cancer_summer_internship"): ProgramWindow(
+        _LURIE, _LURIE, _DEC_30, date(2027, 2, 14),
+        "Your completed application must be received by midnight on Sunday, February 14, 2027.",
+    ),
+    ("northwestern", "nu_iin_nanotech_reu"): ProgramWindow(
+        _IIN, _IIN, _DEC_30, date(2027, 2, 8), "Deadline to apply is February 8, 2027",
+    ),
+    ("northwestern", "nu_mrsec_reu"): ProgramWindow(
+        _MRSEC, _MRSEC, _DEC_30, date(2027, 2, 12), "Application deadline: Friday, February 12, 2027",
+    ),
+    ("columbia", "amgen_columbia"): ProgramWindow(
+        _COLUMBIA_AMGEN, _COLUMBIA_AMGEN, _DEC_30, date(2027, 2, 1), "APPLICATION DEADLINE: February 1, 2027",
+    ),
+    # Penn's PURM page heads itself with the faculty deadline and calls the
+    # students' date tentative, so that program has no window.
+    ("upenn", "ship"): ProgramWindow(_SHIP, _SHIP, _DEC_30, date(2027, 2, 21), "Deadline: 02/21/2027"),
+    ("upenn", "wharton_spur"): ProgramWindow(
+        _SPUR, _SPUR, _DEC_30, date(2027, 3, 22), "The application deadline is March 22, 2027.",
+    ),
+    ("caltech", "surf_exchange_iceland"): ProgramWindow(
+        _SFP + "exchange_programs", _SFP + "exchange_programs", _DEC_30, date(2027, 3, 1),
+        "A completed application, personal statement, two faculty recommendations, and an unofficial "
+        "transcript are due by March 1, 2027, 5:00 pm.",
     ),
     ("unl", "unl_summer_research_program"): ProgramWindow(
         "https://summerprogram.unl.edu/", "https://summerprogram.unl.edu/", _REVIEWED, date(2027, 3, 1),

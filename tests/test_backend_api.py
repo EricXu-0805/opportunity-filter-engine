@@ -6305,6 +6305,22 @@ class TestResponsePayloadTrim:
         })
         assert card["source_type"] == "faculty_research"
 
+    def test_a_card_says_rolling_only_when_an_undated_summer_program_note_does(self):
+        """`is_rolling` is a collector default, so the card's badge reads the note."""
+        from backend.routes.matches import _match_card
+
+        def flag(note, **over):
+            return _match_card({
+                "id": "sro-1", "title": "T", "opportunity_type": "summer_program", "is_rolling": True,
+                "deadline": None, "metadata": {"deadline_note": note}, **over,
+            }).get("deadline_note_rolling")
+
+        assert flag("Applications are being accepted on a rolling basis") is True
+        assert flag("Rolling", deadline="2099-02-01") is None
+        assert flag("Rolling", opportunity_type="internship") is None
+        assert flag("Mid-February annually") is None and flag(None) is None
+        assert flag("Rolling", metadata=None) is None
+
     def test_card_serves_works_only_with_verified_attribution(self):
         """Publication trust boundary at the card projection: verified works
         ride with their status; name_match / legacy / junk statuses fail
