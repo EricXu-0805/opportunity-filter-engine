@@ -31,7 +31,7 @@ import time
 # Provider completions per UTC day.
 #
 # Priced from OpenRouter's public rate for the rerank model
-# (anthropic/claude-sonnet-5.5: $2/M prompt, $10/M completion) against a measured
+# (anthropic/claude-sonnet-5.6: $2/M prompt, $10/M completion) against a measured
 # payload: two calls and roughly $0.012 per fresh match refine, and that is a
 # floor — the reconstruction could not see research_areas_raw or recent works,
 # and each candidate may carry up to 600 characters against the ~220 observed.
@@ -45,9 +45,10 @@ import time
 # system prompt and the interest text repeat.
 #
 # 800 completions is therefore about 200 fresh profiles and roughly $2.70-4.60
-# a day, far above real traffic and a bounded loss if something runs away. The
-# key this spends belongs to a professor and cannot be revoked, which is the
-# whole reason the ceiling is priced in profiles rather than left comfortable.
+# a day, far above real traffic and a bounded loss if something runs away.
+# metering.py enforces no per-student quota yet, so this is the only daily limit
+# on the bill, which is why it is priced in profiles rather than left
+# comfortable.
 # Raise it on Render when real traffic justifies it; going over degrades to the
 # rule ranking, it does not error.
 DEFAULT_PER_DAY = 800
