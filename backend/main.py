@@ -300,7 +300,7 @@ def _query_flag_true(request: Request, name: str) -> bool:
     unclassified request skips the whole ceiling block below, so it reaches the
     provider with neither the per-minute bucket nor the day-budget degrade
     applied, while llm_budget still spends. ``?llm=yes`` was an unmetered paid
-    path on a key that cannot be revoked.
+    path.
 
     Parsed with the adapter itself rather than a second list of spellings,
     because a second list is a thing that drifts away from the first.

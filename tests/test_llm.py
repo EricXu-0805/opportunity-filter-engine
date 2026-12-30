@@ -193,6 +193,15 @@ class TestGeminiThinkingBudget:
         assert _CAPTURED["extra_body"] == {"reasoning_effort": "minimal"}
         assert _CAPTURED["max_tokens"] == 200 + 1024
 
+    @pytest.mark.parametrize("model", [
+        "gemini-3-flash-preview", "gemini-3.1-flash-lite", "gemini-3.6-flash", "gemini-helium",
+    ])
+    def test_each_later_model_that_takes_minimal_is_sent_it(self, monkeypatch, model):
+        _use_provider(monkeypatch, "GEMINI_API_KEY")
+        llm.chat_completion([{"role": "user", "content": "hi"}], model=model, max_tokens=200)
+        assert _CAPTURED["extra_body"] == {"reasoning_effort": "minimal"}
+        assert _CAPTURED["max_tokens"] == 200 + 1024
+
     @pytest.mark.parametrize("provider,model,asked,sent", [
         ("GEMINI_API_KEY", "gemini-3.5-flash-lite", "low", "low"),
         ("GEMINI_API_KEY", "gemini-3.8-flash", "none", "low"),

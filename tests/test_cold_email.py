@@ -1720,9 +1720,8 @@ class TestNDraftJudgeTier:
             assert ce._judge_drafts(["a", "b"], "P", "S", None) is None
 
     def test_judge_and_critique_use_the_review_model_tier(self, monkeypatch):
-        """2026-07 writing evals: Sonnet 5 wins prose outright (draft/revise
-        stay), Opus 4.8 leads editorial judgment — the critique rubric and the
-        N-draft judge ride the cold_email_review task tier."""
+        """Drafting and revising run on the Sonnet seat; the critique rubric
+        and the N-draft judge ride the cold_email_review (Opus) seat."""
         import backend.routes.cold_email as ce
 
         monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")

@@ -222,8 +222,9 @@ def strong_model() -> Optional[str]:
 # — e.g. OFE_MODEL_COLD_EMAIL=openai/gpt-5.6-terra or google/gemini-3.1-pro.
 _TASK_MODEL_DEFAULTS: dict[str, str] = {
     "cold_email": "anthropic/claude-sonnet-5.6",
-    # NB: OpenRouter's slug is dotted ("5.6") — the hyphenated "opus-5-6" does
-    # not exist in the catalog and 404s, silently degrading the review tier.
+    # NB: OpenRouter's catalog lists the dotted slug ("5.6"), not the
+    # hyphenated id of Anthropic's own API. A slug it does not serve fails the
+    # call and silently degrades the review tier.
     "cold_email_review": "anthropic/claude-opus-5.6",
     "tailor": "anthropic/claude-sonnet-5.6",
     "tailor_review": "anthropic/claude-opus-5.6",
@@ -262,14 +263,15 @@ _REASONING_HEADROOM = {"low": 3072, "medium": 6144, "high": 12288, "xhigh": 1638
 # https://aistudio.google.com/docs/openai
 _GEMINI_25_THINKING_TOKENS = {"minimal": 1024, "low": 1024, "medium": 8192, "high": 24576}
 # Google shut gemini-2.5-flash down on 2026-12-01 and routes its requests to
-# gemini-3.5-flash-lite. Only the 2.5 models can turn thinking off; these take
-# "minimal", and every other Gemini 3 and 4 model starts at "low". Their
-# thinking has no fixed budget and does count against max_tokens, so they get
-# the same headroom as the other thinking models.
+# gemini-3.5-flash-lite. Only the 2.5 models can turn thinking off. The later
+# ones listed here take "minimal"; any other is sent "low", which they all take.
+# Their thinking has no fixed budget and does count against max_tokens, so they
+# get the same headroom as the other thinking models.
 # https://aistudio.google.com/docs/deprecations
 # https://aistudio.google.com/docs/thinking
 _GEMINI_TAKES_MINIMAL = frozenset({
-    "gemini-3.1-flash-lite", "gemini-3.5-flash-lite", "gemini-3.6-flash", "gemini-helium",
+    "gemini-3-flash-preview", "gemini-3.1-flash-lite", "gemini-3.5-flash-lite",
+    "gemini-3.6-flash", "gemini-helium",
 })
 _GEMINI_MINIMAL_HEADROOM = 1024
 
