@@ -288,6 +288,7 @@ REVIEWS = {
             "status (F-1, J-1, EADs) are eligible to apply to any of the internship programs",
             listed=_CITIZENS_ONLY,
         ),
+        min_gpa=(3.5, Stated(_SURI, "Minimum 3.5 GPA")),
     ),
     "sro-95040d5a": Review(
         "uiuc_sro",

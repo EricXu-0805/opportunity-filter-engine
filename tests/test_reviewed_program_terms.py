@@ -585,6 +585,7 @@ def test_every_review_names_the_program_page_its_words_and_the_day():
     (DREU, "citizenship", DREU_PAGE, "U.S. citizens, permanent residents, and nationals."),
     (SURGE, "citizenship", SURGE_PAGE, "Applicants must be U.S. citizens, U.S. nationals, or permanent residents"),
     (SRAII, "application_window", SRAII_PAGE, "Applications due: expected Monday, January 25, 2027"),
+    (SURI, "min_gpa", SURI_PAGE, "Minimum 3.5 GPA"),
     (SURI, "international_students", SURI_PAGE, "already hold a legal visa status (F-1, J-1, EADs)"),
     (UCONN_HEALTH, "international_students", UCONN_HEALTH_PAGE, "international students on F-1 student visas"),
     (UCONN_HEALTH, "work_authorization_notes", UCONN_HEALTH_PAGE, "Curricular Practical Training (CPT)"),
