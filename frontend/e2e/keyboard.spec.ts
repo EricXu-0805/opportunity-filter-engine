@@ -29,6 +29,11 @@ test.describe('Keyboard shortcuts', () => {
 
   test('j/k navigate focus ring across cards', async ({ page }) => {
     await goToResults(page);
+    // High Priority can hold a single card for a student who gave no
+    // interests; the whole list always holds more than one.
+    await page.locator('#match-category-tab-all').click();
+    await expect(page).toHaveURL(/tab=all/);
+    await expect(page.locator('[id^="match-card-"]').nth(1)).toBeVisible({ timeout: 30_000 });
     // Focusing the body by clicking its visual centre is unsafe: on a long
     // results page that point can land on a tab and trigger a new server view.
     await page.locator('#main-content').focus();
