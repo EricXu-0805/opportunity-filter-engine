@@ -188,7 +188,7 @@ function ResultsContent() {
   // one the first list settles on (see below handleTabChange).
   const [chosenTab, setActiveTab] = useState<Tab | null>(() => (searchParams.get('tab') === null ? null : initialUrl.activeTab));
   const [openingTab, setOpeningTab] = useState<Tab | null>(null);
-  const activeTab = chosenTab ?? openingTab ?? initialUrl.activeTab;
+  const activeTab = chosenTab ?? openingTab ?? 'high_priority';
   const [searchQuery, setSearchQuery] = useState(initialUrl.searchQuery);
   const debouncedQuery = useDebounce(searchQuery, 250);
   const [filters, setFilters] = useState<Filters>(initialUrl.filters);
