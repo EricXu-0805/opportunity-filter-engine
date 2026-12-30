@@ -206,6 +206,11 @@ currently an automatic expiry gate; this patch does not introduce a new TTL poli
 
 ## Topic alignment
 
+`/matches/view` with `professors: "on_topic"` leaves out the professors whose
+card carries the gap below, and `view_counts.off_topic_professors` says how many
+the tab on screen would show without it. A typed search or a star names a
+professor, so neither is narrowed. The default lists everyone.
+
 `_topic_alignment_penalty` multiplies a research row's stretched score by
 `TOPIC_MISMATCH_PENALTY` (.8) and adds the gap "Research area looks different
 from your stated interests". It applies only when the student's free text has

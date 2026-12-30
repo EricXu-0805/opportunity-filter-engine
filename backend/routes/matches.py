@@ -2118,7 +2118,7 @@ def _apply_match_view_rows(
             and TOPIC_MISMATCH_GAP in result.reasons_gap
             and result.opportunity_id not in favorite_ids
         ):
-            off_topic_professors += 1
+            off_topic_professors += view.tab in ("all", result.bucket)
             continue
 
         if result.opportunity_id in member_ids:
@@ -2150,7 +2150,7 @@ def _apply_match_view_rows(
             view_counts[result.bucket] += 1
 
     if view.professors == "on_topic":
-        # How many the switch would bring back, under the other filters.
+        # How many the switch would bring back to this tab, under the other filters.
         view_counts["off_topic_professors"] = off_topic_professors
 
     if view.tab == "starred":

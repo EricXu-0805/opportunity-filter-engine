@@ -906,6 +906,12 @@ class TestOnTopicProfessorsOnly:
         assert counts["all"] == 3
         assert counts["off_topic_professors"] == 1
 
+    def test_the_count_is_the_tab_on_screen(self):
+        """`_results` deals the buckets in turn: "off" is the Good Match."""
+        counted = {tab: self._apply(professors="on_topic", tab=tab)[1]["off_topic_professors"]
+                   for tab in ("all", "high_priority", "good_match", "reach", "starred")}
+        assert counted == {"all": 1, "high_priority": 0, "good_match": 1, "reach": 0, "starred": 0}
+
     def test_the_count_follows_the_other_filters(self):
         _, counts = self._apply(professors="on_topic", opportunity_type="internship")
         assert counts["off_topic_professors"] == 0
