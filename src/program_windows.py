@@ -218,6 +218,22 @@ _MICHHERS_DIRECTORY = _SRO + "michigan-humanities-emerging-research-scholars-pro
 _MICHHERS = "https://rackham.umich.edu/prospective-students/michhers/"
 _MICROSURP_DIRECTORY = _SRO + "microbiology-summer-undergraduate-research-program-microsurp-trainee-program"
 _MICROSURP = "https://med.uth.edu/mmg/summer-research-program/"
+# Directory entries whose own date differs from the one the program's page
+# gave on 2026-12-29.
+_DIRECTORY_READ = date(2026, 12, 29)
+_WAVE_DIRECTORY = _SRO + "caltech-wave-fellows-program"
+_PME_DIRECTORY = _SRO + "pritzker-school-molecular-engineering-reu"
+_PME = "https://pme.uchicago.edu/educational-outreach/research-experiences-undergraduates"
+_STOWERS_DIRECTORY = _SRO + "stowers-summer-scholars-program"
+_STOWERS = "https://www.stowers.org/gradschool/summer-scholars"
+_QSURE_ID = "sro-e8d10e51"
+_QSURE_DIRECTORY = _SRO + "quantitative-sciences-undergraduate-research-experience-qsure"
+_QSURE = (
+    "https://www.mskcc.org/departments/epidemiology-biostatistics/educational-opportunities/"
+    "quantitative-sciences-summer-undergraduate-research-experience-qsure"
+)
+_BRI_SURE_DIRECTORY = _SRO + "brain-research-institute-summer-undergraduate-research-experience-bri-sure"
+_BRI_SURE = "https://bri.ucla.edu/outreach/undergraduate-summer-research-programs/bri-sure/"
 SRO_WINDOW_ORGANIZATIONS = {
     "sro-d6b78515": "University of Chicago",
     **dict.fromkeys(STARS_SRO_IDS, "Boston University"),
@@ -225,6 +241,11 @@ SRO_WINDOW_ORGANIZATIONS = {
     "sro-7f860ddc": "McGovern Medical School",
     "sro-595e912d": "University of Wisconsin-Madison",
     "sro-3c378261": "University of Wisconsin-Madison",
+    "sro-2dc0f649": "Caltech",
+    "sro-77a8cb9c": "University of Chicago",
+    "sro-02cfe029": "Stowers Graduate School",
+    _QSURE_ID: "Memorial Sloan Kettering Cancer Center",
+    "sro-207838fe": "University of California, Los Angeles",
 }
 _AGGREGATOR_WINDOWS = {
     ("uiuc_sro", "sro-d6b78515"): ("2027-01-12", replace(DSI_WINDOW, url=DSI_DIRECTORY)),
@@ -259,7 +280,33 @@ _AGGREGATOR_WINDOWS = {
         _UND_AWARD, "https://med.und.edu/education-training/biomedical-sciences/reu/index.html",
         date(2026, 11, 26), date(2026, 3, 15), "Applications will be accepted through March 15, 2026.",
     )),
+    ("uiuc_sro", "sro-2dc0f649"): ("2027-01-09", replace(
+        WINDOWS[("caltech", "wave_fellows")], url=_WAVE_DIRECTORY, reviewed_on=_DIRECTORY_READ,
+    )),
+    # The directory's link redirects to the page read.
+    ("uiuc_sro", "sro-77a8cb9c"): ("2027-01-15", ProgramWindow(
+        _PME_DIRECTORY,
+        "https://pme.uchicago.edu/academics/stem-education-community-outreach/"
+        "summer-research-experiences-programs/research",
+        _DIRECTORY_READ, date(2027, 2, 15), "complete the online application by February 15, 2027",
+    )),
+    ("uiuc_sro", "sro-02cfe029"): ("2027-01-17", ProgramWindow(
+        _STOWERS_DIRECTORY, _STOWERS, _DIRECTORY_READ, date(2027, 1, 16),
+        "The final deadline for all completed applications is 11:59 pm (Eastern Time) on January 16, 2027.",
+    )),
+    ("uiuc_sro", _QSURE_ID): ("2027-01-18", ProgramWindow(
+        _QSURE_DIRECTORY, _QSURE, _DIRECTORY_READ, date(2027, 1, 19),
+        "Applications will close at 8:00 a.m. (Eastern time) on Tuesday, January 19th.",
+    )),
+    # The directory anticipates 2027-12-04. The page dates the summer 2027
+    # program June 14 to August 06, 2027, and its applications a year earlier.
+    ("uiuc_sro", "sro-207838fe"): ("2027-12-04", ProgramWindow(
+        _BRI_SURE_DIRECTORY, _BRI_SURE, _DIRECTORY_READ, date(2026, 12, 4),
+        "Applications are due by December 04, 2026, at 11:59 PM PST.",
+    )),
 }
+# Entries whose differing date the directory gave as its own, not as anticipated.
+_STATED_DIRECTORY_DATES = {STARS_SRO_CURRENT, _WAVE_DIRECTORY, _PME_DIRECTORY, _STOWERS_DIRECTORY, _QSURE_DIRECTORY}
 
 
 _SRO_APPLICATION_LINKS = {
@@ -273,6 +320,11 @@ _SRO_APPLICATION_LINKS = {
     WISCONSIN_DIRECTORY: {WISCONSIN_DIRECTORY, _WISCONSIN_HOST, "https://wiscience.wisc.edu/research/srp/"},
     NCSA_DIRECTORY: {NCSA_DIRECTORY, _NCSA},
     WISCONSIN_DIRECTORY + "-0": {WISCONSIN_DIRECTORY + "-0", _WISCONSIN_HOST, _WISCONSIN_OLD_HOST},
+    _WAVE_DIRECTORY: {_SFP + "wavefellows"},
+    _PME_DIRECTORY: {_PME},
+    _STOWERS_DIRECTORY: {_STOWERS},
+    _QSURE_DIRECTORY: {_QSURE + "?trk=feed-detail_main-feed-card-text"},
+    _BRI_SURE_DIRECTORY: {_BRI_SURE},
 }
 
 
@@ -283,7 +335,7 @@ def _aggregator_window(record: dict, original_estimate: str, window: ProgramWind
     if deadline != window.closes_on.isoformat() and not (
         deadline == original_estimate and (
             record.get("deadline_is_estimate") is True
-            or (window.url == STARS_SRO_CURRENT and record.get("deadline_is_estimate") is False)
+            or (window.url in _STATED_DIRECTORY_DATES and record.get("deadline_is_estimate") is False)
         )
     ):
         return None
@@ -406,6 +458,11 @@ def reviewed_program_cutoff(record: dict) -> datetime | None:
         window = reviewed_window(record)
         if window and window.page == _SURF and record.get("deadline") == window.closes_on.isoformat():
             return datetime.combine(window.closes_on, time(12), ZoneInfo("America/Los_Angeles")).astimezone(UTC)
+        return None
+    if record.get("id") == _QSURE_ID:
+        window = reviewed_window(record)
+        if window and record.get("deadline") == window.closes_on.isoformat():
+            return datetime.combine(window.closes_on, time(8), ZoneInfo("America/New_York"))
         return None
     if record.get("id") not in DSI_IDS:
         return None

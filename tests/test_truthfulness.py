@@ -209,6 +209,10 @@ class TestPositionUnknown:
         "Adjunct Assistant Professor Emeriti",
         "Professor Emeritum",
         "Retiree",
+        # A professor rank that ends in the abbreviation.
+        "Distinguished Professor of History Emer.",
+        "Professor Emer.",
+        "Lecturer; Professor of History Emer. ",
     ])
     def test_emeritus_and_retired_titles_as_directories_spell_them(self, title):
         assert is_retired_title(title)
@@ -223,8 +227,13 @@ class TestPositionUnknown:
         "Zemerov Professor of Physics",
         "Associate Professor (phased retiree)",
         "Professor, English (phase retirement as of July 1, 2025)",
-        # A bare "Emer." also abbreviates "Emergency": not read.
-        "Distinguished Professor of History Emer.",
+        # "Emer." also abbreviates "Emergency": read only where it ends the
+        # title after a professor rank.
+        "Professor of Emer. Medicine",
+        "Clinical Professor, Emer. Med.",
+        "Emer. Medicine Physician",
+        "Professor Emer.; Director of the Example Center",
+        "Physician, Emer.",
         "Professor",
         "",
         None,
@@ -234,7 +243,8 @@ class TestPositionUnknown:
 
     def test_a_misspelt_emeritus_card_is_dropped_like_an_emeritus_one(self):
         for title in ("Professor Emerit", "Emertius, Professor of Chemistry",
-                      "Emeritas Professor*", "Adjunct Assistant Professor Emeriti"):
+                      "Emeritas Professor*", "Adjunct Assistant Professor Emeriti",
+                      "Distinguished Professor of History Emer."):
             assert fg_normalize(SCHOOL, DEPT, _person(title=title)) is None, title
         kept = fg_normalize(SCHOOL, DEPT, _person(title="Professor of Emergency Medicine"))
         assert kept["metadata"]["is_active"] is True

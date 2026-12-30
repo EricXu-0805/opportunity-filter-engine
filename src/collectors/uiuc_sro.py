@@ -38,7 +38,7 @@ from ..contact_instructions import (
     retained_sources,
     same_source_page,
 )
-from ..evidence import INFERRED_FIELDS_KEY
+from ..evidence import INFERRED_FIELDS_KEY, leave_sro_citizenship_conflict_unknown
 from .base import BaseCollector, RawOpportunity
 from .import_document import ImportDocumentError, parse_import_html
 
@@ -1092,8 +1092,9 @@ def merge_into_processed(new_opps: list[dict], filepath: str = None) -> tuple[in
             from .uiuc_faculty import carry_forward_contact_instruction_sources
 
             carry_forward_contact_instruction_sources(prior, opp)
-            # The shallow merge can restore a deep host link or an older set
-            # of inferred majors. Recheck against the merged record.
+            # The shallow merge can restore a deep host link, an older set of
+            # inferred majors or a tagged answer. Recheck against the merged record.
+            leave_sro_citizenship_conflict_unknown(opp)
             apply_program_window(opp)
             if opp["id"] in host_program_terms.IDS:
                 host_program_terms.apply_terms(opp)

@@ -236,12 +236,16 @@ def is_deceased_listing(name: object, title: object) -> bool:
 # An emeritus or retired title, in the spellings the corpus's directories
 # write: "Emeritus", "Emerita", Wisconsin's "Emerit", the plural "Emeriti" and
 # the misspellings "Emeritas" and "Emertius". Whole words only, so never
-# "Emergency", "Emerging" or "Emerson"; a bare "Emer." also abbreviates
-# "Emergency" and is not read. MSU also uses the standalone title "Professor
-# Emeritum"; an emeritum administrative appointment can accompany active teaching.
-# NC State titles a card "Retiree"; a "phased retiree" elsewhere still works.
+# "Emergency", "Emerging" or "Emerson". "Emer." also abbreviates "Emergency",
+# so it is read only where it ends the title after a professor rank, with no
+# semicolon between ("Distinguished Professor of History Emer.", UC Santa
+# Cruz), never mid-title ("Clinical Professor, Emer. Med."). MSU also uses the
+# standalone title "Professor Emeritum"; an emeritum administrative appointment
+# can accompany active teaching. NC State titles a card "Retiree"; a "phased
+# retiree" elsewhere still works.
 _EMERITUS_OR_RETIRED_RE = re.compile(
-    r"\b(?:emerit(?:us|a|i|as|x)?|emertius|retired)\b|^\s*(?:professor\s+emeritum|retiree)\s*$",
+    r"\b(?:emerit(?:us|a|i|as|x)?|emertius|retired)\b|^\s*(?:professor\s+emeritum|retiree)\s*$"
+    r"|\bprofessor\b[^;]*\bemer\.\s*$",
     re.IGNORECASE)
 
 RETIRED_TITLE_REASON = "retired_title"
@@ -1044,6 +1048,43 @@ def _sro_scanned_fields(record: dict) -> dict:
     if notes and not SRO_NOTE_WINDOW_RE.search(notes):
         return {}  # the collector read the labelled fields
     return {**_SRO_SCANNED_CITIZENSHIP_STAMPS, **(_SRO_SCANNED_PAY_STAMPS if notes else {})}
+
+
+def sro_field_says_no_citizenship_requirement(record: dict) -> bool:
+    """Whether a uiuc_sro row carries the directory's "No Citizenship
+    Requirements" field, which the collector copies into the note."""
+    if record.get("source") != "uiuc_sro":
+        return False
+    eligibility = record.get("eligibility")
+    notes = eligibility.get("work_auth_notes") if isinstance(eligibility, dict) else None
+    return (isinstance(notes, str) and notes.strip().lower().startswith("no citizenship")
+            and not SRO_NOTE_WINDOW_RE.search(notes))
+
+
+_TAGGER_METHODS = frozenset({"rule:llm_tagger", "llm:llm_tagger"})
+
+
+def leave_sro_citizenship_conflict_unknown(record: dict) -> None:
+    """Withdraw, in place, a tagged restriction the directory's field denies.
+
+    The collector stores a row as unknown when its field reads "No
+    Citizenship Requirements" and its description names citizens. The tagger
+    used to read that description again and write a restriction over the
+    unknown, and rows stored then still carry its answer.
+    """
+    if not sro_field_says_no_citizenship_requirement(record):
+        return
+    eligibility = record["eligibility"]
+    if (eligibility.get("international_friendly") != "no"
+            or inferred_method(record, "eligibility.international_friendly") not in _TAGGER_METHODS):
+        return
+    stamps = record["metadata"][INFERRED_FIELDS_KEY]
+    eligibility["international_friendly"] = "unknown"
+    del stamps["eligibility.international_friendly"]
+    if eligibility.get("citizenship_required") is True and stamps.get(
+            "eligibility.citizenship_required") in _TAGGER_METHODS:
+        eligibility["citizenship_required"] = None
+        del stamps["eligibility.citizenship_required"]
 
 
 def stamp_collector_templates(record: dict) -> dict:

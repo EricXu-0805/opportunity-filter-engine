@@ -4558,6 +4558,73 @@ def test_a_row_retired_for_a_gone_page_is_live_again_once_a_roster_lists_it(tmp_
     assert _INACTIVE_STATE.isdisjoint(row["metadata"])
 
 
+# --- The emeritus title rule reads a card. A row whose card left every roster
+# before the rule existed kept its all-emeritus title and stayed listed: the
+# rule is applied to that stored title once the row's own department is read
+# without the person. Synthetic people. ---
+
+def _retire_unlisted_emeritus(rows: list[dict], read=("Department of Physics",)) -> dict:
+    from datetime import date
+
+    from src.collectors.uiuc_faculty import deactivate_unlisted_emeritus
+
+    return deactivate_unlisted_emeritus(rows, read, today=date(2026, 11, 20))
+
+
+@pytest.mark.parametrize("title", ALL_EMERITUS_TITLES)
+def test_an_unlisted_row_stored_with_an_all_emeritus_title_is_retired_and_keeps_its_address(title):
+    row = {**_unlisted("stored", faculty_title=title), "contact_email": "person7@illinois.edu"}
+    assert _retire_unlisted_emeritus([row]) == {"deactivated": 1, "deactivated_ids": [row["id"]]}
+    assert {k: row["metadata"].get(k) for k in ("is_active", "deactivated_at", "deactivation_reason")} == {
+        "is_active": False, "deactivated_at": "2026-11-20", "deactivation_reason": "listed_as_emeritus"}
+    assert row["contact_email"] == "person7@illinois.edu"
+    before = json.dumps(row, sort_keys=True)
+    assert _retire_unlisted_emeritus([row]) == {"deactivated": 0, "deactivated_ids": []}
+    assert json.dumps(row, sort_keys=True) == before
+
+
+@pytest.mark.parametrize("title", [*MIXED_TITLES, "Professor", "", None])
+def test_an_unlisted_row_whose_title_holds_a_current_rank_or_none_stays_listed(title):
+    row = _unlisted("current", faculty_title=title)
+    before = json.dumps(row, sort_keys=True)
+    assert _retire_unlisted_emeritus([row]) == {"deactivated": 0, "deactivated_ids": []}
+    assert json.dumps(row, sort_keys=True) == before
+
+
+def test_the_stored_title_rule_leaves_rows_the_merge_or_another_pass_decides():
+    emeritus = {"faculty_title": "Professor Emeritus"}
+    # Listed within the window: the merge read the card, with any current role
+    # another department lists the person under.
+    listed = _unlisted("listed", days=14, **emeritus)
+    with_lab = _unlisted("lab", **emeritus, directory_section="Emeritus Faculty with active research labs")
+    unread = {**_unlisted("unread", **emeritus), "department": "Department of Tides"}
+    undated = _unlisted("undated", **emeritus)
+    del undated["metadata"]["last_seen_at"]
+    elsewhere = {**_unlisted("elsewhere", **emeritus), "source": "testu_faculty"}
+    retired = _unlisted("retired", **emeritus, is_active=False, deactivated_at="2026-09-01",
+                        deactivation_reason="profile_page_gone")
+    rows = [listed, with_lab, unread, undated, elsewhere, retired]
+    before = json.dumps(rows, sort_keys=True)
+    assert _retire_unlisted_emeritus(rows) == {"deactivated": 0, "deactivated_ids": []}
+    assert json.dumps(rows, sort_keys=True) == before
+    # The same row once its department's roster is read.
+    assert _retire_unlisted_emeritus([unread], read=["Department of Tides"])["deactivated_ids"] == [unread["id"]]
+
+
+def test_a_row_retired_on_its_stored_title_follows_the_card_when_a_roster_lists_the_person_again(tmp_path):
+    stored = _stored_psych_row("Emery Sample", "person6")
+    stored["metadata"]["faculty_title"] = "Professor Emeritus"
+    assert _retire_unlisted_emeritus([stored], read=[stored["department"]])["deactivated"] == 1
+
+    def listed_again(title: str) -> dict:
+        card = normalize_faculty({"name": "Emery Sample", "title": title, "email": "person6@illinois.edu",
+                                  "url": stored["url"]}, DEPARTMENTS["psych"], keywords=["psychology"])
+        return _merge(tmp_path, [json.loads(json.dumps(stored))], [card])["Emery Sample"]
+
+    assert _emeritus(listed_again("Professor Emeritus")) == (False, "listed_as_emeritus", True)
+    assert _emeritus(listed_again("Research Professor")) == (True, None, False)
+
+
 def test_truncated_anthropology_card_keeps_the_verified_emeritus_id():
     from src.collectors.uiuc_faculty import DEPARTMENTS, normalize_faculty
 

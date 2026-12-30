@@ -1,4 +1,5 @@
 """Protect saved IDs from old directory headings and cross-card addresses."""
+import json
 from copy import deepcopy
 from datetime import date
 
@@ -9,7 +10,8 @@ from backend.data_loader import _sanitize_opportunity
 from backend.lib.contact_visibility import contact_email_status, verified_send_target
 from src.collectors import faculty_graph, ucb_common
 from src.collectors.schools.casewestern_faculty import SCHOOL
-from src.normalizers.reviewed_faculty_profiles import apply_reviewed_faculty_profiles
+from src.collectors.uiuc_faculty import DEPARTMENTS, merge_into_processed, normalize_faculty
+from src.normalizers.reviewed_faculty_profiles import DEPARTED_REASON, DEPARTURES, apply_reviewed_faculty_profiles
 
 CLASSICS = "https://classics.case.edu/people/"
 ROSTER = "https://publichealth.uci.edu/about/our-faculty/"
@@ -83,3 +85,91 @@ def test_classics_column_headings_are_not_faculty(monkeypatch):
     monkeypatch.setattr(ucb_common, "fetch_soup", lambda *_a, **_kw: page)
     assert [p["name"] for p in faculty_graph._scrape_directory(dept)] == ["Jamie Example"]
     assert dept["roster_is_partial"]
+
+
+# --- A professor the school's directory still lists, whose own page says they
+# left. The roster's card puts the row back live on every refresh; the review
+# retires it again. ---
+
+DEPARTED = "faculty-cs-bbc2c2c8"
+_RETIRED = {"is_active": False, "deactivated_at": "2026-12-29", "deactivation_reason": DEPARTED_REASON}
+
+
+def _listed_card() -> dict:
+    """The row the UIUC collector builds from the directory card that still lists the person."""
+    row = normalize_faculty(
+        {"name": DEPARTURES[DEPARTED][1], "title": "Professor", "email": "person1@illinois.edu",
+         "url": "https://cs.illinois.edu/about/people/department-faculty/lavalle"},
+        DEPARTMENTS["cs"], keywords=["robotics"])
+    assert row["id"] == DEPARTED and row["metadata"]["is_active"] is True and "school" not in row
+    return row
+
+
+def _state(row: dict) -> dict:
+    return {key: row["metadata"].get(key) for key in _RETIRED}
+
+
+def test_a_reviewed_departure_is_not_offered_on_load_or_after_a_refresh():
+    stored = {**_listed_card(), "school": "uiuc", "audience": "unknown"}
+    loaded = _sanitize_opportunity(deepcopy(stored))
+    assert _state(loaded) == _RETIRED
+    assert not verified_send_target(loaded)
+    # The row a UIUC merge leaves has no school yet.
+    for row in (_listed_card(), stored):
+        assert apply_reviewed_faculty_profiles([row], lambda school: school == "uiuc", today=date(2026, 12, 29)) == 1
+        assert _state(row) == _RETIRED
+        # The address is the person's own and stays on the row, as on an emeritus one.
+        assert row["contact_email"] == "person1@illinois.edu" and not verified_send_target(row)
+        before = deepcopy(row)
+        assert apply_reviewed_faculty_profiles([row], today=date(2027, 1, 5)) == 0
+        assert before == row
+
+
+def test_the_rosters_card_puts_the_row_back_and_the_review_retires_it_again(tmp_path):
+    stored = {**_listed_card(), "school": "uiuc"}
+    stored["metadata"].update(_RETIRED, last_seen_at="2026-12-28T16:30:10")
+    store = tmp_path / "uiuc.json"
+    store.write_text(json.dumps([stored]), encoding="utf-8")
+    merge_into_processed([_listed_card()], str(store))
+    rows = json.loads(store.read_text(encoding="utf-8"))
+    # What the next refresh's merge does with a card the roster still lists.
+    assert [(row["id"], row["metadata"]["is_active"]) for row in rows] == [(DEPARTED, True)]
+    assert apply_reviewed_faculty_profiles(rows, lambda school: school == "uiuc", today=date(2027, 1, 5)) == 1
+    assert _state(rows[0]) == _RETIRED
+
+
+def test_a_departure_review_is_for_the_named_person_at_that_school_from_the_day_it_was_read():
+    rows = [_listed_card(), {**_listed_card(), "pi_name": "Jamie Example"},
+            {**_listed_card(), "id": "faculty-cs-0000aaaa"}, {**_listed_card(), "source": "testu_faculty"},
+            {**_listed_card(), "source_type": "campus_department"}]
+    before = deepcopy(rows)
+    assert apply_reviewed_faculty_profiles(rows, today=date(2026, 12, 28)) == 0
+    assert apply_reviewed_faculty_profiles(rows, lambda school: school == "ucsc", today=date(2026, 12, 29)) == 0
+    assert rows == before
+    assert apply_reviewed_faculty_profiles(rows, today=date(2026, 12, 29)) == 1
+    assert rows[1:] == before[1:]
+
+
+def test_a_departure_holds_while_another_departments_roster_lists_the_person_as_current():
+    """Chemistry lists him as emeritus and Bioengineering as Professor, which keeps the merged row live."""
+    ident = "faculty-chemistry-6076d2c3"
+    _, name, quote = DEPARTURES[ident]
+    row = normalize_faculty(
+        {"name": name, "title": "Professor", "email": "person2@illinois.edu",
+         "url": "https://chemistry.illinois.edu/directory/profile/yi-lu"},
+        DEPARTMENTS["chemistry"], keywords=["nanotechnology"])
+    assert row["id"] == ident and row["metadata"]["is_active"] is True
+    before = deepcopy(row)
+    assert apply_reviewed_faculty_profiles([row], today=date(2026, 12, 28)) == 0 and row == before
+    retired = {"is_active": False, "deactivated_at": "2026-12-29", "deactivation_reason": DEPARTED_REASON}
+    assert apply_reviewed_faculty_profiles([row], lambda school: school == "uiuc", today=quote.read_on) == 1
+    assert _state(row) == retired and row["contact_email"] == "person2@illinois.edu"
+    loaded = _sanitize_opportunity({**before, "school": "uiuc", "audience": "unknown"})
+    assert _state(loaded) == retired and not verified_send_target(loaded)
+
+
+def test_every_departure_names_the_page_its_words_and_the_day():
+    for ident, (school, name, quote) in DEPARTURES.items():
+        assert ident.startswith("faculty-") and school and name
+        assert quote.source_url.startswith("https://") and quote.text.strip() and isinstance(quote.read_on, date)
+

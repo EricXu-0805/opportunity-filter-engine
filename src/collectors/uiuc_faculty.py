@@ -3553,6 +3553,37 @@ def merge_into_processed(new_opps: list[dict], filepath: str = None,
     return added, updated
 
 
+def deactivate_unlisted_emeritus(all_opps: list[dict], read_departments: Iterable[str],
+                                 today: date | None = None) -> dict:
+    """Retire, in place, active UIUC faculty rows whose stored title is all
+    emeritus or retired (``_title_is_emeritus``) and names no active lab, when
+    this run read a roster of the row's own department and no roster has
+    listed the row for more than PROFILE_GONE_AFTER_DAYS.
+
+    normalize_faculty applies that rule to a card it reads. A person whose
+    card left every roster is not read again, so a title stored before the
+    rule existed was never judged by it. A row listed within the window is
+    the merge's: it read the card, and knows whether another department lists
+    the person with a current role. A retired row keeps its id and address,
+    and the merge decides again when a roster lists the person.
+    """
+    today = today or date.today()
+    read = set(read_departments)
+    retired = []
+    for opp in all_opps:
+        meta = opp.get("metadata") or {}
+        if (opp.get("source") != "uiuc_faculty" or meta.get("is_active") is False
+                or opp.get("department") not in read):
+            continue
+        seen = _observed_at(opp)
+        if (seen is None or (today - seen.date()).days <= PROFILE_GONE_AFTER_DAYS
+                or not _title_is_emeritus(meta.get("faculty_title")) or _listed_with_active_lab(meta)):
+            continue
+        meta.update(is_active=False, deactivated_at=today.isoformat(), deactivation_reason=EMERITUS_REASON)
+        retired.append(opp["id"])
+    return {"deactivated": len(retired), "deactivated_ids": retired}
+
+
 PROFILE_GONE_REASON = "profile_page_gone"
 PROFILE_GONE_AFTER_DAYS = 14
 # The most profile pages one run asks for, and the longest it keeps asking. The

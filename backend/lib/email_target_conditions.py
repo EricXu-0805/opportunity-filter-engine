@@ -199,6 +199,9 @@ def build_target_conditions(opp: dict, *, now: datetime | None = None) -> dict:
     rejected_reason = None
     unsupported = []
     urls = {_url(opp.get(key)) for key in ('source_url', 'url')} - {None}
+    # Listing wording the row records as replaced by what the program's own page says.
+    replaced = meta.get('superseded_work_auth_notes')
+    replaced = (replaced.get('value'), _url(replaced.get('source_url'))) if isinstance(replaced, dict) else None
     if sources is not None and (not isinstance(sources, list) or len(sources) > 8):
         sources, rejected_reason = [], 'source_overflow'
     for source in sources or []:
@@ -237,6 +240,8 @@ def build_target_conditions(opp: dict, *, now: datetime | None = None) -> dict:
                 rejected_reason = 'source_overflow'
                 continue
             if not (_CONDITION_CUE.search(heading + ' ' + text) or re.search(r'资格|条件|截止|材料|申请|成绩|学分|公民', heading + text)):
+                continue
+            if (text, _url(source['source_url'])) == replaced:
                 continue
             proof = {'quote': text, 'source_url': source['source_url'], 'checked_at': stamp, 'heading': heading}
             audience = (bool(kind == 'listing' or _UG.search(heading) or _ALL.search(heading) or _UG.search(text) or _ALL.search(text))

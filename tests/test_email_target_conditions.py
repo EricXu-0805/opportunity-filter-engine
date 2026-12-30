@@ -292,3 +292,22 @@ def test_global_source_overflow_has_the_frozen_excluded_shape():
     value['metadata']['contact_instruction_sources'] = [{}] * 9
     item = rows(value)['eligibility.min_gpa']
     assert (item['status'],item['usage'],item['reason']) == ('unknown','excluded','source_overflow')
+
+
+def test_listing_wording_the_row_records_as_replaced_is_not_offered_for_confirmation():
+    listed = 'US Citizen, National, or Permanent Resident required'
+    value = record(listed, eligibility={'citizenship_required': False, 'international_friendly': 'yes'})
+    source = value['metadata']['contact_instruction_sources'][0]
+    source['sections'] = [{'heading': 'Citizenship Requirement', 'text': listed},
+                          {'heading': 'Deadline', 'text': '1/20/27'}]
+    assert [s['quote'] for s in rows(value)['eligibility.eligibility_text_raw']['sources']] == [listed, '1/20/27']
+    value['metadata']['superseded_work_auth_notes'] = {'value': listed, 'source_url': URL, 'basis': 'directory'}
+    result = rows(value)
+    assert [s['quote'] for s in result['eligibility.eligibility_text_raw']['sources']] == ['1/20/27']
+    assert result['eligibility.international_friendly']['value'] == 'yes'
+    assert listed not in str(build_target_conditions(value, now=NOW))
+    # Only that wording, and only from the page the row says it came from.
+    value['metadata']['superseded_work_auth_notes']['value'] = 'No Citizenship Requirements'
+    assert listed in str(build_target_conditions(value, now=NOW))
+    value['metadata']['superseded_work_auth_notes'] = {'value': listed, 'source_url': 'https://example.edu/other'}
+    assert listed in str(build_target_conditions(value, now=NOW))

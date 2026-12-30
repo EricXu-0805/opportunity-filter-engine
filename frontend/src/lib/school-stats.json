@@ -170,10 +170,10 @@
       "total_count": 573
     },
     "duke": {
-      "listing_count": 52,
-      "faculty_contact_count": 1194,
+      "listing_count": 55,
+      "faculty_contact_count": 1195,
       "unreviewed_count": 0,
-      "total_count": 1246
+      "total_count": 1250
     },
     "emory": {
       "listing_count": 5,
@@ -495,9 +495,9 @@
     },
     "ucsc": {
       "listing_count": 3,
-      "faculty_contact_count": 740,
+      "faculty_contact_count": 739,
       "unreviewed_count": 0,
-      "total_count": 743
+      "total_count": 742
     },
     "ucsd": {
       "listing_count": 30,
@@ -531,9 +531,9 @@
     },
     "uiuc": {
       "listing_count": 1,
-      "faculty_contact_count": 2959,
+      "faculty_contact_count": 2952,
       "unreviewed_count": 0,
-      "total_count": 2960
+      "total_count": 2953
     },
     "uky": {
       "listing_count": 3,
@@ -627,9 +627,9 @@
     },
     "uw": {
       "listing_count": 28,
-      "faculty_contact_count": 2234,
+      "faculty_contact_count": 2235,
       "unreviewed_count": 0,
-      "total_count": 2262
+      "total_count": 2263
     },
     "vanderbilt": {
       "listing_count": 3,
@@ -639,9 +639,9 @@
     },
     "vassar": {
       "listing_count": 6,
-      "faculty_contact_count": 261,
+      "faculty_contact_count": 260,
       "unreviewed_count": 0,
-      "total_count": 267
+      "total_count": 266
     },
     "vt": {
       "listing_count": 7,
@@ -687,10 +687,10 @@
     },
     "yale": {
       "listing_count": 5,
-      "faculty_contact_count": 1236,
+      "faculty_contact_count": 1234,
       "unreviewed_count": 0,
-      "total_count": 1241
+      "total_count": 1239
     }
   },
-  "national_count": 6364
+  "national_count": 6351
 }

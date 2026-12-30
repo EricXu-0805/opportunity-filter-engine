@@ -983,11 +983,11 @@ def test_the_retired_title_pass_keeps_to_its_schools_and_leaves_held_ones_counte
             opps, lambda school: school in {"testu", "heldu"}, held=frozenset({"heldu"}),
             today=TODAY)
 
-    assert run() == {"deactivated": 3, "by_school": {"testu": 3}, "held": {"heldu": 1}}
-    for retired in (emerit, emertius, emeritus):
+    assert run() == {"deactivated": 4, "by_school": {"testu": 4}, "held": {"heldu": 1}}
+    for retired in (emerit, emertius, emeritus, abbreviated):
         assert retired["metadata"]["is_active"] is False
         assert retired["metadata"]["deactivation_reason"] == RETIRED_TITLE_REASON
-    for kept in (other_school, held, emergency, abbreviated):
+    for kept in (other_school, held, emergency):
         assert kept["metadata"]["is_active"] is True
     assert retired_before["metadata"]["deactivation_reason"] == "absent_from_directory_rescrape"
     assert run() == {"deactivated": 0, "by_school": {}, "held": {"heldu": 1}}
