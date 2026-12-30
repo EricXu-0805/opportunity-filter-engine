@@ -484,6 +484,31 @@ describe('ResultsPage — professors of another research area', () => {
 });
 
 
+describe('ResultsPage — an empty High Priority list', () => {
+  const lastTab = () => mockGetMatchView.mock.calls.at(-1)?.[1].tab;
+  const counted = (high_priority: number, good_match: number) => mockGetMatchView.mockResolvedValue({
+    ...MATCH_VIEW_RESPONSE,
+    view_counts: { ...MATCH_VIEW_RESPONSE.view_counts, high_priority, good_match },
+  });
+
+  it('opens on Good Match when High Priority holds nothing', async () => {
+    counted(0, 7);
+    render(<ResultsPage />);
+    await waitFor(() => expect(lastTab()).toBe('good_match'));
+  });
+
+  it.each([
+    ['High Priority has rows', 1, 7],
+    ['Good Match is empty too', 0, 0],
+  ])('stays on High Priority when %s', async (_label, high, good) => {
+    counted(high, good);
+    render(<ResultsPage />);
+    await waitFor(() => expect(screen.getByTestId('mock-match-list')).toBeInTheDocument());
+    expect(mockGetMatchView.mock.calls.map(call => call[1].tab)).not.toContain('good_match');
+  });
+});
+
+
 // RN-3: with Summer program deselected the rail still promised "National
 // programs and summer programs are always shown", and the list held none.
 describe('ResultsPage — the cross-school hint promises only the selected types', () => {

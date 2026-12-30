@@ -185,6 +185,7 @@ function ResultsContent() {
 
   const initialUrl = useMemo(() => readInitialFiltersFromUrl(searchParams), [searchParams]);
   const [activeTab, setActiveTab] = useState<Tab>(initialUrl.activeTab);
+  const [tabChosen, setTabChosen] = useState(() => searchParams.get('tab') !== null);
   const [searchQuery, setSearchQuery] = useState(initialUrl.searchQuery);
   const debouncedQuery = useDebounce(searchQuery, 250);
   const [filters, setFilters] = useState<Filters>(initialUrl.filters);
@@ -670,9 +671,18 @@ function ResultsContent() {
     (filters.scope ? 1 : 0);
 
   const handleTabChange = useCallback((next: Tab) => {
+    setTabChosen(true);
     setPage(1);
     setActiveTab(next);
   }, []);
+  // High Priority can be empty for a student who gave no interests. The first
+  // list then opens on Good Match, once, and only if nobody named a tab: the
+  // address did not, and no filter or search is what emptied it.
+  if (!tabChosen && data !== null && !loading) {
+    setTabChosen(true);
+    if (activeTab === 'high_priority' && counts.high_priority === 0 && counts.good_match > 0
+      && !debouncedQuery && activeFilterCount === 0) setActiveTab('good_match');
+  }
   const handleSearchQueryChange = useCallback((next: string) => {
     setPage(1);
     setSearchQuery(next);
