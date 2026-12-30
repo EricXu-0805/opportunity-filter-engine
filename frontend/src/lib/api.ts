@@ -549,6 +549,7 @@ export async function getMatches(
 export interface MatchViewRequestState {
   opportunity_type?: string;
   research_topic?: string;
+  professors?: 'on_topic';
   tab: 'all' | 'high_priority' | 'good_match' | 'reach' | 'starred';
   search_query: string;
   paid: '' | 'yes' | 'no';

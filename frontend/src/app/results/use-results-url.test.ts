@@ -210,6 +210,11 @@ describe('useResultsUrlSync (R69-A omit-sentinel)', () => {
     expect(lastUrl()).toBe('/results?tab=starred');
   });
 
+  it('writes ?prof=all only while professors of every area are listed', () => {
+    renderHook(() => useResultsUrlSync({ ...EMPTY_STATE, filters: { ...EMPTY_STATE.filters, allProfessors: true } }));
+    expect(lastUrl()).toBe('/results?prof=all');
+  });
+
   it('round-trips multiple state pieces in one URL', () => {
     renderHook(() => useResultsUrlSync({
       ...EMPTY_STATE,

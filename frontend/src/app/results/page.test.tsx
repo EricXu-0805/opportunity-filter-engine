@@ -17,7 +17,7 @@
  * their own test file, not re-tested here.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 vi.mock('@/i18n/client', () => {
   // Production keeps t stable within a locale; a fresh function on every
@@ -450,6 +450,36 @@ describe('ResultsPage -> FilterRail: deadline chips render on evidence', () => {
     // An older deployment, or a cache entry minted before the field existed.
     // No evidence is not evidence of rows.
     expect(await deadlineValues()).toEqual(['', 'rolling']);
+  });
+});
+
+
+describe('ResultsPage — professors of another research area', () => {
+  const lastView = () => mockGetMatchView.mock.calls.at(-1)?.[1];
+
+  it('asks for on-topic professors, says how many it left out, and lists everyone on request', async () => {
+    mockGetMatchView.mockResolvedValue({
+      ...MATCH_VIEW_RESPONSE,
+      view_counts: { ...MATCH_VIEW_RESPONSE.view_counts, off_topic_professors: 2288 },
+    });
+    render(<ResultsPage />);
+    const line = await screen.findByTestId('off-topic-professors');
+    expect(line).toHaveTextContent('results.offTopic.leftOut');
+    expect(lastView()).toMatchObject({ professors: 'on_topic' });
+
+    mockGetMatchView.mockResolvedValue(MATCH_VIEW_RESPONSE);
+    fireEvent.click(within(line).getByRole('button', { name: 'results.offTopic.showAll' }));
+    await waitFor(() => expect(lastView()).not.toHaveProperty('professors'));
+    expect(screen.getByTestId('off-topic-professors')).toHaveTextContent('results.offTopic.allListed');
+
+    fireEvent.click(screen.getByRole('button', { name: 'results.offTopic.showOnTopic' }));
+    await waitFor(() => expect(lastView()).toMatchObject({ professors: 'on_topic' }));
+  });
+
+  it('says nothing when none was left out, or the backend does not count them', async () => {
+    render(<ResultsPage />);
+    await waitFor(() => expect(screen.getByTestId('mock-match-list')).toBeInTheDocument());
+    expect(screen.queryByTestId('off-topic-professors')).toBeNull();
   });
 });
 

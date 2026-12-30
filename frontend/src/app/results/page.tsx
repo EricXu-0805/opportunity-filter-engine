@@ -339,6 +339,7 @@ function ResultsContent() {
     source: filters.source,
     ...(filters.opportunityType && { opportunity_type: filters.opportunityType }),
     ...(filters.researchTopic && { research_topic: filters.researchTopic }),
+    ...(!filters.allProfessors && { professors: 'on_topic' as const }),
     on_campus: filters.onCampus,
     deadline: filters.deadline,
     min_score: filters.minScore,
@@ -590,6 +591,7 @@ function ResultsContent() {
   const filteredTotal = data?.filtered_total ?? 0;
   const totalPages = Math.ceil(filteredTotal / PAGE_SIZE);
   const effectivePage = Math.min(Math.max(1, page), Math.max(1, totalPages));
+  const offTopicProfessors = data?.view_counts?.off_topic_professors ?? 0;
   const counts: Record<Tab, number> = data?.view_counts
     ? { ...EMPTY_VIEW_COUNTS, ...data.view_counts }
     : EMPTY_VIEW_COUNTS;
@@ -1067,6 +1069,20 @@ function ResultsContent() {
           />
           {scopeOptions.length > 0 && (
             <p className="text-[12px] text-gray-600">{scopeIndicator}</p>
+          )}
+          {(filters.allProfessors || offTopicProfessors > 0) && (
+            <p className="text-[13px] text-gray-700" data-testid="off-topic-professors">
+              {filters.allProfessors
+                ? t('results.offTopic.allListed')
+                : t('results.offTopic.leftOut', { count: offTopicProfessors.toLocaleString(locale) })}{' '}
+              <button
+                type="button"
+                className="font-medium text-indigo-600 underline hover:text-indigo-700"
+                onClick={() => handleFiltersChange({ ...filters, allProfessors: !filters.allProfessors || undefined })}
+              >
+                {t(filters.allProfessors ? 'results.offTopic.showOnTopic' : 'results.offTopic.showAll')}
+              </button>
+            </p>
           )}
           {RELEASE_SCOPE.crossSchoolMatching && (
             <p className="text-[12px] text-gray-600">{crossSchoolHint}</p>
