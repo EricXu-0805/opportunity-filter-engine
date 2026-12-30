@@ -484,7 +484,7 @@ class TestEveryConfiguredNoteTheRuleReads:
         "jhu/jhu_ustar": "2025 cohort applications were due January 24, 2025; no later dates are posted",
         "northwestern/nu_circumnavigator_grant": "Deadline Thursday, November 19, 2026 (11:59 PM CST); finalist "
                                                  "interviews during week one of winter quarter",
-        "northwestern/nu_iin_nanotech_reu": "Summer 2026 deadline was Feb 9, 2026; Summer 2027 deadline not posted yet",
+        "northwestern/nu_iin_nanotech_reu": "Applications for summer 2027 are due February 8, 2027.",
         "northwestern/nu_lurie_cancer_summer_internship":
             "Your completed application must be received by midnight on Sunday, February 14, 2027.",
         "northwestern/nu_mccormick_summer_award":
@@ -520,6 +520,8 @@ class TestEveryConfiguredNoteTheRuleReads:
                               "is not posted yet",
         "uf/suirp":
             "Applications closed February 15, 2026 at 11:59 PM; dates for the next cycle are not posted yet.",
+        "upenn/purm": "Student applications for summer 2027 are due February 17, 2027 at 11:59 p.m. (tentative).",
+        "upenn/ship": "Applications for summer 2027 are due February 21, 2027.",
         "upenn/wharton_spur": "Application deadline is March 22, 2027",
         "utexas/ts_research_forum": "Next forum: April 16, 2027, Welch Hall Grand Concourse",
         "washu/dbbs_amgen_scholars": "2026 application deadline was February 2, 2026; the page has not posted a "

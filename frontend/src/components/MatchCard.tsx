@@ -444,10 +444,10 @@ export default function MatchCard({ detailHref, isViewed, onViewOpportunity, mat
             if (daysLeft <= 14) return <Badge variant="orange"><Clock className="w-3 h-3" />{t('badges.dueInDays', { count: daysLeft })}</Badge>;
             return <Badge variant="gray"><Clock className="w-3 h-3" />{opp.deadline}</Badge>;
           })()}
-          {/* The ranker keeps a program with no stated date out of High
-              Priority; the card says what is missing. */}
+          {/* The ranker keeps a program without a confirmed date out of High
+              Priority; the card says why. */}
           {isCurrentListing && opp.opportunity_type === 'summer_program' && !opp.deadline && (
-            <Badge variant="gray"><Clock className="w-3 h-3" />{t('badges.deadlineToCheck')}</Badge>
+            <Badge variant="gray"><Clock className="w-3 h-3" />{t(opp.deadline_note_rolling ? 'badges.rolling' : 'badges.deadlineToCheck')}</Badge>
           )}
           {opening && (
             <Badge variant="blue"><Clock className="w-3 h-3" />{t('badges.applicationsOpenOn', { date: opening.text })}</Badge>

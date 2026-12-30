@@ -452,6 +452,8 @@ export interface Opportunity {
   // An older backend sends none.
   application_opens?: ApplicationOpening | null;
   application_closes_at?: string | null;
+  // On a result card only: an undated summer program's deadline note says rolling.
+  deadline_note_rolling?: boolean;
   is_rolling?: boolean;
   compensation_details?: string;
   duration?: string | null;

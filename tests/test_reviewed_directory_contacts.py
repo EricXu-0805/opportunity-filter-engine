@@ -218,12 +218,36 @@ def test_an_emeritus_chair_review_ends_when_the_card_gives_another_title(title):
     assert apply_reviewed_faculty_profiles([row], today=date(2027, 1, 5)) == 0 and row == before
 
 
-def test_the_five_stored_emeritus_chairs_are_not_offered():
+def _stored_chairs() -> dict[str, dict]:
     rows = {row["id"]: row for row in json.loads(
         (Path(__file__).parents[1] / "data/processed/shards/uiuc.json").read_text(encoding="utf-8"))
         if row["id"] in EMERITUS_CHAIRS}
     assert set(rows) == set(EMERITUS_CHAIRS)
-    for ident, row in rows.items():
-        _, name, quote = EMERITUS_CHAIRS[ident]
-        assert row["pi_name"] == name and row["source_url"] == quote.source_url
-        assert not verified_send_target(_sanitize_opportunity(row))
+    return rows
+
+
+@pytest.mark.parametrize("ident", EMERITUS_CHAIRS)
+def test_a_stored_emeritus_chair_is_withdrawn_and_stays_so_when_listed_again(ident):
+    row = _stored_chairs()[ident]
+    _, name, quote = EMERITUS_CHAIRS[ident]
+    retired = {"is_active": False, "deactivated_at": "2026-12-30", "deactivation_reason": "retired_title"}
+    assert row["pi_name"] == name and _state(row) == retired and "duplicate_of" not in row["metadata"]
+    assert not verified_send_target(_sanitize_opportunity(deepcopy(row)))
+    relisted = deepcopy(row)
+    relisted["metadata"].update(is_active=True)
+    for key in ("deactivated_at", "deactivation_reason"):
+        del relisted["metadata"][key]
+    assert apply_reviewed_faculty_profiles([relisted], today=date(2027, 1, 5)) == 1
+    assert relisted == row
+
+
+def test_two_withdrawn_rows_of_one_person_do_not_name_each_other_as_the_live_one():
+    row = _stored_chairs()["faculty-law-a3cb8403"]
+    pointing = deepcopy(row)
+    pointing["metadata"].update(deactivated_at="2026-11-23", deactivation_reason="duplicate_of_live_record",
+                                duplicate_of="faculty-media-d68c97bf")
+    assert apply_reviewed_faculty_profiles([pointing], today=date(2027, 1, 5)) == 1 and pointing == row
+    other = deepcopy(pointing)
+    other["metadata"].update(deactivation_reason="duplicate_of_live_record", duplicate_of="faculty-law-00000000")
+    before = deepcopy(other)
+    assert apply_reviewed_faculty_profiles([other], today=date(2027, 1, 5)) == 0 and other == before

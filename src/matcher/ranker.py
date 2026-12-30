@@ -230,8 +230,8 @@ def served_sort_key(r: "MatchResult"):
     Priority, then Good Match, then Reach, each in canonical_sort_key order.
     Each type is banded on its own scores and the types score on different
     scales, so a score-ordered mixed list put an internship Reach above a
-    research Good Match. For a single type the labels already follow the
-    scores, so this is exactly the canonical order there."""
+    research Good Match. Within a single type only a summer program kept out
+    of the shortlist (``_shortlistable``) can stand below a lower score."""
     return (_BUCKET_ORDER[r.bucket], *canonical_sort_key(r))
 
 
@@ -3026,7 +3026,8 @@ def _stem_align_token(t: str) -> str:
     "batteries" folded to "batterie", which is not "battery". Only the plurals
     in _IES_TOPICS are folded that way: "communities", "families" and "cities"
     are everyday words in a student's text, and "securities" is not
-    "security"."""
+    "security". "chemical" alone stays apart from "chemistry", as in "chemical
+    dependency"."""
     if len(t) > 4 and t.endswith("s") and not t.endswith("ss"):
         t = t[:-1]
     if t in _IES_TOPICS:
@@ -3036,7 +3037,7 @@ def _stem_align_token(t: str) -> str:
             return t[:-2]
         if t.endswith("omic"):
             return t[:-2] + "e"
-    if t.endswith("chemical"):
+    if t.endswith("chemical") and t != "chemical":
         return t[:-8] + "chemistry"
     return t
 
@@ -4293,7 +4294,7 @@ def _rank_opportunity_unlocked(
     if not field_relevant and precomputed_sim is not None and precomputed_sim > 0.15:
         field_relevant = True
 
-    return MatchResult(
+    result = MatchResult(
         opportunity_id=opportunity.get("id", ""),
         eligibility_score=round(elig_score, 1),
         readiness_score=round(ready_score, 1),
@@ -4310,6 +4311,9 @@ def _rank_opportunity_unlocked(
         unknowns=_decision_unknowns(profile, opportunity),
         opportunity_type=_normalize_type_key(opportunity.get("opportunity_type") or ""),
     )
+    if bucket == "high_priority" and not _shortlistable(result):
+        result.bucket = "good_match"
+    return result
 
 
 def rank_opportunity(
@@ -4515,9 +4519,9 @@ def _histogram_thresholds(score_counts: Counter[float]) -> tuple[float, float, f
 
 
 def _shortlistable(result: MatchResult) -> bool:
-    """A summer program is something to act on first only while its source
-    states when applications close (owner's decision, 2026-12-30). An estimate
-    or a page with no date leaves the row a Good Match at best. Internships,
+    """A summer program is something to act on first only while its record
+    has a confirmed closing date (owner's decision, 2026-12-30). An estimate
+    or an empty date leaves the row a Good Match at best. Internships,
     fellowships and research listings carry almost no dates in this corpus, so
     the rule is not read on them."""
     return result.opportunity_type != "summer_program" or "opportunity.deadline" not in result.unknowns
@@ -4539,8 +4543,8 @@ def _assign_type_bands(
     nominee past them is a Good Match.
 
     ``ordered`` may leave out rows below the absolute Reach floor, but never a
-    row ranked above one it keeps, because a row's place in its type is
-    counted here.
+    row ranked above one it keeps, because each type's nominees are counted
+    here.
     """
     floor_high = float(BUCKET_THRESHOLDS[0][0])
     nominees: Counter[str] = Counter()

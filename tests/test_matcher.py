@@ -1163,8 +1163,7 @@ class TestAlignmentWordFamilies:
         assert stem("robot") == stem("robots") == stem("robotic") == stem("robotics")
         assert stem("genome") == stem("genomes") == stem("genomic") == stem("genomics")
         assert stem("battery") == stem("batteries")
-        assert stem("chemistry") == stem("chemical") == stem("chemicals")
-        assert stem("electrochemistry") == stem("electrochemical")
+        assert stem("electrochemistry") == stem("electrochemical") == stem("electrochemicals")
 
     def test_what_stays_apart(self):
         """Each beside the family its ending would put it in."""
@@ -1173,6 +1172,7 @@ class TestAlignmentWordFamilies:
         assert stem("batteries") == stem("battery") and stem("securities") != stem("security")
         assert stem("genomics") == stem("genome") and stem("economics") != stem("economy")
         assert stem("robotic") == stem("robot") and stem("atomic") != stem("atom")
+        assert stem("biochemical") == stem("biochemistry") and stem("chemical") != stem("chemistry")
         assert stem("class") == "class"
 
     def test_a_word_the_old_stem_joined_is_still_joined(self):
@@ -1190,6 +1190,10 @@ class TestAlignmentWordFamilies:
 
     def test_a_plural_in_ies_meets_its_singular(self):
         assert self._penalty("solid-state batteries and electrolytes", ["battery degradation"]) == 1.0
+
+    def test_chemical_dependency_is_not_chemistry(self):
+        interest = "chemical dependency and addiction counseling, group therapy"
+        assert self._penalty(interest, ["DNA as a catalyst", "organic chemistry"]) < 1.0
 
     def test_electrochemistry_meets_electrochemical(self):
         assert self._penalty("electrochemistry of thin films", ["microbial electrochemical technologies"]) == 1.0

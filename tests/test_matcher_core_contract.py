@@ -108,7 +108,7 @@ def _generated_corpus(seed, scores):
         for index in range(rng.choice([0, 4, 9, 10, 14, 21, 35, 60])):
             ident = f"{kind}-{index:03}"
             spelling = rng.choice([kind, kind.replace("_", " ").title()])
-            corpus.append(_opp(ident, opportunity_type=spelling))
+            corpus.append(_opp(ident, opportunity_type=spelling, deadline=rng.choice([None, "2099-02-01"])))
             score = min(100.0, max(0.0, round(rng.gauss(centre, spread) * 2) / 2))
             scores[ident] = (score, rng.choice([0, 1, 2]))
     rng.shuffle(corpus)
@@ -297,6 +297,17 @@ class TestASummerProgramWithoutAStatedDeadlineIsNotHighPriority:
     """A deliberate contract change (owner's decision, 2026-12-30): High
     Priority is the list to act on first, and a program whose source gives no
     date, or only an estimate, gives nothing to act by. Its score stands."""
+
+    def test_ranked_alone_it_is_a_good_match_too(self, monkeypatch):
+        """Explain ranks one record by itself, off the flat floors."""
+        monkeypatch.setattr(ranker, "BUCKET_THRESHOLDS", ((0, "high_priority"),))
+        labels = {
+            deadline: ranker.rank_opportunity(
+                _profile(seeking_type=["summer_program"]), _opp("p", opportunity_type="summer_program", deadline=deadline),
+            ).bucket
+            for deadline in (None, "2099-02-01")
+        }
+        assert labels == {None: "good_match", "2099-02-01": "high_priority"}
 
     @pytest.mark.parametrize("listing", [
         {}, {"deadline": "2099-02-01", "deadline_is_estimate": True},
@@ -487,10 +498,11 @@ class TestAMixedSelectionListsItsLabelsInOrder:
     and the types score on different scales, so a score-ordered mixed list put
     an internship Reach above a research Good Match. A selection now lists
     High Priority, then Good Match, then Reach, each in canonical order. A
-    single type's list is unchanged: its labels already follow its scores."""
+    single type's labels already follow its scores, except a summer program
+    kept out of the shortlist for want of a confirmed deadline."""
 
     @pytest.mark.parametrize("seed", range(40))
-    def test_labels_never_step_back_and_one_type_keeps_the_canonical_order(self, seed, pinned_scores):
+    def test_labels_never_step_back_and_follow_the_scores_within_one_type(self, seed, pinned_scores):
         corpus = _generated_corpus(seed, pinned_scores)
         rank = {label: index for index, label in enumerate(BUCKETS)}
         for selection in SELECTIONS:
@@ -502,7 +514,8 @@ class TestAMixedSelectionListsItsLabelsInOrder:
                     in_canonical = sorted((row for row in rows if row.bucket == label), key=ranker.canonical_sort_key)
                     assert group == [row.opportunity_id for row in in_canonical]
                 if len(selection) == 1:
-                    assert rows == sorted(rows, key=ranker.canonical_sort_key)
+                    kept = [row for row in rows if ranker._shortlistable(row)]
+                    assert kept == sorted(kept, key=ranker.canonical_sort_key)
 
     def test_a_research_good_match_comes_before_a_higher_scoring_internship_reach(self, pinned_scores):
         # Internships score higher across the board: their Reach band (71-82.5)

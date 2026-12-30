@@ -427,9 +427,9 @@ LLM_RERANK_CACHE_MAX = int(_env_float("OFE_LLM_RERANK_CACHE_MAX", 1000))
 # not on every graduate-level list. The score is the same; a sentence no
 # hashed knob sees.
 # 47: the topic-alignment check joins robot/robotics, genome/genomics,
-# battery/batteries and chemistry/chemical, and reads "AI" and "artificial
-# intelligence" as one term, so rows lose the mismatch penalty. A summer
-# program whose source states no deadline (none, or only an estimate) is a
+# battery/batteries and electrochemistry/electrochemical, and reads "AI" and
+# "artificial intelligence" as one term, so rows lose the mismatch penalty. A
+# summer program with no confirmed deadline (none, or only an estimate) is a
 # Good Match at best, and the next dated program takes its High Priority
 # place. The results search folds accents and finds a term's words in any
 # order in a title. Rules no hashed knob sees.
