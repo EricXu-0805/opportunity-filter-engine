@@ -82,21 +82,21 @@ class TestModelOverride:
     def test_default_model_when_no_override(self, monkeypatch):
         _use_provider(monkeypatch, "GEMINI_API_KEY")
         llm.chat_completion([{"role": "user", "content": "hi"}])
-        assert _CAPTURED["model"] == "gemini-2.5-flash"
+        assert _CAPTURED["model"] == "gemini-3.5-flash-lite"
 
     def test_none_override_falls_back_to_default(self, monkeypatch):
         # strong_model() returns None when unset; that must mean "default", not
         # a literal model named None.
         _use_provider(monkeypatch, "GEMINI_API_KEY")
         llm.chat_completion([{"role": "user", "content": "hi"}], model=None)
-        assert _CAPTURED["model"] == "gemini-2.5-flash"
+        assert _CAPTURED["model"] == "gemini-3.5-flash-lite"
 
     def test_gemini_reasoning_effort_keys_off_effective_model(self, monkeypatch):
-        # a strong GEMINI override still needs reasoning_effort:none or it burns
-        # max_tokens on hidden extended thinking.
+        # a strong GEMINI override still needs the lowest effort it takes or it
+        # burns max_tokens on hidden extended thinking.
         _use_provider(monkeypatch, "GEMINI_API_KEY")
         llm.chat_completion([{"role": "user", "content": "hi"}], model="gemini-3.1-pro")
-        assert _CAPTURED.get("extra_body", {}).get("reasoning_effort") == "none"
+        assert _CAPTURED.get("extra_body", {}).get("reasoning_effort") == "low"
 
     def test_openrouter_gemini_slug_also_sends_reasoning_effort(self, monkeypatch):
         # An OpenRouter-routed Gemini ("google/gemini-…", incl. the Ask-AI
@@ -145,14 +145,10 @@ class TestOpenRouterReasoningBudget:
         assert _CAPTURED["extra_body"] == {"reasoning": {"effort": "medium", "exclude": True}}
         assert _CAPTURED["max_tokens"] == 400 + llm._REASONING_HEADROOM["medium"]
 
-    def test_direct_providers_and_gemini_are_unchanged(self, monkeypatch):
+    def test_a_direct_provider_is_unchanged(self, monkeypatch):
         _use_provider(monkeypatch, "OPENAI_API_KEY")
         llm.chat_completion([{"role": "user", "content": "hi"}], max_tokens=300, model="gpt-5.5")
         assert "extra_body" not in _CAPTURED and _CAPTURED["max_tokens"] == 300
-        _use_provider(monkeypatch, "OPENROUTER_API_KEY")
-        llm.chat_completion([{"role": "user", "content": "hi"}], max_tokens=300,
-                            model="google/gemini-3.8-flash", provider_id="openrouter")
-        assert _CAPTURED["extra_body"] == {"reasoning_effort": "none"} and _CAPTURED["max_tokens"] == 300
 
 
 class TestGeminiThinkingBudget:
@@ -187,11 +183,39 @@ class TestGeminiThinkingBudget:
                             reasoning_effort="medium")
         assert _CAPTURED["max_tokens"] == 790 + 8192
 
-    def test_other_gemini_generations_get_no_2_5_budget(self, monkeypatch):
+    def test_the_default_model_is_asked_for_minimal_thinking_with_room_for_it(self, monkeypatch):
+        # The chain's Gemini default cannot turn thinking off, and its thinking
+        # counts against max_tokens: a 200-token explanation sent as "none"
+        # with no headroom can come back cut short or empty.
         _use_provider(monkeypatch, "GEMINI_API_KEY")
-        llm.chat_completion([{"role": "user", "content": "hi"}], model="gemini-3.8-flash", max_tokens=790,
-                            reasoning_effort="low")
-        assert _CAPTURED["max_tokens"] == 790
+        llm.chat_completion([{"role": "user", "content": "hi"}], max_tokens=200)
+        assert _CAPTURED["model"] == "gemini-3.5-flash-lite"
+        assert _CAPTURED["extra_body"] == {"reasoning_effort": "minimal"}
+        assert _CAPTURED["max_tokens"] == 200 + 1024
+
+    @pytest.mark.parametrize("model", [
+        "gemini-3-flash-preview", "gemini-3.1-flash-lite", "gemini-3.6-flash", "gemini-helium",
+    ])
+    def test_each_later_model_that_takes_minimal_is_sent_it(self, monkeypatch, model):
+        _use_provider(monkeypatch, "GEMINI_API_KEY")
+        llm.chat_completion([{"role": "user", "content": "hi"}], model=model, max_tokens=200)
+        assert _CAPTURED["extra_body"] == {"reasoning_effort": "minimal"}
+        assert _CAPTURED["max_tokens"] == 200 + 1024
+
+    @pytest.mark.parametrize("provider,model,asked,sent", [
+        ("GEMINI_API_KEY", "gemini-3.5-flash-lite", "low", "low"),
+        ("GEMINI_API_KEY", "gemini-3.8-flash", "none", "low"),
+        ("GEMINI_API_KEY", "gemini-3.8-flash", "minimal", "low"),
+        ("GEMINI_API_KEY", "gemini-4-neon", "medium", "medium"),
+        ("OPENROUTER_API_KEY", "google/gemini-3.8-flash", "none", "low"),
+    ])
+    def test_later_gemini_generations_get_an_effort_they_take_and_its_headroom(
+            self, monkeypatch, provider, model, asked, sent):
+        _use_provider(monkeypatch, provider)
+        llm.chat_completion([{"role": "user", "content": "hi"}], model=model, max_tokens=790,
+                            reasoning_effort=asked)
+        assert _CAPTURED["extra_body"] == {"reasoning_effort": sent}
+        assert _CAPTURED["max_tokens"] == 790 + llm._REASONING_HEADROOM[sent]
 
 
 class TestProviderTargeting:
@@ -238,8 +262,8 @@ class TestChatModelOptions:
         assert all("label" in o and "id" in o for o in opts)
         # slug is resolvable server-side but never leaked in the public list.
         assert all("slug" not in o for o in opts)
-        assert llm.chat_model_slug("auto") == "anthropic/claude-sonnet-5.5"
-        assert llm.chat_model_slug("thinking") == "openai/gpt-6.1-sol-pro"
+        assert llm.chat_model_slug("auto") == "anthropic/claude-sonnet-5.6"
+        assert llm.chat_model_slug("thinking") == "openai/gpt-6.2-sol-pro"
 
     def test_unknown_id_has_no_slug(self, monkeypatch):
         monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
@@ -283,16 +307,16 @@ class TestModelFor:
         monkeypatch.setenv("OPENROUTER_API_KEY", "k")
         assert llm.model_for("cold_email") == {
             "provider_id": "openrouter",
-            "model": "anthropic/claude-sonnet-5.5",
+            "model": "anthropic/claude-sonnet-5.6",
         }
 
-    def test_resume_tasks_default_to_sonnet_5_5(self, monkeypatch):
+    def test_resume_tasks_default_to_the_current_sonnet(self, monkeypatch):
         self._clear(monkeypatch)
         monkeypatch.setenv("OPENROUTER_API_KEY", "k")
         for task in ("tailor", "extract"):
             assert llm.model_for(task) == {
                 "provider_id": "openrouter",
-                "model": "anthropic/claude-sonnet-5.5",
+                "model": "anthropic/claude-sonnet-5.6",
             }
 
     def test_per_task_env_override(self, monkeypatch):

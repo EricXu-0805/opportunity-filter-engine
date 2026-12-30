@@ -1184,7 +1184,7 @@ def test_review_is_spent_at_the_provider_boundary_with_the_tailor_call(endpoint,
             "profile": PROFILE, "opportunity_id": opportunity_id, "original_bullets": [VERB_FIRST[0]]})
         assert response.status_code == 200, response.text
         assert [row["text"] for row in response.json()["tailored_bullets"]] == [VERB_FIRST[1]]
-        assert models == ["anthropic/claude-sonnet-5.5", "anthropic/claude-opus-4.8"]
+        assert models == ["anthropic/claude-sonnet-5.6", "anthropic/claude-opus-5.6"]
         assert llm_budget.spent() == 2
     finally:
         llm_budget.reset_for_tests()

@@ -1720,9 +1720,8 @@ class TestNDraftJudgeTier:
             assert ce._judge_drafts(["a", "b"], "P", "S", None) is None
 
     def test_judge_and_critique_use_the_review_model_tier(self, monkeypatch):
-        """2026-07 writing evals: Sonnet 5 wins prose outright (draft/revise
-        stay), Opus 4.8 leads editorial judgment — the critique rubric and the
-        N-draft judge ride the cold_email_review task tier."""
+        """Drafting and revising run on the Sonnet seat; the critique rubric
+        and the N-draft judge ride the cold_email_review (Opus) seat."""
         import backend.routes.cold_email as ce
 
         monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
@@ -1740,9 +1739,9 @@ class TestNDraftJudgeTier:
         monkeypatch.setattr(ce, "chat_completion", fake)
         ce._pipeline_generate(self._profile(), self._opp(), None)
         models = dict(seen)
-        assert models["judge"] == "anthropic/claude-opus-4.8"
-        assert models["critique"] == "anthropic/claude-opus-4.8"
-        assert models["draft_angle1"] == "anthropic/claude-sonnet-5.5"
+        assert models["judge"] == "anthropic/claude-opus-5.6"
+        assert models["critique"] == "anthropic/claude-opus-5.6"
+        assert models["draft_angle1"] == "anthropic/claude-sonnet-5.6"
 
     def test_ndraft_count_clamps(self, monkeypatch):
         import backend.routes.cold_email as ce
