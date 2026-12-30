@@ -2,6 +2,7 @@
 import json
 from copy import deepcopy
 from datetime import date
+from pathlib import Path
 
 import pytest
 from bs4 import BeautifulSoup
@@ -11,7 +12,12 @@ from backend.lib.contact_visibility import contact_email_status, verified_send_t
 from src.collectors import faculty_graph, ucb_common
 from src.collectors.schools.casewestern_faculty import SCHOOL
 from src.collectors.uiuc_faculty import DEPARTMENTS, merge_into_processed, normalize_faculty
-from src.normalizers.reviewed_faculty_profiles import DEPARTED_REASON, DEPARTURES, apply_reviewed_faculty_profiles
+from src.normalizers.reviewed_faculty_profiles import (
+    DEPARTED_REASON,
+    DEPARTURES,
+    EMERITUS_CHAIRS,
+    apply_reviewed_faculty_profiles,
+)
 
 CLASSICS = "https://classics.case.edu/people/"
 ROSTER = "https://publichealth.uci.edu/about/our-faculty/"
@@ -173,3 +179,51 @@ def test_every_departure_names_the_page_its_words_and_the_day():
         assert ident.startswith("faculty-") and school and name
         assert quote.source_url.startswith("https://") and quote.text.strip() and isinstance(quote.read_on, date)
 
+
+# --- A named chair whose page gives an emeritus title and no current role. ---
+
+_CHAIR_UNITS = {"faculty-chbe-61b22662": "chbe", "faculty-chbe-65f0ba46": "chbe",
+                "faculty-economics-87548e05": "econ"}
+
+
+def _chair_card(ident: str, title: str | None = None) -> dict:
+    _, name, quote = EMERITUS_CHAIRS[ident]
+    row = normalize_faculty(
+        {"name": name, "title": title or quote.text, "email": "person3@illinois.edu", "url": quote.source_url},
+        DEPARTMENTS[_CHAIR_UNITS[ident]], keywords=["electrochemistry"])
+    assert row["id"] == ident
+    return row
+
+
+@pytest.mark.parametrize("ident", _CHAIR_UNITS)
+def test_an_emeritus_chair_the_roster_lists_again_is_retired_on_load_and_after_each_refresh(ident):
+    row = _chair_card(ident)
+    assert row["metadata"]["is_active"] is True
+    retired = {"is_active": False, "deactivated_at": "2026-12-30", "deactivation_reason": "retired_title"}
+    loaded = _sanitize_opportunity({**deepcopy(row), "school": "uiuc", "audience": "unknown"})
+    assert _state(loaded) == retired and not verified_send_target(loaded)
+    before = deepcopy(row)
+    assert apply_reviewed_faculty_profiles([row], today=date(2026, 12, 29)) == 0 and row == before
+    assert apply_reviewed_faculty_profiles([row], lambda school: school == "ucsc", today=date(2026, 12, 30)) == 0
+    assert apply_reviewed_faculty_profiles([row], lambda school: school == "uiuc", today=date(2027, 1, 5)) == 1
+    assert _state(row) == retired and row["contact_email"] == "person3@illinois.edu"
+    assert apply_reviewed_faculty_profiles([row], today=date(2027, 1, 12)) == 0
+
+
+@pytest.mark.parametrize("title", ["Research Professor; Leiby S. Hall Endowed Chair and Professor Emeritus",
+                                   "Leiby S. Hall Endowed Chair", "Professor"])
+def test_an_emeritus_chair_review_ends_when_the_card_gives_another_title(title):
+    row = _chair_card("faculty-economics-87548e05", title)
+    before = deepcopy(row)
+    assert apply_reviewed_faculty_profiles([row], today=date(2027, 1, 5)) == 0 and row == before
+
+
+def test_the_five_stored_emeritus_chairs_are_not_offered():
+    rows = {row["id"]: row for row in json.loads(
+        (Path(__file__).parents[1] / "data/processed/shards/uiuc.json").read_text(encoding="utf-8"))
+        if row["id"] in EMERITUS_CHAIRS}
+    assert set(rows) == set(EMERITUS_CHAIRS)
+    for ident, row in rows.items():
+        _, name, quote = EMERITUS_CHAIRS[ident]
+        assert row["pi_name"] == name and row["source_url"] == quote.source_url
+        assert not verified_send_target(_sanitize_opportunity(row))
