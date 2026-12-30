@@ -1147,404 +1147,6 @@ class TestTopicAlignmentPenalty:
         assert _topic_alignment_penalty(prof, opp) == 1.0
 
 
-class TestTopicAlignmentReadsThePagesAreaList:
-    """A faculty row's keywords can be concepts from its papers, or a cut of
-    the areas its page lists. A student of computer architecture was told a
-    professor whose page lists "Computer architecture" looks different,
-    because the keywords were "Pool Allocation" and "Data Structure". The
-    list (metadata.research_areas_raw) is read when no keyword aligns, and
-    more strictly than a keyword: two shared words, or the whole item."""
-
-    FRAGMENTS = ["Information Retrieval", "Affine Invariant", "Flickr30K", "Object Category"]
-    MISMATCH_GAP = "Research area looks different from your stated interests"
-
-    def _professor(self, areas, keywords=None, **metadata):
-        return {
-            "opportunity_type": "research", "source_type": "faculty_research",
-            "keywords": self.FRAGMENTS if keywords is None else keywords,
-            "metadata": {"research_areas_raw": areas, **metadata},
-        }
-
-    def _penalty(self, interest, areas, **kwargs):
-        return _topic_alignment_penalty({"research_interests_text": interest}, self._professor(areas, **kwargs))
-
-    def test_an_item_that_is_whole_in_the_students_text_aligns(self):
-        assert self._penalty("computer architecture and chip design", "") == TOPIC_MISMATCH_PENALTY
-        assert self._penalty("computer architecture and chip design", None) == TOPIC_MISMATCH_PENALTY
-        areas = "Communications, Computer architecture, Networking and distributed computing"
-        assert self._penalty("computer architecture and chip design", areas) == 1.0
-        assert self._penalty("Second interest: Computer Architecture; chip design.", areas) == 1.0
-
-    def test_an_item_sharing_two_words_with_the_students_text_aligns(self):
-        areas = "Computer Vision and Machine Learning for Monitoring Construction and Operations"
-        assert self._penalty("3D vision, robot perception and trustworthy machine learning", areas) == 1.0
-        assert self._penalty("Programming languages; formal verification methods",
-                             "Compilers, Programming Languages / Formal Methods") == 1.0
-
-    def test_one_shared_word_in_a_longer_item_does_not_align(self):
-        """The list holds sentences and award lines; one shared word is chance."""
-        for interest, areas in [
-            ("pattern formation in embryos and cell signaling", "Computer Vision and Pattern Recognition"),
-            ("world history and the Atlantic slave trade", "Embodied agents and world models"),
-            ("which genes control a phenotype", "Flow control in turbomachinery"),
-        ]:
-            assert self._penalty(interest, areas) == TOPIC_MISMATCH_PENALTY, areas
-        assert self._penalty("pattern recognition in embryo images and cell signaling",
-                             "Computer Vision and Pattern Recognition") == 1.0
-
-    def test_a_one_word_item_does_not_lift_the_penalty(self):
-        """One word names too many fields: "Architecture" is buildings and
-        processors, "Control" is a verb. Held until the owner decides
-        otherwise; the same page with the two-word item is read."""
-        interest = "computer architecture and chip design"
-        keywords = ["parallel computing", "compilers"]
-        assert self._penalty(interest, "Compilers, Architecture, Parallel Computing",
-                             keywords=keywords) == TOPIC_MISMATCH_PENALTY
-        assert self._penalty("which genes control a phenotype", "Control, Signal Processing") == TOPIC_MISMATCH_PENALTY
-        assert self._penalty(interest, "Compilers, Computer Architecture, Parallel Computing",
-                             keywords=keywords) == 1.0
-
-    def test_a_leading_and_does_not_make_a_one_word_item_two(self):
-        assert self._penalty("sensing and control of gene circuits", "Robotics, and Control") == TOPIC_MISMATCH_PENALTY
-        assert self._penalty("sensing and optimal control of gene circuits",
-                             "Robotics, and Optimal Control") == 1.0
-
-    def test_an_article_or_a_preposition_does_not_make_a_one_word_item_two(self):
-        """A list scraped from prose holds "the body", "in particular", "how
-        to": phrases any student's paragraph can contain whole."""
-        for interest, areas in [
-            ("how the body responds to exercise, in particular muscle repair", "The Body, In particular, Narrative"),
-            ("the control of gene expression in yeast", "The Control, of Control"),
-            ("I want to learn how to build compilers for example", "How to, For example, Ph.D."),
-        ]:
-            assert self._penalty(interest, areas) == TOPIC_MISMATCH_PENALTY, areas
-        assert self._penalty("program analysis for memory safety", "Program Analysis") == 1.0
-        assert self._penalty("student well-being and sleep", "Well-being") == 1.0
-
-    def test_an_abbreviation_with_full_stops_is_one_word(self):
-        interest = "I plan a Ph.D. on U.S. history and chip design in the U.K."
-        assert self._penalty(interest, "U.K., U.S., U.K") == TOPIC_MISMATCH_PENALTY
-        assert self._penalty(interest, "U.K., U.S. History") == 1.0
-
-    def test_the_full_stop_that_ends_the_list_is_not_part_of_the_item(self):
-        interest = "computer architecture and chip design"
-        assert self._penalty(interest, "VLSI Testing, Computer architecture.") == 1.0
-        assert self._penalty(interest, "VLSI Testing, Architecture.") == TOPIC_MISMATCH_PENALTY
-        assert self._penalty("materials science and battery electrolytes", "Materials Science.") == TOPIC_MISMATCH_PENALTY
-
-    def test_a_hyphen_or_a_slash_joins_two_words_not_one(self):
-        """"Bioinformatics/Genomics" is two words and is read; "Nano-materials"
-        is two words, so sharing "materials" alone is not the whole of it."""
-        assert self._penalty("statistical genomics and bioinformatics for crop breeding",
-                             "Bioinformatics/Genomics") == 1.0
-        assert self._penalty("battery materials and solid electrolytes", "Nano-materials") == TOPIC_MISMATCH_PENALTY
-        assert self._penalty("nano-materials for solid electrolytes", "Nano-materials") == 1.0
-
-    def test_the_whole_item_is_whole_words(self):
-        areas = "Linear Systems"
-        assert self._penalty("nonlinear systems, chaos and linear algebra", areas) == TOPIC_MISMATCH_PENALTY
-        assert self._penalty("linear systems, chaos and linear algebra", areas) == 1.0
-
-    def test_a_department_name_in_the_list_is_no_area(self):
-        interest = "materials science and battery electrolytes"
-        assert self._penalty(interest, "Materials Science, Electrical Engineering") == TOPIC_MISMATCH_PENALTY
-        assert self._penalty(interest, "Materials Science, Battery Electrolytes") == 1.0
-
-    def test_an_inferred_list_is_not_read(self):
-        areas = "Computer architecture"
-        interest = "computer architecture and chip design"
-        assert self._penalty(interest, areas) == 1.0
-        assert self._penalty(
-            interest, areas, inferred_fields={"metadata.research_areas_raw": "derived:openalex_topics"},
-        ) == TOPIC_MISMATCH_PENALTY
-
-    def test_a_row_with_only_broad_keywords_stays_unknown_whatever_its_list_says(self, monkeypatch):
-        """The list can lift a mismatch. It is not read for a row that has no
-        specific keyword: that row is the unknown case, aligned list or not."""
-        import src.matcher.ranker as rk
-
-        monkeypatch.setattr(rk, "TOPIC_UNKNOWN_PENALTY", 0.9)
-        interest = "computer architecture and chip design"
-        for areas in ("Computer architecture", "Medieval manuscripts", ""):
-            assert self._penalty(interest, areas, keywords=["computer science"]) == 0.9, areas
-            assert self._penalty(interest, areas, keywords=[]) == 0.9, areas
-        assert self._penalty(interest, "Computer architecture") == 1.0
-
-    def test_no_text_one_word_of_text_and_exploring_are_as_before(self):
-        """Nothing is aligned against, so the list changes nothing for them."""
-        aligned, unrelated = "Computer architecture", "Medieval manuscripts"
-        for areas in (aligned, unrelated, ""):
-            assert self._penalty("", areas) == 1.0
-            assert self._penalty("architecture", areas) == 1.0
-            assert _topic_alignment_penalty(
-                {"research_interests_text": "computer architecture and chip design", "exploring": True},
-                self._professor(areas),
-            ) == 1.0
-        assert self._penalty("computer architecture and chip design", aligned) == 1.0
-        assert self._penalty("computer architecture and chip design", unrelated) == TOPIC_MISMATCH_PENALTY
-
-    def test_the_penalty_and_its_sentence_leave_the_ranked_row_together(self):
-        profile = {
-            "year": "sophomore", "major": "Computer Engineering", "seeking_type": ["research"],
-            "research_interests_text": "computer architecture and chip design",
-        }
-
-        def ranked(areas):
-            row = {**self._professor(areas), "id": "prof", "title": "Jane Doe — CS", "eligibility": {},
-                   "application": {}}
-            return rank_opportunity(profile, row)
-
-        listed, one_word = ranked("Computer architecture, Compilers"), ranked("Architecture, Compilers")
-        assert self.MISMATCH_GAP not in listed.reasons_gap
-        assert self.MISMATCH_GAP in one_word.reasons_gap
-        assert listed.final_score > one_word.final_score
-
-    def test_the_matcher_version_moved_for_the_rule(self):
-        """No hashed knob sees it, and cached lists were ranked without it."""
-        from src.matcher.config import MATCHER_VERSION
-
-        assert int(MATCHER_VERSION.split(".")[0]) >= 47
-
-
-class TestAHeadingOfTheAreaListIsNotAnArea:
-    """The field also holds what a page prints around its list: a heading
-    ("Disease Research Interests"), a label before an item ("Research
-    Interests: Genomics"). Neither is an area. A student who wrote "My
-    research interests: ... in disease" was told 34 professors whose pages
-    carry that heading do what they do."""
-
-    FRAGMENTS = TestTopicAlignmentReadsThePagesAreaList.FRAGMENTS
-
-    def _penalty(self, interest, areas):
-        return _topic_alignment_penalty(
-            {"research_interests_text": interest},
-            {"opportunity_type": "research", "source_type": "faculty_research", "keywords": self.FRAGMENTS,
-             "metadata": {"research_areas_raw": areas}},
-        )
-
-    def test_a_heading_among_the_items_is_not_an_area(self):
-        areas = "Archaea, Genome Organization, Virology, Disease Research Interests, Infectious Diseases"
-        interest = "My research interests are memory and Alzheimer's disease in aging adults."
-        assert self._penalty(interest, areas) == TOPIC_MISMATCH_PENALTY
-        assert self._penalty("My research interests: infectious diseases and vaccines", areas) == 1.0
-
-    def test_a_heading_alone_is_not_an_area(self):
-        for interest, areas in [
-            ("My areas of interest are polymers and rheology", "Areas of Interest\nCeramics"),
-            ("My research interests include polymers and rheology", "Research Interests\nCeramics"),
-            ("Research focus: polymers. Fields of study: rheology", "Research Focus, Fields of Study, Ceramics"),
-            ("Areas of expertise: none yet, I am new to polymers", "Areas of Expertise: Ceramics"),
-        ]:
-            assert self._penalty(interest, areas) == TOPIC_MISMATCH_PENALTY, areas
-
-    def test_one_word_behind_a_label_is_still_one_word(self):
-        """Typed the way the page prints it, the label and its word were the
-        whole item."""
-        for interest, areas in [
-            ("Research interests: genomics, proteomics and mass spectrometry", "Research Interests: Genomics"),
-            ("Research fields econometrics and labor", "Research Fields Econometrics"),
-            ("Expertise: nanotechnology and thin films", "Expertise: Nanotechnology"),
-            ("Specialization: biochemistry of membrane proteins", "Specialization: Biochemistry"),
-        ]:
-            assert self._penalty(interest, areas) == TOPIC_MISMATCH_PENALTY, areas
-
-    def test_what_follows_a_label_is_read_as_the_item(self):
-        for interest, areas in [
-            ("cell biology of the cytoskeleton", "Research Interests: Cell and Molecular Biology"),
-            ("machine learning for health", "Research Interests: Machine Learning"),
-            ("modern german history and memory", "Fields of Interest: Modern German History"),
-            ("galaxy formation, astrophysics and cosmology", "Research Areas: Astrophysics & Cosmology"),
-            ("chemical biology of natural products", "Specialization: Chemical Biology"),
-            ("solar cells and electronic materials", "Research Interests Electronic materials and their devices"),
-        ]:
-            assert self._penalty(interest, areas) == 1.0, areas
-
-    def test_a_labels_word_is_never_one_of_the_two_shared_words(self):
-        for interest, areas in [
-            ("My interests: combinatorics on words", "Algebraic geometry, with side interests in combinatorics"),
-            ("I want to focus on zeolites", "Catalysis with a focus on zeolites"),
-            ("My fields: plasma physics", "Plasma turbulence in magnetic fields"),
-            ("Topics I like: algebra", "Selected topics in algebra"),
-        ]:
-            assert self._penalty(interest, areas) == TOPIC_MISMATCH_PENALTY, areas
-        assert self._penalty("magnetic fields in tokamak plasmas", "Magnetic Fields") == 1.0
-        assert self._penalty("interest rates and monetary policy", "Interest Rates") == 1.0
-
-class TestASentenceInTheAreaFieldIsNotAList:
-    """Some pages put a paragraph where the list goes, or after it. Cut at its
-    commas it gave pieces like "models to better understand the rheological
-    controls on magma reservoir growth", which met a psychology student on
-    "models" and "control"."""
-
-    FRAGMENTS = TestTopicAlignmentReadsThePagesAreaList.FRAGMENTS
-
-    def _penalty(self, interest, areas):
-        return _topic_alignment_penalty(
-            {"research_interests_text": interest},
-            {"opportunity_type": "research", "source_type": "faculty_research", "keywords": self.FRAGMENTS,
-             "metadata": {"research_areas_raw": areas}},
-        )
-
-    GREGG = ("Volcano Geophysics and Geodynamics, Mid-Ocean Ridge Processes, Melt Generation and Migration Through "
-             "the Upper Mantle. My current research utilizes thermomechanical models to better understand the "
-             "rheological controls on magma reservoir growth, pressurization")
-
-    def test_a_sentence_in_the_persons_voice_is_not_a_list(self):
-        psychology = "How children learn language. Memory and attention control in adolescents. AI models of cognition."
-        assert self._penalty(psychology, self.GREGG) == TOPIC_MISMATCH_PENALTY
-        assert self._penalty(psychology, "Research in our group explores how we learn language by focusing on "
-                                         "the cognitive mechanisms that enable, enhance") == TOPIC_MISMATCH_PENALTY
-        assert self._penalty(psychology, "My recent work examines simulation-based inference with generative AI "
-                                         "models.") == TOPIC_MISMATCH_PENALTY
-
-    def test_the_list_before_the_sentence_is_still_read(self):
-        assert self._penalty("mid-ocean ridge processes and seafloor spreading", self.GREGG) == 1.0
-        assert self._penalty("melt generation in the upper mantle", self.GREGG) == 1.0
-
-    def test_no_piece_of_such_a_sentence_is_an_item(self):
-        """The commas of a sentence cut it into pieces that hold no "my"."""
-        areas = ("My current research broadly focuses on student motivation. My most recent papers have been on "
-                 "the topic of student cheating, also on the relationship between mental attention (information "
-                 "framing), motivation; particularly curiosity.")
-        assert self._penalty("attention and mental health in adolescents", areas) == TOPIC_MISMATCH_PENALTY
-
-    def test_a_sentence_about_the_person_is_not_a_list(self):
-        biology = "Single-cell genomics and the biology of gene regulation"
-        assert self._penalty(biology, (
-            "Ruby Mendenhall, is a Professor in Sociology, African American Studies, Urban and Regional Planning, "
-            "Social Work at the University of Illinois at Urbana-Champaign.  She is also an affiliate of the "
-            "Institute for Genomic Biology and the Institute for Computing in Humanities"
-        )) == TOPIC_MISMATCH_PENALTY
-        for areas in (
-            "Dr. Wen has research interests in reliability analysis and reliability-based design",
-            "His research is in reliability analysis and reliability-based design",
-            "Professor Wen studies reliability analysis, reliability-based design",
-            "The group's work is on reliability analysis and reliability-based design",
-        ):
-            assert self._penalty("reliability-based design of bridges", areas) == TOPIC_MISMATCH_PENALTY, areas
-        assert self._penalty("reliability-based design of bridges",
-                             "Reliability analysis, Reliability-based design") == 1.0
-
-    def test_an_abbreviation_is_not_a_pronoun_or_a_verb(self):
-        """HER is a reaction, AM a process, IS a field, and "Type I" a kind."""
-        interest = "additive manufacturing of lattice structures"
-        for areas in (
-            "Hydrogen evolution reaction (HER), Additive manufacturing (AM)",
-            "Information systems (IS), Additive manufacturing, Demand response (DR)",
-            "WE-Heraeus lectures, Additive manufacturing, HE physics",
-            "Type I, II superconductors; Additive manufacturing",
-            "U.S. history. Additive manufacturing",
-            "I-V curves, additive manufacturing",
-        ):
-            assert self._penalty(interest, areas) == 1.0, areas
-
-    def test_a_full_stop_between_two_items_ends_the_first(self):
-        assert self._penalty("machine learning for health", "Machine learning. Robot perception") == 1.0
-        assert self._penalty("robot perception outdoors", "Machine learning. Robot perception.") == 1.0
-        assert self._penalty("how robots walk on sand", "Machine learning. Robot perception") == TOPIC_MISMATCH_PENALTY
-
-
-class TestALineOfThePersonsRecordIsNotAnArea:
-    """Some pages put the person's degrees, awards or affiliation where the
-    list goes. Cut at its commas, a degree line gave "University of Georgia"
-    as an area, and a student who wrote "I am a junior at the University of
-    Georgia" was told 17 professors of political science, epidemiology and
-    health promotion do what the student does."""
-
-    FRAGMENTS = TestTopicAlignmentReadsThePagesAreaList.FRAGMENTS
-
-    def _penalty(self, interest, areas):
-        return _topic_alignment_penalty(
-            {"research_interests_text": interest},
-            {"opportunity_type": "research", "source_type": "faculty_research", "keywords": self.FRAGMENTS,
-             "metadata": {"research_areas_raw": areas}},
-        )
-
-    MARINE = "I am a junior at the University of Georgia. Interested in marine ecology and coral reef restoration."
-
-    def test_a_degree_line_is_not_a_list(self):
-        for areas in (
-            "PhD., University of South Carolina, Political Science, 1993 MPA., University of West Florida, "
-            "1985 BA, University of Georgia, Political Science, 1982",
-            "Ph.D., University of Georgia, 2019, Epidemiology",
-            "PhD, Demography, Princeton University MPH, Global Health, Emory University BA, International "
-            "Relations & History, University of Georgia",
-            "Doctor of Philosophy, Public Health Education and Promotion, University of Georgia, 2017 Master of "
-            "Science, Human Nutrition, University of Georgia, 2002",
-            "BBA, University of Georgia, Terry College of Business, 1997 MBA, Georgia State University, 2007",
-        ):
-            assert self._penalty(self.MARINE, areas) == TOPIC_MISMATCH_PENALTY, areas
-
-    def test_the_subject_of_a_degree_is_not_a_stated_area(self):
-        """No piece of the line is read, whichever of them holds the degree."""
-        for interest, areas in [
-            ("marine science and coral reef restoration",
-             "PhD, Environmental Health, University of Georgia, 2017 MPH, Environmental Health Sciences, "
-             "University of South Carolina, 2013 BS, Marine Science, University of South Carolina, 2011"),
-            ("global health and vaccine policy",
-             "PhD, Demography, Princeton University MPH, Global Health, Emory University"),
-            ("human nutrition and food security",
-             "Doctor of Philosophy, Public Health Education and Promotion, Emory, 2017 Master of Science, "
-             "Human Nutrition, Emory, 2002"),
-            ("slavic languages and literatures", "Lecturer (Ph.D., Columbia, Slavic Languages and Literatures)"),
-            ("evolution and animal behavior",
-             "PhD. Ecology, Evolution & Behavior, Tufts, 2018 B.A. Environmental Science, Connecticut College, 2010"),
-        ]:
-            assert self._penalty(interest, areas) == TOPIC_MISMATCH_PENALTY, areas
-
-    def test_the_list_beside_a_degree_line_is_still_read(self):
-        areas = "Coral reef ecology, Fisheries management. Ph.D., University of Georgia, 2019"
-        assert self._penalty("coral reef ecology in the Caribbean", areas) == 1.0
-        assert self._penalty("I am a junior at the University of Georgia. Medieval manuscripts and paleography.",
-                             areas) == TOPIC_MISMATCH_PENALTY
-
-    def test_an_institution_or_a_unit_of_one_is_not_an_area(self):
-        for interest, areas in [
-            ("I am a sophomore at the University of Illinois at Urbana-Champaign. Marine ecology and coral reefs.",
-             "2009 Distinguished Research Board Award, University of Illinois at Urbana-Champaign"),
-            ("Emory University transfer student interested in coral reefs", "Emory University, Atlanta"),
-            ("Kelley School of Business sophomore interested in coral reefs", "Kelley School of Business Indianapolis"),
-            ("I study at the Stevens Institute of Technology and like coral reefs",
-             "Director, Security and System Lab, Stevens Institute of Technology"),
-            ("College of Humanities and Social Sciences student, interested in coral reefs",
-             "Associate Dean, College of Humanities and Social Sciences; American Religious History"),
-            ("I am in the Department of Chemistry and want to study coral reefs",
-             "Courtesy appointment in the Department of Chemistry"),
-        ]:
-            assert self._penalty(interest, areas) == TOPIC_MISMATCH_PENALTY, areas
-        assert self._penalty("american religious history and the civil war",
-                             "Associate Dean, College of Humanities and Social Sciences; American Religious "
-                             "History") == 1.0
-
-    def test_an_award_or_a_dated_line_is_not_an_area(self):
-        honors = "Computers and Education, Research Honors, National Science Foundation CAREER Award (2017)"
-        assert self._penalty("foundation models, and a career in national security", honors) == TOPIC_MISMATCH_PENALTY
-        assert self._penalty("I am in the research honors program and like coral reefs",
-                             honors) == TOPIC_MISMATCH_PENALTY
-        assert self._penalty("computers and education: how students learn to program", honors) == 1.0
-        for interest, areas in [
-            ("operating systems principles and kernel design",
-             "Best Paper Award, 30th Symposium on Operating Systems Principles (SOSP 2024) (2024)"),
-            ("quantum dynamics of small molecules",
-             "Honors and Awards: Society in Science Fellowship, 2018 – 2023 Fellow of the International Research "
-             "School for Quantum Dynamics, 2013 – 2017"),
-            ("ethnic and racial diversity in schools",
-             "2009 Section on Ethnic and Racial Diversity Outstanding Contribution to Scholarship"),
-            ("poetry and the poetry prize culture", "Winner of the Summers Poetry Prize"),
-        ]:
-            assert self._penalty(interest, areas) == TOPIC_MISMATCH_PENALTY, areas
-
-    def test_a_period_is_not_a_date(self):
-        """A year before 1960 is no date of a degree or an award of anyone on
-        a faculty page, and "the 1960s" is a decade."""
-        for interest, areas in [
-            ("american literature and the modern novel", "American literature 1870-1945; Women's writing"),
-            ("visual culture and performance art", "Art and visual culture since 1950"),
-            ("history of the 1960s and its social movements", "History of the 1960s"),
-        ]:
-            assert self._penalty(interest, areas) == 1.0, areas
-
-
 class TestAlignmentWordFamilies:
     """The alignment stem folds a field's noun, adjective and plural into one
     word. "robot perception" did not meet a "robotics" keyword, "genome
@@ -1592,6 +1194,14 @@ class TestAlignmentWordFamilies:
     def test_electrochemistry_meets_electrochemical(self):
         assert self._penalty("electrochemistry of thin films", ["microbial electrochemical technologies"]) == 1.0
 
+    @pytest.mark.parametrize("interest, keyword", [
+        ("plant science from a farming family", "computing families of algorithms"),
+        ("teaching in rural communities", "community ecology"),
+        ("housing policy in the city", "european cities"),
+    ])
+    def test_an_everyday_plural_in_ies_is_not_folded(self, interest, keyword):
+        assert self._penalty(interest, [keyword]) == TOPIC_MISMATCH_PENALTY
+
     def test_securities_does_not_meet_security(self):
         """The same ending as "batteries", and another field."""
         interest = "securities markets and batteries"
@@ -1603,27 +1213,25 @@ class TestAIIsArtificialIntelligence:
     """Either spelling meets the other (owner's decision, 2026-12-30)."""
 
     @staticmethod
-    def _penalty(text, keywords, areas=""):
+    def _penalty(text, keywords):
         row = {"id": "x", "source_type": "faculty_research", "opportunity_type": "research", "title": "t",
-               "keywords": keywords, "metadata": {"research_areas_raw": areas}}
+               "keywords": keywords}
         return _topic_alignment_penalty({"research_interests_text": text}, row)
 
     @pytest.mark.parametrize("text", ["AI, web development", "A.I. and web development",
                                       "Artificial-Intelligence, web development"])
-    @pytest.mark.parametrize("keywords, areas", [
-        (["artificial intelligence", "graph drawing"], ""), (["AI in education"], ""),
-        (["artificial intelligence for climate"], ""), (["a.i. data-intensive storage"], ""),
-        (["Flickr30K"], "Graph Drawing; Artificial Intelligence"),
+    @pytest.mark.parametrize("keywords", [
+        ["artificial intelligence", "graph drawing"], ["AI in education"],
+        ["artificial intelligence for climate"], ["a.i. data-intensive storage"],
     ])
-    def test_a_student_of_either_spelling_meets_a_page_of_either(self, text, keywords, areas):
-        assert self._penalty(text, keywords, areas) == 1.0
+    def test_a_student_of_either_spelling_meets_a_page_of_either(self, text, keywords):
+        assert self._penalty(text, keywords) == 1.0
 
-    @pytest.mark.parametrize("keywords, areas", [
-        (["artificial organs"], ""), (["business intelligence"], ""), (["aircraft icing"], ""),
-        (["Flickr30K"], "Artificial Organs; Business Intelligence"),
+    @pytest.mark.parametrize("keywords", [
+        ["artificial organs"], ["business intelligence"], ["aircraft icing"],
     ])
-    def test_ai_does_not_meet_one_word_of_the_term_or_a_word_holding_it(self, keywords, areas):
-        assert self._penalty("AI, web development", keywords, areas) == TOPIC_MISMATCH_PENALTY
+    def test_ai_does_not_meet_one_word_of_the_term_or_a_word_holding_it(self, keywords):
+        assert self._penalty("AI, web development", keywords) == TOPIC_MISMATCH_PENALTY
 
     def test_a_student_who_names_neither_is_judged_as_before(self):
         assert self._penalty("web development, databases", ["AI in education"]) == TOPIC_MISMATCH_PENALTY

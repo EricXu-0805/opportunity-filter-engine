@@ -212,57 +212,26 @@ from your stated interests". It applies only when the student's free text has
 at least two interest words and the profile is not exploring.
 
 1. A row with no specific keyword (none, or only a department field such as
-   "computer science") is the unknown case: `TOPIC_UNKNOWN_PENALTY` (1.0). Its
-   area list is not read.
+   "computer science") is the unknown case: `TOPIC_UNKNOWN_PENALTY` (1.0).
 2. A keyword aligns when it equals an interest word, or its skill-synonym form
    does ("nlp" and "natural language processing"), or it appears in the text,
    or it shares one meaningful word with it. A word is compared by its stem:
-   plurals are folded, and so are robot/robotic/robotics, genome/genomic/
-   genomics, battery/batteries and chemistry/chemical. "securities" stays
-   apart from "security". "AI", "A.I." and "artificial intelligence" are one
-   term, here and in the area list; a student who writes "AI" does not meet
-   "artificial" or "intelligence" alone. Broad words (`_LOW_SIGNAL_ALIGN_TOKENS`: data,
-   science, systems, ...) never align alone.
-3. If no keyword aligns, the areas the faculty page lists for the person
-   (`metadata.research_areas_raw`, unless inference-stamped) are read, split
-   on commas, semicolons and line breaks. An item aligns when it shares two
-   meaningful words with the text, or when the whole item is in the text as
-   whole words. Items of one word are not read ("Architecture", "Control");
-   words joined by a hyphen or a slash count each, and "the", "of", "and" and
-   their like do not count; a department field name is not an item. The list
-   can only remove the penalty.
-
-   The field also holds what the page prints around the list, and that is
-   not read as an area:
-   - a label or a heading ("Research Interests:", "Areas of Expertise",
-     "Disease Research Interests") ends an item as a comma does, and its
-     words, with "focus", "expertise" and "specialization", are never among
-     the two shared words;
-   - a sentence in the person's voice or about the person is left out whole.
-     A sentence ends at a line break or at a full stop after a word of three
-     letters or more, which ends an item too. One that holds "I", "my", "we",
-     "our", "he", "she", "his", "her", "Dr.", "Prof." or a form of "to be" or
-     "to have" is not a list. The check reads the page's own case, so "HER",
-     "AM" and "IS" are items.
-   - a line of the person's record is not a list either. A sentence that
-     holds a doctorate as the pages abbreviate it ("Ph.D.", "PhD", "D.Phil",
-     "Sc.D", "DrPH") or a degree spelled out ("Master of Science") is the
-     person's education and is left out whole, the subject of the degree with
-     it; the full stop of "PhD." does not end it. Elsewhere an item is left
-     out when it holds a year from 1960 on, "university" or "institute",
-     "college of", "school of" or "department of", or "award", "honors" or
-     "prize"; the items beside it are read. A year before 1960 and a decade
-     ("since 1945", "the 1960s") are periods and stay.
-
-   Prose with none of those words ("Research in this group focuses on ...")
-   is still read item by item, and so is a line of abbreviated master's and
-   bachelor's degrees ("MS", "BA") with no doctorate in it: its institutions
-   and years are left out, its subjects are read.
-4. Otherwise the row is a mismatch.
+   plurals in -s are folded, and so are robot/robotic/robotics, genome/
+   genomic/genomics and chemistry/chemical. Of the plurals in -ies only
+   batteries, galaxies, injuries and documentaries are (`_IES_TOPICS`):
+   "families" and "communities" are everyday words, and "securities" is not
+   "security". "AI", "A.I." and "artificial intelligence" are one term; a
+   student who writes "AI" does not meet "artificial" or "intelligence"
+   alone. A broad word (`_LOW_SIGNAL_ALIGN_TOKENS`: data, science, systems,
+   ...) is never the shared word; a keyword that is itself one still aligns
+   when the student wrote that word.
+3. Otherwise the row is a mismatch.
 
 Not read for alignment: the quick-pick interest fields (`desired_fields`),
-the row's department, and one-word area items. "AI" and "artificial
-intelligence" are different words to it.
+the row's department, and the areas its page lists
+(`metadata.research_areas_raw`). That field also holds sentences, school names
+and contact lines, and three ways of reading only the areas in it each let
+unrelated rows through.
 
 ## Results search
 

@@ -3011,6 +3011,9 @@ _BROAD_FIELDS = frozenset({
 })
 
 
+_IES_TOPICS = frozenset({"batterie", "galaxie", "injurie", "documentarie"})
+
+
 def _stem_align_token(t: str) -> str:
     """Fold a word to its family for alignment comparisons so "robotics" meets
     "robotic manipulation" (2026-07 audit: morphology mismatches re-inverted
@@ -3020,11 +3023,13 @@ def _stem_align_token(t: str) -> str:
     Plurals, and the endings that turn a field's noun into its adjective:
     "robot perception" did not meet "robotics", "genome organization" did not
     meet "genomics", "electrochemistry" did not meet "electrochemical", and
-    "batteries" folded to "batterie", which is not "battery". "securities"
-    (finance) is left out of "security"."""
+    "batteries" folded to "batterie", which is not "battery". Only the plurals
+    in _IES_TOPICS are folded that way: "communities", "families" and "cities"
+    are everyday words in a student's text, and "securities" is not
+    "security"."""
     if len(t) > 4 and t.endswith("s") and not t.endswith("ss"):
         t = t[:-1]
-    if len(t) > 4 and t.endswith("ie") and t != "securitie":
+    if t in _IES_TOPICS:
         t = t[:-2] + "y"
     if len(t) >= 7:
         if t.endswith("otic"):
@@ -3048,8 +3053,6 @@ def _topic_alignment_penalty(
     department fields, are the topic signal:
 
       - a keyword aligns with the interest               -> aligned (1.0)
-      - no keyword does, an area its page lists does     -> aligned (1.0)
-        (metadata.research_areas_raw, see _stated_area_candidates)
       - the posting has specific keywords, none align    -> mismatch penalty
       - the posting has no specific keywords (unknown)   -> TOPIC_UNKNOWN_PENALTY
         (defaults to 1.0: an unenriched lab is a data gap, not a poor fit)
@@ -3109,21 +3112,6 @@ def _topic_alignment_penalty(
         # penalty, and a student who typed the exact broad phrase still aligns
         # via the `substring` check above.
         if exact or substring or (keyword_stems & interest_stems):
-            return 1.0
-    # No keyword aligns. The keywords of a faculty row can be a cut of the
-    # areas its page lists, or concepts from its papers ("Flickr30K", "Pool
-    # Allocation"), so the list itself is read before the row is called
-    # different. It also holds sentences and award lines, where one shared
-    # word ("world", "models", "control") is chance: an item aligns on two
-    # shared words, or when all of it is in the student's text.
-    areas = st.area_candidates
-    if areas is None:
-        areas = st.area_candidates = _stated_area_candidates(opportunity)
-    for item, item_stems in areas:
-        shared = len(item_stems & interests.area_stems)
-        # Every stem shared is what "all of it in the text" implies, and is
-        # cheaper to ask first.
-        if shared >= 2 or (shared == len(item_stems) and interests.whole_in_topic_text[item]):
             return 1.0
     return TOPIC_MISMATCH_PENALTY
 
@@ -3232,9 +3220,6 @@ class _OppStatic:
     dept_lower: str
     topic_candidates: tuple[tuple[str, str, frozenset[str]], ...]
     topic_has_specific: bool
-    # _stated_area_candidates, made by the first ranking that finds no
-    # aligned keyword on the row.
-    area_candidates: tuple[tuple[str, frozenset[str]], ...] | None
     requires_grad: bool
     research_summary: str
     deadline_date: date | None
@@ -3422,117 +3407,6 @@ def _topic_candidate(keyword: str) -> tuple[str, str, frozenset[str]]:
     )
 
 
-# What a page calls its list: "Research Interests", "Areas of Expertise",
-# "Specialization:". One of these nouns after "research" or "teaching",
-# before "of interest" and its like, or before a colon; "magnetic fields" and
-# "interest rates" are none of the three.
-_AREA_LABEL_NOUN = r"(?:interests?|areas?|fields?|topics?|focus|expertise|speciali[sz]ations?)"
-# Inside a sentence an item ends at a comma or a semicolon, and at a label:
-# the pages print "Research Interests: Genomics" and, between two items, the
-# heading "Disease Research Interests".
-_AREA_ITEM_SPLIT_RE = re.compile(
-    r"[,;]+"
-    rf"|\b(?:(?:research|teaching)\s+{_AREA_LABEL_NOUN}"
-    rf"|{_AREA_LABEL_NOUN}\s+of\s+(?:interest|expertise|research|study|speciali[sz]ation|focus))\b\s*:?"
-    rf"|\b{_AREA_LABEL_NOUN}\s*:"
-)
-# The words that name a list or say nothing of a topic, as stems. The
-# alignment drops "interest", "area", "field" and "topic" before it stems;
-# "interests", "areas", "fields" and "topics" came through and stemmed back to
-# them, so a heading met a student who wrote "my research interests".
-_AREA_LABEL_STEMS = frozenset(
-    _stem_align_token(word)
-    for word in (*_GENERIC_INTEREST_WORDS, "focus", "expertise", "specialization", "specialisation")
-)
-# Where a sentence ends inside the field: at a line break, and at a full stop
-# after a word of three letters or more or a closing bracket, so "U.S.
-# history", "C. elegans" and "Dr. Wen" go on, and so do "Prof. Wen" and
-# "PhD. Ecology", a degree and its subject.
-_AREA_SENTENCE_END_RE = re.compile(r"(?:(?<=[^\W\d_]{3})|(?<=[)\]]))(?<![Pp]rof)(?<!\bPhD)\.\s+|\n+")
-# What a sentence in the person's voice or about the person holds and a list
-# of areas does not: a pronoun, a title, a form of "to be" or "to have". Read
-# in the page's own case, where HER is a reaction, AM a process, IS a field
-# and "Type I" a kind.
-_AREA_PROSE_RE = re.compile(
-    r"(?<![\w./-])(?:I(?=['’]|\s+[a-z])"
-    r"|(?:[Mm]y|[Ww]e|[Oo]ur|[Hh]e|[Ss]he|[Hh]is|[Hh]er|Dr|Prof|[Pp]rofessor|is|are|was|were|has|have|had)(?![\w/-]))"
-)
-# A doctorate as the pages abbreviate it, or a degree spelled out. The
-# sentence that holds one is the person's education: its commas cut it into
-# the degree, where it was taken, its subject and its year. Only these
-# spellings: "MS", "MA" and "MD" are also a method, a state and a simulation.
-_AREA_DEGREE_RE = re.compile(
-    r"(?<!\w)(?:Ph\.?\s?D|D\.?Phil|Sc\.?D|Dr\.?P\.?H)(?!\w)|\b(?:Doctor|Master|Bachelor) of [A-Z]"
-)
-# What an item of the person's record holds and an area does not: a year a
-# degree or an award of someone on a faculty page can carry (1960 or later;
-# "since 1945" and "the 1960s" are periods), an institution or a unit of one,
-# an award. "university" is no topic word to the alignment, so an item that
-# is a university's name aligned whenever a student wrote where they study.
-_AREA_RECORD_RE = re.compile(
-    r"\b(?:19[6-9]\d|20\d\d)\b"
-    r"|\b(?:university|institute|awards?|honou?rs|prizes?)\b"
-    r"|\b(?:college|school|department) of\b"
-)
-_AREA_ITEM_LEAD_RE = re.compile(r"^(?:(?:and|or)\s+|&\s*)+")
-# A word and what an apostrophe or an inner full stop joins to it:
-# "parkinson's" and "ph.d" are one word each.
-_AREA_WORD_RE = re.compile(r"[^\W_]+(?:['’.][^\W_]+)*")
-# _STOP_WORDS less the ones that are part of an area's name ("program
-# analysis", "operations research", "social work", "well-being").
-_AREA_FILLER_WORDS = _STOP_WORDS - {
-    "being", "well", "use", "used", "using", "work", "working", "new", "students", "student", "program",
-    "research", "university", "opportunity", "opportunities", "experience", "summer",
-}
-
-
-def _stated_area_candidates(opp: dict) -> tuple[tuple[str, frozenset[str]], ...]:
-    """The areas a faculty page lists for the person
-    (metadata.research_areas_raw), one per comma, semicolon, line or
-    sentence, each as (item, its alignment stems) for
-    _topic_alignment_penalty.
-
-    Only items of two words or more. One word ("Control", "Architecture",
-    "Design") names too many fields to say a row is the student's: a page
-    that lists "Control" met "which genes control a phenotype". Words joined
-    by a hyphen or a slash count each ("nano-materials", "AI/ML"); "the",
-    "of", "and" and their like do not, so "the body" is one word. The full
-    stop that ends a list is not part of its last item. A department's name
-    is no area here either, as among the keywords.
-
-    The field also holds what the page prints around the list. A label
-    ("Research Interests:") is not part of the item after it, and its words
-    are never among an item's stems. A sentence in the person's voice or about
-    the person ("My current research utilizes thermomechanical models to
-    better understand the rheological controls on ...") is not a list: none
-    of the pieces its commas cut is read, whichever of them holds the "my".
-
-    Some pages put the person's record there instead. A sentence that holds
-    a degree ("PhD, Environmental Health, University of Georgia, 2017 MPH,
-    ...") is left out the same way, its subjects with it. Elsewhere an item
-    that names an institution or a unit of one, an award, or a year of the
-    person's career is not read; the items beside it are.
-    """
-    if is_inferred(opp, "metadata.research_areas_raw"):
-        return ()
-    raw = (opp.get("metadata") or {}).get("research_areas_raw")
-    if not isinstance(raw, str) or not raw.strip():
-        return ()
-    items = dict.fromkeys(
-        _AREA_ITEM_LEAD_RE.sub("", " ".join(part.split())).rstrip(" .")
-        for sentence in _AREA_SENTENCE_END_RE.split(raw)
-        if not _AREA_PROSE_RE.search(sentence) and not _AREA_DEGREE_RE.search(sentence)
-        for part in _AREA_ITEM_SPLIT_RE.split(sentence.lower())
-    )
-    return tuple(
-        (item, _topic_candidate(item)[2] - _AREA_LABEL_STEMS)
-        for item in items
-        if item not in _BROAD_FIELDS
-        and not _AREA_RECORD_RE.search(item)
-        and sum(word not in _AREA_FILLER_WORDS for word in _AREA_WORD_RE.findall(item)) >= 2
-    )
-
-
 def _target_experience_terms(opp: dict) -> tuple[tuple[str, str], ...]:
     """Read stated methods only when a student has confirmed experience to match."""
     required = ()
@@ -3649,7 +3523,6 @@ def _build_opp_static(opp: dict) -> _OppStatic:
         dept_lower=dept_lower,
         topic_candidates=tuple(_topic_candidate(kw) for kw in kw_lower if kw not in _BROAD_FIELDS),
         topic_has_specific=topic_has_specific,
-        area_candidates=None,
         requires_grad=requires_grad,
         research_summary=research_summary,
         deadline_date=deadline_date,
@@ -3969,8 +3842,8 @@ def _accent_folds() -> dict[int, str | None]:
 
 
 _ACCENT_FOLDS = _accent_folds()
-# Every faculty title holds an em dash, so "not ASCII" alone would send each
-# of them through the table.
+# Many descriptions hold an em dash or a curly quote and no accent; "not
+# ASCII" alone would send each of them through the table.
 _ACCENTED_RE = re.compile("[\u00c0-\u024f\u0300-\u036f\u1e00-\u1eff]")
 
 
@@ -4106,24 +3979,6 @@ class _InText(dict):
         return found
 
 
-class _WholeInText(_InText):
-    """``phrase in text`` between word boundaries, remembered per phrase:
-    "organic chemistry" is not in "inorganic chemistry"."""
-
-    __slots__ = ()
-
-    def __missing__(self, phrase: str) -> bool:
-        text = self.text
-        start = text.find(phrase)
-        while start >= 0:
-            end = start + len(phrase)
-            if not (text[start - 1:start].isalnum() or text[end:end + 1].isalnum()):
-                break
-            start = text.find(phrase, start + 1)
-        found = self[phrase] = start >= 0
-        return found
-
-
 class _NamedInterestText(dict[str, bool]):
     """Cache which displayed topics a student's own interest text can support."""
 
@@ -4173,7 +4028,7 @@ class _ProfileInterests:
 
     __slots__ = (
         "desired", "chips", "research_text", "in_research_text", "bonus_tokens",
-        "topic_tokens", "topic_canon", "topic_stems", "area_stems", "in_topic_text", "whole_in_topic_text", "tfidf_query",
+        "topic_tokens", "topic_canon", "topic_stems", "in_topic_text", "tfidf_query",
         "confirmed_methods",
     )
 
@@ -4193,12 +4048,7 @@ class _ProfileInterests:
         self.topic_stems = frozenset(
             _stem_align_token(t) for t in self.topic_tokens - _LOW_SIGNAL_ALIGN_TOKENS
         ) | _ai_word(topic_text)
-        # A page's list item aligns on two shared words, so there the two words
-        # of the spelled-out term are safe to read for "AI".
-        self.area_stems = self.topic_stems | (
-            {"artificial", "intelligence"} if "ai" in self.topic_stems else frozenset())
         self.in_topic_text = _InText(topic_text)
-        self.whole_in_topic_text = _WholeInText(topic_text)
         # The TF-IDF vector of research_text, made by the first chunk that needs it.
         self.tfidf_query = None
 
