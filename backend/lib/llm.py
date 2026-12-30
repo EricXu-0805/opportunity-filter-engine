@@ -8,15 +8,15 @@ default model, or wiring up retry/observability happens in one place.
 
 Provider chain (same as the historical inline copies):
   1. ``OPENAI_API_KEY``     → ``gpt-4o-mini`` against api.openai.com
-  2. ``GEMINI_API_KEY``     → ``gemini-2.5-flash`` via Google's
+  2. ``GEMINI_API_KEY``     → ``gemini-3.5-flash-lite`` via Google's
                               OpenAI-compatible v1beta endpoint
   3. ``OPENROUTER_API_KEY`` → ``google/gemini-2.5-flash-lite``
                               via openrouter.ai
 
-Gemini models need ``reasoning_effort: none`` in ``extra_body`` or they
-default to extended thinking and blow past ``max_tokens`` with reasoning
-tokens that never reach the user. We attach it automatically (keyed on the
-effective model, so an overridden strong model still gets it).
+Gemini models need an explicit ``reasoning_effort`` in ``extra_body`` or they
+think at their own default and blow past ``max_tokens`` with reasoning tokens
+that never reach the user. We attach the lowest one the model takes (keyed on
+the effective model, so an overridden strong model still gets it).
 
 Quality-sensitive features (resume tailoring, cold email) can opt into a
 stronger model than the cheap default via the ``OFE_STRONG_MODEL`` env var —
@@ -92,7 +92,7 @@ _PROVIDERS: tuple[tuple[str, str, str, str], ...] = (
         "gemini",
         "GEMINI_API_KEY",
         "https://generativelanguage.googleapis.com/v1beta/openai/",
-        "gemini-2.5-flash",
+        "gemini-3.5-flash-lite",
     ),
     (
         "openrouter",
@@ -116,8 +116,8 @@ _PROVIDERS: tuple[tuple[str, str, str, str], ...] = (
 # Surfaced ONLY when OPENROUTER_API_KEY is set; otherwise the picker stays hidden
 # and chat uses the default provider chain.
 _DEFAULT_CHAT_MODELS: tuple[tuple[str, str, str], ...] = (
-    ("auto", "Auto", "anthropic/claude-sonnet-5.5"),
-    ("thinking", "Thinking", "openai/gpt-6.1-sol-pro"),
+    ("auto", "Auto", "anthropic/claude-sonnet-5.6"),
+    ("thinking", "Thinking", "openai/gpt-6.2-sol-pro"),
 )
 
 
@@ -206,6 +206,10 @@ def strong_model() -> Optional[str]:
 # 5.5 without the rules; ranked first in 6 of 9; no confirmed overstatement
 # (Opus 5.5 had two, e.g. "I work regularly in Python and R"); p95 19 s vs
 # 33 s. Nine items is small, so read this as parity at half the latency.
+# On 2026-12-31 every seat moved to the current release of its own tier at the
+# owner's request: Sonnet 5.5 to 5.6 (same price) and Opus 4.8 to 5.6 ($4/$20,
+# was $5/$25). The numbers above were measured on the earlier releases and were
+# not repeated for these.
 #   * cold_email — highest-stakes personalized writing (draft + revise).
 #   * cold_email_review — the critique rubric + N-draft judge (judgment, not
 #     prose: which email would a professor answer, what reads templated).
@@ -217,13 +221,14 @@ def strong_model() -> Optional[str]:
 # Each is env-overridable (OFE_MODEL_<TASK>) so a model retunes without a deploy
 # — e.g. OFE_MODEL_COLD_EMAIL=openai/gpt-5.6-terra or google/gemini-3.1-pro.
 _TASK_MODEL_DEFAULTS: dict[str, str] = {
-    "cold_email": "anthropic/claude-sonnet-5.5",
-    # NB: OpenRouter's slug is dotted ("4.8") — the hyphenated "opus-4-8" does
-    # not exist in the catalog and 404s, silently degrading the review tier.
-    "cold_email_review": "anthropic/claude-opus-4.8",
-    "tailor": "anthropic/claude-sonnet-5.5",
-    "tailor_review": "anthropic/claude-opus-4.8",
-    "extract": "anthropic/claude-sonnet-5.5",
+    "cold_email": "anthropic/claude-sonnet-5.6",
+    # NB: OpenRouter's catalog lists the dotted slug ("5.6"), not the
+    # hyphenated id of Anthropic's own API. A slug it does not serve fails the
+    # call and silently degrades the review tier.
+    "cold_email_review": "anthropic/claude-opus-5.6",
+    "tailor": "anthropic/claude-sonnet-5.6",
+    "tailor_review": "anthropic/claude-opus-5.6",
+    "extract": "anthropic/claude-sonnet-5.6",
 }
 
 
@@ -257,6 +262,18 @@ _REASONING_HEADROOM = {"low": 3072, "medium": 6144, "high": 12288, "xhigh": 1638
 # of the caller's visible allowance.
 # https://aistudio.google.com/docs/openai
 _GEMINI_25_THINKING_TOKENS = {"minimal": 1024, "low": 1024, "medium": 8192, "high": 24576}
+# Google shut gemini-2.5-flash down on 2026-12-01 and routes its requests to
+# gemini-3.5-flash-lite. Only the 2.5 models can turn thinking off. The later
+# ones listed here take "minimal"; any other is sent "low", which they all take.
+# Their thinking has no fixed budget and does count against max_tokens, so they
+# get the same headroom as the other thinking models.
+# https://aistudio.google.com/docs/deprecations
+# https://aistudio.google.com/docs/thinking
+_GEMINI_TAKES_MINIMAL = frozenset({
+    "gemini-3-flash-preview", "gemini-3.1-flash-lite", "gemini-3.5-flash-lite",
+    "gemini-3.6-flash", "gemini-helium",
+})
+_GEMINI_MINIMAL_HEADROOM = 1024
 
 
 def _provider_request_options(
@@ -265,8 +282,14 @@ def _provider_request_options(
     """(extra_body, max_tokens) for one request."""
     if effective_model.startswith("gemini-") or effective_model.startswith("google/gemini"):
         family = effective_model.removeprefix("google/")
-        reserve = _GEMINI_25_THINKING_TOKENS.get(reasoning_effort, 0) if family.startswith("gemini-2.5-") else 0
-        return {"reasoning_effort": reasoning_effort}, max_tokens + reserve
+        if family.startswith("gemini-2.5-"):
+            return ({"reasoning_effort": reasoning_effort},
+                    max_tokens + _GEMINI_25_THINKING_TOKENS.get(reasoning_effort, 0))
+        effort = reasoning_effort
+        if effort not in _REASONING_HEADROOM:
+            effort = "minimal" if family in _GEMINI_TAKES_MINIMAL else "low"
+        return ({"reasoning_effort": effort},
+                max_tokens + _REASONING_HEADROOM.get(effort, _GEMINI_MINIMAL_HEADROOM))
     if provider_pid != "openrouter":
         return None, max_tokens
     effort = reasoning_effort if reasoning_effort in _REASONING_HEADROOM else "low"
