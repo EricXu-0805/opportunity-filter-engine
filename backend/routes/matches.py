@@ -92,7 +92,6 @@ from src.matcher.config import (
     THIN_INVENTORY_FLOOR,
 )
 from src.matcher.ranker import (
-    TOPIC_MISMATCH_GAP,
     MatchResult,
     _assign_buckets,
     _diversify_explore,
@@ -2125,7 +2124,7 @@ def _apply_match_view_rows(
             view.professors == "on_topic"
             and row.kind == "faculty_contact"
             and not typed_matchers
-            and TOPIC_MISMATCH_GAP in result.reasons_gap
+            and result.off_topic
             and result.opportunity_id not in favorite_ids
         ):
             off_topic_professors += view.tab in ("all", result.bucket)

@@ -17,6 +17,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from functools import lru_cache
+from itertools import pairwise
 
 from backend.lib.contact_visibility import send_target_strength
 from backend.lib.opportunity_detail import (
@@ -210,6 +211,10 @@ class MatchResult:
     # reads. Buckets are cut per type (see _assign_buckets).
     opportunity_type: str = ""
     experience_basis: dict | None = None
+    # The row carries TOPIC_MISMATCH_GAP and nothing else it says of its areas
+    # meets the student's either (_area_may_match). The results view may leave
+    # such a professor out; the score does not read it.
+    off_topic: bool = False
 
 
 def canonical_sort_key(r: "MatchResult"):
@@ -3011,9 +3016,7 @@ _BROAD_FIELDS = frozenset({
 })
 
 
-# The one line that tells a student a row's area is not theirs. The results
-# view reads it to list on-topic professors only, so what it leaves out is
-# exactly what a card would say this about.
+# The one line that tells a student a row's area is not theirs.
 TOPIC_MISMATCH_GAP = "Research area looks different from your stated interests"
 
 _IES_TOPICS = frozenset({"batterie", "galaxie", "injurie", "documentarie"})
@@ -3120,6 +3123,26 @@ def _topic_alignment_penalty(
         if exact or substring or (keyword_stems & interest_stems):
             return 1.0
     return TOPIC_MISMATCH_PENALTY
+
+
+def _area_may_match(opportunity: dict, interests: "_ProfileInterests") -> bool:
+    """Whether any topic word of the row's keywords or of the area list on its
+    page meets the student's text or chosen fields, or any pair of words that
+    names a field only together ("information theory", "data science").
+
+    Looser than _topic_alignment_penalty on purpose, and never part of the
+    score. A professor scored too low is still on the list; one left out of it
+    is not seen, and rows' keywords can be a poor cut of the page ("Flickr30K"
+    for one whose page says Artificial Intelligence).
+    """
+    said = [str(keyword) for keyword in opportunity.get("keywords") or ()]
+    if not is_inferred(opportunity, "metadata.research_areas_raw"):
+        said.append(str((opportunity.get("metadata") or {}).get("research_areas_raw") or ""))
+    text = ", ".join(said).lower()
+    return bool(
+        _topic_word_stems(text) & interests.area_stems
+        or interests.area_pairs and _low_signal_pairs(text) & interests.area_pairs
+    )
 
 
 def _program_already_started(opportunity: dict) -> bool:
@@ -3400,17 +3423,31 @@ def _ai_word(text: str) -> frozenset[str]:
     return frozenset({"ai"}) if _AI_SPELLED_RE.search(text) else frozenset()
 
 
+def _topic_word_stems(text: str) -> frozenset[str]:
+    return frozenset(
+        _stem_align_token(token) for token in _tokenize(text)
+        if token not in _GENERIC_INTEREST_WORDS and token not in _LOW_SIGNAL_ALIGN_TOKENS
+    ) | _ai_word(text)
+
+
+# "learning" is generic beside "interested in", and half of "learning theory".
+_PAIR_TOKENS = (_LOW_SIGNAL_ALIGN_TOKENS - _GENERIC_INTEREST_WORDS) | {"learning"}
+
+
+def _low_signal_pairs(text: str) -> frozenset[tuple[str, str]]:
+    """Two words in a row that _topic_word_stems drops one by one, skipping
+    "and", "of" and their like between them."""
+    pairs: set[tuple[str, str]] = set()
+    for part in re.split(r"[,;.:\n]", text):
+        words = [_stem_align_token(word) if word in _PAIR_TOKENS else "" for word in _tokenize(part)]
+        pairs.update(pair for pair in pairwise(words) if all(pair))
+    return frozenset(pairs)
+
+
 @lru_cache(maxsize=4096)
 def _topic_candidate(keyword: str) -> tuple[str, str, frozenset[str]]:
     """Corpus labels repeat across records. Only the label determines this match input."""
-    return (
-        keyword,
-        _canonicalize_skill(keyword),
-        frozenset(
-            _stem_align_token(token) for token in _tokenize(keyword)
-            if token not in _GENERIC_INTEREST_WORDS and token not in _LOW_SIGNAL_ALIGN_TOKENS
-        ) | _ai_word(keyword),
-    )
+    return keyword, _canonicalize_skill(keyword), _topic_word_stems(keyword)
 
 
 def _target_experience_terms(opp: dict) -> tuple[tuple[str, str], ...]:
@@ -4034,7 +4071,7 @@ class _ProfileInterests:
 
     __slots__ = (
         "desired", "chips", "research_text", "in_research_text", "bonus_tokens",
-        "topic_tokens", "topic_canon", "topic_stems", "in_topic_text", "tfidf_query",
+        "topic_tokens", "topic_canon", "topic_stems", "area_stems", "area_pairs", "in_topic_text", "tfidf_query",
         "confirmed_methods",
     )
 
@@ -4054,6 +4091,8 @@ class _ProfileInterests:
         self.topic_stems = frozenset(
             _stem_align_token(t) for t in self.topic_tokens - _LOW_SIGNAL_ALIGN_TOKENS
         ) | _ai_word(topic_text)
+        self.area_stems = self.topic_stems.union(*(_topic_word_stems(field) for field in self.desired))
+        self.area_pairs = _low_signal_pairs("\n".join((topic_text, *self.desired)))
         self.in_topic_text = _InText(topic_text)
         # The TF-IDF vector of research_text, made by the first chunk that needs it.
         self.tfidf_query = None
@@ -4214,11 +4253,13 @@ def _rank_opportunity_unlocked(
     # sigmoid. Now the order is uniform.
     final = _stretch_score(raw)
 
+    off_topic = False
     topic_penalty = _topic_alignment_penalty(profile, opportunity, interests)
     if topic_penalty < 1.0:
         final *= topic_penalty
         if topic_penalty <= TOPIC_MISMATCH_PENALTY:
             elig_gap.append(TOPIC_MISMATCH_GAP)
+            off_topic = not _area_may_match(opportunity, interests)
 
     if st.deadline_date is not None:
         days_left = (st.deadline_date - date.today()).days
@@ -4315,6 +4356,7 @@ def _rank_opportunity_unlocked(
         evidence_rank=evidence_rank,
         unknowns=_decision_unknowns(profile, opportunity),
         opportunity_type=_normalize_type_key(opportunity.get("opportunity_type") or ""),
+        off_topic=off_topic,
     )
     if bucket == "high_priority" and not _shortlistable(result):
         result.bucket = "good_match"

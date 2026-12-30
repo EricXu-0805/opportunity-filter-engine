@@ -206,9 +206,13 @@ currently an automatic expiry gate; this patch does not introduce a new TTL poli
 
 ## Topic alignment
 
-`/matches/view` with `professors: "on_topic"` leaves out the professors whose
-card carries the gap below, and `view_counts.off_topic_professors` says how many
-the tab on screen would show without it. A typed search or a star names a
+`/matches/view` with `professors: "on_topic"` leaves out the professors who carry
+the gap below, unless a topic word of their keywords or of the area list on their
+page (`metadata.research_areas_raw`), or a pair of words that names a field only
+together ("information theory"), meets the student's text or chosen fields. That
+second look is loose and never scored: a professor ranked too low is still
+listed, one left out is not seen. `view_counts.off_topic_professors` says how many
+the tab on screen would show without the option. A typed search or a star names a
 professor, so neither is narrowed. The default lists everyone.
 
 `_topic_alignment_penalty` multiplies a research row's stretched score by

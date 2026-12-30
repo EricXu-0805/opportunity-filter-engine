@@ -888,7 +888,7 @@ class TestOnTopicProfessorsOnly:
     def _apply(self, **view):
         results = _results(self.RECORDS)
         for result in results[1:]:
-            result.reasons_gap = [ranker.TOPIC_MISMATCH_GAP]
+            result.off_topic = True
         rows = {record["id"]: m_module._match_view_row(record) for record in self.RECORDS}
         filtered, counts, *_ = m_module._apply_match_view_rows(
             results, rows, MatchViewState(today=_TODAY, **{"tab": "all", "favorite_ids": ["off-starred"], **view}), "uiuc",
@@ -931,7 +931,69 @@ class TestOnTopicProfessorsOnly:
             m_module._match_view_id(MatchViewState(today=_TODAY)))
 
 
-def test_the_line_the_view_reads_is_the_line_the_ranker_writes():
-    row = _faculty("x", keywords=["medieval history"], opportunity_type="research")
-    result = ranker.rank_opportunity({"research_interests_text": "robot perception, compilers"}, row)
+OWNER = {"research_interests_text": "robot perception, compilers", "desired_fields": ["Computer Architecture"]}
+
+
+@pytest.mark.parametrize(("keywords", "areas", "fields", "off_topic"), [
+    (["medieval history"], "Medieval History, Archives", None, True),
+    # Lazebnik's and Adve's rows: the page names the area and the keywords do not.
+    (["Flickr30K", "Affine Invariant"], "Robotics", None, False),
+    (["parallel computing"], "Compilers, Architecture, Parallel Computing", None, False),
+    # A field the student chose, which the alignment does not read beside a text.
+    (["parallel computing"], "Architecture", None, False),
+    (["parallel computing"], "Architecture", {}, True),
+    # The keywords alone can meet it too.
+    (["parallel architecture"], None, None, False),
+    (["medieval history"], None, None, True),
+])
+def test_a_professor_is_off_topic_only_when_nothing_on_the_row_meets_the_student(keywords, areas, fields, off_topic):
+    row = _faculty("x", keywords=keywords, opportunity_type="research")
+    row["metadata"] = {**(row.get("metadata") or {}), "research_areas_raw": areas}
+    profile = OWNER if fields is None else {**OWNER, "desired_fields": []}
+    result = ranker.rank_opportunity(profile, row)
     assert ranker.TOPIC_MISMATCH_GAP in result.reasons_gap
+    assert result.off_topic is off_topic
+
+
+@pytest.mark.parametrize(("text", "areas", "off_topic"), [
+    # Raginsky's page for a student of information theory: neither word is a
+    # topic alone.
+    ("information theory, signal processing", "Information theory, Statistical learning", False),
+    ("social computing, information systems", "Data and Information Systems", False),
+    ("data science", "Data Science and Big Data Analytics", False),
+    ("learning theory", "Statistical Learning Theory", False),
+    ("information system", "Information Systems", False),
+    ("information theory", "Theory of Information", True),
+    ("information theory", "Information and coding theory", True),
+    ("information theory", "Theory of computation, Information retrieval", True),
+    ("data, science", "Data Science", True),
+    ("crop data", "Census data", True),
+])
+def test_two_words_that_name_a_field_only_together_count_as_a_pair(text, areas, off_topic):
+    row = _faculty("x", keywords=["medieval history"], opportunity_type="research")
+    row["metadata"] = {**(row.get("metadata") or {}), "research_areas_raw": areas}
+    result = ranker.rank_opportunity({"research_interests_text": f"compilers, {text}"}, row)
+    assert ranker.TOPIC_MISMATCH_GAP in result.reasons_gap
+    assert result.off_topic is off_topic
+
+
+def test_a_pair_in_a_chosen_field_counts_too():
+    row = _faculty("x", keywords=["medieval history"], opportunity_type="research")
+    row["metadata"] = {**(row.get("metadata") or {}), "research_areas_raw": "Data Science"}
+    profile = {"research_interests_text": "compilers, robotics", "desired_fields": ["Data Science"]}
+    assert ranker.rank_opportunity(profile, row).off_topic is False
+    assert ranker.rank_opportunity({**profile, "desired_fields": []}, row).off_topic is True
+
+
+def test_an_area_we_inferred_does_not_keep_a_professor():
+    row = _faculty("x", keywords=["medieval history"], opportunity_type="research")
+    row["metadata"] = {**(row.get("metadata") or {}), "research_areas_raw": "Robotics"}
+    assert ranker.rank_opportunity(OWNER, row).off_topic is False
+    row["metadata"]["inferred_fields"] = {"metadata.research_areas_raw": "rule:test"}
+    assert ranker.rank_opportunity(OWNER, row).off_topic is True
+
+
+def test_a_professor_who_meets_the_student_is_never_off_topic():
+    row = _faculty("x", keywords=["compilers"], opportunity_type="research")
+    result = ranker.rank_opportunity(OWNER, row)
+    assert ranker.TOPIC_MISMATCH_GAP not in result.reasons_gap and result.off_topic is False
