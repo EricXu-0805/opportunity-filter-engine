@@ -56,13 +56,86 @@ export function ResultsHeader({
   t,
 }: ResultsHeaderProps) {
   return (
-    <div className="mb-8 sm:mb-10 flex items-start justify-between gap-3">
-      <div className="min-w-0">
-        <h1 className="text-2xl sm:text-4xl font-bold text-gray-900 tracking-tight">
+    <div className="mb-3">
+      <div className="flex items-center justify-between gap-3">
+        <h1 className="shrink-0 text-2xl sm:text-3xl font-bold text-gray-900 tracking-tight">
           {t('results.title')}
         </h1>
+        <div className="flex items-center gap-2">
+          {RELEASE_SCOPE.matchAiRefine && (
+            <SemanticToggle value={semanticRerank} onChange={onSemanticChange} disabled={loading || refining} t={t} />
+          )}
+          {!loading && data && (
+            <button
+              type="button"
+              onClick={onOpenHelp}
+              className="hidden md:inline-flex items-center justify-center h-6 px-2 text-[10px] font-mono text-gray-600 bg-gray-100 border border-gray-200 rounded hover:bg-gray-200 hover:text-gray-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 transition-colors"
+              aria-label={t('results.keyboardHelp.open_aria_show')}
+              title={t('results.keyboardHelp.open_title')}
+            >
+              ?
+            </button>
+          )}
+          {!loading && data && filteredTotal > 0 && (
+            // The digest takes the first page in the active view’s sort order.
+            <EmailMeButton
+              label={
+                filteredTotal > 50
+                  ? t('email.sendMatchesTop', { count: 50 })
+                  : t('email.sendMatches')
+              }
+              title={
+                filteredTotal > 50
+                  ? `${t('email.matchesCapNote')} — ${t('email.subtitle')}`
+                  : t('email.subtitle')
+              }
+              onSend={async (emailAddr) => {
+                const top = (await loadEmailMatches()).slice(0, 50);
+                // ROLLOUT BRIDGE: `opportunity_id` is the only field the new
+                // backend reads — it rehydrates the rest from the corpus. The
+                // legacy fields stay until backend and frontend are on the same
+                // SHA, because Render may still be running the version that
+                // renders from them. See EmailMatchItem.
+                const items = top.map((m) => {
+                  const recordKind = opportunityRecordKind(m.opportunity);
+                  return {
+                    opportunity_id: m.opportunity.id,
+                    title: m.opportunity.title,
+                    // source_url first, so an old renderer cannot present an
+                    // application URL as the source link.
+                    url: opportunityCitationUrl(m.opportunity) || '',
+                    score: m.final_score,
+                    source: m.opportunity.source || '',
+                    deadline: recordKind === 'listing'
+                      ? m.opportunity.deadline || null
+                      : null,
+                    organization: m.opportunity.organization || '',
+                    record_kind: recordKind,
+                  };
+                });
+                const hint = t('email.subjectMatches', { count: items.length });
+                return sendMatchesEmail(emailAddr, items, hint);
+              }}
+            />
+          )}
+          {!loading && data && filteredTotal > 0 && favs.size > 0 && (
+            <button
+              type="button"
+              onClick={onExport}
+              className="inline-flex items-center gap-2 px-3 py-2 text-[12px] font-medium text-gray-600 bg-white border border-gray-200 rounded-xl hover:bg-gray-50 transition-colors"
+              title={t('results.exportStarredTitle')}
+            >
+              <Download className="w-3.5 h-3.5" />
+              {activeTab === 'starred'
+                ? t('results.exportLabelFiltered', { count: filteredTotal })
+                : t('results.exportLabelStarred')}
+            </button>
+          )}
+        </div>
+      </div>
+      <div className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-0.5 text-[13px] text-gray-600">
         <p
-          className="mt-1.5 sm:mt-2 text-[13px] sm:text-[15px] text-gray-600 transition-opacity duration-200"
+          className="transition-opacity duration-200"
           aria-busy={loading}
           aria-live="polite"
         >
@@ -97,10 +170,10 @@ export function ResultsHeader({
               : null}
         </p>
         {!loading && data && counts.all > 0 && (
-          <p className="mt-1 text-[13px] text-gray-600">{t('results.scoreMeaning')}</p>
+          <p>{t('results.scoreMeaning')}</p>
         )}
         {!loading && data && typeof data.field_relevant_count === 'number' && data.field_relevant_count > 0 && (
-          <p className="mt-1 text-[12px] sm:text-[13px] font-medium text-indigo-700">
+          <p className="font-medium text-indigo-700">
             {data.field_relevant_count === 1
               ? t('results.fieldMatchesOne')
               : t('results.fieldMatches', { count: data.field_relevant_count })}
@@ -109,100 +182,29 @@ export function ResultsHeader({
             )}
           </p>
         )}
-        {!loading && refineFailed && (
-          <p className="mt-2 inline-flex items-center gap-1.5 text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-full px-2.5 py-1">
-            <span className="w-1.5 h-1.5 rounded-full bg-amber-500" aria-hidden="true" />
-            {t('results.refineFailed')}
-          </p>
-        )}
-        {/* Mounted empty before the hint fills it, so the live region exists
-            when its text arrives and screen readers announce it. */}
-        <div role="status" data-testid="results-cross-school-hint">
-          {loading && showCrossSchoolHint && (
-            <p className="mt-2 inline-flex items-center gap-1.5 text-[11px] text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-full px-2.5 py-1">
-              <span className="w-1.5 h-1.5 rounded-full bg-indigo-500 animate-pulse" aria-hidden="true" />
-              {t('results.crossSchoolSlowHint')}
-            </p>
-          )}
-        </div>
-        {loading && showSlowHint && !showCrossSchoolHint && (
-          <p className="mt-2 inline-flex items-center gap-1.5 text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-full px-2.5 py-1">
-            <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" aria-hidden="true" />
-            {t('results.slowHint')}
+      </div>
+      {!loading && refineFailed && (
+        <p className="mt-2 inline-flex items-center gap-1.5 text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-full px-2.5 py-1">
+          <span className="w-1.5 h-1.5 rounded-full bg-amber-500" aria-hidden="true" />
+          {t('results.refineFailed')}
+        </p>
+      )}
+      {/* Mounted empty before the hint fills it, so the live region exists
+          when its text arrives and screen readers announce it. */}
+      <div role="status" data-testid="results-cross-school-hint">
+        {loading && showCrossSchoolHint && (
+          <p className="mt-2 inline-flex items-center gap-1.5 text-[11px] text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-full px-2.5 py-1">
+            <span className="w-1.5 h-1.5 rounded-full bg-indigo-500 animate-pulse" aria-hidden="true" />
+            {t('results.crossSchoolSlowHint')}
           </p>
         )}
       </div>
-      <div className="flex items-center gap-2">
-        {RELEASE_SCOPE.matchAiRefine && (
-          <SemanticToggle value={semanticRerank} onChange={onSemanticChange} disabled={loading || refining} t={t} />
-        )}
-        {!loading && data && (
-          <button
-            type="button"
-            onClick={onOpenHelp}
-            className="hidden md:inline-flex items-center justify-center h-6 px-2 text-[10px] font-mono text-gray-600 bg-gray-100 border border-gray-200 rounded hover:bg-gray-200 hover:text-gray-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 transition-colors"
-            aria-label={t('results.keyboardHelp.open_aria_show')}
-            title={t('results.keyboardHelp.open_title')}
-          >
-            ?
-          </button>
-        )}
-        {!loading && data && filteredTotal > 0 && (
-          // The digest takes the first page in the active view’s sort order.
-          <EmailMeButton
-            label={
-              filteredTotal > 50
-                ? t('email.sendMatchesTop', { count: 50 })
-                : t('email.sendMatches')
-            }
-            title={
-              filteredTotal > 50
-                ? `${t('email.matchesCapNote')} — ${t('email.subtitle')}`
-                : t('email.subtitle')
-            }
-            onSend={async (emailAddr) => {
-              const top = (await loadEmailMatches()).slice(0, 50);
-              // ROLLOUT BRIDGE: `opportunity_id` is the only field the new
-              // backend reads — it rehydrates the rest from the corpus. The
-              // legacy fields stay until backend and frontend are on the same
-              // SHA, because Render may still be running the version that
-              // renders from them. See EmailMatchItem.
-              const items = top.map((m) => {
-                const recordKind = opportunityRecordKind(m.opportunity);
-                return {
-                  opportunity_id: m.opportunity.id,
-                  title: m.opportunity.title,
-                  // source_url first, so an old renderer cannot present an
-                  // application URL as the source link.
-                  url: opportunityCitationUrl(m.opportunity) || '',
-                  score: m.final_score,
-                  source: m.opportunity.source || '',
-                  deadline: recordKind === 'listing'
-                    ? m.opportunity.deadline || null
-                    : null,
-                  organization: m.opportunity.organization || '',
-                  record_kind: recordKind,
-                };
-              });
-              const hint = t('email.subjectMatches', { count: items.length });
-              return sendMatchesEmail(emailAddr, items, hint);
-            }}
-          />
-        )}
-        {!loading && data && filteredTotal > 0 && favs.size > 0 && (
-          <button
-            type="button"
-            onClick={onExport}
-            className="inline-flex items-center gap-2 px-3 py-2 text-[12px] font-medium text-gray-600 bg-white border border-gray-200 rounded-xl hover:bg-gray-50 transition-colors"
-            title={t('results.exportStarredTitle')}
-          >
-            <Download className="w-3.5 h-3.5" />
-            {activeTab === 'starred'
-              ? t('results.exportLabelFiltered', { count: filteredTotal })
-              : t('results.exportLabelStarred')}
-          </button>
-        )}
-      </div>
+      {loading && showSlowHint && !showCrossSchoolHint && (
+        <p className="mt-2 inline-flex items-center gap-1.5 text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-full px-2.5 py-1">
+          <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" aria-hidden="true" />
+          {t('results.slowHint')}
+        </p>
+      )}
     </div>
   );
 }

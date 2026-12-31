@@ -131,7 +131,7 @@ export function ResultsSchoolFreshness({ freshness, homeSchool, shownSchools, t,
     .map(name);
   if (!home && otherStale.length === 0) return null;
   return (
-    <div data-testid="results-school-freshness" className="space-y-1 text-[12px] text-gray-600">
+    <div data-testid="results-school-freshness" className="contents">
       {home && (
         <p>
           {date
