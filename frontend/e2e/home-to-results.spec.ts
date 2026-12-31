@@ -37,6 +37,8 @@ test.describe('Home → Results core flow', () => {
     await expect(page.getByRole('heading', { name: /Your Matches/i })).toBeVisible();
     await expect(page.locator('[id^="match-card-"]').first()).toBeVisible({ timeout: 60_000 });
     await expect(page.getByText(en.results.scoreMeaning, { exact: true })).toBeVisible();
+    // The title, tabs, search and filters leave room for the first result.
+    await expect(page.locator('[id^="match-card-"]').first().getByRole('heading').first()).toBeInViewport({ ratio: 1 });
   });
 });
 

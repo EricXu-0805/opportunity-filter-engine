@@ -144,9 +144,9 @@ export default function ResultsPage() {
 
 function ResultsLoading() {
   return (
-    <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
-      <div className="mb-10">
-        <div className="skeleton h-10 w-64 mb-3" />
+    <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 pt-4 pb-10">
+      <div className="mb-4">
+        <div className="skeleton h-9 w-64 mb-2" />
         <div className="skeleton h-5 w-48" />
       </div>
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6 items-start">
@@ -957,11 +957,11 @@ function ResultsContent() {
   if (hasStoredProfile === false && !writingOwnerCurrent) return null;
 
   return (
-    <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
+    <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 pt-4 pb-10">
       <button
         type="button"
         onClick={() => router.push('/')}
-        className="inline-flex items-center gap-2 text-sm text-gray-600 hover:text-gray-700 mb-8 transition-colors"
+        className="inline-flex items-center gap-2 text-sm text-gray-600 hover:text-gray-700 mb-2 transition-colors"
       >
         <ArrowLeft className="w-4 h-4" />
         {t('results.backToProfile')}
@@ -1033,7 +1033,7 @@ function ResultsContent() {
       )}
 
       {!error && (loading || !data) && (
-        <div className="space-y-3 mb-8">
+        <div className="space-y-2 mb-4">
           <div className="skeleton h-11 rounded-xl" />
           <div className="flex flex-wrap gap-2">
             {Array.from({ length: 6 }).map((_, i) => (
@@ -1044,7 +1044,7 @@ function ResultsContent() {
       )}
 
       {!loading && data && (
-        <div className="space-y-3 mb-8">
+        <div className="space-y-2 mb-4">
           <ResultsSearch
             searchQuery={searchQuery}
             onSearchQueryChange={handleSearchQueryChange}
@@ -1079,9 +1079,6 @@ function ResultsContent() {
             onIncludeCrossSchoolChange={toggleCrossSchool}
             t={t}
           />
-          {scopeOptions.length > 0 && (
-            <p className="text-[12px] text-gray-600">{scopeIndicator}</p>
-          )}
           {(filters.allProfessors ? activeTab !== 'starred' && !debouncedQuery : offTopicProfessors > 0) && (
             <p className="text-[13px] text-gray-700" data-testid="off-topic-professors">
               {filters.allProfessors
@@ -1096,16 +1093,17 @@ function ResultsContent() {
               </button>
             </p>
           )}
-          {RELEASE_SCOPE.crossSchoolMatching && (
-            <p className="text-[12px] text-gray-600">{crossSchoolHint}</p>
-          )}
-          <ResultsSchoolFreshness
-            freshness={schoolFreshness}
-            homeSchool={homeSchool}
-            shownSchools={shownSchools}
-            t={t}
-            locale={locale}
-          />
+          <div data-testid="results-list-notes" className="flex flex-wrap gap-x-3 gap-y-0.5 text-[12px] text-gray-600">
+            {scopeOptions.length > 0 && <p>{scopeIndicator}</p>}
+            {RELEASE_SCOPE.crossSchoolMatching && <p>{crossSchoolHint}</p>}
+            <ResultsSchoolFreshness
+              freshness={schoolFreshness}
+              homeSchool={homeSchool}
+              shownSchools={shownSchools}
+              t={t}
+              locale={locale}
+            />
+          </div>
         </div>
       )}
 
@@ -1140,7 +1138,7 @@ function ResultsContent() {
       )}
 
       {!loading && !error && data && (
-        <div id="match-category-results" role="tabpanel" aria-labelledby={`match-category-tab-${activeTab}`} className="space-y-6">
+        <div id="match-category-results" role="tabpanel" aria-labelledby={`match-category-tab-${activeTab}`} className="space-y-3">
           {filteredTotal === 0 ? (
             <EmptyState
               hasFilters={activeFilterCount > 0 || !!debouncedQuery.trim()}

@@ -36,7 +36,7 @@ export function ResultsTabs({ activeTab, onChange, counts, t, hasPanel = true }:
 
   return (
     <div
-      className="overflow-x-auto -mx-4 px-4 sm:mx-0 sm:px-0 mb-8 sm:mb-10 no-scrollbar [mask-image:linear-gradient(to_right,black_calc(100%-24px),transparent)] sm:[mask-image:none]"
+      className="overflow-x-auto -mx-4 px-4 sm:mx-0 sm:px-0 mb-3 no-scrollbar [mask-image:linear-gradient(to_right,black_calc(100%-24px),transparent)] sm:[mask-image:none]"
     >
       <div className="inline-flex items-center bg-black/[0.04] rounded-full p-1" role="tablist" aria-label={t('results.matchCategoryAria')}>
         {TABS.map(({ key, labelKey, icon: Icon, color }, index) => (

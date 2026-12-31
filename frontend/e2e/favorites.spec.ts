@@ -86,6 +86,14 @@ test.describe('Favorites', () => {
     ).toBeVisible();
   });
 
+  test('the export button a favorite adds does not push a narrow phone sideways', async ({ page }) => {
+    await goToResults(page);
+    await saveFirstFavorite(page);
+    await page.setViewportSize({ width: 320, height: 640 });
+    await expect(page.getByRole('button', { name: /Export.*CSV/i })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  });
+
   test('CSV export download has expected shape', async ({ page }) => {
     await goToResults(page);
     const firstCard = page.locator('[id^="match-card-"]').first();
