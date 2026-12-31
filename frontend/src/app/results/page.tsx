@@ -184,7 +184,11 @@ function ResultsContent() {
   const profileAvailable = hasStoredProfile !== false && profile !== null;
 
   const initialUrl = useMemo(() => readInitialFiltersFromUrl(searchParams), [searchParams]);
-  const [activeTab, setActiveTab] = useState<Tab>(initialUrl.activeTab);
+  // The tab somebody named, in the address or by hand, and failing that the
+  // one the first list settles on (see below handleTabChange).
+  const [chosenTab, setActiveTab] = useState<Tab | null>(() => (searchParams.get('tab') === null ? null : initialUrl.activeTab));
+  const [openingTab, setOpeningTab] = useState<Tab | null>(null);
+  const activeTab = chosenTab ?? openingTab ?? 'high_priority';
   const [searchQuery, setSearchQuery] = useState(initialUrl.searchQuery);
   const debouncedQuery = useDebounce(searchQuery, 250);
   const [filters, setFilters] = useState<Filters>(initialUrl.filters);
@@ -276,6 +280,7 @@ function ResultsContent() {
     clearFeedbackRef.current();
     clearDataRef.current();
     clearResultSessionRef.current();
+    setOpeningTab(null);
     setPage(1);
   }, [clearProfileView]);
   const {
@@ -339,6 +344,7 @@ function ResultsContent() {
     source: filters.source,
     ...(filters.opportunityType && { opportunity_type: filters.opportunityType }),
     ...(filters.researchTopic && { research_topic: filters.researchTopic }),
+    ...(!filters.allProfessors && { professors: 'on_topic' as const }),
     on_campus: filters.onCampus,
     deadline: filters.deadline,
     min_score: filters.minScore,
@@ -590,6 +596,7 @@ function ResultsContent() {
   const filteredTotal = data?.filtered_total ?? 0;
   const totalPages = Math.ceil(filteredTotal / PAGE_SIZE);
   const effectivePage = Math.min(Math.max(1, page), Math.max(1, totalPages));
+  const offTopicProfessors = data?.view_counts?.off_topic_professors ?? 0;
   const counts: Record<Tab, number> = data?.view_counts
     ? { ...EMPTY_VIEW_COUNTS, ...data.view_counts }
     : EMPTY_VIEW_COUNTS;
@@ -671,6 +678,13 @@ function ResultsContent() {
     setPage(1);
     setActiveTab(next);
   }, []);
+  // High Priority can be empty for a student who gave no interests. The first
+  // list then opens on Good Match, once, and only if nobody named a tab: the
+  // address did not, and no filter or search is what emptied it.
+  if (chosenTab === null && openingTab === null && data !== null && !loading) {
+    const empty = counts.high_priority === 0 && counts.good_match > 0 && !debouncedQuery && activeFilterCount === 0;
+    setOpeningTab(empty ? 'good_match' : 'high_priority');
+  }
   const handleSearchQueryChange = useCallback((next: string) => {
     setPage(1);
     setSearchQuery(next);
@@ -1067,6 +1081,20 @@ function ResultsContent() {
           />
           {scopeOptions.length > 0 && (
             <p className="text-[12px] text-gray-600">{scopeIndicator}</p>
+          )}
+          {(filters.allProfessors ? activeTab !== 'starred' && !debouncedQuery : offTopicProfessors > 0) && (
+            <p className="text-[13px] text-gray-700" data-testid="off-topic-professors">
+              {filters.allProfessors
+                ? t('results.offTopic.allListed')
+                : t(offTopicProfessors === 1 ? 'results.offTopic.leftOutOne' : 'results.offTopic.leftOut', { count: offTopicProfessors.toLocaleString(locale) })}{' '}
+              <button
+                type="button"
+                className="font-medium text-indigo-600 underline hover:text-indigo-700"
+                onClick={() => handleFiltersChange({ ...filters, allProfessors: !filters.allProfessors || undefined })}
+              >
+                {t(filters.allProfessors ? 'results.offTopic.showOnTopic' : 'results.offTopic.showAll')}
+              </button>
+            </p>
           )}
           {RELEASE_SCOPE.crossSchoolMatching && (
             <p className="text-[12px] text-gray-600">{crossSchoolHint}</p>

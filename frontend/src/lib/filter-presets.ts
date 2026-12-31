@@ -15,6 +15,7 @@ export interface FilterPresetFilters {
   minScore: number;
   // Optional: presets saved before the discovery-scope facet shipped lack it.
   scope?: '' | 'campus' | 'open';
+  allProfessors?: boolean;
 }
 
 export interface FilterPreset {

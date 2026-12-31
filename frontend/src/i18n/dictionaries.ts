@@ -3297,6 +3297,14 @@ export const en = {
       saveError: 'Could not save this preset. Please retry.',
       deleteError: 'Could not delete this preset. Please retry.',
     },
+    offTopic: {
+      leftOut: '{count} professors in other research areas are not listed.',
+      leftOutOne: '1 professor in another research area is not listed.',
+      showAll: 'List them too',
+      allListed: 'Professors are not narrowed to your interests.',
+      showOnTopic: 'Only my interests',
+      summary: 'Professors in every research area',
+    },
     empty: {
       withFilters: 'No matches with these filters.',
       withFiltersHint: 'Try broadening your search or removing some filters.',
@@ -8892,6 +8900,14 @@ export const zh = {
       deleteConfirm: '删除预设"{name}"？',
       saveError: '保存预设失败，请重试。',
       deleteError: '删除预设失败，请重试。',
+    },
+    offTopic: {
+      leftOut: '另有 {count} 位教授的研究方向和你的兴趣不同，没有列出。',
+      leftOutOne: '另有 1 位教授的研究方向和你的兴趣不同，没有列出。',
+      showAll: '也列出来',
+      allListed: '现在不按你的兴趣筛教授。',
+      showOnTopic: '只看对口的',
+      summary: '所有方向的教授',
     },
     empty: {
       withFilters: '当前筛选无匹配。',

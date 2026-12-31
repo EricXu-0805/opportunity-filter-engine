@@ -104,7 +104,7 @@ export function summarizeSavedSearchFilters(search: SavedSearch, t: TFunc): stri
   // Old rows can predate a facet or carry a value that results no longer accepts.
   const params = new URLSearchParams(savedSearchToUrl(search).split('?')[1]);
   const { filters, searchQuery, activeTab, sortBy } = readInitialFiltersFromUrl(params);
-  const { researchTopic, opportunityType, paid, intl, onCampus, deadline, scope, minScore, source } = filters;
+  const { researchTopic, opportunityType, paid, intl, onCampus, deadline, scope, minScore, source, allProfessors } = filters;
   if (researchTopic) parts.push(researchTopic);
   if (opportunityType) parts.push(typeLabel(opportunityType, t));
   if (searchQuery) parts.push(`"${searchQuery}"`);
@@ -113,6 +113,7 @@ export function summarizeSavedSearchFilters(search: SavedSearch, t: TFunc): stri
   if (onCampus) parts.push(t(onCampus === 'yes' ? 'results.filters.locYes' : 'results.filters.locNo'));
   if (deadline) parts.push(deadlineFilterLabel(deadline, t));
   if (scope) parts.push(t(scope === 'campus' ? 'results.filters.scopeMySchool' : 'results.filters.scopeOpen'));
+  if (allProfessors) parts.push(t('results.offTopic.summary'));
   if (minScore > 0) parts.push(t('results.minScore.buttonActive', { value: minScore }));
   if (source) parts.push(sourceLabel(source, t));
   const tab = TABS.find(({ key }) => key === activeTab);

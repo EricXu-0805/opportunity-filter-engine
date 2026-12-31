@@ -17,6 +17,9 @@ export type SortKey = 'score' | 'deadline' | 'newest';
 export interface Filters {
   opportunityType?: SeekingType;
   researchTopic?: string;
+  // The list leaves out professors whose card says their research area looks
+  // different from the student's interests, until the student asks for them.
+  allProfessors?: boolean;
   paid: '' | 'yes' | 'no';
   intl: '' | 'yes' | 'no';
   // Any source key present in the corpus ('' = all). Options are derived from

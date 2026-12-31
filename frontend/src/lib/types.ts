@@ -619,6 +619,9 @@ export interface MatchesResponse {
     good_match: number;
     reach: number;
     starred: number;
+    /** Sent only when the request asked for on-topic professors: how many the
+     *  list left out under the other filters. */
+    off_topic_professors?: number;
   };
   source_facets?: Array<{ source: string; count: number }>;
   scope_available?: boolean;

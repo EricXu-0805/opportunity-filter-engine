@@ -22,11 +22,12 @@ that function across these dimensions:
     match (see ``_matches_query``)
 
 Not applied: filters.minScore, nor the results page's low-fit cut (it leaves
-out records the ranking puts in its low_fit bucket). Both read the match
+out records the ranking puts in its low_fit bucket), nor its narrowing to
+professors of the student's area (filters.allProfessors). All read the match
 view's ranking of the profile the browser sends, with or without the AI pass,
 and repeating it here would mean a full ranking per saved search on the API's
 one match thread. The route excludes what the student's stored profile rules
-out (hard_exclusion), and the match view applies both when the results open;
+out (hard_exclusion), and the match view applies them when the results open;
 the New badge and the digest say so for the minimum score.
 
 Filter input shape (from saved_searches.filters_json):
@@ -37,7 +38,8 @@ Filter input shape (from saved_searches.filters_json):
     "onCampus": "" | "yes" | "no",
     "deadline": "" | "rolling" | "7" | "14" | "30" | "passed",
     "scope": "" | "campus" | "open"   (absent on rows saved before it),
-    "minScore": int   (not applied here)
+    "minScore": int   (not applied here),
+    "allProfessors": true   (not applied here; absent unless chosen)
   }
 """
 

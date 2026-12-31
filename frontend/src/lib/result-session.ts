@@ -8,7 +8,7 @@ export const RESULT_SESSION_PREFIX = 'ofe_result_session_v1:';
 const MAX_AGE_MS = 30 * 60 * 1000;
 const MAX_SESSIONS = 8;
 const ID = /^[a-zA-Z0-9-]{16,64}$/;
-const PUBLIC_KEYS = new Set(['tab', 'q', 'paid', 'intl', 'source', 'loc', 'dl', 'min', 'scope', 'sort', 'ai']);
+const PUBLIC_KEYS = new Set(['tab', 'q', 'type', 'topic', 'paid', 'intl', 'source', 'loc', 'dl', 'min', 'scope', 'prof', 'sort', 'ai']);
 
 export interface ResultCursorState {
   requestKey: string;

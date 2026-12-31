@@ -17,7 +17,7 @@
  * their own test file, not re-tested here.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 vi.mock('@/i18n/client', () => {
   // Production keeps t stable within a locale; a fresh function on every
@@ -26,10 +26,12 @@ vi.mock('@/i18n/client', () => {
   return { useT: () => ({ t, locale: 'en' }) };
 });
 
+// The address the page is opened at. Reset in beforeEach.
+const arrival = vi.hoisted(() => ({ params: new URLSearchParams('') }));
 const routerRef = { replace: vi.fn(), refresh: vi.fn(), push: vi.fn() };
 vi.mock('next/navigation', () => ({
   useRouter: () => routerRef,
-  useSearchParams: () => new URLSearchParams(''),
+  useSearchParams: () => arrival.params,
 }));
 
 vi.mock('@/lib/auth-modal-context', () => ({
@@ -234,6 +236,7 @@ beforeEach(() => {
   lastMatchListProps = null;
   acceptedProfile.current = null;
   acceptedProfile.cleared = false;
+  arrival.params = new URLSearchParams('');
   // Calls from an earlier test must not satisfy this test's waitFor: a
   // "was called" that is already true lets a deferred mock go unconsumed and
   // the assertion that follows pass for nothing.
@@ -450,6 +453,93 @@ describe('ResultsPage -> FilterRail: deadline chips render on evidence', () => {
     // An older deployment, or a cache entry minted before the field existed.
     // No evidence is not evidence of rows.
     expect(await deadlineValues()).toEqual(['', 'rolling']);
+  });
+});
+
+
+describe('ResultsPage — professors of another research area', () => {
+  const lastView = () => mockGetMatchView.mock.calls.at(-1)?.[1];
+
+  it('asks for on-topic professors, says how many it left out, and lists everyone on request', async () => {
+    mockGetMatchView.mockResolvedValue({
+      ...MATCH_VIEW_RESPONSE,
+      view_counts: { ...MATCH_VIEW_RESPONSE.view_counts, off_topic_professors: 2288 },
+    });
+    render(<ResultsPage />);
+    const line = await screen.findByTestId('off-topic-professors');
+    expect(line).toHaveTextContent('results.offTopic.leftOut');
+    expect(lastView()).toMatchObject({ professors: 'on_topic' });
+
+    mockGetMatchView.mockResolvedValue(MATCH_VIEW_RESPONSE);
+    fireEvent.click(within(line).getByRole('button', { name: 'results.offTopic.showAll' }));
+    await waitFor(() => expect(lastView()).not.toHaveProperty('professors'));
+    expect(screen.getByTestId('off-topic-professors')).toHaveTextContent('results.offTopic.allListed');
+
+    fireEvent.click(screen.getByRole('button', { name: 'results.offTopic.showOnTopic' }));
+    await waitFor(() => expect(lastView()).toMatchObject({ professors: 'on_topic' }));
+  });
+
+  it.each(['tab=starred', 'q=robotics&tab=all'])('says nothing where the choice changes nothing (%s)', async (query) => {
+    arrival.params = new URLSearchParams(`${query}&prof=all`);
+    render(<ResultsPage />);
+    await waitFor(() => expect(screen.getByTestId('mock-match-list')).toBeInTheDocument());
+    expect(screen.queryByTestId('off-topic-professors')).toBeNull();
+  });
+
+  it('counts one professor in the singular', async () => {
+    mockGetMatchView.mockResolvedValue({
+      ...MATCH_VIEW_RESPONSE,
+      view_counts: { ...MATCH_VIEW_RESPONSE.view_counts, off_topic_professors: 1 },
+    });
+    render(<ResultsPage />);
+    expect(await screen.findByTestId('off-topic-professors')).toHaveTextContent('results.offTopic.leftOutOne');
+  });
+
+  it('says nothing when none was left out, or the backend does not count them', async () => {
+    render(<ResultsPage />);
+    await waitFor(() => expect(screen.getByTestId('mock-match-list')).toBeInTheDocument());
+    expect(screen.queryByTestId('off-topic-professors')).toBeNull();
+  });
+});
+
+
+describe('ResultsPage — an empty High Priority list', () => {
+  const lastTab = () => mockGetMatchView.mock.calls.at(-1)?.[1].tab;
+  const counted = (high_priority: number, good_match: number) => mockGetMatchView.mockResolvedValue({
+    ...MATCH_VIEW_RESPONSE,
+    view_counts: { ...MATCH_VIEW_RESPONSE.view_counts, high_priority, good_match },
+  });
+
+  it('opens on Good Match when High Priority holds nothing', async () => {
+    counted(0, 7);
+    render(<ResultsPage />);
+    await waitFor(() => expect(lastTab()).toBe('good_match'));
+  });
+
+  it('decides again for the next account', async () => {
+    counted(0, 7);
+    const { rerender } = render(<ResultsPage />);
+    await waitFor(() => expect(lastTab()).toBe('good_match'));
+    const onIdentityChange = mockUseResultsInteractions.mock.calls.at(-1)?.[0] as () => void;
+    act(() => onIdentityChange());
+    mockGetMatchView.mockClear();
+    counted(9, 7);
+    acceptedProfile.current = { ...TEST_PROFILE, major: 'U2 major' };
+    acceptedProfile.cleared = false;
+    mockUseResultsInteractions.mockReturnValue(baseInteractions({ identityGeneration: 1, ownerScopeKey: 'u2' }));
+    rerender(<ResultsPage />);
+    await waitFor(() => expect(screen.getByTestId('mock-match-list')).toBeInTheDocument());
+    expect(mockGetMatchView.mock.calls.map(call => call[1].tab)).toEqual(['high_priority']);
+  });
+
+  it.each([
+    ['High Priority has rows', 1, 7],
+    ['Good Match is empty too', 0, 0],
+  ])('stays on High Priority when %s', async (_label, high, good) => {
+    counted(high, good);
+    render(<ResultsPage />);
+    await waitFor(() => expect(screen.getByTestId('mock-match-list')).toBeInTheDocument());
+    expect(mockGetMatchView.mock.calls.map(call => call[1].tab)).not.toContain('good_match');
   });
 });
 
