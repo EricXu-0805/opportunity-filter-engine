@@ -57,7 +57,7 @@ export function ResultsHeader({
 }: ResultsHeaderProps) {
   return (
     <div className="mb-3">
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
         <h1 className="shrink-0 text-2xl sm:text-3xl font-bold text-gray-900 tracking-tight">
           {t('results.title')}
         </h1>
