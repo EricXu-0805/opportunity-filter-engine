@@ -39,9 +39,9 @@
     },
     "boulder": {
       "listing_count": 9,
-      "faculty_contact_count": 1601,
+      "faculty_contact_count": 1602,
       "unreviewed_count": 0,
-      "total_count": 1610
+      "total_count": 1611
     },
     "bowdoin": {
       "listing_count": 7,
@@ -147,9 +147,9 @@
     },
     "cornell": {
       "listing_count": 4,
-      "faculty_contact_count": 1584,
+      "faculty_contact_count": 1582,
       "unreviewed_count": 0,
-      "total_count": 1588
+      "total_count": 1586
     },
     "dartmouth": {
       "listing_count": 7,
@@ -225,9 +225,9 @@
     },
     "houston": {
       "listing_count": 6,
-      "faculty_contact_count": 1082,
+      "faculty_contact_count": 1081,
       "unreviewed_count": 0,
-      "total_count": 1088
+      "total_count": 1087
     },
     "iastate": {
       "listing_count": 4,
@@ -333,9 +333,9 @@
     },
     "oregonstate": {
       "listing_count": 4,
-      "faculty_contact_count": 613,
+      "faculty_contact_count": 612,
       "unreviewed_count": 0,
-      "total_count": 617
+      "total_count": 616
     },
     "osu": {
       "listing_count": 6,
@@ -429,9 +429,9 @@
     },
     "syracuse": {
       "listing_count": 4,
-      "faculty_contact_count": 821,
+      "faculty_contact_count": 818,
       "unreviewed_count": 0,
-      "total_count": 825
+      "total_count": 822
     },
     "tamu": {
       "listing_count": 7,
@@ -519,9 +519,9 @@
     },
     "uga": {
       "listing_count": 5,
-      "faculty_contact_count": 2121,
+      "faculty_contact_count": 2122,
       "unreviewed_count": 0,
-      "total_count": 2126
+      "total_count": 2127
     },
     "uiowa": {
       "listing_count": 3,
@@ -609,9 +609,9 @@
     },
     "utexas": {
       "listing_count": 22,
-      "faculty_contact_count": 2194,
+      "faculty_contact_count": 2173,
       "unreviewed_count": 0,
-      "total_count": 2216
+      "total_count": 2195
     },
     "utk": {
       "listing_count": 4,
@@ -692,5 +692,5 @@
       "total_count": 1239
     }
   },
-  "national_count": 6351
+  "national_count": 6334
 }
