@@ -21,12 +21,14 @@ import {
   OwnerNotReadyError,
   type OwnerToken,
 } from '@/lib/identity-owner';
+import { track } from '@/lib/analytics';
 import { clearMatchCache } from '@/lib/match-cache';
 import { createProfileReadTrace, type ProfileReadObserver } from '@/lib/profile-read-diagnostics';
 import { normalizeProfileForRelease, RELEASE_SCOPE } from '@/lib/release-scope';
 import { migrateProfile } from '@/lib/profile-compat';
 import { PROFILE_REFRESH_INTERVAL_MS, PROFILE_REFRESH_DEADLINE_MS } from '@/lib/use-profile-refresh';
 import { STORAGE_KEYS, HOME_SCHOOL_EVENT } from '@/lib/storage-keys';
+import { isSchoolConfirmed, recordSchoolConfirmation } from '@/lib/school-confirmation';
 import { bySlug } from '@/lib/schools';
 import { getDeviceId, onAuthChange } from '@/lib/supabase';
 import {
@@ -47,6 +49,7 @@ import {
   isProfileOutboxStorageKey,
   answeredByStorageEvent,
   readDocumentOpIds,
+  readProfileView,
   markSkillAdditions,
   refreshConflictQuestion,
   markSkillsReplaced,
@@ -2817,10 +2820,9 @@ export function useProfileForm(t: TFunc): UseProfileFormResult {
   }, [hydrationState, backgroundOwnerKey, backgroundShare, identityGeneration, epochsNow, unrepresentedNow,
     recordOutstandingIntents, ownsScreen, publishConflicts, publishProfileRefresh, setSaveStatus, armRetryable]);
 
-  // The onboarding school gate (a layout-level overlay) finishes *after* this
-  // form has already mounted and loaded its profile, so its localStorage write
-  // alone would never be reflected here. It also broadcasts the chosen campus on
-  // a window event; apply it live so the Institution field updates immediately.
+  // The form's own school picker saves the campus through the coordinator, not
+  // through this form's state, and broadcasts it on a window event; apply it
+  // live so the School field updates immediately.
   // The form's own auto-save then persists the full profile.
   useEffect(() => {
     const onHomeSchool = (e: Event) => {
@@ -4444,6 +4446,16 @@ export function useProfileForm(t: TFunc): UseProfileFormResult {
     }
     pendingSaveRef.current = null;
     pendingSaveOriginRef.current = null;
+    // Generating for the school on the form is confirming it. Only the school
+    // that was on screen and is the one just saved: a campus another device
+    // put there meanwhile has not been seen, and the gate asks about it. A
+    // receipt that cannot be written costs one more question, not the matches.
+    const shownSchool = profile.home_school ?? 'uiuc';
+    const savedSchool = readProfileView(token)?.renderedProfile.home_school ?? 'uiuc';
+    if (shownSchool === savedSchool && !isSchoolConfirmed(shownSchool, token)
+      && recordSchoolConfirmation(shownSchool, token)) {
+      track('school_confirmed', { school: shownSchool, changed: false }, token);
+    }
     // The visitor deliberately generated from the shared draft: it is
     // their own profile from here on.
     shareDraftActiveRef.current = false;

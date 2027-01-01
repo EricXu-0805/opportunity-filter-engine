@@ -4,6 +4,7 @@ import { test, expect, request as apiRequest, type APIRequestContext, type Brows
 import { STORAGE_KEYS } from '../src/lib/storage-keys';
 import type { MatchResult, MatchesResponse, ProfileData, ResumeFact } from '../src/lib/types';
 import { attachProfileReadDiagnostics } from './profile-read-diagnostics';
+import { openOptional } from './home-form';
 
 // Actual production UI + SDK + loopback profile reads/deletion. The standalone
 // HTTP client represents another device. The stub is not hosted RLS evidence.
@@ -67,6 +68,7 @@ async function seedOwner(page: Page): Promise<Owner> {
     const read = page.waitForResponse(response => profileRead(response.url()) && response.status() === 200);
     await page.goto('/');
     expect(await (await read).json()).toMatchObject([{ revision: 1, profile_data: value }]);
+    await openOptional(page, 'master');
     await page.locator('#resume-master').getByText('Open full résumé editor', { exact: true }).click();
     await expect(page.locator('#resume-master').getByRole('textbox', { name: 'Full name', exact: true })).toHaveValue(NAME);
     return owner;
@@ -227,6 +229,7 @@ async function verifyAbsentAfterExit(page: Page, surface: Surface, owner: Owner)
   await page.goto('/');
   expect(await (await read).json()).toEqual([]);
   await expect(page.locator('#student_name')).toHaveValue('');
+  await openOptional(page, 'master');
   await expect(page.locator('#resume-master').getByRole('textbox', { name: 'Full name', exact: true })).toHaveCount(0);
   await expect(page.getByText(LOCAL_NAME, { exact: true })).toHaveCount(0);
   await expect(page.getByText(BODY, { exact: true })).toHaveCount(0);

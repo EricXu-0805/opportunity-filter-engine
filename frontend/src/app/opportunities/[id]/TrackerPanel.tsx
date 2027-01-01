@@ -307,11 +307,11 @@ export function TrackerPanel({
   const hasContent = !!(notes || remindAt);
 
   return (
-    <div id="tracker-records" className="scroll-mt-20 border-t border-gray-100 px-5 sm:px-8 py-3">
+    <div id="tracker-records" className="scroll-mt-20 mt-3 border-t border-gray-100 px-5 sm:px-6 py-1.5">
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
-        className="w-full flex items-center gap-2 text-[12px] text-gray-600 hover:text-gray-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded"
+        className="w-full min-h-11 flex items-center gap-2 text-left text-[13px] text-gray-700 hover:text-gray-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded"
         aria-expanded={open}
       >
         <StickyNote className="w-3.5 h-3.5" aria-hidden="true" />
@@ -347,7 +347,7 @@ export function TrackerPanel({
         </span>
       </button>
       {open && (
-        <div className="mt-3 space-y-3 animate-in">
+        <div className="mt-1 pb-3 space-y-3 animate-in">
           {!hasInteraction && (
             <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-100 rounded-lg px-2.5 py-1.5">
               {t('detail.tracker.statusFirst')}

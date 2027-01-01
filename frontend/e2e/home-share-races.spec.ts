@@ -1,6 +1,7 @@
 import { test, expect, type Page, type APIRequestContext, type TestInfo } from '@playwright/test';
 import { attachProfileReadDiagnostics } from './profile-read-diagnostics';
 import type { ProfileData } from '../src/lib/types';
+import { chooseYear, expectYear } from './home-form';
 
 // No profile or identity is injected into localStorage. Anonymous auth, profile
 // GET and CAS all use the actual SDK + loopback server. Gates delay real HTTP
@@ -30,20 +31,20 @@ async function fields(page: Page) {
   return page.evaluate(() => ({
     college: (document.querySelector('#college') as HTMLSelectElement | null)?.value ?? null,
     major: (document.querySelector('#major') as HTMLSelectElement | null)?.value ?? null,
-    grade: (document.querySelector('#grade') as HTMLSelectElement | null)?.value ?? null,
+    grade: (document.querySelector('input[name="grade"]:checked') as HTMLInputElement | null)?.value ?? null,
     interests: (document.querySelector('#research_interests') as HTMLTextAreaElement | null)?.value ?? null,
   }));
 }
 async function expectFields(page: Page, expected: Fields) {
   await expect(page.locator('#college')).toHaveValue(expected.college);
   await expect(page.locator('#major')).toHaveValue(expected.major);
-  await expect(page.locator('#grade')).toHaveValue(expected.grade);
+  await expectYear(page, expected.grade);
   await expect(page.locator('#research_interests')).toHaveValue(expected.interests);
 }
 async function fillFields(page: Page, value: Fields) {
   await page.locator('#college').selectOption(value.college);
   await page.locator('#major').selectOption(value.major);
-  await page.locator('#grade').selectOption(value.grade);
+  await chooseYear(page, value.grade);
   await page.locator('#research_interests').fill(value.interests);
 }
 function traffic(page: Page) {
@@ -217,7 +218,7 @@ test.describe('Controlled Home share races', () => {
       await expect.poll(() => held, 'the online event must start the genuine profile GET').toBe(true);
       expect(requests.reads).toBe(readsBefore + 1);
       await expect(page.getByTestId('home-profile-refresh-status')).toHaveText('Checking for profile updates…');
-      await page.locator('#grade').selectOption(ONLINE_FINAL.grade);
+      await chooseYear(page, ONLINE_FINAL.grade);
       await page.locator('#research_interests').fill(ONLINE_FINAL.interests);
       observations.push({ phase: 'latest-pending-input-while-reconnect-read-held', fields: await fields(page) });
       expect(requests.writes).toBe(writesBefore);

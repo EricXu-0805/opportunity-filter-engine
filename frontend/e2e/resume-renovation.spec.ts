@@ -5,6 +5,7 @@ import { PUBLIC_RELEASE_CACHE_VERSION } from '../src/lib/release-scope';
 import { STORAGE_KEYS } from '../src/lib/storage-keys';
 import type { TargetResumeV1 } from '../src/lib/target-resume';
 import type { TargetResumeAiEvidence, TargetResumeAiRequest, TargetResumeAiResponse } from '../src/lib/target-resume-ai-protocol';
+import { openOptional } from './home-form';
 
 /**
  * Résumé renovation — the acceptance run, in a real browser.
@@ -330,6 +331,7 @@ test.describe('Complete résumé master', () => {
       ],
     } });
     await page.goto('/');
+    await openOptional(page, 'master');
     const card = page.locator('#resume-master');
     await card.getByText('Open full résumé editor', { exact: true }).click();
     await expect(card.getByRole('textbox', { name: 'Full name', exact: true })).toBeEnabled();
@@ -371,6 +373,7 @@ test.describe('Complete résumé master', () => {
     expect(receipt.profile.resume_text).toBe(source);
     expect(receipt.profile.experience_entries[0].text).toBe(confirmedDetail);
     await page.reload();
+    await openOptional(page, 'master');
     await card.getByText('Open full résumé editor', { exact: true }).click();
     await expect(card.getByRole('textbox', { name: 'Full name', exact: true })).toHaveValue('Alex 王');
     await expect(card.getByRole('textbox', { name: 'Authors in exact order', exact: true })).toHaveValue('J. Lee; Alex 王; M. Doe');
@@ -403,6 +406,7 @@ test.describe('Complete résumé master', () => {
     await card.getByRole('button', { name: 'Apply changes', exact: true }).click();
     expect((await (await saved).json()).profile.resume_master.other_sections[0].items[0].value).toBe(long);
     await page.reload();
+    await openOptional(page, 'master');
     await card.getByText('Open full résumé editor', { exact: true }).click();
     await expect(card.getByRole('textbox', { name: 'Additional detail 1', exact: true })).toHaveValue(long);
     await expect(preview).toContainText(long);
@@ -494,6 +498,7 @@ test.describe('Complete target résumé', () => {
 
   async function prepareSupplement(page: Page) {
     await seed(page); await page.goto('/');
+    await openOptional(page, 'master');
     const card = page.locator('#resume-master');
     await card.getByText('Open full résumé editor', { exact: true }).click();
     const name = card.getByRole('textbox', { name: 'Full name', exact: true });
@@ -686,7 +691,7 @@ test.describe('Complete target résumé', () => {
       await expect.poll(() => held.length).toBe(2);
       const other = await context.newPage();
       try {
-        await other.goto('/'); const masterCard = other.locator('#resume-master');
+        await other.goto('/'); await openOptional(other, 'master'); const masterCard = other.locator('#resume-master');
         await masterCard.getByText('Open full résumé editor', { exact: true }).click();
         await masterCard.getByRole('textbox', { name: 'Full name', exact: true }).fill('Changed source master name');
         await masterCard.getByRole('button', { name: 'Confirm Full name', exact: true }).click();

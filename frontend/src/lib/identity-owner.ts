@@ -66,8 +66,8 @@ export const USER_SCOPED_PREFIXES: readonly string[] = [
 
 // Deliberately NOT cleared (device-scoped, or owned by another flow):
 //   LOCALE             — language is a device preference, not private data
-//   ONBOARDING_SEEN    — UI education; re-running the tour on every account
-//                        switch would punish switching, and it reveals nothing
+//   ONBOARDING_SEEN    — says only that this browser did the old first-visit
+//                        tour
 //   SCHOOL_CONFIRMED_PRINTS — fingerprints only, no uid and no school, so an
 //                        account signing back in is not asked again; see
 //                        school-confirmation.ts

@@ -4,6 +4,7 @@ import { test, expect, type APIRequestContext, type BrowserContext, type Page } 
 import { attachProfileReadDiagnostics } from './profile-read-diagnostics';
 import { STORAGE_KEYS } from '../src/lib/storage-keys';
 import type { ProfileData, ResumeFact } from '../src/lib/types';
+import { openOptional } from './home-form';
 
 // Real production UI, SDK, owner/storage coordination and loopback profile CAS.
 // These are same-browser/same-account cases, not cross-device refresh coverage.
@@ -69,6 +70,7 @@ async function establishCloudProfile(page: Page, request: APIRequestContext) {
 }
 
 async function openMaster(page: Page) {
+  await openOptional(page, 'master');
   const card = page.locator('#resume-master');
   await card.getByText('Open full résumé editor', { exact: true }).click();
   await expect(card.getByRole('textbox', { name: 'Full name', exact: true })).toBeEnabled();

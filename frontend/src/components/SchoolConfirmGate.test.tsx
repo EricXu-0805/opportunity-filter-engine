@@ -13,6 +13,30 @@ vi.mock('@/i18n/client', () => {
   };
 });
 
+const nav = vi.hoisted(() => ({ pathname: '/favorites' }));
+vi.mock('next/navigation', () => ({ usePathname: () => nav.pathname }));
+
+// A first visit's own read, when a test needs to hold or fail it.
+let hydrateOverride: (() => Promise<unknown>) | null = null;
+vi.mock('@/lib/profile-sync', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/profile-sync')>();
+  return { ...actual, hydrateProfile: () => (hydrateOverride ? hydrateOverride() : actual.hydrateProfile()) };
+});
+// A handle on the readiness notification: a page load fires it more than once
+// for the same identity while a read is still open.
+const ownerListeners = new Set<() => void>();
+vi.mock('@/lib/identity-owner', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/identity-owner')>();
+  return {
+    ...actual,
+    onLocalOwnerStateChange: (cb: () => void) => {
+      const off = actual.onLocalOwnerStateChange(cb);
+      ownerListeners.add(cb);
+      return () => { ownerListeners.delete(cb); off(); };
+    },
+  };
+});
+
 // The gate drives the REAL school-confirmation helper, which drives the real
 // profile coordinator. Only the service layer is faked, so the ordering these
 // tests are about — patch lands -> receipt -> cache clear -> broadcast ->
@@ -113,6 +137,9 @@ beforeEach(async () => {
   commitFails = false;
   persistFails = false;
   persistPending = null;
+  hydrateOverride = null;
+  ownerListeners.clear();
+  nav.pathname = '/favorites';
   resetProfileDirtyLedger();
   trackMock.mockReset();
   advanceOwnerEpoch('school-confirm-gate-test-uid');
@@ -135,15 +162,18 @@ describe('gate visibility', () => {
     expect(screen.getByTestId('university-card-uiuc')).toHaveAttribute('aria-pressed', 'true');
   });
 
-  it('stays hidden for brand-new users (the tour owns them)', () => {
-    seedPrivate(STORAGE_KEYS.PROFILE, JSON.stringify({ home_school: 'uiuc' }));
+  it('stays hidden when there is no profile to confirm', async () => {
+    localStorage.setItem(STORAGE_KEYS.ONBOARDING_SEEN, '1');
     render(<SchoolConfirmGate />);
+    await act(async () => {});
     expect(screen.queryByText('schoolConfirm.title')).not.toBeInTheDocument();
   });
 
-  it('stays hidden when there is no profile to confirm', () => {
-    localStorage.setItem(STORAGE_KEYS.ONBOARDING_SEEN, '1');
+  it('never covers the home page, where the school is the first field', async () => {
+    nav.pathname = '/';
+    seedExistingUser('ucb');
     render(<SchoolConfirmGate />);
+    await act(async () => {});
     expect(screen.queryByText('schoolConfirm.title')).not.toBeInTheDocument();
   });
 
@@ -205,6 +235,92 @@ describe('gate visibility', () => {
     seedPrivate(STORAGE_KEYS.PROFILE, JSON.stringify({ major: 'CS', home_school: 'uiuc' }));
     render(<SchoolConfirmGate />);
     expect(screen.queryByText('schoolConfirm.title')).not.toBeInTheDocument();
+  });
+});
+
+describe('a first visit', () => {
+  const title = () => screen.queryByText('schoolConfirm.title');
+
+  beforeEach(() => { serverRow = null; serverRevision = 0; });
+
+  it('that starts on another page is asked, with our guess selected, and confirms it', async () => {
+    render(<SchoolConfirmGate />);
+    expect(await screen.findByText('schoolConfirm.title')).toBeInTheDocument();
+    expect(screen.getByTestId('university-card-uiuc')).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByTestId('university-card-ucb'));
+    fireEvent.click(screen.getByText('schoolConfirm.confirm'));
+    await waitFor(() => expect(title()).not.toBeInTheDocument());
+    expect(JSON.parse(readPrivate(STORAGE_KEYS.SCHOOL_CONFIRMED)!).slug).toBe('ucb');
+  });
+
+  it('with a profile in the account is asked about that school', async () => {
+    serverRow = { major: 'CS', home_school: 'mit' };
+    serverRevision = 3;
+    render(<SchoolConfirmGate />);
+    expect(await screen.findByText('schoolConfirm.title')).toBeInTheDocument();
+    expect(screen.getByTestId('university-card-mit')).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('that starts on the home page is not asked there or on the next page', async () => {
+    nav.pathname = '/';
+    const { rerender } = render(<SchoolConfirmGate />);
+    await act(async () => {});
+    expect(title()).not.toBeInTheDocument();
+    seedPrivate(STORAGE_KEYS.PROFILE, JSON.stringify({ home_school: 'uiuc' }));
+    nav.pathname = '/favorites';
+    rerender(<SchoolConfirmGate />);
+    await act(async () => {});
+    expect(title()).not.toBeInTheDocument();
+  });
+
+  it('is not asked under the sign-in dialog, and is asked on the page after it', async () => {
+    nav.pathname = '/auth/sign-in';
+    const { rerender } = render(<SchoolConfirmGate />);
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+    expect(title()).not.toBeInTheDocument();
+    nav.pathname = '/favorites';
+    rerender(<SchoolConfirmGate />);
+    expect(await screen.findByText('schoolConfirm.title')).toBeInTheDocument();
+  });
+
+  it('closes the question on the way to the home page', async () => {
+    const { rerender } = render(<SchoolConfirmGate />);
+    await screen.findByText('schoolConfirm.title');
+    nav.pathname = '/';
+    rerender(<SchoolConfirmGate />);
+    await waitFor(() => expect(title()).not.toBeInTheDocument());
+  });
+
+  it('accepts a read that a same-identity readiness change raced past', async () => {
+    // Every page load fires two of those while ownership settles. Judging a
+    // read by whether a later one had started threw away the only one that
+    // succeeded; whose read it is, is what decides.
+    const actual = await vi.importActual<typeof import('@/lib/profile-sync')>('@/lib/profile-sync');
+    let release: (() => void) | null = null;
+    hydrateOverride = () => {
+      if (release) return Promise.reject(new Error('ownership not confirmed'));
+      const pending = actual.hydrateProfile();
+      return new Promise((resolve, reject) => { release = () => { pending.then(resolve, reject); }; });
+    };
+    render(<SchoolConfirmGate />);
+    act(() => { ownerListeners.forEach((fn) => fn()); ownerListeners.forEach((fn) => fn()); });
+    expect(title()).not.toBeInTheDocument();
+    await act(async () => { release?.(); });
+    expect(await screen.findByText('schoolConfirm.title')).toBeInTheDocument();
+  });
+
+  it('retries a read that failed because ownership was not confirmed yet', async () => {
+    let attempts = 0;
+    const actual = await vi.importActual<typeof import('@/lib/profile-sync')>('@/lib/profile-sync');
+    hydrateOverride = () => {
+      attempts += 1;
+      return attempts === 1 ? Promise.reject(new Error('ownership not confirmed')) : actual.hydrateProfile();
+    };
+    render(<SchoolConfirmGate />);
+    await act(async () => {});
+    expect(title(), 'a failed read is not "no row": nothing is asked against a guess').not.toBeInTheDocument();
+    expect(await screen.findByText('schoolConfirm.title', {}, { timeout: 3000 })).toBeInTheDocument();
+    expect(attempts).toBe(2);
   });
 });
 

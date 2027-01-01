@@ -4,6 +4,7 @@ import { test, expect, type BrowserContext, type Page } from '@playwright/test';
 import { contactReceiptForRequest } from './email-contact-receipt';
 import { STORAGE_KEYS } from '../src/lib/storage-keys';
 import { en, zh } from '../src/i18n/dictionaries';
+import { chooseYear, openOptional } from './home-form';
 
 /**
  * M59: the five core screens at phone width (390 px), walked once in English
@@ -154,7 +155,9 @@ for (const locale of ['en', 'zh'] as const) {
     await page.goto('/');
     const generate = page.getByRole('button', { name: t.home.actions.generate });
     await expect(generate).toBeVisible();
-    // Named by the card heading it sits under, so the spoken name is the visible one.
+    // Every optional row open, so the scan covers what a closed row hides.
+    await openOptional(page, 'majors', 'focus', 'name', 'skills', 'courses', 'resume', 'experience', 'links', 'master');
+    // Named by the row it sits under, so the spoken name is the visible one.
     await expect(page.getByRole('slider', { name: t.home.cards.searchFocusTitle, exact: true })).toBeVisible();
     // The saved profile has loaded and the lazily imported résumé upload is in.
     await expect(page.getByTestId('hydration-note')).toHaveCount(0);
@@ -165,7 +168,7 @@ for (const locale of ['en', 'zh'] as const) {
     await page.locator('#student_name').fill('Alex Chen');
     await page.selectOption('#college', 'Grainger College of Engineering');
     await page.selectOption('#major', { index: 1 });
-    await page.selectOption('#grade', { index: 1 });
+    await chooseYear(page);
     await page.locator('#research_interests').fill('machine learning');
     await generate.click();
     await page.waitForURL('**/results*', { timeout: 30_000 });

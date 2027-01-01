@@ -40,9 +40,8 @@ const SURFACES = {
   },
   'detail header': (row: ReturnType<typeof professor>, locale: 'en' | 'zh') => (
     <OpportunityHeader
-      opp={full(row)} profile={null} isFavorited={false} favoriteDisabled={false} favoriteBusy={false}
-      shareCopied={false} onStar={noop} onOpenEmailModal={noop} onOpenTailorModal={noop} tailorDisabled={false}
-      onOpenRenovationModal={undefined} onShare={noop} t={(key) => translate(locale, key)}
+      opp={full(row)} isFavorited={false} favoriteDisabled={false} favoriteBusy={false}
+      onStar={noop} t={(key) => translate(locale, key)}
     />
   ),
   'favorites card': (row: ReturnType<typeof professor>, locale: 'en' | 'zh') => (

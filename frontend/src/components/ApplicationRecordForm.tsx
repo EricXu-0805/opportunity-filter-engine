@@ -17,6 +17,10 @@ interface Props {
   onConfirmed: (record: InteractionRecord | null) => void;
   /** Re-checks, as the clicking owner, that the target still exists unchanged. */
   verifyTarget?: (owner: OwnerToken) => Promise<boolean>;
+  /** False where the page already asks a signed-out visitor to sign in. */
+  explainNotReady?: boolean;
+  /** Side padding, matched to the card around it. */
+  insetClassName?: string;
 }
 type Draft = { channel: ApplicationEventInput['channel']; destination: string; submittedAt: string; notes: string; resultNote: string; nextStep: string };
 const emptyDraft = (): Draft => ({ channel: 'web_form', destination: '', submittedAt: '', notes: '', resultNote: '', nextStep: '' });
@@ -41,7 +45,7 @@ export default function ApplicationRecordForm(props: Props) {
   const scope = useSyncExternalStore(subscribeOwner, ownerSnapshot, () => 'server');
   return <ApplicationRecordEditor key={scope + ':' + props.opportunityId} {...props} />;
 }
-function ApplicationRecordEditor({ opportunityId, ownerReady, onConfirmed, verifyTarget }: Props) {
+function ApplicationRecordEditor({ opportunityId, ownerReady, onConfirmed, verifyTarget, explainNotReady = true, insetClassName = 'px-5 sm:px-8' }: Props) {
   const { t, locale } = useT();
   const label = (key: string) => t('applicationRecord.' + key);
   const [open, setOpen] = useState(false);
@@ -179,11 +183,11 @@ function ApplicationRecordEditor({ opportunityId, ownerReady, onConfirmed, verif
     setSaved(null); setDraft(emptyDraft()); setAttested(false); openForm();
   }
   const inputClass = 'mt-1 block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus-visible:ring-2 focus-visible:ring-indigo-500 disabled:opacity-60';
-  const buttonClass = 'min-h-10 rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium focus-visible:ring-2 focus-visible:ring-indigo-500 disabled:opacity-50';
+  const buttonClass = 'min-h-11 rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium focus-visible:ring-2 focus-visible:ring-indigo-500 disabled:opacity-50';
   const frozen = pending?.input;
-  return <section id="application-record" className="mt-4 min-w-0 px-5 sm:px-8" onKeyDown={event => { if (event.key === 'Escape' && open) { event.stopPropagation(); close(); } }}>
+  return <section id="application-record" className={'mt-4 min-w-0 ' + insetClassName} onKeyDown={event => { if (event.key === 'Escape' && open) { event.stopPropagation(); close(); } }}>
     <button ref={opener} type="button" onClick={openForm} disabled={!ready} aria-expanded={open} aria-controls="application-record-editor" className={buttonClass + ' text-indigo-700'}>{label('open')}</button>
-    {!ready && <p className="mt-1 text-xs text-gray-500">{label('ownerUnavailable')}</p>}
+    {!ready && explainNotReady && <p className="mt-1 text-xs text-gray-500">{label('ownerUnavailable')}</p>}
     {open && <div id="application-record-editor" className="mt-3 max-w-2xl rounded-xl border border-gray-200 bg-gray-50 p-4">
       <div className="flex items-start justify-between gap-3"><h3 ref={heading} tabIndex={-1} className="font-semibold text-gray-900">{label('title')}</h3><button type="button" onClick={close} className="min-h-9 rounded px-2 text-sm underline focus-visible:ring-2 focus-visible:ring-indigo-500">{label('close')}</button></div>
       <p className="mt-1 text-sm text-gray-600">{label('hint')}</p>

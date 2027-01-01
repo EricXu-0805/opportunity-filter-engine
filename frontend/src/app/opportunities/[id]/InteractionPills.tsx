@@ -34,9 +34,9 @@ export function InteractionPills({
   const pillsDisabled = statusSaving || interactionUnready;
   const [confirmingRemove, setConfirmingRemove] = useState(false);
   return (
-    <div className="border-t border-gray-100 px-5 sm:px-8 py-4 bg-gray-50/50 space-y-2">
-      <div className="flex flex-wrap items-center gap-2" role="group" aria-label={t('detail.trackAriaLabel')}>
-        <span className="text-[12px] text-gray-500 mr-1">{t('detail.track')}</span>
+    <div className="border-t border-gray-100 px-5 sm:px-6 pt-3 space-y-2">
+      <div className="grid grid-cols-3 gap-2" role="group" aria-label={t('detail.trackAriaLabel')}>
+        <span className="col-span-full text-[12px] text-gray-600">{t('detail.track')}</span>
         {INTERACTION_OPTIONS.map((type) => {
           const active = interaction === type;
           return (
@@ -57,8 +57,8 @@ export function InteractionPills({
                 if (active) return;
                 onTrack(type);
               }}
-              className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 disabled:opacity-50 disabled:cursor-wait ${
-                active ? INTERACTION_PILL[type] : 'bg-white border-gray-200 text-gray-500 hover:border-gray-300'
+              className={`min-h-11 px-1.5 py-1 rounded-lg text-[12px] leading-tight font-medium border transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 disabled:opacity-50 disabled:cursor-wait ${
+                active ? INTERACTION_PILL[type] : 'bg-white border-gray-200 text-gray-600 hover:border-gray-300'
               }`}
             >
               {t(`detail.interactions.${type}`)}
@@ -70,7 +70,7 @@ export function InteractionPills({
             type="button"
             disabled={pillsDisabled}
             onClick={() => setConfirmingRemove(true)}
-            className="ml-auto text-[11px] text-gray-500 underline underline-offset-2 hover:text-red-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded disabled:opacity-50"
+            className="col-span-full min-h-11 justify-self-start text-[12px] text-gray-600 underline underline-offset-2 hover:text-red-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded disabled:opacity-50"
           >
             {t('results.statusMenu.remove')}
           </button>
@@ -85,7 +85,7 @@ export function InteractionPills({
             <button
               type="button"
               onClick={() => setConfirmingRemove(false)}
-              className="rounded-lg px-3 py-1.5 text-[12px] font-medium text-gray-600 hover:bg-gray-100"
+              className="min-h-11 rounded-lg px-3 py-1.5 text-[12px] font-medium text-gray-600 hover:bg-gray-100"
             >
               {t('common.cancel')}
             </button>
@@ -97,7 +97,7 @@ export function InteractionPills({
                 // expects — only the trigger changed, not the write path.
                 onTrack(interaction);
               }}
-              className="rounded-lg bg-red-600 px-3 py-1.5 text-[12px] font-medium text-white hover:bg-red-700"
+              className="min-h-11 rounded-lg bg-red-600 px-3 py-1.5 text-[12px] font-medium text-white hover:bg-red-700"
             >
               {t('results.statusMenu.removeConfirmYes')}
             </button>

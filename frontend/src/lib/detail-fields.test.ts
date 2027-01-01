@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { DETAIL_FIELD_NAMES, DETAIL_FIELDS_VERSION, readDate, readDetailFields } from './detail-fields';
+import {
+  BLOCK_FACETS, DETAIL_FACET_TOTAL, DETAIL_FIELD_NAMES, DETAIL_FIELDS_VERSION, FIELD_FACETS, readDate, readDetailFields,
+} from './detail-fields';
 
 function envelope(fields: Record<string, unknown>, version = DETAIL_FIELDS_VERSION) {
   return { detail_fields: { version, fields } };
@@ -182,5 +184,25 @@ describe('readDate', () => {
     [null, null],
   ])('reads %s as %s', (value, day) => {
     expect(readDate(value)).toBe(day);
+  });
+});
+
+describe('BLOCK_FACETS', () => {
+  // A facet left out of the map would reach neither a block nor the list of
+  // what we did not find, and nothing on the page would say so.
+  it('puts every facet under exactly one question', () => {
+    const placed = Object.values(BLOCK_FACETS).flat().map((pair) => pair.join('.'));
+    expect(new Set(placed).size).toBe(placed.length);
+    const classified = DETAIL_FIELD_NAMES.flatMap((name) => FIELD_FACETS[name].map((facet) => `${name}.${facet}`));
+    expect(classified).toHaveLength(DETAIL_FACET_TOTAL);
+    expect(placed).toEqual(expect.arrayContaining(classified));
+    // The rest are the ones the server sends only when a page states them.
+    const extra = Object.fromEntries(DETAIL_FIELD_NAMES.map((name) => [name, {
+      explicit: Object.fromEntries(placed.filter((pair) => pair.startsWith(`${name}.`)).map((pair) => [pair.split('.')[1], 'x'])),
+    }]));
+    const read = readDetailFields(envelope(extra))!;
+    const readable = DETAIL_FIELD_NAMES.flatMap((name) => read[name].facets
+      .filter(({ truth }) => truth.state === 'source').map(({ facet }) => `${name}.${facet}`));
+    expect([...readable].sort()).toEqual([...placed].sort());
   });
 });
