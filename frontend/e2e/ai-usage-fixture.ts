@@ -53,6 +53,8 @@ export async function ledger(page: Page, start: Partial<Ledger> = {}): Promise<L
     const done = state.rows.find((row) => row.action_id === body.action_id && row.state === 'charged');
     if (done) return { ai_usage: { action_id: done.action_id, outcome: 'free', source: done.source, cents: 0 } };
     const parent = body.parent_action_id ?? null;
+    // As the server counts words for a draft in a language written with spaces.
+    if (kind === 'edit' && body.current_body !== undefined && body.current_body.split(/\s+/).length < 15) { await refusal(route, 422, 'AI_EDIT_NEEDS_DRAFT'); return null; }
     if (kind === 'edit' && !state.rows.some((row) => row.action_id === parent && row.state === 'charged')) { await refusal(route, 402, 'AI_EDIT_PARENT_REQUIRED'); return null; }
     const price = kind === 'edit' ? 10 : 80;
     const free = kind === 'edit' ? state.rows.filter((row) => row.parent_action_id === parent && row.state === 'charged').length < 3
@@ -82,7 +84,7 @@ export async function ledger(page: Page, start: Partial<Ledger> = {}): Promise<L
     if (!receipt) return;
     if (path.endsWith('/refine')) return route.fulfill({ json: { ...draft, method: 'llm', body: `${body.current_body} Edited.`, ...receipt } });
     if (!path.endsWith('/stream')) throw new Error(`Unexpected writing request ${path}`);
-    const written = state.rewrites ? { method: 'ai', subject: 'AI subject', body: `AI draft in a ${body.style} tone.` } : { fallback_reason: 'fabrication' };
+    const written = state.rewrites ? { method: 'ai', subject: 'AI subject', body: `AI draft in a ${body.style} tone. ${'I read your recent work on sensors and would like to help. '.repeat(4)}` } : { fallback_reason: 'fabrication' };
     return route.fulfill({ contentType: 'text/event-stream', body: `data: ${JSON.stringify({ ...draft, ...written, stage: 'done', ...receipt })}\n\n` });
   });
   await context.route('**/api/tailor/structure', async (route) => {

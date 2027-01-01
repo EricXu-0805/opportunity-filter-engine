@@ -46,7 +46,7 @@ export interface AiUsage {
 
 const REFUSALS = [
   'SIGN_IN_REQUIRED', 'AI_ALLOWANCE_USED', 'AI_EDIT_PARENT_REQUIRED', 'AI_ACTION_IN_PROGRESS', 'AI_ACTION_FINISHED',
-  'AI_ACTION_CONFLICT', 'SIGN_IN_UNCHECKED', 'AI_LEDGER_UNAVAILABLE',
+  'AI_ACTION_CONFLICT', 'AI_EDIT_NEEDS_DRAFT', 'AI_STEPS_LIMIT', 'SIGN_IN_UNCHECKED', 'AI_LEDGER_UNAVAILABLE',
 ] as const;
 export type AiRefusal = typeof REFUSALS[number];
 
@@ -135,6 +135,9 @@ export function applyReceipt(usage: AiUsage, receipt: AiReceipt, action: Pick<Ai
     ],
   };
 }
+
+/** When the server's daily limits start over: the next midnight UTC. */
+export const nextDailyReset = (now = Date.now()) => new Date(now).setUTCHours(24, 0, 0, 0);
 
 // How long the server lets the steps of one counted résumé go on (RESUME_FREE_HOURS).
 const RESUME_OPEN_MS = 24 * 60 * 60 * 1000;

@@ -5,7 +5,7 @@ import { translate, type Locale } from '@/i18n/translate';
 import { getAiUsage } from './api';
 import { markAiSignInDraft } from './ai-sign-in-draft';
 import {
-  aiRefusal, answerMayBeLost, applyReceipt, countedAction, quoteDraft, quoteEdit, resumeOpenUntil,
+  aiRefusal, answerMayBeLost, applyReceipt, countedAction, nextDailyReset, quoteDraft, quoteEdit, resumeOpenUntil,
   type AiKind, type AiQuote, type AiReceipt, type AiUsage, type AiUsageRequest,
 } from './ai-usage';
 import { useAuthModal } from './auth-modal-context';
@@ -310,6 +310,13 @@ export function useAiWriting({ active, kind, opportunityId, locale, slot = '' }:
         }
         if (refusal === 'AI_ACTION_IN_PROGRESS') return say(t('inProgress'), true);
         if (refusal === 'SIGN_IN_UNCHECKED' || refusal === 'AI_LEDGER_UNAVAILABLE') return say(t('unavailable'), true);
+        if (refusal === 'AI_EDIT_NEEDS_DRAFT') return say(t('edit.needsDraft'));
+        if (refusal === 'AI_STEPS_LIMIT') {
+          // The limit can be this action's own, which no reset lifts: after it, a new one.
+          spent.add(actionId);
+          forget();
+          return say(t('resume.stepsLimit', { time: formatMoment(nextDailyReset(), locale) }), true);
+        }
         if (refusal === 'AI_ACTION_FINISHED' || refusal === 'AI_ACTION_CONFLICT') {
           spent.add(actionId);
           forget();

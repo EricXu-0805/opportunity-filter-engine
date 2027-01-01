@@ -20,8 +20,8 @@ const row = (over: Partial<AiAction>): AiAction => ({ id: crypto.randomUUID(), k
 const refusal = (code: string, status = 409) => Object.assign(new Error(code), { code, status });
 
 let n = 0;
-async function open(kind: 'email' | 'resume' = 'email', opportunityId = `opp-${n += 1}`) {
-  const view = renderHook(({ slot }: { slot: string }) => useAiWriting({ active: true, kind, opportunityId, locale: 'en', slot }),
+async function open(kind: 'email' | 'resume' = 'email', opportunityId = `opp-${n += 1}`, locale: 'en' | 'zh' = 'en') {
+  const view = renderHook(({ slot }: { slot: string }) => useAiWriting({ active: true, kind, opportunityId, locale, slot }),
     { initialProps: { slot: 'warm' } });
   await act(async () => {});
   return { ...view, id: opportunityId, ai: () => view.result.current };
@@ -158,6 +158,32 @@ describe('refusals', () => {
     expect(await fail(call, refusal(code))).toBe(text);
     expect(view.ai().draftLine()).toContain(text);
     expect((await begin(view))!.usage!.actionId === call.usage!.actionId).toBe(same);
+  });
+  it.each([
+    ['en', 'Too many tries today ended without a rewritten line. You can continue after Jan 2, 6:00 PM.', 'This draft is too short for an AI edit. Generate a new email instead'],
+    ['zh', '今天多次处理都没有改写出内容，1月2日 18:00 后可以继续。', '这份草稿太短，还不能用 AI 修改。请重新生成一封邮件'],
+  ] as const)('the daily résumé limit and a text too short to edit (%s) say what to do, and never to try again', async (locale, limit, short) => {
+    vi.stubEnv('TZ', 'America/Chicago');
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2027-01-02T15:00:00Z'));
+    try {
+      const resume = await open('resume', undefined, locale);
+      mocks.read.mockResolvedValue(usage());
+      await act(() => refreshAiUsage());
+      const call = (await begin(resume))!;
+      const said = await fail(call, refusal('AI_STEPS_LIMIT', 429));
+      expect(said).toContain(limit);
+      expect(resume.ai().draftLine()).toBe(said);
+      // The limit may be this action's own, so the next day's request is a new one.
+      expect((await begin(resume))!.usage!.actionId).not.toBe(call.usage!.actionId);
+
+      const id = `opp-${n += 1}`;
+      mocks.read.mockResolvedValue(usage({ actions: [row({ opportunityId: id })] }));
+      const email = await open('email', id, locale);
+      const text = await fail((await begin(email, { edit: 'longer' }))!, refusal('AI_EDIT_NEEDS_DRAFT', 422));
+      expect(text).toContain(short);
+      expect(email.ai().editLine).toContain(short);
+      for (const line of [said, text]) expect(line).not.toMatch(/try again|再试|重试/i);
+    } finally { vi.unstubAllEnvs(); vi.restoreAllMocks(); }
   });
   it('a failure on the server used nothing and leaves the page its own message', async () => {
     mocks.read.mockResolvedValue(usage());

@@ -687,6 +687,14 @@ describe('the usage ledger', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Generate AI suggestions' })).toBeEnabled());
     expect(mocked.generate).not.toHaveBeenCalled(); expect(screen.queryByRole('alert')).toBeNull();
   });
+  it.each(['en', 'zh'])('the daily limit is not read as the used-up AI budget (%s)', async (locale) => {
+    mocked.locale = locale; mocked.usage.mockResolvedValue(on(1));
+    mocked.generate.mockRejectedValueOnce(new ApiError(429, 'AI_STEPS_LIMIT', 'x', false));
+    render(<TargetResumeAiPanel {...props()} />); await waitFor(() => expect(line()).not.toBeEmptyDOMElement());
+    fireEvent.click(screen.getByRole('button', { name: locale === 'zh' ? '生成 AI 建议' : 'Generate AI suggestions' }));
+    await waitFor(() => expect(line()).toHaveTextContent(locale === 'zh' ? '今天多次处理都没有改写出内容' : 'Too many tries today'));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
   it('after Cancel, generating again repeats the action', async () => {
     mocked.usage.mockResolvedValue(on(1)); mocked.generate.mockReturnValueOnce(new Promise(() => {}));
     render(<TargetResumeAiPanel {...props()} />); await waitFor(() => expect(line()).toHaveTextContent('free résumé'));

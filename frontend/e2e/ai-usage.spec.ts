@@ -137,6 +137,32 @@ test('on: a template and every refusal say what happened, and none reads as an A
   await expect(page.getByTestId('cold-email-chat-history')).not.toContainText(ui.copy.coldEmail.aiFailed);
 });
 
+test('on: a draft too short to edit and the daily résumé limit say what to do instead of trying again', async ({ page, request }, info) => {
+  const ui = await setup(page, info.project.name);
+  const { aiUsage, renovate } = ui.copy;
+  const state = await ledger(page);
+  await signedIn(page, (await account(request)).session);
+  await ui.openEmail();
+  await ui.generate.click();
+  await expect(page.locator('#cold-email-body')).toHaveValue(/^AI draft/);
+  await page.locator('#cold-email-body').fill('Dear Professor,');
+  await ui.ask('Write the rest');
+  await expect(page.getByTestId('cold-email-chat-history')).toContainText(aiUsage.edit.needsDraft);
+  await expect(page.getByTestId('cold-email-chat-history')).not.toContainText(ui.copy.coldEmail.editFailed);
+  await expect(ui.edits).toContainText(ui.say(aiUsage.edit.left, { n: 3, total: 3 }));
+
+  await page.goto(`/opportunities/${ID}`);
+  await page.getByRole('button', { name: ui.copy.card.renovateResume, exact: true }).click();
+  await page.getByRole('button', { name: ui.locale === 'zh' ? '编辑经历条目' : 'Edit résumé bullets' }).click();
+  const line = page.getByTestId('renovate-ai-usage');
+  await expect(line).toHaveText(aiUsage.resume.giftLast);
+  state.refuse = { status: 429, code: 'AI_STEPS_LIMIT' };
+  await page.getByRole('button', { name: renovate.start }).click();
+  // Midnight UTC, in the student's own time.
+  await expect(line).toContainText(aiUsage.resume.stepsLimit.split('{time}')[0]);
+  await expect(line).toContainText(ui.locale === 'zh' ? '18:00' : '6:00 PM');
+});
+
 test('on: a price is on the page before it is charged', async ({ page, request }, info) => {
   const ui = await setup(page, info.project.name);
   const { aiUsage } = ui.copy;
