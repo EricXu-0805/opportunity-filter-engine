@@ -4,15 +4,17 @@ import asyncio
 import base64
 import binascii
 import hashlib
+import itertools
 import json
 import logging
 import math
 import os
+import re
 import threading
 import time
 from bisect import bisect_right
-from collections import Counter
-from collections.abc import Callable, Mapping
+from collections import ChainMap, Counter
+from collections.abc import Callable, Iterable, Mapping
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import date
@@ -87,6 +89,8 @@ from src.matcher.config import (
 )
 from src.matcher.ranker import (
     MatchResult,
+    RankedMatchUniverse,
+    _diversify_explore,
     _filter_context,
     _names_a_topic,
     _normalize_type_key,
@@ -104,11 +108,14 @@ from src.matcher.ranker import (
     registered_corpus_identity_nowait,
     search_texts,
     search_title_words,
+    served_order,
     with_model_order,
     without_web_addresses,
 )
 from src.matcher.reason_keys import reason_key, reason_keys
-from src.program_windows import reviewed_program_cutoff
+from src.normalizers import host_program_terms
+from src.normalizers.school_audience import reviewed_program_audience
+from src.program_windows import reviewed_program_cutoff, reviewed_window
 from src.recommender.cold_email import filter_course_entries
 from src.recommender.resume_advisor import analyze_gaps
 from src.student_evidence import (
@@ -145,7 +152,9 @@ _CARD_OPP_FIELDS = frozenset({
     # without it the UI renders a guessed date as a hard one.
     "deadline_is_estimate",
 })
-_CARD_ELIG_FIELDS = frozenset({"international_friendly", "skills_required", "skills_preferred"})
+_CARD_ELIG_FIELDS = frozenset({
+    "international_friendly", "citizenship_required", "skills_required", "skills_preferred",
+})
 _CARD_APP_FIELDS = frozenset({
     "application_url", "requires_resume", "requires_recommendation",
     "requires_cover_letter", "contact_method",
@@ -163,11 +172,52 @@ def _public_match_payload(value):
     return redact_embedded_emails(sanitize_public_urls(value))
 
 
+def _official_terms(opp: dict) -> dict:
+    """Which of a program's terms we read on the program's own page, and when.
+
+    A listing's eligibility and dates usually come from a directory that lists
+    the program. The card says whose they are, so it needs to know the few that
+    a reviewed page states. Each entry is that page's own words.
+    """
+    terms: dict[str, dict] = {}
+    intl = host_program_terms.quote(opp, "international_students") or host_program_terms.quote(opp, "citizenship")
+    reviewed = reviewed_program_audience(opp)
+    if not intl and reviewed is not None and reviewed.domestic_only is not None:
+        domestic = reviewed.domestic_only
+        intl = {"text": domestic.quote, "source_url": domestic.page, "observed_at": domestic.read_on.isoformat()}
+    window = reviewed_window(opp)
+    deadline = None
+    if window is not None and opp.get("deadline") == window.closes_on.isoformat():
+        deadline = {
+            "text": window.closes_quote, "source_url": window.page, "observed_at": window.reviewed_on.isoformat(),
+        }
+    pay = host_program_terms.quote(opp, "compensation") or host_program_terms.quote(opp, "paid")
+    for name, quote in (("international", intl), ("deadline", deadline), ("pay", pay)):
+        if quote:
+            terms[name] = quote
+    return terms
+
+
+def _stated_research_areas(opp: dict) -> str | None:
+    """The research areas a professor's source page lists, in its words.
+
+    None when the page lists none: keywords we matched or tagged are not the
+    professor's own statement (`faculty_profile_summary_fields`).
+    """
+    summary = opp.get("faculty_profile_summary")
+    return summary.get("research_areas") if isinstance(summary, dict) else None
+
+
 def _match_card(opp: dict) -> dict:
     """Project an opportunity to the minimal card shape the results UI renders
     (email-redacted by construction — no email field is in the kept sets)."""
     opp = faculty_safe_public_record(opp)
     out = {k: opp[k] for k in _CARD_OPP_FIELDS if k in opp}
+    if record_kind(opp) == "faculty_contact":
+        if areas := _stated_research_areas(opp):
+            out["research_areas"] = areas
+    elif terms := _official_terms(opp):
+        out["official_terms"] = terms
     # Position truthfulness (W11): the card must not carry an unsupported
     # "Prof." honorific, and it serves the stated rank so the UI can frame
     # its faculty CTA honestly ("" / absent = rank unknown).
@@ -544,6 +594,12 @@ class _PageableMatchView:
     field_relevant_count: int
 
 
+@dataclass(frozen=True, slots=True)
+class _CitizensOnly:
+    results: list[MatchResult]
+    rows: dict[str, _MatchViewRow]
+
+
 @dataclass
 class _MatchSnapshot:
     created_at: float
@@ -574,6 +630,10 @@ class _MatchSnapshot:
     # One ordered list of references at most. A new snapshot drops its old
     # view even when identical profile and filter values yield the same id.
     last_view: _PageableMatchView | None = None
+    # What an international student's ranking leaves out because it is listed
+    # for U.S. citizens and permanent residents only (_rank_citizens_only).
+    # Never part of `visible` or of the counts above.
+    citizens_only: _CitizensOnly | None = None
 
     @cached_property
     def listing_aliases(self) -> dict[str, str]:
@@ -1111,6 +1171,8 @@ def _snapshot_cards(snap: _MatchSnapshot, results: list[MatchResult]) -> dict[st
         card = snap.cards.get(opportunity_id)
         if card is None:
             row = snap.view_rows.get(opportunity_id)
+            if row is None and snap.citizens_only is not None:
+                row = snap.citizens_only.rows.get(opportunity_id)
             if row is None or row.record is None:
                 continue
             card = _match_card(row.record)
@@ -1123,13 +1185,9 @@ def _snapshot_cards(snap: _MatchSnapshot, results: list[MatchResult]) -> dict[st
     return cards
 
 
-def _compute_rule_snapshot(
-    key: str,
-    profile_dict: dict,
-    corpus_identity: int,
-    opportunities: list[dict],
-    responsiveness: dict | None,
-) -> _MatchSnapshot:
+def _rank_for_generation(
+    profile_dict: dict, opportunities: list[dict], responsiveness: dict | None, corpus_identity: int,
+) -> tuple[str, RankedMatchUniverse]:
     # A one-worker executor can still have old-generation requests queued when
     # a hot reload wins the lock between jobs. Validate both the route's active
     # token and the ranker's registered TF-IDF generation while holding the
@@ -1143,12 +1201,22 @@ def _compute_rule_snapshot(
             or registered_corpus_identity() != corpus_identity
         ):
             raise _MatchGenerationChanged
-        ranked_with = _ranked_with(responsiveness)
-        universe = rank_visible_universe(
+        return _ranked_with(responsiveness), rank_visible_universe(
             profile_dict,
             opportunities,
             responsiveness=responsiveness,
         )
+
+
+def _compute_rule_snapshot(
+    key: str,
+    profile_dict: dict,
+    corpus_identity: int,
+    opportunities: list[dict],
+    responsiveness: dict | None,
+) -> _MatchSnapshot:
+    ranked_with, universe = _rank_for_generation(profile_dict, opportunities, responsiveness, corpus_identity)
+    citizens_only = _rank_citizens_only(profile_dict, opportunities, responsiveness, corpus_identity)
     visible_ids = {result.opportunity_id for result in universe.visible}
     snap = _MatchSnapshot(
         created_at=time.time(),
@@ -1166,6 +1234,7 @@ def _compute_rule_snapshot(
         buckets=universe.buckets,
         field_relevant_count=universe.field_relevant_count,
         ranked_with=ranked_with,
+        citizens_only=citizens_only,
     )
     return _store_snapshot(key, snap)
 
@@ -1362,6 +1431,7 @@ def _compute_refined_snapshot(
         refined=refined,
         interest_topics=topics,
         ranked_with=rules.ranked_with,
+        citizens_only=rules.citizens_only,
     ))
     if topics:
         # Nobody asks for the rewritten profile's own ranking again, and it
@@ -1509,6 +1579,76 @@ def _title_words_matcher(words: list[str]) -> Callable[[str], bool]:
     return matches
 
 
+def without_inner_name_matches(name: str, texts: list[str], terms: Iterable[str]) -> list[str]:
+    """``texts`` of a person's row, without the words of ``name`` that hold a
+    search term anywhere but at their start.
+
+    A term is read inside longer words, so "RISS" found everyone named
+    Morrissey, Nerissa or Clarissa. Their department, their keywords and the
+    sentence their description opens with repeat the name, so the word is
+    left out of every text, not of the title alone. A name still answers
+    what it begins with: "morris" finds Morrissey.
+    """
+    inner = {
+        word for word in re.findall(r"\w+", name) for term in terms
+        if len(term) > _WORD_BOUNDARY_TERM_MAX_LEN and term in word and not word.startswith(term)
+    }
+    if not inner:
+        return texts
+    pattern = re.compile(r"(?<!\w)(?:" + "|".join(map(re.escape, sorted(inner))) + r")(?!\w)")
+    return [pattern.sub(" ", text) for text in texts]
+
+
+# What joins the words of a search without saying what is searched for.
+_SEARCH_JOINERS = frozenset({"a", "an", "and", "at", "for", "in", "of", "on", "or", "the", "to", "with", "&"})
+
+
+def _every_word_matcher(query: str) -> Callable[[_MatchViewRow], bool] | None:
+    """Whether a row shows every word of ``query``, wherever each one is.
+
+    A query of several words was read as one string, so "robotics stanford"
+    and "vision robotics" found nothing. This reads the title, organization,
+    department, keywords and stated research areas: what the row is about.
+    Not the rest of the description, where "computer" in one sentence and
+    "vision" in another is no computer vision. A word is read from its start
+    ("robot" finds robotics), and as a whole word where the whole-term match
+    does that and in a person's name ("Tong Zhang" is not Tongxiao Zhang).
+
+    None for a query of one word, or with a word typed twice: "Wei Wei" asks
+    for a title that holds two (`_title_words_matcher`).
+    """
+    every, named = search_title_words(query)
+    words = [word for word in every if word not in _SEARCH_JOINERS]
+    if len(words) < 2 or len(set(words)) != len(words):
+        return None
+
+    def compiled(term: str) -> tuple[str, re.Pattern[str], re.Pattern[str]]:
+        whole = _word_re(term)
+        starts = whole if len(term) <= _WORD_BOUNDARY_TERM_MAX_LEN else re.compile(r"(?<!\w)" + re.escape(term))
+        return term, whole, starts
+
+    needed = {word: [compiled(term) for term in expand_search_aliases(word)] for word in words}
+    person_words = [word for word in words if not named or word in named]
+
+    def matches(row: _MatchViewRow) -> bool:
+        person = row.kind == "faculty_contact"
+        title = fold_search_text(row.title)
+        areas = row.description.partition("Research areas: ")[2] if person else ""
+        texts = [fold_search_text(text) for text in (row.organization, row.department, areas, *row.keywords)]
+
+        def found(terms) -> bool:
+            return any(
+                (term in title and (whole if person else starts).search(title) is not None)
+                or any(term in text and starts.search(text) is not None for text in texts)
+                for term, whole, starts in terms
+            )
+
+        wanted = person_words if person else words
+        return len(wanted) > 1 and all(found(needed[word]) for word in wanted)
+
+    return matches
+
+
 # A snapshot keeps fit reasons as the ranker wrote them, and they quote record
 # fields (keywords, lab, department); a response redacts each line on the way
 # out. The search reads the served line. Lines repeat heavily across rows and
@@ -1611,6 +1751,39 @@ def _in_view_scope(row: _MatchViewRow, scope: str, home_school: str) -> bool:
     return True
 
 
+def _in_view_type(row: _MatchViewRow, opportunity_type: str) -> bool:
+    """Whether ``row`` is of the type a view asks for. A professor's profile
+    and a posted research opening both carry the type "research".
+
+    The saved-search refresh applies a saved type with this same predicate.
+    """
+    if not opportunity_type:
+        return True
+    if opportunity_type == "professor":
+        return row.kind == "faculty_contact"
+    if opportunity_type == "research_posting":
+        return row.kind != "faculty_contact" and _normalize_type_key(row.opportunity_type) == "research"
+    return _normalize_type_key(row.opportunity_type) == opportunity_type
+
+
+def _counts_by_kind(results: Iterable[MatchResult], rows: Mapping[str, _MatchViewRow]) -> dict[str, int]:
+    """How many of each kind the view would list with no type chosen."""
+    counts = dict.fromkeys(
+        ("professors", "professors_on_topic", "summer_programs", "internships", "research_postings", "other_kinds"), 0,
+    )
+    for result in results:
+        row = rows.get(result.opportunity_id, _EMPTY_VIEW_ROW)
+        if row.kind == "faculty_contact":
+            counts["professors"] += 1
+            counts["professors_on_topic"] += bool(result.on_topic)
+            continue
+        kind = _normalize_type_key(row.opportunity_type)
+        counts[{
+            "summer_program": "summer_programs", "internship": "internships", "research": "research_postings",
+        }.get(kind, "other_kinds")] += 1
+    return counts
+
+
 def _apply_match_view_rows(
     results: list[MatchResult],
     rows: Mapping[str, _MatchViewRow],
@@ -1661,6 +1834,7 @@ def _apply_match_view_rows(
     ))
     typed_matchers = [_search_matcher(term) for term in typed_terms]
     typed_only_matchers = [_search_matcher(term) for term in typed_terms if term not in search_terms]
+    every_word = _every_word_matcher(fold_search_text(view.search_query))
 
     source_counts: dict[str, int] = {}
     scope_available = False
@@ -1675,6 +1849,9 @@ def _apply_match_view_rows(
     # bring the chips back by itself the day real summer-program deadlines land.
     deadline_counts = {"7": 0, "14": 0, "30": 0, "passed": 0}
     off_topic_professors = 0
+    # Rows that pass every filter but the type, for the counts by kind: they
+    # say what each type would list, so they stay put while one is chosen.
+    other_types: list[MatchResult] = []
     base: list[MatchResult] = []
     starred: list[MatchResult] = []
     if pairs is None:
@@ -1736,8 +1913,6 @@ def _apply_match_view_rows(
             continue
         if research_topic and not _has_research_topic(row.keywords, research_topic):
             continue
-        if view.opportunity_type and _normalize_type_key(row.opportunity_type) != view.opportunity_type:
-            continue
         if view.source and source != view.source:
             continue
         on_campus = row.on_campus if is_confirmed_listing else None
@@ -1788,6 +1963,16 @@ def _apply_match_view_rows(
                     if not is_dated_fit_reason(reason)
                 )),
             ]
+            if row.kind == "faculty_contact":
+                folded_fields, stored_fields = (
+                    without_inner_name_matches(texts[0], texts, [*search_terms, *typed_terms])
+                    for texts in map(list, zip(*fields, strict=True))
+                )
+                # One string where folding changes nothing, as search_texts has it.
+                fields = [
+                    (folded, folded if folded == stored else stored)
+                    for folded, stored in zip(folded_fields, stored_fields, strict=True)
+                ]
             title = fields[0][0]
             if not (
                 any(matches(folded) for matches in search_matchers for folded, _ in fields)
@@ -1797,8 +1982,11 @@ def _apply_match_view_rows(
                 # same question: a term folding changed, a field it changed.
                 or any(matches(stored) for matches in typed_only_matchers for _, stored in fields)
                 or any(matches(stored) for matches in typed_matchers for folded, stored in fields if stored is not folded)
+                or (every_word is not None and every_word(row))
             ):
                 continue
+
+        in_type = _in_view_type(row, view.opportunity_type)
 
         if (
             view.professors == "on_topic"
@@ -1807,7 +1995,10 @@ def _apply_match_view_rows(
             and result.off_topic
             and result.opportunity_id not in favorite_ids
         ):
-            off_topic_professors += view.tab in ("all", result.bucket)
+            off_topic_professors += in_type and view.tab in ("all", result.bucket)
+            continue
+        if not in_type:
+            other_types.append(result)
             continue
 
         if result.opportunity_id in member_ids:
@@ -1837,6 +2028,9 @@ def _apply_match_view_rows(
     for result in base:
         if result.bucket in {"high_priority", "good_match", "reach"}:
             view_counts[result.bucket] += 1
+    view_counts.update(_counts_by_kind(itertools.chain(
+        base, (result for result in other_types if result.opportunity_id not in default_duplicates),
+    ), rows))
 
     if view.professors == "on_topic":
         # How many the switch would bring back to this tab, under the other filters.
@@ -1885,8 +2079,51 @@ def _apply_match_view_rows(
     return filtered, view_counts, source_facets, scope_available, deadline_counts
 
 
+def _rank_citizens_only(
+    profile_dict: dict, opportunities: list[dict], responsiveness: dict | None, corpus_identity: int,
+) -> _CitizensOnly | None:
+    """Rank the records an international student's list leaves out by rule, or
+    None for a student whose list leaves nothing out for citizenship.
+
+    Only those records are scored, with the one rule that drops them lifted:
+    the student's own list, its order and its labels stay as they are. They
+    are labelled on their own scores and never High Priority, which is the
+    list of what to act on first.
+    """
+    preferences = profile_dict.get("preferences") or {}
+    if not profile_dict.get("international_student") or not preferences.get("exclude_citizenship_restricted", True):
+        return None
+    context = _filter_context(profile_dict)
+    left_out = [
+        opportunity for opportunity in opportunities
+        if isinstance(eligibility := opportunity.get("eligibility"), dict)
+        and (eligibility.get("international_friendly") == "no" or eligibility.get("citizenship_required") is True)
+        and hard_exclusion(opportunity, context) == "citizenship_restricted"
+    ]
+    if not left_out:
+        return _CitizensOnly([], {})
+    everyone = {**profile_dict, "preferences": {**preferences, "exclude_citizenship_restricted": False}}
+    results = _rank_for_generation(everyone, left_out, responsiveness, corpus_identity)[1].visible
+    for result in results:
+        if result.bucket == "high_priority":
+            result.bucket = "good_match"
+    return _CitizensOnly(
+        results, _snapshot_view_rows(left_out, {result.opportunity_id for result in results}, corpus_identity),
+    )
+
+
+def _with_citizens_only(
+    visible: list[MatchResult], left_out: _CitizensOnly, rows: dict[str, _MatchViewRow], exploring: bool,
+) -> list[MatchResult]:
+    """The student's list with the left-out programs taking their turns in it."""
+    results = served_order([*visible, *left_out.results])
+    if exploring:
+        results = _diversify_explore(results, {ident: row.record for ident, row in rows.items()})
+    return results
+
+
 def _pageable_match_view(
-    snapshot: _MatchSnapshot, view: MatchViewState, view_id: str, home_school: str
+    snapshot: _MatchSnapshot, view: MatchViewState, view_id: str, home_school: str, exploring: bool = False,
 ) -> _PageableMatchView:
     # The cursor's existing view id covers filters, sort order, the local day
     # and the sets of favorite and dismissed ids. Page size and offset only
@@ -1894,9 +2131,31 @@ def _pageable_match_view(
     cached = snapshot.last_view
     if cached is not None and cached.view_id == view_id:
         return cached
-    results, counts, sources, scope_available, deadlines = _apply_match_view_rows(
-        snapshot.visible, snapshot.view_rows, view, home_school,
-    )
+    visible, rows = snapshot.visible, snapshot.view_rows
+    left_out = snapshot.citizens_only
+    if left_out is not None and view.intl == "no":
+        rows = {**rows, **left_out.rows}
+        visible = _with_citizens_only(visible, left_out, rows, exploring)
+    results, counts, sources, scope_available, deadlines = _apply_match_view_rows(visible, rows, view, home_school)
+    if left_out is not None:
+        # How many the switch adds under the other filters, whatever the tab.
+        everything = view.model_copy(update={"intl": "no", "tab": "all"})
+        counts["citizens_only"] = _apply_match_view_rows(
+            left_out.results, left_out.rows, everything, home_school,
+        )[1]["all"]
+        # A star is the student's own: hiding the set keeps it in Starred.
+        favorite_ids = set(view.favorite_ids)
+        if view.intl != "no" and any(result.opportunity_id in favorite_ids for result in left_out.results):
+            both = {**rows, **left_out.rows}
+            mine = [
+                result for result in _with_citizens_only(visible, left_out, both, exploring)
+                if result.opportunity_id in favorite_ids
+            ]
+            starred_view = view.model_copy(update={"tab": "starred"})
+            starred = _apply_match_view_rows(mine, both, starred_view, home_school)[0]
+            counts["starred"] = len(starred)
+            if view.tab == "starred":
+                results = starred
     computed = _PageableMatchView(
         view_id, results, counts, sources, scope_available, deadlines,
         sum(1 for result in results if result.field_relevant),
@@ -2095,10 +2354,14 @@ async def get_match_view(
                 },
             )
 
-    pageable = _pageable_match_view(snap, body.view, view_id, profile_dict.get("home_school") or "uiuc")
+    left_out = snap.citizens_only
+    pageable = _pageable_match_view(
+        snap, body.view, view_id, profile_dict.get("home_school") or "uiuc", bool(profile_dict.get("exploring")),
+    )
     page = pageable.results[page_offset:page_offset + body.page_size]
     cards = _snapshot_cards(snap, page)
-    page_response = [_match_result_response(result, cards, snap.view_rows) for result in page]
+    rows = ChainMap(snap.view_rows, left_out.rows) if left_out is not None else snap.view_rows
+    page_response = [_match_result_response(result, cards, rows) for result in page]
     next_offset = page_offset + len(page_response)
     has_more = next_offset < len(pageable.results)
 

@@ -311,8 +311,15 @@ class MatchViewState(BaseModel):
     tab: Literal["all", "high_priority", "good_match", "reach", "starred"] = "all"
     search_query: str = Field(default="", max_length=200)
     research_topic: str = Field(default="", max_length=100)
-    opportunity_type: Literal["", "research", "internship", "summer_program", "fellowship"] = ""
+    # "professor" and "research_posting" split what the records call "research":
+    # a faculty profile and a posted research opening. "research" stays both,
+    # for links and saved searches made before the split.
+    opportunity_type: Literal[
+        "", "research", "internship", "summer_program", "fellowship", "professor", "research_posting",
+    ] = ""
     paid: Literal["", "yes", "no"] = ""
+    # "no" adds, for an international student, the records left out because they
+    # are listed for U.S. citizens and permanent residents only.
     intl: Literal["", "yes", "no"] = ""
     source: str = Field(default="", max_length=100)
     on_campus: Literal["", "yes", "no"] = ""

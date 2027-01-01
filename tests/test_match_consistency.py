@@ -1008,6 +1008,129 @@ class TestSnapshotPagination:
         assert explanation["excluded_reason"] == "below_threshold"
 
 
+class TestRowsListedForCitizensOnly:
+    """The third choice of the international filter (owner's decision,
+    2027-01-01): "Show all (incl. US-only)" changed nothing, because the
+    ranking had already dropped those records."""
+
+    def _serve(self, monkeypatch, profile, llm=False, **view):
+        corpus = _varied_corpus()
+        corpus += [
+            _opp("us-strong", eligibility={**corpus[0]["eligibility"], "international_friendly": "no",
+                                           "citizenship_required": True}),
+            _opp("us-strong-2", eligibility={**corpus[0]["eligibility"], "international_friendly": "no",
+                                             "citizenship_required": True}),
+            _opp("us-other-type", opportunity_type="internship",
+                 eligibility={**corpus[0]["eligibility"], "international_friendly": "no"}),
+        ]
+        ranker.register_corpus(corpus)
+        monkeypatch.setattr(m_module, "load_opportunities_generation", lambda: (corpus, "citizens-fixture"))
+        request = {**TestServerMatchView._request(profile, **view), "page_size": 30}
+        response = client.post("/api/matches/view", params={"llm": llm}, json=request)
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    def test_an_international_student_sees_how_many_are_left_out_and_can_list_them(self, snapshot_env, monkeypatch):
+        profile = _profile(international_student=True)
+        default = self._serve(monkeypatch, profile)
+        listed = {row["opportunity_id"]: row["bucket"] for row in default["results"]}
+        assert not any(ident.startswith("us-") for ident in listed)
+        assert default["view_counts"]["citizens_only"] == 2
+
+        shown = self._serve(monkeypatch, profile, intl="no")
+        rows = {row["opportunity_id"]: row for row in shown["results"]}
+        assert set(rows) == {*listed, "us-strong", "us-strong-2"}
+        assert shown["view_counts"]["all"] == default["view_counts"]["all"] + 2
+        assert shown["view_counts"]["high_priority"] == default["view_counts"]["high_priority"]
+        for ident in ("us-strong", "us-strong-2"):
+            assert rows[ident]["bucket"] in ("good_match", "reach")
+            assert rows[ident]["opportunity"]["eligibility"]["citizenship_required"] is True
+        # The student's own list keeps its order and its labels.
+        assert [ident for ident in rows if ident in listed] == list(listed)
+        assert {ident: rows[ident]["bucket"] for ident in listed} == listed
+
+    def test_they_are_ranked_by_the_words_the_model_read_as_well(self, snapshot_env, monkeypatch):
+        ranked_by, ranked_on = [], set()
+        plain = m_module._rank_citizens_only
+
+        def recording(profile, *rest):
+            ranked_by.append(profile["research_interests_text"])
+            ranked_on.add(threading.current_thread().name.rsplit("_", 1)[0])
+            return plain(profile, *rest)
+
+        monkeypatch.setattr(m_module, "_rank_citizens_only", recording)
+        profile = _profile(international_student=True)
+        for llm in (False, True):
+            shown = self._serve(monkeypatch, profile, llm=llm, intl="no")
+            assert {"us-strong", "us-strong-2"} <= {row["opportunity_id"] for row in shown["results"]}
+        rules, model = ranked_by
+        assert model == f"{rules}, statistical learning"
+        # In the ranking's own job. A thread of the shared pool would wait there
+        # for the ranking in hand, and a few such students would stop every
+        # other request that needs a thread.
+        assert ranked_on == {m_module._match_executor._thread_name_prefix}
+
+    def test_an_explorer_still_gets_the_areas_in_turn(self, snapshot_env, monkeypatch):
+        profile = _profile(international_student=True, exploring=True)
+        calls = []
+        plain = m_module._diversify_explore
+        monkeypatch.setattr(
+            m_module, "_diversify_explore", lambda results, records, **kw: calls.append(set(records)) or plain(results, records, **kw),
+        )
+        default = {row["opportunity_id"] for row in self._serve(monkeypatch, profile)["results"]}
+        calls.clear()
+        shown = {row["opportunity_id"] for row in self._serve(monkeypatch, profile, intl="no")["results"]}
+        assert shown == {*default, "us-strong", "us-strong-2"}
+        assert calls and all({"us-strong", "us-strong-2"} <= records for records in calls)
+
+    def test_the_rows_page_through_a_cursor(self, snapshot_env, monkeypatch):
+        profile = _profile(international_student=True)
+        everything = self._serve(monkeypatch, profile, intl="no")
+        request = {**TestServerMatchView._request(profile, intl="no"), "page_size": 3}
+        seen, cursor = [], None
+        while True:
+            page = client.post("/api/matches/view", json={**request, "cursor": cursor}).json()
+            seen += [row["opportunity_id"] for row in page["results"]]
+            cursor = page["next_cursor"]
+            if not cursor:
+                break
+        assert seen == [row["opportunity_id"] for row in everything["results"]]
+
+    def test_the_count_follows_the_other_filters(self, snapshot_env, monkeypatch):
+        profile = _profile(international_student=True)
+        assert self._serve(monkeypatch, profile, search_query="us-strong-2")["view_counts"]["citizens_only"] == 1
+        assert self._serve(monkeypatch, profile, opportunity_type="internship")["view_counts"]["citizens_only"] == 0
+        assert self._serve(monkeypatch, profile, tab="high_priority")["view_counts"]["citizens_only"] == 2
+
+    def test_a_starred_row_stays_in_the_starred_tab_when_the_set_is_hidden(self, snapshot_env, monkeypatch):
+        """A star is the student's own. Hiding the set emptied the Starred tab
+        of a program they had just starred there."""
+        profile = _profile(international_student=True)
+        plain = self._serve(monkeypatch, profile)
+        other = plain["results"][0]["opportunity_id"]
+        favorites = {"favorite_ids": ["us-strong", other]}
+        starred = self._serve(monkeypatch, profile, tab="starred", **favorites)
+        assert {row["opportunity_id"] for row in starred["results"]} == {"us-strong", other}
+        assert starred["filtered_total"] == starred["view_counts"]["starred"] == 2
+        assert next(row for row in starred["results"] if row["opportunity_id"] == "us-strong")["bucket"] != "high_priority"
+
+        everything = self._serve(monkeypatch, profile, **favorites)
+        assert everything["view_counts"] == {**plain["view_counts"], "starred": 2}
+        assert "us-strong" not in {row["opportunity_id"] for row in everything["results"]}
+        # The other filters still hold.
+        assert self._serve(monkeypatch, profile, tab="starred", intl="yes", **favorites)["view_counts"]["starred"] <= 1
+        assert self._serve(monkeypatch, profile, search_query="us-strong-2", **favorites)["view_counts"]["starred"] == 0
+
+    def test_a_student_who_is_not_international_gets_no_count_and_no_change(self, snapshot_env, monkeypatch):
+        default = self._serve(monkeypatch, _profile())
+        assert "citizens_only" not in default["view_counts"]
+        assert "us-strong" in {row["opportunity_id"] for row in default["results"]}
+        shown = self._serve(monkeypatch, _profile(), intl="no")
+        assert [row["opportunity_id"] for row in shown["results"]] == [
+            row["opportunity_id"] for row in default["results"]
+        ]
+
+
 class TestServerMatchView:
     @staticmethod
     def _request(profile, **view_overrides):
@@ -1831,9 +1954,7 @@ class TestServerMatchView:
             found = view(hidden)
             assert found["results"] == [], hidden
             assert found["filtered_total"] == 0
-            assert found["view_counts"] == {
-                "all": 0, "high_priority": 0, "good_match": 0, "reach": 0, "starred": 0,
-            }
+            assert not any(found["view_counts"].values())
             # Facets describe the universe behind the search, not the search.
             assert found["source_facets"] == everything["source_facets"]
             assert found["deadline_facets"] == everything["deadline_facets"]
