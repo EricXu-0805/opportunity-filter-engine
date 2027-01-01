@@ -1,13 +1,15 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { usePathname } from 'next/navigation';
 import UniversitySwitcherModal from '@/components/UniversitySwitcherModal';
 import { useT } from '@/i18n/client';
 import { track } from '@/lib/analytics';
 import { captureOwnerToken, isOwnerTokenValid, onLocalOwnerStateChange, isTokenOwnerStillCurrent } from '@/lib/identity-owner';
-import { readProfileView, type ProfileViewSnapshot } from '@/lib/profile-sync';
+import { hydrateProfile, makeProfileViewSnapshot, readProfileView, type ProfileViewSnapshot } from '@/lib/profile-sync';
 import { isSchoolConfirmed, persistHomeSchool } from '@/lib/school-confirmation';
 import { HOME_SCHOOL_EVENT, STORAGE_KEYS } from '@/lib/storage-keys';
+import type { ProfileData } from '@/lib/types';
 
 // Session-scoped soft-gate dismissal: closing the prompt parks it until the
 // next browser session instead of nagging every navigation. Deliberately NOT
@@ -15,13 +17,27 @@ import { HOME_SCHOOL_EVENT, STORAGE_KEYS } from '@/lib/storage-keys';
 // meanwhile (honest, not hostage-taking).
 const SESSION_DEFER_KEY = 'ofe_school_confirm_deferred';
 
+// A first read usually fails only because ownership is not confirmed yet,
+// which resolves on its own moments later, sometimes after the owner-state
+// notification that would have retried it has already fired.
+const READ_RETRIES = 4;
+const READ_RETRY_MS = 400;
+
+/** A browser that finished the first-visit tour this site used to open with.
+ *  Nothing writes the mark any more. */
+const sawTour = () => localStorage.getItem(STORAGE_KEYS.ONBOARDING_SEEN) === '1';
+
 /**
- * W10b one-time school re-confirmation. Existing users (tour already seen)
- * whose profile school carries no confirmation receipt see the school picker
- * ONCE, pre-selected on their current campus: one click confirms (or changes)
- * and writes the receipt, and every other school-choosing flow (onboarding
- * finish, profile switcher) writes the same receipt — so nobody is asked
- * twice. New users never see this: their tour's school gate confirms.
+ * One-time school confirmation, away from the home page. Anyone whose school
+ * carries no confirmation receipt sees the picker ONCE, pre-selected on their
+ * current campus: one click confirms (or changes) it and writes the receipt,
+ * and so does every other way of choosing a school (the home form's Change and
+ * Generate), so nobody is asked twice.
+ *
+ * Never on the home page, where the school is the first field of the form. A
+ * visit that started there is not asked on the next page either: they have
+ * seen the field. A browser that did the old tour is asked as before, only
+ * when a stored profile has no receipt.
  */
 interface PendingConfirmation {
   slug: string;
@@ -44,6 +60,13 @@ interface PendingConfirmation {
 
 export default function SchoolConfirmGate() {
   const { t } = useT();
+  const pathname = usePathname();
+  // Mounted once in the root layout, so this is the page the visit started on.
+  const [startedAtHome] = useState(pathname === '/');
+  // A first visit has no stored profile to read a view from. This is the view
+  // of its own read: "nothing stored here" does not mean there is no row, so a
+  // school is never confirmed against a guess.
+  const firstReadRef = useRef<ProfileViewSnapshot | null>(null);
   const [pending, setPending] = useState<PendingConfirmation | null>(null);
   const [confirming, setConfirming] = useState(false);
   const confirmInFlightRef = useRef(false);
@@ -56,9 +79,8 @@ export default function SchoolConfirmGate() {
 
   const evaluate = useCallback((): PendingConfirmation | null => {
     try {
-      // The first-visit tour still owns brand-new users (it ends on its own
-      // school gate, which records the confirmation).
-      if (localStorage.getItem(STORAGE_KEYS.ONBOARDING_SEEN) !== '1') return null;
+      if (pathname === '/') return null;
+      if (startedAtHome && !sawTour()) return null;
       if (sessionStorage.getItem(SESSION_DEFER_KEY) === '1') return null;
       // ONE read decides BOTH what this gate displays and what it will later
       // confirm against. Reading the campus here and the revision at click
@@ -70,7 +92,9 @@ export default function SchoolConfirmGate() {
       // yet confirmed) this reads as "no profile yet" rather than surfacing
       // the previous identity's still-sitting-in-storage home_school, which
       // would pre-select the gate on a campus that isn't this owner's.
-      const view = readProfileView(captureOwnerToken());
+      const first = firstReadRef.current;
+      const view = readProfileView(captureOwnerToken())
+        ?? (first && isOwnerTokenValid(first.token, first.token.uid) ? first : null);
       if (!view) return null; // no profile yet, or ownership not yet confirmed
       const stored = view.renderedProfile.home_school;
       // Pre-school-gate profiles have no home_school; they have been matched
@@ -82,7 +106,7 @@ export default function SchoolConfirmGate() {
     } catch {
       return null;
     }
-  }, []);
+  }, [pathname, startedAtHome]);
 
   useEffect(() => {
     const decide = () => {
@@ -91,7 +115,7 @@ export default function SchoolConfirmGate() {
       return next;
     };
     // The gate decision reads localStorage (window-only), so it must run
-    // after mount to avoid an SSR/hydration mismatch (same as OnboardingIntro).
+    // after mount to avoid an SSR/hydration mismatch.
     setPending(decide());
     // The failure text is cleared only when the decision changes hands (the
     // gate re-opens for a different account, or closes). Every other
@@ -104,7 +128,7 @@ export default function SchoolConfirmGate() {
       if (next === null || next.view.token.uid !== before) setError(null);
       setPending(next);
     };
-    // HOME_SCHOOL_EVENT: the tour just confirmed, or the school changed live.
+    // HOME_SCHOOL_EVENT: the home form just confirmed, or the school changed live.
     // 'storage': an account switch cleared SCHOOL_CONFIRMED (identity-owner
     // dispatches a synthetic StorageEvent per cleared key) or another tab
     // confirmed — both must re-run the decision.
@@ -119,13 +143,44 @@ export default function SchoolConfirmGate() {
     // belt-and-suspenders alongside the ORIGIN token below: it closes the
     // modal in the common case, but the token is what still fails closed
     // even in the race window before this listener's setState commits.
-    const unsubscribeOwner = onLocalOwnerStateChange(reevaluate);
+    const unsubscribeOwner = onLocalOwnerStateChange(() => { reevaluate(); readFirstVisit(); });
+    let cancelled = false;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    const readFirstVisit = (attempt = 0) => {
+      try {
+        if (pathname === '/' || startedAtHome || sawTour()) return;
+        if (sessionStorage.getItem(SESSION_DEFER_KEY) === '1') return;
+        if (readProfileView(captureOwnerToken())) return;
+      } catch { return; }
+      hydrateProfile().then((h) => {
+        // Whose read it is, not whether a later one has started, decides
+        // whether it counts: every page load starts more than one.
+        if (cancelled || !isOwnerTokenValid(h.token, h.token.uid)) return;
+        firstReadRef.current = makeProfileViewSnapshot({
+          baseProfile: h.baseProfile,
+          renderedProfile: h.profile ?? ({} as ProfileData),
+          revision: h.revision,
+          token: h.token,
+          identityGeneration: h.token.epoch,
+          source: 'hydration',
+        });
+        reevaluate();
+      }).catch(() => {
+        // A read that failed is not "there is no row": ask nothing yet.
+        if (cancelled || attempt >= READ_RETRIES) return;
+        clearTimeout(retry);
+        retry = setTimeout(() => readFirstVisit(attempt + 1), READ_RETRY_MS * (attempt + 1));
+      });
+    };
+    readFirstVisit();
     return () => {
+      cancelled = true;
+      clearTimeout(retry);
       window.removeEventListener(HOME_SCHOOL_EVENT, reevaluate);
       window.removeEventListener('storage', reevaluate);
       unsubscribeOwner();
     };
-  }, [evaluate]);
+  }, [evaluate, pathname, startedAtHome]);
 
   if (!pending) return null;
 

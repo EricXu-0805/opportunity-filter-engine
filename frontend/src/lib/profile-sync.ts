@@ -289,7 +289,7 @@ export interface ProfilePendingWrite {
    *  ones outstanding and re-send them as if they had never landed. */
   journalPlan: Record<string, string[]>;
   /** True when the cloud CONFIRMED there is no row yet and this write is a
-   *  partial one (the school gate, the tour) that cannot legally create it.
+   *  partial one (the school gate) that cannot legally create it.
    *  It is durably staged and sent as part of the first COMPLETE create the
    *  home form makes — distinct from `legacy` (base unknown) and from
    *  local-only (no backend at all): here the backend answered, and the
@@ -505,7 +505,7 @@ export const HOME_FORM_WRITER = 'home-form';
 /** The results page's cross-school toggle. Named so its operations are
  *  attributable — and so the home form's dirty-key query does not claim them. */
 export const RESULTS_WRITER = 'results';
-/** The onboarding/campus gate. */
+/** The campus gate. */
 export const SCHOOL_WRITER = 'school-gate';
 const DEFAULT_WRITER = 'default';
 let ledgerScope: string | null = null;
@@ -3293,8 +3293,8 @@ function prepareStagedWrite(
         // The backend answered: there is no row yet. A partial writer may not
         // create one (027 rejects an incomplete create, and it would make a
         // mutilated profile canonical), but refusing outright strands a brand
-        // new user — the onboarding tour's campus choice would never persist
-        // and the tour could never close. Stage it DURABLY, send nothing, and
+        // new user — the school gate's campus choice would never persist
+        // and the gate could never close. Stage it DURABLY, send nothing, and
         // let the first complete create carry it.
         deferredCreate = true;
       } else {
@@ -3348,7 +3348,7 @@ function prepareStagedWrite(
   // unsent.
   // A create is the whole document. When a deferred partial (the school gate
   // on a brand-new account) is already staged, the create UNIONS with it
-  // rather than replacing it — the campus the user picked in the tour has to
+  // rather than replacing it — the campus the user picked in the gate has to
   // reach the row the home form is about to create.
   // `baseRevision === 0` means the edit was made before this device knew of
   // any row — NOT that no row exists. If one has been confirmed since, this
