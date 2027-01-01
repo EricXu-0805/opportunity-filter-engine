@@ -2,7 +2,8 @@ import hashlib
 import json
 import logging
 import re
-from datetime import UTC, datetime
+from collections import Counter
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 import requests
@@ -20,88 +21,90 @@ FIELDS = (
     "id,title,piFirstName,piLastName,piEmail,"
     "abstractText,startDate,expDate,"
     "awardeeName,awardeeCity,awardeeStateCode,"
-    "fundProgramName"
+    "fundProgramName,program,dirAbbr,divAbbr"
 )
-PAGE_SIZE = 25
+PAGE_SIZE = 100
+# NSF lists awards newest first and orders one day's awards afresh on every
+# request, so a pass over the pages can repeat one award and miss another.
+READ_PASSES = 4
 
-STEM_KEYWORDS = {
-    "computer": ["CS", "ECE"],
-    "computing": ["CS", "ECE"],
-    "data science": ["CS", "STAT", "IS"],
-    "machine learning": ["CS", "ECE", "STAT"],
-    "artificial intelligence": ["CS", "ECE"],
-    "physics": ["Physics", "Engineering"],
-    "chemistry": ["Chemistry"],
-    "biology": ["Biology"],
-    "biomedical": ["Bioengineering", "Biology"],
-    "material": ["Materials Science", "Chemistry"],
-    "engineering": ["Engineering"],
-    "math": ["Mathematics", "STAT"],
-    "statistics": ["STAT", "CS"],
-    "environmental": ["Environmental Engineering", "Biology"],
-    "astronomy": ["Astronomy", "Physics"],
-    "neuroscience": ["Neuroscience", "Biology"],
-    "robotics": ["ECE", "CS", "Mechanical Engineering"],
-    "social": ["Sociology", "Psychology"],
-    "psychology": ["Psychology"],
-    "economics": ["Economics"],
-    "ecology": ["Biology", "Natural Resources"],
-    "ocean": ["Earth Sciences"],
-    "geo": ["Geology", "Earth Sciences"],
-    "nano": ["ECE", "Physics", "Materials Science"],
-    "cyber": ["CS", "IS"],
-    "network": ["CS", "ECE"],
+# The directorate or division that pays for a Site names its field; the others
+# (international programs, education, social sciences) pay for many fields.
+_DIVISION_MAJORS = {
+    "BIO": ["Biology"],
+    "CISE": ["CS"],
+    "ENG": ["Engineering"],
+    "GEO": ["Earth Sciences", "Geology"],
+    "AST": ["Astronomy", "Physics"],
+    "CHE": ["Chemistry"],
+    "MMS": ["Mathematics"],
+    "MRS": ["Materials Science"],
+    "PHY": ["Physics"],
 }
+# The fields a Site works in beside it, by words its title says once or its
+# abstract more than once: an abstract also mentions social events, course
+# materials and networking, and one such word gave a physics Site Sociology,
+# Materials Science and CS.
+_FIELD_WORDS = [(re.compile(words, re.IGNORECASE), majors) for words, majors in (
+    (r"computer science|cyber-?\s?(?:secur|physical)|software|machine learning|artificial intelligence"
+     r"|data science", ["CS"]),
+    (r"data science|statistic", ["STAT"]),
+    (r"robot", ["CS", "ECE", "Mechanical Engineering"]),
+    (r"electrical engineering|electronic|semiconductor|photonic|circuits|wireless|power grid", ["ECE"]),
+    (r"physics|\bquantum", ["Physics"]),
+    (r"chemistry|chemical", ["Chemistry"]),
+    (r"chemical engineering|catalysis", ["Chemical Engineering"]),
+    (r"biolog|microb|genom|\bspecies", ["Biology"]),
+    (r"biomedical|bioengineering|biomechanic|tissue engineering|biomaterial", ["Bioengineering"]),
+    (r"materials (?:science|research|engineering|chemistry)|nanomaterial|nanotechnology|nanoscale|polymer"
+     r"|ceramic|metallurg",
+     ["Materials Science"]),
+    (r"mathematic", ["Mathematics"]),
+    (r"environmental|water quality|water resources|pollut", ["Environmental Engineering"]),
+    (r"astronom|astrophysic", ["Astronomy", "Physics"]),
+    (r"neurosci|neurobiolog", ["Neuroscience"]),
+    (r"psycholog|cognitive|cognition", ["Psychology"]),
+    (r"sociolog|social scien", ["Sociology"]),
+    (r"economics", ["Economics"]),
+    (r"anthropolog|archaeolog", ["Anthropology"]),
+    (r"linguist", ["Linguistics"]),
+    (r"ecolog|ecosystem|forest|wildlife", ["Natural Resources", "Biology"]),
+    (r"\bocean|geolog|geoscien|geophysic|earth science|paleon|seism", ["Earth Sciences", "Geology"]),
+    (r"atmospher|meteorolog|climate", ["Atmospheric Sciences"]),
+    (r"mechanical engineering|manufacturing|propulsion|aerospace", ["Mechanical Engineering"]),
+    (r"civil engineering|structural engineering|transportation", ["Civil Engineering"]),
+    (r"agricultur|crop|plant science", ["Crop Sciences"]),
+)]
+_MAX_MAJORS = 6
 
 
-def _estimate_reu_deadline(start_date: str) -> str | None:
-    """Estimate a reasonable application deadline for an NSF REU program.
-
-    NSF REU Sites typically accept applications in late fall (Oct-Nov)
-    through late winter (Feb-Mar), with a final deadline ~2-3 months
-    before the program start. Since the NSF award API doesn't expose
-    per-year application deadlines, this is a best-effort heuristic so
-    students see *something* actionable in the deadline field. The
-    `deadline_is_estimate` flag lets the UI surface this as an estimate.
-
-    Returns ISO 8601 date string (YYYY-MM-DD) or None.
-    """
-    if not start_date or "/" not in start_date:
-        return None
+def _award_date(value: str) -> date | None:
     try:
-        parts = start_date.split("/")
-        if len(parts) != 3:
-            return None
-        month = int(parts[0])
-        year = int(parts[2])
-    except (ValueError, IndexError):
+        return datetime.strptime(value or "", "%m/%d/%Y").date()
+    except ValueError:
         return None
 
-    if year < 2024 or year > 2100:
-        return None
 
-    # Map start month -> typical deadline month (end-of-month)
-    # Summer starts (May/June) -> Feb/Mar deadlines
-    # Fall/academic starts -> earlier estimate is fuzzier; default to Feb
-    if month in (5, 6, 7):
-        deadline_month, deadline_day = 3, 1   # March 1
-    elif month == 8:
-        deadline_month, deadline_day = 4, 1   # April 1
-    else:
-        # Off-cycle or unknown — use Feb 15 as conservative default
-        deadline_month, deadline_day = 2, 15
+def _upcoming_summer(today: date) -> int:
+    """The summer students can still apply for; on June 1 it is the next one."""
+    return today.year + (today.month >= 6)
 
-    # An award beginning in the autumn funds the FOLLOWING summer's cohort, so
-    # its application cycle is the next spring. Reading only the year gave all
-    # 398 such records a deadline in the award's own year — between five and
-    # ten months before the grant that funds them began, and long past by the
-    # time a student saw it. A spring/summer start is different: applications
-    # genuinely close two to three months before the award lands, which is why
-    # only the autumn branch moves.
-    if month >= 9:
-        year += 1
 
-    return f"{year:04d}-{deadline_month:02d}-{deadline_day:02d}"
+def _next_funded_summer(start: date, end: date, today: date) -> int | None:
+    """The next summer an award pays for, or None when its last one is over.
+
+    An award runs for several years and a Site admits a new group every summer
+    of it. One that starts after July pays for the following summer first.
+    """
+    year = max(_upcoming_summer(today), start.year + (start.month >= 8))
+    return year if end >= date(year, 7, 31) else None
+
+
+# The award record states no application date. Of the 87 REU programs in the
+# corpus whose own page states one (2027-01-01), February 1 is the median and
+# the commonest; a third close earlier and nine in ten by March 1. The record
+# carries it as an estimate, and the site tells the student to check.
+_TYPICAL_DEADLINE = "{year}-02-01"
 
 
 # A skill must appear as a standalone token — not flanked by a letter or the
@@ -129,13 +132,14 @@ def _extract_skills_from_abstract(abstract: str) -> list[str]:
     ]
 
 
-def _infer_majors(title: str, abstract: str, program: str) -> list[str]:
-    combined = (title + " " + abstract + " " + program).lower()
-    majors = set()
-    for keyword, mapped in STEM_KEYWORDS.items():
-        if keyword in combined:
-            majors.update(mapped)
-    return sorted(majors) if majors else ["STEM"]
+def _infer_majors(title: str, abstract: str, *divisions: str) -> list[str]:
+    """The fields a Site works in, the one NSF pays for it under first."""
+    weight = Counter({major: len(abstract) for division in divisions for major in _DIVISION_MAJORS.get(division, ())})
+    for words, majors in _FIELD_WORDS:
+        said = len(words.findall(abstract))
+        if said > 1 or words.search(title):
+            weight.update(dict.fromkeys(majors, said + 1))
+    return sorted(major for major, _ in weight.most_common(_MAX_MAJORS)) or ["STEM"]
 
 
 def _detect_international(abstract: str) -> str:
@@ -196,66 +200,84 @@ def without_nsf_priority_sentences(text: str) -> str:
     )
 
 
-def fetch_reu_awards(max_results: int = 500) -> list[dict]:
-    all_awards = []
-    offset = 1
+def fetch_reu_awards(today: date) -> tuple[list[dict], bool]:
+    """The awards NSF files as REU Sites that still pay for a summer to come,
+    and whether that is all of them.
 
-    while offset <= max_results:
-        params = {
-            "keyword": "REU Site",
-            "printFields": FIELDS,
-            "offset": offset,
-            "rpp": PAGE_SIZE,
-            "dateStart": "01/01/2024",
-        }
-        try:
-            resp = requests.get(NSF_API, params=params, timeout=20)
-            resp.raise_for_status()
-            data = resp.json()
-            awards = data.get("response", {}).get("award", [])
-            if not awards:
+    Asked for the words "REU Site" alone, NSF answers with thousands of awards,
+    and the 500 newest of them held 152 of the 431 running Sites (2027-01-01).
+    """
+    awards: dict[str, dict] = {}
+    total = None
+    try:
+        for _ in range(READ_PASSES):
+            offset = 0
+            while total is None or offset < total:
+                resp = requests.get(NSF_API, timeout=60, params={
+                    "ProgRefCode": _REU_SITE_CODE, "expDateStart": f"07/31/{_upcoming_summer(today)}",
+                    "printFields": FIELDS, "offset": offset, "rpp": PAGE_SIZE})
+                resp.raise_for_status()
+                page = resp.json()["response"]
+                total = page["metadata"]["totalCount"]
+                awards.update((award["id"], award) for award in page["award"])
+                offset += PAGE_SIZE
+            if len(awards) >= total:
                 break
-            all_awards.extend(awards)
-            total = data.get("response", {}).get("metadata", {}).get("totalCount", 0)
-            logger.info(f"Fetched {len(all_awards)}/{min(total, max_results)} REU awards")
-            offset += PAGE_SIZE
-        except Exception as e:
-            logger.error(f"NSF API error at offset {offset}: {e}")
-            break
-
-    return all_awards
+    except Exception as e:
+        logger.error(f"NSF API error after {len(awards)} of {total} REU Site awards: {e}")
+        return list(awards.values()), False
+    logger.info(f"Read {len(awards)} of {total} awards NSF files as REU Sites")
+    return list(awards.values()), len(awards) >= total
 
 
-# NSF's own program element for REU Sites. Sufficient on its own — but not
-# necessary: directorates fund Sites under their own elements too (physics,
-# astronomy, chemistry, EWFD), and those awards are still titled "REU Site:".
+# NSF's own reference code, "REU SITE-Res Exp for Ugrd Site". Every Site has
+# it, and so has a research center or grant that hosts students on the side.
+_REU_SITE_CODE = "9250"
+# The program element. Not necessary: directorates fund Sites under their own
+# too (physics, astronomy, chemistry, EWFD). Sufficient only alone: NSF also
+# lists it on research grants it pays a share of.
 _REU_SITES_PROGRAM = "UNDERGRAD SITES"
+_SITE_TITLE = re.compile(r"\bREU\b(?:\s*/\s*RET\b)?\)?[\s:–-]*Sites?\b", re.IGNORECASE)
+_REU_TITLE = re.compile(r"\bREU\b|\bResearch Experiences? for Undergraduates\b", re.IGNORECASE)
+_NOT_A_PROGRAM_TITLE = re.compile(r"^(?:conference|workshop|RET\s+Site)\b", re.IGNORECASE)
+_TITLE_PREFIX = re.compile(
+    r"^(?:(?:Collaborative Research|Research Infrastructure):\s*|DoD ASSURE-|NSF\s+)?"
+    r"REU(?:\s*/\s*RET)?(?:[\s-]*Sites?)?(?:\s+Renewal)?\s*:\s*", re.IGNORECASE)
 
 
 def _is_reu_site(award: dict) -> bool:
-    """Only genuine REU Site awards.
+    """Only an award that is itself an REU Site.
 
-    The keyword search returns 2,311 awards for "REU Site", and most are not
-    one: EPSCoR fellows, MCA, EAGER, conferences and workshops, CAREER awards
-    with an REU supplement, RET Sites (teachers, not undergraduates). NSF
-    titles every genuine Site "REU Site: …", and the cross-directorate ones
-    also carry the Sites program element — those are the two signals, and
-    nothing else is one. The ``"reu:" in title`` clause this replaces was
-    meant for the same thing and admitted anything NSF had prefixed "REU:",
-    which is how a $20,000 conference grant — "Conference: Workshop on
-    Breakthrough Research in Intracortical Dynamics…", award 2624028 — shipped
-    as a paid summer position with an Apply now button (production,
-    2026-08-31). Everything a match here implies — the stipend, the summer
-    duration, the citizenship rule, the estimated deadline — is the REU Site
-    solicitation's, so a record that is not a Site gets every one of them
-    wrong.
+    Most awards that mention a Site are not one: EPSCoR fellows, MCA, EAGER,
+    conferences and workshops, CAREER awards with an REU supplement, RET Sites
+    (teachers, not undergraduates), research centers. NSF titles nearly every
+    genuine Site "REU Site: …" ("REU-Site:", "REU/RET Site:"). The rest carry
+    the Sites program element alone, or say REU in the title and are filed
+    under that element or under undergraduate education — those are the
+    signals, and nothing else is one. The ``"reu:" in title`` clause this
+    replaces was meant for the same thing and admitted anything NSF had
+    prefixed "REU:", which is how a $20,000 conference grant — "Conference:
+    Workshop on Breakthrough Research in Intracortical Dynamics…", award
+    2624028 — shipped as a paid summer position with an Apply now button
+    (production, 2026-08-31). Everything a match here implies — the stipend,
+    the summer duration, the citizenship rule, the estimated deadline — is the
+    REU Site solicitation's, so a record that is not a Site gets every one of
+    them wrong.
     """
-    title = award.get("title", "").lower()
-    program = award.get("fundProgramName", "").upper()
-    return "reu site" in title or _REU_SITES_PROGRAM in program
+    title = award.get("title", "")
+    element = award.get("fundProgramName", "").upper()
+    if _NOT_A_PROGRAM_TITLE.search(title):
+        return False
+    if _SITE_TITLE.search(title):
+        return True
+    of_sites_program = _REU_SITES_PROGRAM in element
+    if of_sites_program and "," not in element:
+        return True
+    return bool(_REU_TITLE.search(title)) and (
+        of_sites_program or "UNDERGRADUATE EDUCATION" in award.get("program", "").upper())
 
 
-def normalize_award(award: dict) -> dict:
+def normalize_award(award: dict, today: date | None = None) -> dict:
     title = award.get("title", "").strip()
     pi_first = award.get("piFirstName", "")
     pi_last = award.get("piLastName", "")
@@ -278,23 +300,22 @@ def normalize_award(award: dict) -> dict:
 
     skills = _extract_skills_from_abstract(abstract)
     topic_text = without_nsf_priority_sentences(abstract)
-    majors = _infer_majors(title, topic_text, program)
+    majors = _infer_majors(title, topic_text, award.get("dirAbbr", ""), award.get("divAbbr", ""))
     intl = _detect_international(abstract)
     keywords = _extract_keywords(title, topic_text)
 
-    clean_title = re.sub(r"^REU\s+Site:\s*", "", title, flags=re.IGNORECASE).strip()
+    clean_title = _TITLE_PREFIX.sub("", title).strip()
 
-    # NSF REU summer program applications typically open in fall and
-    # close Feb/March for a May/June start. Estimate the next deadline
-    # from start_date (start_month - 3 months, capped at Feb/Mar window).
-    estimated_deadline = _estimate_reu_deadline(start)
+    begins, ends = _award_date(start), _award_date(end)
+    summer = _next_funded_summer(begins, ends, today or date.today()) if begins and ends else None
+    estimated_deadline = _TYPICAL_DEADLINE.format(year=summer) if summer else None
 
     record = {
         "id": opp_id,
         "source": "nsf_reu",
         "source_url": url,
         "source_type": "summer_program",
-        "title": f"REU: {clean_title}",
+        "title": clean_title if clean_title.upper().startswith("REU") else f"REU: {clean_title}",
         "organization": school,
         "department": program,
         "lab_or_program": clean_title,
@@ -309,10 +330,10 @@ def normalize_award(award: dict) -> dict:
         "compensation_details": "NSF-funded stipend (typically $6,000-$7,000 for 10 weeks)",
         "deadline": estimated_deadline,
         "deadline_is_estimate": bool(estimated_deadline),
-        # No posted_date: the only date the award record carries is the award
-        # START date; presenting it as a posting date fabricated freshness.
+        # The award's own dates are not the program's: not the day it was
+        # posted, nor the day a summer's group begins.
         "posted_date": None,
-        "start_date": start[:10] if start else None,
+        "start_date": None,
         "duration": "Summer (8-10 weeks)",
         "eligibility": {
             "preferred_year": ["freshman", "sophomore", "junior"],
@@ -351,13 +372,14 @@ def normalize_award(award: dict) -> dict:
             "manually_reviewed": False,
             "notes": f"Auto-imported from NSF Awards API (Award #{nsf_id})",
             "nsf_award_id": nsf_id,
+            "nsf_award_start_date": begins.isoformat() if begins else None,
             "nsf_end_date": end,
             # Stated-vs-derived at rest (truthfulness W11): these fields are
             # derived from the award record / the REU solicitation, not read
             # off a program page.
             "inferred_fields": {
                 k: v for k, v in {
-                    "deadline": "estimate:award_start_date" if estimated_deadline else None,
+                    "deadline": "estimate:typical_reu_deadline" if estimated_deadline else None,
                     "eligibility.international_friendly":
                         "policy:nsf_reu_solicitation" if intl == "no" else None,
                     "eligibility.citizenship_required":
@@ -374,42 +396,59 @@ def normalize_award(award: dict) -> dict:
 
 
 def _dedup_collaborative(opps: list[dict]) -> list[dict]:
-    seen_titles = {}
-    result = []
-    for o in opps:
-        base = re.sub(r"^REU:\s*", "", o["title"])
-        base = re.sub(r"Collaborative Research:\s*", "", base)
-        base = base[:60].strip().lower()
-        if base not in seen_titles:
-            seen_titles[base] = o
-            result.append(o)
-        else:
-            existing = seen_titles[base]
-            if len(o.get("description_raw", "")) > len(existing.get("description_raw", "")):
-                result.remove(existing)
-                seen_titles[base] = o
-                result.append(o)
-    return result
+    """One row per program. A collaborative Site is one award per university,
+    and a renewal runs beside the award it follows. The award that ends last
+    stands for the program, then the fullest abstract, then the lowest number:
+    NSF's order changes between reads, and the row's id must not."""
+    def standing(opp: dict) -> tuple:
+        ends = _award_date(opp["metadata"]["nsf_end_date"]) or date.min
+        return -ends.toordinal(), -len(opp["description_raw"]), opp["id"]
+
+    programs: dict[str, dict] = {}
+    for opp in opps:
+        base = re.sub(r"^REU:\s*", "", opp["title"])
+        base = re.sub(r"Collaborative Research:\s*", "", base)[:60].strip().lower()
+        programs[base] = min(programs.get(base, opp), opp, key=standing)
+    return list(programs.values())
 
 
-def fetch_and_normalize(max_results: int = 500) -> list[dict]:
-    raw = fetch_reu_awards(max_results=max_results)
+def fetch_and_normalize_with_evidence(today: date | None = None) -> tuple[list[dict], dict]:
+    """The running Sites, and whether NSF's list of them was read whole."""
+    today = today or date.today()
+    raw, complete = fetch_reu_awards(today)
     reu_only = [a for a in raw if _is_reu_site(a)]
     logger.info(f"Filtered to {len(reu_only)} REU Site awards (excluded supplements)")
 
     normalized = []
     for a in reu_only:
         try:
-            normalized.append(normalize_award(a))
+            row = normalize_award(a, today)
         except Exception as e:
             logger.error(f"Failed to normalize NSF award {a.get('id')}: {e}")
+            complete = False
+            continue
+        if row["deadline"]:
+            normalized.append(row)
 
     before = len(normalized)
     normalized = _dedup_collaborative(normalized)
     if before != len(normalized):
         logger.info(f"Deduped collaborative entries: {before} → {len(normalized)}")
 
-    return normalized
+    return normalized, {"awards_read": len(raw), "list_complete": complete}
+
+
+def deactivate_unlisted(all_opps: list[dict], listed_ids: set[str], today: date | None = None) -> int:
+    """Retire the stored Sites a complete read no longer lists: the award has
+    paid for its last summer, or NSF ended it early."""
+    count = 0
+    for opp in all_opps:
+        metadata = opp.get("metadata") or {}
+        if opp.get("source") == "nsf_reu" and opp["id"] not in listed_ids and metadata.get("is_active") is not False:
+            metadata.update(is_active=False, deactivated_at=(today or date.today()).isoformat(),
+                            deactivation_reason="no_longer_listed")
+            count += 1
+    return count
 
 
 def merge_into_processed(new_opps: list[dict], filepath: str = None) -> tuple[int, int]:
@@ -448,11 +487,10 @@ if __name__ == "__main__":
 
     parser = argparse.ArgumentParser(description="NSF REU Site Collector")
     parser.add_argument("--save", action="store_true")
-    parser.add_argument("--max", type=int, default=500)
     args = parser.parse_args()
 
-    opps = fetch_and_normalize(max_results=args.max)
-    print(f"\nFetched {len(opps)} REU Site opportunities")
+    opps, evidence = fetch_and_normalize_with_evidence()
+    print(f"\nFetched {len(opps)} REU Site opportunities {evidence}")
 
     for o in opps[:5]:
         print(f"\n  {o['title'][:65]}")

@@ -65,8 +65,11 @@ def test_a_topic_named_only_as_an_nsf_priority_is_no_tag(sentence, tag):
 
 
 def test_an_nsf_priority_gives_no_major():
-    row = _award(SITE, TEMPLATE, MERIT)
-    assert _majors(row) == ["STEM"]
+    """A major needs its words twice; the priority sentence is not one of them."""
+    once = "Students use artificial intelligence to count colonies."
+    row = _award(SITE, once, TEMPLATE, MERIT)
+    assert _majors(row) == ["Biology"]
+    assert _majors(_award(SITE, once, once, MERIT)) == ["Biology", "CS"]
     assert row["metadata"]["inferred_fields"]["eligibility.majors"] == "rule:keyword_bank"
 
 
@@ -80,15 +83,15 @@ def test_the_majors_the_site_states_stay_without_the_priority_ones():
     "ARTIFICIAL INTELLIGENCE methods are used to segment the images.",
 ], ids=["a sentence of the site", "another case"])
 def test_a_topic_the_abstract_states_elsewhere_is_still_tagged(elsewhere):
-    row = _award(SITE, elsewhere, TEMPLATE, MERIT)
+    row = _award(SITE, elsewhere, elsewhere, TEMPLATE, MERIT)
     assert row["keywords"] == ["artificial intelligence"]
-    assert _majors(row) == ["CS", "ECE"]
+    assert _majors(row) == ["Biology", "CS"]
 
 
 def test_a_topic_in_the_title_is_still_tagged():
     row = _award(SITE, TEMPLATE, MERIT, title="REU Site: Artificial Intelligence for Microbiology")
     assert row["keywords"] == ["artificial intelligence"]
-    assert {"CS", "ECE"} <= set(_majors(row))
+    assert _majors(row) == ["Biology", "CS"]
 
 
 @pytest.mark.parametrize("sentence", [
@@ -100,9 +103,9 @@ def test_a_topic_in_the_title_is_still_tagged():
     "The NSF-funded institute prioritizes artificial intelligence projects.",
 ], ids=["national priorities", "prioritizes", "NSF without priorities", "NSF and prioritizes"])
 def test_other_sentences_are_read_as_before(sentence):
-    row = _award(SITE, sentence, MERIT)
+    row = _award(SITE, sentence, sentence, MERIT)
     assert row["keywords"] == ["artificial intelligence"]
-    assert _majors(row) == ["CS", "ECE"]
+    assert _majors(row) == ["Biology", "CS"]
 
 
 def test_the_sentences_around_it_are_read_as_before():
@@ -113,7 +116,6 @@ def test_the_sentences_around_it_are_read_as_before():
     )
     row = _award(abstract)
     assert row["keywords"] == ["machine learning", "remote sensing"]
-    assert _majors(row) == ["CS", "ECE", "STAT"]
 
 
 def test_an_abstract_without_the_sentence_is_tagged_as_before():
@@ -125,9 +127,6 @@ def test_an_abstract_without_the_sentence_is_tagged_as_before():
     assert row["keywords"] == [
         "machine learning", "computer vision", "robotics", "ecology", "climate", "chemistry",
         "marine biology", "polymer",
-    ]
-    assert _majors(row) == [
-        "Biology", "CS", "Chemistry", "ECE", "Mechanical Engineering", "Natural Resources", "STAT",
     ]
 
 

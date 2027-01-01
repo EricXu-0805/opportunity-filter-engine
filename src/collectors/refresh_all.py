@@ -65,7 +65,8 @@ from .campus_graph import (
 from .cmu_uro_projects import fetch_and_normalize as fetch_cmu_uro_projects
 from .cmu_uro_projects import merge_into_processed as merge_cmu_uro_projects
 from .faculty_condition_refresh import refresh_faculty_condition_sources
-from .nsf_reu import fetch_and_normalize as fetch_reu
+from .nsf_reu import deactivate_unlisted as deactivate_reu_unlisted
+from .nsf_reu import fetch_and_normalize_with_evidence as fetch_reu_with_evidence
 from .nsf_reu import merge_into_processed as merge_reu
 from .pi_enricher import enrich_opportunities as enrich_pi
 from .refresh_contract import (
@@ -812,13 +813,17 @@ def refresh_all(
             summary["sources"]["uiuc_sro"] = {"status": "error", "error": str(e)}
 
     # 3. NSF REU database (national)
+    reu_listed_ids: set[str] = set()
     if selected(None):
         logger.info("=" * 50)
         logger.info("Collecting from NSF REU Awards API...")
         try:
-            reu_opps = fetch_reu(max_results=500)
+            reu_opps, reu_evidence = fetch_reu_with_evidence()
             added, updated = merge_reu(reu_opps)
+            if reu_evidence.get("list_complete") is True:
+                reu_listed_ids = {o["id"] for o in reu_opps}
             summary["sources"]["nsf_reu"] = {
+                **reu_evidence,
                 "fetched": len(reu_opps),
                 "new": added,
                 "updated": updated,
@@ -1798,6 +1803,11 @@ def refresh_all(
             summary["sources"]["uiuc_sro"]["unlisted"] = sro_unlisted
             logger.info("SRO: %d programs no longer listed deactivated, %d kept (control page %s)",
                         sro_unlisted["deactivated"], sro_unlisted["kept"], sro_unlisted["control"])
+
+        if reu_listed_ids:
+            reu_unlisted = deactivate_reu_unlisted(all_opps, reu_listed_ids)
+            summary["sources"]["nsf_reu"]["deactivated_unlisted"] = reu_unlisted
+            logger.info("NSF REU: %d sites no longer listed deactivated", reu_unlisted)
 
         if "uiuc_our_rss" in summary["sources"]:
             rss_delisted = delist_rss_old_posts(all_opps)

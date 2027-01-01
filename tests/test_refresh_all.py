@@ -76,6 +76,7 @@ def _stub_all_collectors(monkeypatch, tmp_path):
         "fetch_sro_with_evidence",
         lambda **kwargs: ([], {}),
     )
+    monkeypatch.setattr(refresh_all, "fetch_reu_with_evidence", lambda: ([], {}))
     monkeypatch.setattr(
         refresh_all,
         "fetch_campus_graph_with_evidence",

@@ -13,6 +13,8 @@ import json
 import os
 import sys
 
+import pytest
+
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
 
@@ -469,40 +471,188 @@ def test_an_unreviewed_directory_resamples_without_a_flag(tmp_path):
                  "--seed", "1"]) == 0
 
 
-class TestAnEstimatedReuDeadlineIsNotBeforeItsAward:
-    """The estimate reads the award start's month and year and returns a spring
-    date in that SAME year. An award beginning in the autumn funds the
-    following summer's cohort, so all 398 such records carried a deadline five
-    to ten months before the grant that funds them began — and long past by the
-    time a student saw it."""
+class TestAnEstimatedReuDeadlineIsForASummerTheAwardPaysFor:
+    """An award runs for several years and admits a group every summer. The
+    estimate read the award's first year alone, so 158 of the 159 listed Sites
+    carried a date of 2026 on 2027-01-01, for groups that had come and gone."""
 
     @staticmethod
-    def _estimate(start: str) -> str | None:
-        from src.collectors.nsf_reu import _estimate_reu_deadline
-
-        return _estimate_reu_deadline(start)
-
-    def test_an_autumn_award_points_at_the_next_spring(self):
-        assert self._estimate("12/15/2025") == "2026-02-15"
-        assert self._estimate("09/01/2026") == "2027-02-15"
-        assert self._estimate("10/01/2026") == "2027-02-15"
-
-    def test_a_summer_award_still_closes_before_it_starts(self):
-        # Applications for a summer cohort genuinely close two to three months
-        # before the award lands; only the autumn branch moved.
-        assert self._estimate("06/01/2026") == "2026-03-01"
-        assert self._estimate("05/01/2026") == "2026-03-01"
-        assert self._estimate("08/15/2026") == "2026-04-01"
-
-    def test_no_estimate_precedes_its_own_award_by_a_season(self):
+    def _estimate(start: str, end: str, today: str) -> str | None:
         from datetime import date
 
-        for month in range(1, 13):
-            start = date(2026, month, 1)
-            estimate = self._estimate(f"{month}/1/2026")
-            assert estimate is not None
-            gap = (start - date.fromisoformat(estimate)).days
-            assert gap < 150, f"month {month}: estimate {estimate} is {gap} days early"
+        from src.collectors.nsf_reu import normalize_award
+
+        row = normalize_award({"id": "1", "title": "REU Site: Example", "startDate": start, "expDate": end},
+                              date.fromisoformat(today))
+        assert row["start_date"] is None and row["deadline_is_estimate"] is (row["deadline"] is not None)
+        return row["deadline"]
+
+    def test_the_estimate_is_for_the_next_summer_whatever_year_the_award_began(self):
+        for start in ("06/01/2024", "09/15/2025", "12/15/2026", "06/01/2027", "07/15/2027"):
+            assert self._estimate(start, "05/31/2030", "2027-01-01") == "2027-02-01"
+
+    def test_it_stands_until_that_summer_begins(self):
+        assert self._estimate("09/01/2025", "08/31/2028", "2027-05-31") == "2027-02-01"
+        assert self._estimate("09/01/2025", "08/31/2028", "2027-06-01") == "2028-02-01"
+
+    def test_an_award_that_starts_after_july_pays_for_the_following_summer(self):
+        assert self._estimate("08/01/2027", "07/31/2030", "2027-01-01") == "2028-02-01"
+
+    def test_an_award_that_ends_before_the_summer_does_has_no_group_left(self):
+        assert self._estimate("06/01/2024", "07/31/2027", "2027-01-01") == "2027-02-01"
+        assert self._estimate("06/01/2024", "07/30/2027", "2027-01-01") is None
+        assert self._estimate("06/01/2024", "07/31/2027", "2027-06-01") is None
+
+    def test_a_date_nsf_did_not_give_is_not_estimated_from(self):
+        assert self._estimate("", "07/31/2030", "2027-01-01") is None
+        assert self._estimate("06/01/2024", "", "2027-01-01") is None
+
+
+class TestTheReuListIsReadWhole:
+    """2027-01-01: 500 of the 2,346 awards that mention an REU Site were read,
+    the newest first, and 152 of the 431 running Sites were listed."""
+
+    def _read(self, monkeypatch, pages):
+        """``pages(attempt, offset, size)`` stands in for the service."""
+        from datetime import date
+
+        from src.collectors import nsf_reu
+
+        asked = []
+
+        class Answer:
+            def __init__(self, awards, total):
+                self.body = {"response": {"award": awards, "metadata": {"totalCount": total}}}
+
+            def raise_for_status(self):
+                pass
+
+            def json(self):
+                return self.body
+
+        def get(url, *, params, timeout):
+            asked.append(params)
+            attempt = sum(1 for earlier in asked if earlier["offset"] == params["offset"])
+            return Answer(*pages(attempt, params["offset"], params["rpp"]))
+
+        monkeypatch.setattr(nsf_reu.requests, "get", get)
+        rows, evidence = nsf_reu.fetch_and_normalize_with_evidence(date(2027, 1, 1))
+        return {row["metadata"]["nsf_award_id"] for row in rows}, evidence, asked
+
+    @staticmethod
+    def _award(number, **overrides):
+        return {"id": str(number), "title": f"REU Site: Example {number}", "startDate": "06/01/2025",
+                "expDate": "05/31/2029", "fundProgramName": "Example Program", **overrides}
+
+    def test_every_page_is_read_from_the_first_award(self, monkeypatch):
+        awards = [self._award(n) for n in range(230)]
+        ids, evidence, asked = self._read(monkeypatch, lambda attempt, offset, size: (
+            awards[offset:offset + size], 230))
+        assert ids == {str(n) for n in range(230)}
+        assert evidence == {"awards_read": 230, "list_complete": True}
+        assert [(p["offset"], p["ProgRefCode"], p["expDateStart"]) for p in asked] == [
+            (0, "9250", "07/31/2027"), (100, "9250", "07/31/2027"), (200, "9250", "07/31/2027")]
+
+    def test_an_award_the_pages_skipped_is_found_on_the_next_pass(self, monkeypatch):
+        awards = [self._award(n) for n in range(120)]
+
+        def pages(attempt, offset, size):
+            page = awards[offset:offset + size]
+            # The first pass repeats award 99 at the head of page two.
+            return ([awards[99], *page[1:]] if (attempt, offset) == (1, 100) else page), 120
+
+        ids, evidence, _ = self._read(monkeypatch, pages)
+        assert ids == {str(n) for n in range(120)} and evidence["list_complete"]
+
+    @pytest.mark.parametrize("fault", ["short", "error"])
+    def test_a_list_not_read_whole_says_so_and_keeps_what_it_read(self, monkeypatch, fault):
+        def pages(attempt, offset, size):
+            if fault == "error" and offset:
+                raise OSError("timed out")
+            return [self._award(n) for n in range(offset, min(offset + size, 119))], 120
+
+        ids, evidence, _ = self._read(monkeypatch, pages)
+        assert len(ids) == (100 if fault == "error" else 119) and not evidence["list_complete"]
+
+    def test_only_a_running_site_is_kept(self, monkeypatch):
+        awards = [self._award(1), self._award(2, expDate="06/30/2027"), self._award(3, title="CAREER: Example")]
+        ids, evidence, _ = self._read(monkeypatch, lambda attempt, offset, size: (awards, 3))
+        assert ids == {"1"} and evidence["list_complete"]
+
+    def test_one_program_is_one_row_in_whatever_order_nsf_lists_its_awards(self, monkeypatch):
+        awards = [
+            self._award(1, title="REU Site: Rivers", expDate="08/31/2027", abstractText="The longer abstract of the two."),
+            self._award(2, title="REU Site: Rivers", expDate="08/31/2029", abstractText="Renewed."),
+            self._award(3, title="Collaborative Research: REU Site: Bridges"),
+            self._award(4, title="Collaborative Research: REU Site: Bridges"),
+        ]
+        for order in (awards, awards[::-1]):
+            ids, _, _ = self._read(monkeypatch, lambda attempt, offset, size, order=order: (order, 4))
+            assert ids == {"2", "3"}
+
+
+class TestAReuSitesFieldsAreTheOnesItWorksIn:
+    """One loose word of the abstract gave a field: 65% of the running Sites
+    were CS, and a physics Site was Sociology and Materials Science as well."""
+
+    @staticmethod
+    def _majors(title, abstract, directorate="", division=""):
+        from src.collectors.nsf_reu import normalize_award
+
+        return normalize_award({"id": "1", "title": f"REU Site: {title}", "abstractText": abstract,
+                                "dirAbbr": directorate, "divAbbr": division})["eligibility"]["majors"]
+
+    def test_the_division_that_pays_names_the_field_and_a_word_in_passing_does_not(self):
+        abstract = ("Ten students spend ten weeks with a mentor. Social events, course materials, a seminar on "
+                    "scientific computing and networking with alumni round off the geometry of the summer.")
+        assert self._majors("Summer at the Cyclotron", abstract, "MPS", "PHY") == ["Physics"]
+        assert self._majors("Summer at the Cyclotron", abstract) == ["STEM"]
+
+    def test_a_field_the_title_names_or_the_abstract_repeats_is_added(self):
+        assert self._majors("Robotics for Rivers", "", "GEO", "GCP") == [
+            "CS", "ECE", "Earth Sciences", "Geology", "Mechanical Engineering"]
+        once = "Students learn polymer synthesis."
+        assert self._majors("Summer in Ohio", once, "MPS", "CHE") == ["Chemistry"]
+        assert self._majors("Summer in Ohio", f"{once} Polymer testing follows.", "MPS", "CHE") == [
+            "Chemistry", "Materials Science"]
+
+    def test_a_site_that_names_every_field_keeps_six_and_the_one_it_is_paid_under(self):
+        words = ("physics chemistry biology mathematics economics linguistics anthropology psychology "
+                 "astronomy statistics ") * 3
+        majors = self._majors("All of It", words, "GEO", "GCP")
+        assert len(majors) == 6 and {"Earth Sciences", "Geology"} <= set(majors)
+
+
+@pytest.mark.parametrize("nsf, shown", [
+    ("REU Site: Coastal Resilience", "REU: Coastal Resilience"),
+    ("REU-Site:  Coastal Resilience", "REU: Coastal Resilience"),
+    ("Collaborative Research: REU SITE: Coastal Resilience", "REU: Coastal Resilience"),
+    ("REU Site Renewal: Coastal Resilience", "REU: Coastal Resilience"),
+    ("DoD ASSURE-REU Site: Coastal Resilience", "REU: Coastal Resilience"),
+    ("Math REU at Example State", "REU: Math REU at Example State"),
+    ("REU/RET Physics Site at Example State", "REU/RET Physics Site at Example State"),
+])
+def test_a_site_is_named_without_nsfs_prefix(nsf, shown):
+    from src.collectors.nsf_reu import normalize_award
+
+    assert normalize_award({"id": "1", "title": nsf})["title"] == shown
+
+
+def test_a_site_nsf_no_longer_lists_is_retired_and_no_other_row():
+    from datetime import date
+
+    from src.collectors.nsf_reu import deactivate_unlisted
+
+    def row(ident, source="nsf_reu", **metadata):
+        return {"id": ident, "source": source, "metadata": {"is_active": True, **metadata}}
+
+    rows = [row("nsf-reu-1"), row("nsf-reu-2"), row("sro-1", "uiuc_sro"),
+            row("nsf-reu-3", is_active=False, deactivated_at="2026-07-26", deactivation_reason="deadline_passed")]
+    assert deactivate_unlisted(rows, {"nsf-reu-1"}, date(2027, 1, 3)) == 1
+    assert [r["metadata"]["is_active"] for r in rows] == [True, False, True, False]
+    assert rows[1]["metadata"] == {"is_active": False, "deactivated_at": "2027-01-03",
+                                   "deactivation_reason": "no_longer_listed"}
+    assert rows[3]["metadata"]["deactivated_at"] == "2026-07-26"
 
 
 def test_the_emeritus_or_visiting_stratum_reads_titles_in_any_case_and_form():
