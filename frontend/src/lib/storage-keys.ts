@@ -101,6 +101,11 @@ export const STORAGE_KEYS = {
   // a sign-in starts anywhere else, on sign-out, and by any page load an hour
   // later. See lib/order-return.ts.
   ORDER_RETURN: 'ofe_order_return',
+  // localStorage, device-level, one sign-in: which opportunity's draft a guest
+  // was writing when AI writing sent them to sign in. Value: JSON {uid,
+  // opportunityId, at}, no text. Read and removed by /auth/callback. See
+  // lib/ai-sign-in-draft.ts.
+  AI_SIGN_IN_DRAFT: 'ofe_ai_sign_in_draft',
   // W15: the SINGLE in-progress feedback draft (message/email/category/
   // subject + its idempotency token), so a reload or a failed send doesn't
   // destroy what the user typed. Deliberately one draft and no history:

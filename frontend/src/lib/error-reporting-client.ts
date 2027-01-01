@@ -58,7 +58,7 @@ const PATH_WORDS = new Set((
   + 'renovate resolved responsiveness resume resume-context selection-plan send-favorites send-matches similar '
   + 'stats status stream structure suggestions summary tailor upcoming updates validate vapid-public-key variants view '
   + 'application-materials contact-materials export file '
-  + 'orders mine mark-paid-claimed cancel '
+  + 'orders mine mark-paid-claimed cancel ai-usage '
   + 'v1 token user otp verify signup logout authorize storage object'
 ).split(' '));
 

@@ -1,5 +1,6 @@
 import type { Opportunity, ProfileData, ResumeProcessingCoverage } from './types';
 import { isPublicDetail } from './public-target-shape';
+import { STORAGE_KEYS } from './storage-keys';
 
 /** Local provenance/comparison rules, distinct from the server pipeline version. */
 export const TAILOR_DRAFT_RULE_VERSION = 'tailor-draft-v2';
@@ -29,6 +30,11 @@ export interface TailorDraft {
   processing?: ResumeProcessingCoverage;
   /** Only lines whose source differs from their text; a line typed or edited since has none. */
   sources?: TailorDraftSource[];
+}
+// Only UID-scoped old drafts may be read for compatibility. Ownerless drafts
+// cannot establish ownership and are never read, migrated, or deleted here.
+export function tailorDraftKey(owner: string, opportunity: string): string {
+  return `${STORAGE_KEYS.TAILOR_DRAFT_PREFIX}${owner}:${opportunity}`;
 }
 export type TailorDraftDecodeResult =
   | { status: 'stored'; draft: TailorDraft }

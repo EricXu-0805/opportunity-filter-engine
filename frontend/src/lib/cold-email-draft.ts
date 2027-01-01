@@ -188,7 +188,8 @@ function scope(owner: OwnerToken, opportunityId: string): string {
     || (owner.uid !== null && (!text(owner.uid, 1000) || !owner.uid.trim()))
     || !Number.isSafeInteger(owner.epoch) || !Number.isSafeInteger(owner.generation)) fail('invalid_draft');
   // The uid is explicit even within the private generation. An authorized
-  // anonymous-to-account claim may retain a generation; email drafts do not transfer.
+  // anonymous-to-account claim may retain a generation; email drafts do not transfer
+  // with it, except the one adoptColdEmailDraft is asked for.
   return STORAGE_KEYS.COLD_EMAIL_DRAFT_PREFIX + encodeURIComponent(JSON.stringify([owner.uid, opportunityId]));
 }
 function current(owner: OwnerToken): void {
@@ -260,6 +261,18 @@ async function mutate(owner: OwnerToken, opportunityId: string, expectedRevision
     // Identity gateway verifies exact durable readback. A delete is a retained
     // CAS tombstone: neither a stale save nor stale delete can resurrect/erase a newer draft.
     return { status: copy === null ? 'deleted' : 'saved', revision };
+  });
+}
+/** After a proven guest-to-account merge: the guest's draft for one opportunity, unless the account has its own. */
+export function adoptColdEmailDraft(owner: OwnerToken, guestUid: string, opportunityId: string): Promise<boolean> {
+  return locked(owner, () => {
+    if (readColdEmailDraft(owner, opportunityId).status === 'present') return false;
+    const entry = readUserScopedEntry(scope({ ...owner, uid: guestUid }, opportunityId));
+    if (entry.status !== 'present' || entry.value.length > COLD_EMAIL_DRAFT_LIMITS.total) return false;
+    const item: unknown = JSON.parse(entry.value);
+    if (!record(item) || item.ownerId !== guestUid || item.opportunityId !== opportunityId || item.draft === null) return false;
+    // Opening it validates it like any other saved draft.
+    return writeUserScopedRaw(scope(owner, opportunityId), JSON.stringify({ ...item, ownerId: owner.uid }), owner);
   });
 }
 export function saveColdEmailDraft(owner: OwnerToken, opportunityId: string, expectedRevision: string | null,

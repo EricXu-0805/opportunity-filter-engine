@@ -1,3 +1,4 @@
+import { actionFields, aiRefusal, readAiUsage, takeReceipt, type AiUsage, type AiUsageRequest } from './ai-usage';
 import { matchExperienceRows } from './match-experience';
 import type { EmailTargetConditions, EmailConditionIssue, PublicDraftIssue } from './email-target-conditions';
 import { assertProfileInput, ProfileInputError } from './profile-input';
@@ -300,7 +301,7 @@ async function writingAccessToken(owner: OwnerToken, signal?: AbortSignal): Prom
 }
 
 /** A completed draft with a locked recipient must not trigger a second generation. */
-async function requestWritingWithAuth<T>(url: string, init: Omit<RequestInit, 'headers'>): Promise<T> {
+async function requestWritingWithAuth<T>(url: string, init: Omit<RequestOptions, 'headers' | 'retries'>): Promise<T> {
   const owner = captureOwnerToken();
   const token = await writingAccessToken(owner, init.signal ?? undefined);
   const assertOwner = () => {
@@ -311,6 +312,20 @@ async function requestWritingWithAuth<T>(url: string, init: Omit<RequestInit, 'h
     headers: token ? { Authorization: `Bearer ${token}` } : {} });
   assertOwner();
   return result;
+}
+
+/** A writing call. With the usage ledger on it names its action and its account;
+ * without `usage` it is the request it always was. */
+async function requestCounted<T extends object>(url: string, body: Record<string, unknown>, usage?: AiUsageRequest): Promise<T> {
+  if (!usage) return request<T>(url, { method: 'POST', body: JSON.stringify(body) });
+  return takeReceipt(await requestWritingWithAuth<T>(url, {
+    method: 'POST', body: JSON.stringify({ ...body, ...actionFields(usage) }),
+  }), usage);
+}
+
+/** What the signed-in account has left: 'off' while the ledger is off, null for an answer that makes no sense. */
+export async function getAiUsage(): Promise<'off' | AiUsage | null> {
+  return readAiUsage(await requestWritingWithAuth<unknown>('/ai-usage', { method: 'GET', cache: 'no-store', timeoutMs: 10_000 }));
 }
 
 export type OrderStatus = 'pending' | 'awaiting_confirm' | 'paid' | 'cancelled' | 'refunded';
@@ -1015,7 +1030,7 @@ export function coldEmailExperienceEvidence(profile: ProfileData | undefined) {
 export async function generateColdEmail(
   profile: ProfileData,
   opportunityId: string,
-  options: { engine?: ColdEmailEngine; style?: EmailStyle; resumeBullets?: string[]; expectedTargetVersion?: string; contactContext?: EmailContactContext | null } = {},
+  options: { engine?: ColdEmailEngine; style?: EmailStyle; resumeBullets?: string[]; expectedTargetVersion?: string; contactContext?: EmailContactContext | null; usage?: AiUsageRequest } = {},
 ): Promise<ColdEmailResponse> {
   void track('ai_feature_used', { feature: 'cold_email' });
   const body: Record<string, unknown> = {
@@ -1027,6 +1042,7 @@ export async function generateColdEmail(
   if (options.engine) body.engine = options.engine;
   if (options.style) body.style = options.style;
   if (options.expectedTargetVersion !== undefined) body.expected_target_version = options.expectedTargetVersion;
+  if (options.usage) return requestCounted<ColdEmailResponse>('/cold-email', body, options.usage);
   return requestWritingWithAuth<ColdEmailResponse>(
     '/cold-email',
     { method: 'POST', body: JSON.stringify(body) },
@@ -1044,7 +1060,7 @@ export type ColdEmailStage = 'drafting' | 'judging' | 'critiquing' | 'revising';
 export async function generateColdEmailStream(
   profile: ProfileData,
   opportunityId: string,
-  options: { engine?: ColdEmailEngine; style?: EmailStyle; resumeBullets?: string[]; expectedTargetVersion?: string; contactContext?: EmailContactContext | null; signal?: AbortSignal } = {},
+  options: { engine?: ColdEmailEngine; style?: EmailStyle; resumeBullets?: string[]; expectedTargetVersion?: string; contactContext?: EmailContactContext | null; signal?: AbortSignal; usage?: AiUsageRequest } = {},
   onStage?: (stage: ColdEmailStage) => void,
 ): Promise<ColdEmailResponse> {
   const contactContext = options.contactContext == null ? undefined : normalizeEmailContactContext(options.contactContext);
@@ -1093,6 +1109,7 @@ export async function generateColdEmailStream(
       if (options.engine) body.engine = options.engine;
       if (options.style) body.style = options.style;
       if (options.expectedTargetVersion !== undefined) body.expected_target_version = options.expectedTargetVersion;
+      if (options.usage) Object.assign(body, actionFields(options.usage));
       // Freeze nested course/experience arrays before credentials yield control.
       const requestBody = JSON.stringify(body);
       // Authentication, headers and the complete SSE body share one deadline.
@@ -1107,13 +1124,14 @@ export async function generateColdEmailStream(
       if (!response.ok) {
         // Read only recognized source/context conflicts, within the existing deadline.
         // Upstream messages and unknown conflict codes never reach the editor.
-        if ((response.status === 409 || response.status === 422 || response.status === 413) && response.headers?.get('content-type')?.includes('application/json')) {
+        if ([401, 402, 409, 413, 422, 503].includes(response.status) && response.headers?.get('content-type')?.includes('application/json')) {
           const failure: unknown = await response.json().catch(() => null);
           active();
           if (failure && typeof failure === 'object' && 'detail' in failure) {
             const detail = (failure as { detail: unknown }).detail;
             if (detail && typeof detail === 'object' && 'code' in detail) {
               const code = detail.code;
+              if (aiRefusal(detail)) throw new ApiError(response.status, String(code), 'The AI request was not started.', false);
               if (code === 'PROFILE_INPUT_LIMIT_EXCEEDED' || code === 'PROFILE_INPUT_INVALID') {
                 throw new ApiError(response.status, code, 'Check your profile input.', false, undefined, detail);
               }
@@ -1169,12 +1187,12 @@ export async function generateColdEmailStream(
       if (!final) throw new ColdEmailStreamError('invalid_response');
       active();
       void track('ai_feature_used', { feature: 'cold_email' }, token);
-      return final;
+      return options.usage ? takeReceipt(final, options.usage) : final;
     })()]);
   } catch (error) {
     active();
     if (error instanceof ColdEmailStreamError && error.code === 'invalid_response') reportStreamFailure(error, 0);
-    if (error instanceof ColdEmailStreamError || error instanceof ProfileInputError || error instanceof ApiError && ['INVALID_EMAIL_EXPERIENCE_CONTEXT', 'PROFILE_INPUT_LIMIT_EXCEEDED', 'PROFILE_INPUT_INVALID'].includes(error.code)) throw error;
+    if (error instanceof ColdEmailStreamError || error instanceof ProfileInputError || aiRefusal(error) || error instanceof ApiError && ['INVALID_EMAIL_EXPERIENCE_CONTEXT', 'PROFILE_INPUT_LIMIT_EXCEEDED', 'PROFILE_INPUT_INVALID'].includes(error.code)) throw error;
     const failure = new ColdEmailStreamError('network_error');
     if (response) reportStreamFailure(failure, 0); // before that, reportedFetch has it
     throw failure;
@@ -1232,23 +1250,20 @@ export async function refineEmail(
   // only ever meant "send null and hope"; the modal has always had the id.
   opportunityId: string,
   /** Legacy resumeBullets are ignored; only confirmed profile entries count. */
-  options: { resumeBullets?: string[]; expectedTargetVersion?: string; contactContext?: EmailContactContext | null; selection?: EmailTextSelection; subject?: string } = {},
+  options: { resumeBullets?: string[]; expectedTargetVersion?: string; contactContext?: EmailContactContext | null; selection?: EmailTextSelection; subject?: string; usage?: AiUsageRequest } = {},
 ): Promise<EmailRefineResponse> {
-  return request<EmailRefineResponse>('/cold-email/refine', {
-    method: 'POST',
-    body: JSON.stringify({
-      current_body: currentBody,
-      ...(options.selection ? { selection: options.selection } : {}),
-      // Whole-email edits need the subject for the same context and condition checks.
-      subject: options.subject ?? (options.selection ? '' : undefined),
-      instruction: instruction,
-      profile: profile ? toProfileRequest(profile) : null,
-      opportunity_id: opportunityId,
-      expected_target_version: options.expectedTargetVersion,
-      ...(options.contactContext == null ? {} : { contact_context: normalizeEmailContactContext(options.contactContext) }),
-      experience_evidence: coldEmailExperienceEvidence(profile),
-    }),
-  });
+  return requestCounted<EmailRefineResponse>('/cold-email/refine', {
+    current_body: currentBody,
+    ...(options.selection ? { selection: options.selection } : {}),
+    // Whole-email edits need the subject for the same context and condition checks.
+    subject: options.subject ?? (options.selection ? '' : undefined),
+    instruction: instruction,
+    profile: profile ? toProfileRequest(profile) : null,
+    opportunity_id: opportunityId,
+    expected_target_version: options.expectedTargetVersion,
+    ...(options.contactContext == null ? {} : { contact_context: normalizeEmailContactContext(options.contactContext) }),
+    experience_evidence: coldEmailExperienceEvidence(profile),
+  }, options.usage);
 }
 
 export interface EmailValidationResponse {
@@ -1291,7 +1306,7 @@ export async function tailorResume(
   profile: ProfileData,
   opportunityId: string,
   originalBullets: string[],
-  options: { locale?: string; expectedPipelineVersion?: string; expectedTargetVersion?: string; sourceBullets?: string[] } = {},
+  options: { locale?: string; expectedPipelineVersion?: string; expectedTargetVersion?: string; sourceBullets?: string[]; usage?: AiUsageRequest } = {},
 ): Promise<TailorResponse> {
   void track('ai_feature_used', { feature: 'tailor' });
   const body: Record<string, unknown> = {
@@ -1304,10 +1319,7 @@ export async function tailorResume(
   if (options.locale) body.locale = options.locale;
   if (options.expectedPipelineVersion) body.expected_pipeline_version = options.expectedPipelineVersion;
   if (options.expectedTargetVersion !== undefined) body.expected_target_version = options.expectedTargetVersion;
-  return request<TailorResponse>('/tailor', {
-    method: 'POST',
-    body: JSON.stringify(body),
-  });
+  return requestCounted<TailorResponse>('/tailor', body, options.usage);
 }
 
 export interface TailorStatus {
@@ -1392,14 +1404,11 @@ export async function getVapidPublicKey(): Promise<string | null> {
  */
 export async function structureResume(
   resumeText: string,
-  options: { locale?: string } = {},
+  options: { locale?: string; usage?: AiUsageRequest } = {},
 ): Promise<StructureResumeResponse> {
   const body: Record<string, unknown> = { resume_text: resumeText };
   if (options.locale) body.locale = options.locale;
-  return request<StructureResumeResponse>('/tailor/structure', {
-    method: 'POST',
-    body: JSON.stringify(body),
-  });
+  return requestCounted<StructureResumeResponse>('/tailor/structure', body, options.usage);
 }
 
 /**
@@ -1412,7 +1421,7 @@ export async function renovateResume(
   profile: ProfileData,
   opportunityId: string,
   sections: ResumeSectionInput[],
-  options: { locale?: string; expectedTargetVersion?: string } = {},
+  options: { locale?: string; expectedTargetVersion?: string; usage?: AiUsageRequest } = {},
 ): Promise<RenovateResponse> {
   void track('ai_feature_used', { feature: 'renovate' });
   const body: Record<string, unknown> = {
@@ -1422,19 +1431,17 @@ export async function renovateResume(
   };
   if (options.locale) body.locale = options.locale;
   if (options.expectedTargetVersion !== undefined) body.expected_target_version = options.expectedTargetVersion;
-  return request<RenovateResponse>('/tailor/renovate', {
-    method: 'POST',
-    body: JSON.stringify(body),
-  });
+  return requestCounted<RenovateResponse>('/tailor/renovate', body, options.usage);
 }
 
 /** One explicit batch of whole-document suggestions. Replays may spend again,
  * so retries remain opt-in at the workspace, never automatic in transport. */
 export async function generateTargetResumeSuggestions(
   payload: TargetResumeAiRequest,
-  options: { owner: OwnerToken; signal?: AbortSignal },
+  options: { owner: OwnerToken; signal?: AbortSignal; usage?: AiUsageRequest },
 ): Promise<TargetResumeAiResponse> {
-  const body = JSON.stringify({ ...payload, include_check_version: true, include_generation_version: true });
+  const body = JSON.stringify({ ...payload, include_check_version: true, include_generation_version: true,
+    ...(options.usage ? actionFields(options.usage) : {}) });
   if (new TextEncoder().encode(body).byteLength > FULL_TARGET_AI_MAX_BODY_BYTES) {
     throw new ApiError(413, 'FULL_TARGET_BODY_TOO_LARGE', 'This complete document exceeds the AI request limit.', false);
   }
@@ -1450,20 +1457,22 @@ export async function generateTargetResumeSuggestions(
   if (options.signal?.aborted || !isOwnerTokenValid(options.owner, options.owner.uid)) {
     throw new ApiError(409, 'FULL_TARGET_OWNER_CHANGED', 'The active profile changed.', false);
   }
-  return request<TargetResumeAiResponse>('/tailor/full-target/suggestions', {
+  const answer = await request<TargetResumeAiResponse>('/tailor/full-target/suggestions', {
     method: 'POST', body, signal: options.signal, cache: 'no-store',
     headers: token ? { Authorization: `Bearer ${token}` } : {},
     retries: 0,
   });
+  return options.usage ? takeReceipt(answer, options.usage) : answer;
 }
 
 /** One complete-document selection plan. Freeze the body before auth;
  * a cancelled or stale owner must never dispatch private material. */
 export async function generateTargetResumePlan(
   payload: TargetResumePlanRequest,
-  options: { owner: OwnerToken; signal?: AbortSignal },
+  options: { owner: OwnerToken; signal?: AbortSignal; usage?: AiUsageRequest },
 ): Promise<TargetResumePlanResponse> {
-  const body = JSON.stringify({ ...payload, include_check_version: true, include_generation_version: true });
+  const body = JSON.stringify({ ...payload, include_check_version: true, include_generation_version: true,
+    ...(options.usage ? actionFields(options.usage) : {}) });
   if (new TextEncoder().encode(body).byteLength > TARGET_RESUME_PLAN_MAX_BODY_BYTES) {
     throw new ApiError(413, 'TARGET_RESUME_PLAN_BODY_TOO_LARGE', 'This complete document exceeds the AI request limit.', false);
   }
@@ -1479,11 +1488,12 @@ export async function generateTargetResumePlan(
   if (options.signal?.aborted || !isOwnerTokenValid(options.owner, options.owner.uid)) {
     throw new ApiError(409, 'TARGET_RESUME_PLAN_OWNER_CHANGED', 'The active profile changed.', false);
   }
-  return request<TargetResumePlanResponse>('/tailor/full-target/selection-plan', {
+  const answer = await request<TargetResumePlanResponse>('/tailor/full-target/selection-plan', {
     method: 'POST', body, signal: options.signal, cache: 'no-store',
     headers: token ? { Authorization: `Bearer ${token}` } : {},
     retries: 0,
   });
+  return options.usage ? takeReceipt(answer, options.usage) : answer;
 }
 
 /**
@@ -1497,7 +1507,7 @@ export async function optimizeBullet(
   opportunityId: string,
   currentText: string,
   baseText: string,
-  options: { instruction?: string; locale?: string; expectedTargetVersion?: string } = {},
+  options: { instruction?: string; locale?: string; expectedTargetVersion?: string; usage?: AiUsageRequest } = {},
 ): Promise<BulletOptimizeResponse> {
   void track('ai_feature_used', { feature: 'bullet_optimize' });
   const body: Record<string, unknown> = {
@@ -1509,10 +1519,7 @@ export async function optimizeBullet(
   if (options.instruction) body.instruction = options.instruction;
   if (options.locale) body.locale = options.locale;
   if (options.expectedTargetVersion !== undefined) body.expected_target_version = options.expectedTargetVersion;
-  return request<BulletOptimizeResponse>('/tailor/bullet', {
-    method: 'POST',
-    body: JSON.stringify(body),
-  });
+  return requestCounted<BulletOptimizeResponse>('/tailor/bullet', body, options.usage);
 }
 
 export interface ExtractBulletsResponse {
@@ -1531,13 +1538,10 @@ export interface ExtractBulletsResponse {
  */
 export async function extractResumeBullets(
   resumeText: string,
-  options: { expectedPipelineVersion?: string } = {},
+  options: { expectedPipelineVersion?: string; usage?: AiUsageRequest } = {},
 ): Promise<ExtractBulletsResponse> {
-  return request<ExtractBulletsResponse>('/tailor/extract-bullets', {
-    method: 'POST',
-    body: JSON.stringify({ resume_text: resumeText,
-      ...(options.expectedPipelineVersion ? { expected_pipeline_version: options.expectedPipelineVersion } : {}) }),
-  });
+  return requestCounted<ExtractBulletsResponse>('/tailor/extract-bullets', { resume_text: resumeText,
+    ...(options.expectedPipelineVersion ? { expected_pipeline_version: options.expectedPipelineVersion } : {}) }, options.usage);
 }
 
 /** The repo field that named a skill: its `language`, or one of its `topics`,
