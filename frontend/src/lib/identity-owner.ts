@@ -784,7 +784,7 @@ export function isLocalOwnerReadyNow(): boolean {
  * What it does tell a tab still blocked for `uid` is whether a sync here can
  * only adopt or finish `uid`'s own namespace. While the marker still names the
  * previous identity, another tab's Flow B hand-off may be between redeeming
- * its grant (which removes the deferral) and claiming the guest's namespace,
+ * its grant (a tab on an older build removes the deferral there) and claiming the guest's namespace,
  * and a sync from here in that instant allocates a fresh generation and sweeps
  * the guest's local-only data before the claim can carry it over.
  */

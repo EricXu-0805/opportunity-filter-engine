@@ -289,6 +289,21 @@ describe('CallbackPage — R68 idempotency guard', () => {
     expect(order).toEqual(['clear while owned by p', 'push']);
   });
 
+  it('clears the merge grant when the claim throws', async () => {
+    advanceOwnerEpoch('guest');
+    await syncLocalIdentityOwner('guest');
+    mockGetAuthState.mockResolvedValue({ session: { user: { id: 'p' } }, user: { id: 'p' }, isAnonymous: false, email: 'student@example.edu' });
+    mockRedeemMerge.mockResolvedValue({ kind: 'success', summary: { merged: true, favorites: 0, interactions: 0, savedSearches: 0 } });
+    const refused = vi.spyOn(navigator.locks, 'request').mockRejectedValue(new DOMException('refused', 'SecurityError'));
+    const unhandled = vi.fn();
+    process.on('unhandledRejection', unhandled);
+    try {
+      render(<CallbackPage />);
+      await waitFor(() => expect(mockClearGrant).toHaveBeenCalledOnce());
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    } finally { refused.mockRestore(); process.off('unhandledRejection', unhandled); }
+  });
+
   it('shows NO merge line when there was no pending merge', async () => {
     mockGetAuthState.mockResolvedValue({
       session: { user: { id: 'p' } },

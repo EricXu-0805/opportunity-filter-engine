@@ -124,8 +124,7 @@ function CallbackInner() {
       // that. hydrateProfile below writes through the SAME readiness gate,
       // so skipping it when sync isn't confirmed avoids a doomed write, not
       // just a redundant one.
-      const synced = await syncLocalIdentityOwner(uid, { claim: merge !== null });
-      release();
+      const synced = await syncLocalIdentityOwner(uid, { claim: merge !== null }).finally(release);
       if (!synced) {
         console.warn('[ofe] local identity sync could not be verified after sign-in');
       }

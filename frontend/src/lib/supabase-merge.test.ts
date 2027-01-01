@@ -234,7 +234,7 @@ describe('redeemPendingMerge', () => {
         attachmentsNotMoved: 1,
       },
     });
-    // token consumed on success
+    // kept for the caller: see redeemPendingMerge
     expect(localStorage.getItem(STORAGE_KEYS.MERGE_GRANT)).not.toBeNull();
   });
 
@@ -414,7 +414,7 @@ describe('redeemPendingMerge', () => {
         attachmentsNotMoved: 0,
       },
     });
-    // an explicit no-op is still a definitive verdict — token consumed
+    // an explicit no-op is still a definitive verdict; the token is the caller's to clear
     expect(localStorage.getItem(STORAGE_KEYS.MERGE_GRANT)).not.toBeNull();
   });
 });
