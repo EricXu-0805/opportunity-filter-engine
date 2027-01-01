@@ -15,7 +15,7 @@ from functools import partial
 from urllib.parse import quote
 from uuid import UUID
 
-from fastapi import APIRouter, Header, HTTPException, Request, Response
+from fastapi import APIRouter, Header, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator, model_validator
@@ -95,7 +95,6 @@ from backend.lib.request_body import (
 )
 from backend.lib.supabase_auth import authenticated_uid
 from backend.lib.writing_target import WritingTargetSnapshot, prepare_writing_snapshot
-from backend.lib.writing_trial import ACTIVE_ARM, WritingArm, trial_arm
 from backend.schemas import (
     ColdEmailRequest,
     ColdEmailResponse,
@@ -1378,9 +1377,6 @@ _DRAFT_ANGLES: tuple[str, ...] = (
 def _ndraft_count() -> int:
     """Stage-2 parallel draft count (the judge tier). Default 2; clamped to
     1..len(_DRAFT_ANGLES). 1 = single-draft pipeline (no judge)."""
-    arm = ACTIVE_ARM.get()
-    if arm is not None and arm.drafts is not None:
-        return arm.drafts
     try:
         n = int(os.getenv("OFE_COLD_EMAIL_NDRAFT", "2"))
     except ValueError:
@@ -1388,18 +1384,9 @@ def _ndraft_count() -> int:
     return max(1, min(n, len(_DRAFT_ANGLES)))
 
 
-def _review_model() -> dict:
-    """Routing for the judge and the critique."""
-    routing = model_for("cold_email_review")
-    arm = ACTIVE_ARM.get()
-    if arm is not None and arm.review_model and routing.get("provider_id") == "openrouter":
-        return {**routing, "model": arm.review_model}
-    return routing
-
-
 def _note_review(stage: str, usable: bool) -> None:
-    """Tell a trial whether this review counted: a failed or unreadable one
-    leaves the draft as it was, which the finished email does not show."""
+    """Name this review in the usage log: a failed or unreadable one leaves
+    the draft as it was, which the finished email does not show."""
     log = USAGE_LOG.get()
     if log is not None:
         log.append({"stage": stage, "usable": usable})
@@ -1486,7 +1473,7 @@ def _judge_drafts(
         max_tokens=100,
         temperature=0.0,
         reasoning_effort="low",
-        **_review_model(),
+        **model_for("cold_email_review"),
     )
     if not raw:
         return None
@@ -1682,7 +1669,7 @@ def _llm_critique(draft: str, prof_brief: str, stu_brief: str, style: str | None
         max_tokens=350,
         temperature=0.0,
         reasoning_effort="low",
-        **_review_model(),
+        **model_for("cold_email_review"),
     )
     if not raw:
         return None
@@ -2175,10 +2162,8 @@ def _served_ai_draft(response: ColdEmailResponse) -> bool:
 @router.post("/cold-email", response_model=ColdEmailResponse)
 @json_body_bounds(DOCUMENT_BOUNDS)
 async def generate_email(
-    http_response: Response,
     request: ColdEmailRequest = json_body_on_lane(ColdEmailRequest),
     authorization: str | None = Header(default=None),
-    x_writing_trial: str | None = Header(default=None),
 ):
     """Generate a cold email for a specific opportunity with mailto: link.
 
@@ -2198,22 +2183,17 @@ async def generate_email(
     opp = target.public
 
     action = await _begin_email("/api/cold-email", request, authorization)
-    uid = action.uid if action else await authenticated_uid(authorization)
-    authed = uid is not None
+    authed = action is not None or await authenticated_uid(authorization) is not None
     profile_dict = request.profile.model_dump()
     if request.engine != "ai":
         # The template path contains no provider I/O and should not wait behind
         # a saturated AI pool. Its drafting and claim checks run on the request lane.
         response = await run_request_work(_run_engine, request, opp, profile_dict, authed)
         return _bound_email_response(response, request, target, pipeline_version, authed)
-    arm = trial_arm(x_writing_trial, uid)
-    # The ledger's own list, when there is one, so a trial's calls are costed too.
-    usage: list[dict] = action.usage if action else []
-    engine = _run_engine if arm is None else partial(_run_trial_arm, arm, usage)
     try:
         response = await ai_ledger.metered(action, partial(
             run_blocking,
-            engine,
+            _run_engine,
             request,
             opp,
             profile_dict,
@@ -2223,12 +2203,8 @@ async def generate_email(
     except BlockingWorkTimeout:
         logger.warning("cold-email: generation timed out; using template")
         response = await run_request_work(_template_after_timeout, request, opp, profile_dict, authed)
-    if arm is not None:
-        http_response.headers["X-Writing-Trial-Usage"] = json.dumps(
-            {"arm": x_writing_trial, "calls": usage}, separators=(",", ":"))
     return ai_ledger.with_receipt(
-        _bound_email_response(response, request, target, pipeline_version, authed), action,
-        headers=dict(http_response.headers))
+        _bound_email_response(response, request, target, pipeline_version, authed), action)
 
 
 # Bumped whenever generation logic changes materially — stamped on every
@@ -2665,16 +2641,6 @@ def _run_engine(
         pipeline_version=COLD_EMAIL_PIPELINE_VERSION,
         source_freshness=_source_freshness(opp),
     )
-
-
-def _run_trial_arm(arm: WritingArm, usage: list[dict], *args) -> ColdEmailResponse:
-    """``_run_engine`` under a trial arm. Runs inside the worker thread's own
-    copied context, so neither value outlives the request."""
-    def run() -> ColdEmailResponse:
-        ACTIVE_ARM.set(arm)
-        USAGE_LOG.set(usage)
-        return _run_engine(*args)
-    return copy_context().run(run)
 
 
 def _template_after_timeout(
