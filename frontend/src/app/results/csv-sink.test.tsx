@@ -92,7 +92,7 @@ vi.mock('./use-results-profile-view', () => ({
   useAcceptedProfileView: () => ({
     accepted: { profile: TEST_PROFILE, view: {} }, accept: vi.fn(), clear: vi.fn(),
   }),
-  useCrossSchoolToggle: () => ({ crossSchool: false, setCrossSchool: vi.fn(), clear: vi.fn() }),
+  useResultsProfileEdit: () => ({ busy: false, failed: false, save: vi.fn(), retry: vi.fn(), clear: vi.fn() }),
 }));
 vi.mock('./use-results-keyboard-nav', () => ({
   useResultsKeyboardNav: () => ({ focusedIdx: -1, setFocusedIdx: vi.fn() }),

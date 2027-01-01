@@ -73,6 +73,7 @@ import { ResultsTabs } from './ResultsTabs';
 import { ProfileCompletenessHint } from './ProfileCompletenessHint';
 import { SaveSearchDialog } from './SaveSearchDialog';
 import { SkeletonCard } from './SkeletonCard';
+import { TopicPicks } from './TopicPicks';
 import { TypePills } from './TypePills';
 import {
   DEFAULT_FILTERS,
@@ -100,7 +101,7 @@ import { useResultModalHistory, type ModalCloseRequest } from './use-result-moda
 import { resultRequestKey, type ResultCursorState, RESULT_SESSION_PARAM } from '@/lib/result-session';
 import { useProfileRefresh } from '@/lib/use-profile-refresh';
 import ProfileRefreshBanner from '@/components/ProfileRefreshBanner';
-import { useAcceptedProfileView, useCrossSchoolToggle } from './use-results-profile-view';
+import { useAcceptedProfileView, useResultsProfileEdit } from './use-results-profile-view';
 import { useResultsInteractions } from './use-results-interactions';
 import { useResultsKeyboardNav } from './use-results-keyboard-nav';
 
@@ -190,6 +191,8 @@ function ResultsContent() {
   // one the first list settles on (see below handleTabChange).
   const [chosenTab, setActiveTab] = useState<Tab | null>(() => (searchParams.get('tab') === null ? null : initialUrl.activeTab));
   const [openingTab, setOpeningTab] = useState<Tab | null>(null);
+  // It was settled on the quick list, and the model's may have more to open on.
+  const [openingMayChange, setOpeningMayChange] = useState(false);
   const activeTab = chosenTab ?? openingTab ?? 'high_priority';
   const [searchQuery, setSearchQuery] = useState(initialUrl.searchQuery);
   const debouncedQuery = useDebounce(searchQuery, 250);
@@ -206,10 +209,9 @@ function ResultsContent() {
   );
   const semanticPrefExists = useHasLocalStorageKey(STORAGE_KEYS.SEMANTIC_RERANK);
   const semanticPrefValue = useLocalStorageJSON<string>(STORAGE_KEYS.SEMANTIC_RERANK);
-  const semanticRerank = resolveSemanticRerank(
-    semanticUrlPin,
-    semanticPrefExists,
-    semanticPrefValue,
+  const semanticRerank = useMemo(
+    () => resolveSemanticRerank(semanticUrlPin, semanticPrefExists, semanticPrefValue),
+    [semanticUrlPin, semanticPrefExists, semanticPrefValue],
   );
   // A browser that refuses storage answers `undefined` forever (Safari private
   // mode, a blocked third-party context), so waiting on it unconditionally
@@ -253,11 +255,11 @@ function ResultsContent() {
   // present or confirm-send against U2's identity. Also resets pagination:
   // the private filter set (favorite_ids/dismissed_ids, below) is about to
   // change out from under whatever page the user was on.
-  // The cross-school toggle is declared below (it needs the data hook's
-  // setter), but the identity transition has to reach it. Held in a ref
-  // rather than reordered: the transition can only fire after mount, so the
-  // effect that fills this has always run by then.
-  const clearCrossSchoolRef = useRef<() => void>(() => {});
+  // The controls that edit the profile are declared below (they need the data
+  // hook's setter), but the identity transition has to reach them. Held in a
+  // ref rather than reordered: the transition can only fire after mount, so
+  // the effect that fills this has always run by then.
+  const clearProfileEditsRef = useRef<() => void>(() => {});
   // Same shape for the match-accuracy thumbs, declared further down.
   const clearFeedbackRef = useRef<() => void>(() => {});
   // And for the ranked list itself. The data hook nulls it only when a NEW
@@ -278,7 +280,7 @@ function ResultsContent() {
     // on identityGeneration, which runs after paint and would leave U1's
     // document on screen and its view actionable for a full render.
     clearProfileView();
-    clearCrossSchoolRef.current();
+    clearProfileEditsRef.current();
     clearFeedbackRef.current();
     clearDataRef.current();
     clearResultSessionRef.current();
@@ -411,8 +413,9 @@ function ResultsContent() {
     showCrossSchoolHint,
     paginationReady,
     refining,
+    refinedWaiting,
+    showRefined,
     refined,
-    refineFailed,
   } = useResultsData(
     profileAvailable ? profile : null,
     semanticRerank,
@@ -495,6 +498,16 @@ function ResultsContent() {
       ['open', t('results.filters.scopeOpen')],
     ];
   }, [data?.scope_available, t, hasCampusCoverage]);
+  // A control that replaces the list leaves the page with it. The list asks
+  // for the keyboard focus when it is back.
+  const panelFocus = useRef(false);
+  const resultsPanelRef = useRef<HTMLDivElement | null>(null);
+  const attachResultsPanel = useCallback((panel: HTMLDivElement | null) => {
+    resultsPanelRef.current = panel;
+    if (!panel || !panelFocus.current) return;
+    panelFocus.current = false;
+    if (document.activeElement === document.body) panel.focus({ preventScroll: true });
+  }, []);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [notesOpen, setNotesOpen] = useState(false);
   // The notes leave the page while the list they describe loads, and took the
@@ -550,9 +563,8 @@ function ResultsContent() {
   }, [hasStoredProfile, writingOwnerCurrent, router]);
 
   const toggleSemantic = useCallback((next: boolean) => {
-    if (!RELEASE_SCOPE.matchAiRefine) return;
     // Release the arrival URL's pin: a student who followed a ?ai=0 share link
-    // and then switched the toggle on means it for this visit.
+    // and then switched the AI step on means it for this visit.
     setSemanticUrlPin(null);
     writeLocalStorageJSON(STORAGE_KEYS.SEMANTIC_RERANK, next ? '1' : '0', captureOwnerToken());
     setData(null);
@@ -575,13 +587,34 @@ function ResultsContent() {
   const {
     busy: crossSchoolBusy,
     failed: crossSchoolFailed,
-    toggle: toggleCrossSchool,
+    save: saveCrossSchool,
     retry: retryCrossSchool,
-    clear: clearCrossSchoolFailure,
-  } = useCrossSchoolToggle(view, onCrossSchoolApplied);
+    clear: clearCrossSchoolEdit,
+  } = useResultsProfileEdit(view, onCrossSchoolApplied);
+  // Topics for a student who gave none. What is picked outlives a change of
+  // tab; once saved it is a new list, which opens as the first one did.
+  const [topicText, setTopicText] = useState('');
+  const onTopicsApplied = useCallback(() => {
+    panelFocus.current = true;
+    setTopicText('');
+    setActiveTab(null);
+    setOpeningTab(null);
+    setData(null);
+    setPage(1);
+  }, [setData]);
+  const {
+    busy: topicsBusy,
+    failed: topicsFailed,
+    save: saveTopics,
+    clear: clearTopicsEdit,
+  } = useResultsProfileEdit(view, onTopicsApplied);
   useEffect(() => {
-    clearCrossSchoolRef.current = clearCrossSchoolFailure;
-  }, [clearCrossSchoolFailure]);
+    clearProfileEditsRef.current = () => {
+      clearCrossSchoolEdit();
+      clearTopicsEdit();
+      setTopicText('');
+    };
+  }, [clearCrossSchoolEdit, clearTopicsEdit]);
   useEffect(() => {
     clearDataRef.current = () => setData(null);
   }, [setData]);
@@ -674,6 +707,9 @@ function ResultsContent() {
     (filters.minScore > 0 ? 1 : 0) +
     (filters.scope ? 1 : 0);
 
+  // Not of a student who wants a wide mix, or while one looks for a name.
+  const asksForTopics = !!profile && !profile.research_interests?.trim() && !profile.exploring
+    && activeTab !== 'starred' && page === 1 && !debouncedQuery;
   const selectedTypes = profile ? selectedSeekingTypes(profile) : [];
   const pillTypes = RESULT_TYPES.filter((type) => {
     if (type === filters.opportunityType) return true;
@@ -691,11 +727,13 @@ function ResultsContent() {
   // Match too where the school has no one in their field. The first list then
   // opens on the next label that has rows, once, and only if nobody named a
   // tab: the address did not, and no filter or search is what emptied it.
-  if (chosenTab === null && openingTab === null && data !== null && !loading) {
+  if (chosenTab === null && data !== null && !loading
+    && (openingTab === null || (openingMayChange && !refining && !refinedWaiting))) {
     const first = debouncedQuery || activeFilterCount > 0
       ? undefined
       : (['high_priority', 'good_match', 'reach'] as const).find((label) => counts[label] > 0);
     setOpeningTab(first ?? 'high_priority');
+    setOpeningMayChange(refining);
   }
   const handleSearchQueryChange = useCallback((next: string) => {
     setPage(1);
@@ -866,6 +904,7 @@ function ResultsContent() {
       const response = await getMatchView(profile, requestedView, {
         cursor,
         pageSize: 100,
+        llm: semanticRerank,
       });
       // Every page, before its rows join the accumulator. The export is the
       // furthest a row travels from this session — a spreadsheet is read
@@ -903,11 +942,11 @@ function ResultsContent() {
       cursor = response.next_cursor;
     }
     throw new Error('match view exceeded page safety limit');
-  }, [profile]);
+  }, [profile, semanticRerank]);
 
   const loadEmailMatches = useCallback(async () => {
     if (!profile) return [];
-    const response = await getMatchView(profile, matchView, { pageSize: 50 });
+    const response = await getMatchView(profile, matchView, { pageSize: 50, llm: semanticRerank });
     // This is a second, independent fetch — it does not pass through
     // useResultsData's validation — so it repeats the same three checks here.
     // Without them a page that the results view would refuse can still be
@@ -924,7 +963,7 @@ function ResultsContent() {
       );
     }
     return response.results;
-  }, [profile, matchView]);
+  }, [profile, matchView, semanticRerank]);
 
   const handleExport = useCallback(async () => {
     // Several pages of network round-trips: the file must not be built and
@@ -1012,15 +1051,12 @@ function ResultsContent() {
         showSlowHint={showSlowHint}
         showCrossSchoolHint={showCrossSchoolHint}
         refining={refining}
-        refined={refined}
-        refineFailed={refineFailed}
+        refinedWaiting={refinedWaiting}
         data={data}
         filteredTotal={filteredTotal}
         counts={counts}
         favs={favs}
         activeTab={activeTab}
-        semanticRerank={semanticRerank}
-        onSemanticChange={toggleSemantic}
         onOpenHelp={openHelp}
         onExport={handleExport}
         loadEmailMatches={loadEmailMatches}
@@ -1042,6 +1078,8 @@ function ResultsContent() {
               handleFiltersChange({ ...filters, intl: next ? 'no' : '' });
             }}
             citizensButtonRef={citizensButtonRef}
+            order={refined ? 'model' : refining || refinedWaiting ? 'reading' : semanticRerank ? 'no-answer' : 'off'}
+            onAiChange={toggleSemantic}
             onEditProfile={() => router.push('/')}
             t={t}
             locale={locale}
@@ -1109,10 +1147,10 @@ function ResultsContent() {
             deadlineOptions={deadlineOptions}
             scopeOptions={scopeOptions}
             includeCrossSchool={includeCrossSchool}
-            crossSchoolDisabled={!view || crossSchoolBusy}
+            crossSchoolDisabled={!view || crossSchoolBusy || topicsBusy}
             crossSchoolFailed={crossSchoolFailed}
             onCrossSchoolRetry={retryCrossSchool}
-            onIncludeCrossSchoolChange={toggleCrossSchool}
+            onIncludeCrossSchoolChange={(next) => saveCrossSchool({ include_cross_school: next })}
             t={t}
           />}
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
@@ -1130,7 +1168,7 @@ function ResultsContent() {
               </button>
             </p>
           )}
-          {profile && <ProfileCompletenessHint profile={profile} onEdit={() => router.push('/')} t={t} />}
+          {profile && !asksForTopics && <ProfileCompletenessHint profile={profile} onEdit={() => router.push('/')} t={t} />}
           </div>
         </div>
       )}
@@ -1165,8 +1203,31 @@ function ResultsContent() {
         </div>
       )}
 
+      {refinedWaiting && (
+        <div className="pointer-events-none fixed inset-x-0 top-14 z-30 flex justify-center px-4">
+          <button
+            type="button"
+            onClick={() => {
+              showRefined();
+              resultsPanelRef.current?.focus({ preventScroll: true });
+              window.scrollTo({ top: 0 });
+            }}
+            className="pointer-events-auto inline-flex min-h-11 items-center gap-2 rounded-full bg-indigo-600 px-4 text-[13px] text-white shadow-lg hover:bg-indigo-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2 sm:min-h-9"
+          >
+            {t('results.order.waiting')}
+            <span className="font-semibold underline underline-offset-2">{t('results.order.show')}</span>
+          </button>
+        </div>
+      )}
+
+      {asksForTopics && !loading && !error && data && (
+        <TopicPicks major={profile?.major} college={profile?.college} text={topicText} onTextChange={setTopicText}
+          busy={topicsBusy} failed={topicsFailed} disabled={!view || crossSchoolBusy}
+          onApply={(interests) => saveTopics({ research_interests: interests })} locale={locale} t={t} />
+      )}
+
       {!loading && !error && data && (
-        <div id="match-category-results" role="tabpanel" aria-labelledby={`match-category-tab-${activeTab}`} className="space-y-3">
+        <div id="match-category-results" ref={attachResultsPanel} tabIndex={-1} role="tabpanel" aria-labelledby={`match-category-tab-${activeTab}`} className="space-y-3 focus:outline-none">
           {filteredTotal === 0 ? (
             <EmptyState
               hasFilters={activeFilterCount > 0 || !!debouncedQuery.trim()}
@@ -1187,6 +1248,7 @@ function ResultsContent() {
               viewedIds={resultSession.viewedIds}
               onViewOpportunity={resultSession.rememberOpportunity}
               matches={paginated}
+              addedTopics={data.interest_topics}
               profile={profile}
               highlightSet={highlightSet}
               focusedIdx={focusedIdx}

@@ -140,20 +140,8 @@ describe('MatchCard', () => {
     });
   });
 
-  describe('AI reason on the row, recent work in the details', () => {
-    it('renders the ai_reason lead line when present', () => {
-      render(
-        <MatchCard
-          match={makeMatch({}, { ai_reason: 'Their sparse-attention work matches your LLM interest.' })}
-          onDraftEmail={() => {}}
-        />,
-      );
-      expect(
-        screen.getByText('Their sparse-attention work matches your LLM interest.'),
-      ).toBeInTheDocument();
-    });
-
-    it('renders nothing extra when ai_reason is absent', () => {
+  describe('recent work in the details', () => {
+    it('renders nothing when there is none', () => {
       render(<MatchCard match={makeMatch()} onDraftEmail={() => {}} />);
       expect(screen.queryByText(/card.recentWork/)).toBeNull();
     });
@@ -243,6 +231,19 @@ describe('MatchCard', () => {
       expect(screen.getByTestId('match-reason')).toHaveTextContent('card.basis.sameOne');
       openDetails();
       expect(screen.getByText(list.join(', '))).toBeInTheDocument();
+    });
+
+    it('says what the small model added or judged, where the page names no topic of the student’s', () => {
+      const match = makeMatch({ source_type: 'faculty_research', keywords: ['Genomics', 'Yeast'], research_areas: 'Genomics, Yeast' });
+      const card = (extra: Partial<MatchResult>, addedTopics?: string[]) => (
+        <MatchCard match={{ ...match, ...extra }} addedTopics={addedTopics} profile={PROFILE} onDraftEmail={() => {}} />
+      );
+      const { rerender } = render(card({}));
+      expect(screen.getByTestId('match-reason')).toHaveTextContent('card.basis.other');
+      rerender(card({}, ['genomics']));
+      expect(screen.getByTestId('match-reason')).toHaveTextContent('card.basis.added');
+      rerender(card({ model_placed: true }));
+      expect(screen.getByTestId('match-reason')).toHaveTextContent('card.basis.listed card.basis.judged');
     });
 
     it('calls a keyword ours only when the server marks it inferred', () => {

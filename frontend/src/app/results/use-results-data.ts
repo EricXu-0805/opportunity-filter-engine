@@ -2,7 +2,7 @@
 
 import { profileInputMessage } from '@/lib/profile-input';
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ApiError,
   getMatchView,
@@ -17,14 +17,18 @@ import {
   isTrustedMatchViewPage,
   writeMatchCache,
 } from '@/lib/match-cache';
+import { hashProfile } from '@/lib/match-utils';
 import type { MatchesResponse, ProfileData } from '@/lib/types';
 import type { TFunc } from './types';
 
 const MATCH_VIEW_PAGE_SIZE = 50;
 /** How long the refine gets to answer before a rule-ranked list is fetched to
- *  fill the wait. Long enough that a warm server snapshot never triggers the
- *  extra ranking, short enough to be invisible next to a cold twenty seconds. */
+ *  fill the wait: long enough that a warm server snapshot never triggers the
+ *  extra ranking. */
 const INTERIM_PAINT_AFTER_MS = 600;
+/** The same for a profile this page has had no refined list for. The model has
+ *  very likely not read it, so the student would only wait. */
+const FIRST_INTERIM_PAINT_AFTER_MS = 150;
 /** Deepest page a return ticket may walk back to when its saved cursors were
  *  bound to star/dismiss sets that have since changed. Each hop is a full
  *  request on a route limited to 60 a minute; past this the student gets
@@ -45,8 +49,12 @@ interface UseResultsDataResult {
   /** A cross-school first page has been loading past CROSS_SCHOOL_HINT_AFTER_MS. */
   showCrossSchoolHint: boolean;
   paginationReady: boolean;
-  /** A rule-ranked list is on screen and the paid refine is still running. */
+  /** A rule-ranked list is on screen and the model is still reading. */
   refining: boolean;
+  /** The refined list is here and waits: the student was already using the
+   *  list on screen. showRefined puts it there. */
+  refinedWaiting: boolean;
+  showRefined: () => void;
   /** The list on screen came back from a refine that succeeded. Not the same
    *  question as "the student asked for one": the interim rule list and a
    *  failed refine both leave this false, and the AI badge is a claim about
@@ -63,10 +71,21 @@ interface CursorState {
   requestKey: string;
   ownerKey: string;
   byPage: Map<number, string | null>;
+  /** The refine failed, so this list and its later pages are the rules' own. */
+  rulesOnly?: boolean;
 }
 
 function isAbort(error: unknown): boolean {
   return error instanceof DOMException && error.name === 'AbortError';
+}
+
+/** Scrolled this far, the student is reading the list. */
+const READING_PX = 80;
+
+/** Same rows under the same labels: nothing would move. */
+function sameList(a: MatchesResponse, b: MatchesResponse): boolean {
+  const rows = (list: MatchesResponse) => list.results.map((row) => `${row.opportunity_id} ${row.bucket}`).join('\n');
+  return rows(a) === rows(b);
 }
 
 function isCompleteView(result: MatchesResponse): boolean {
@@ -117,6 +136,32 @@ export function useResultsData(
   const [refining, setRefining] = useState(false);
   const [refined, setRefined] = useState(false);
   const [refineFailed, setRefineFailed] = useState(false);
+  const [refinedWaiting, setRefinedWaiting] = useState(false);
+  const waitingRef = useRef<(() => void) | null>(null);
+  const showRefined = useCallback(() => {
+    const show = waitingRef.current;
+    waitingRef.current = null;
+    setRefinedWaiting(false);
+    show?.();
+  }, []);
+  const refinedProfileRef = useRef('');
+  // Whether the student has touched the page since the quick list painted.
+  const touchedRef = useRef(false);
+  useEffect(() => {
+    if (!refining) return;
+    touchedRef.current = false;
+    const from = window.scrollY;
+    const touch = () => { touchedRef.current = true; };
+    const scroll = () => { if (Math.abs(window.scrollY - from) > READING_PX) touch(); };
+    window.addEventListener('pointerdown', touch);
+    window.addEventListener('keydown', touch);
+    window.addEventListener('scroll', scroll, { passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', touch);
+      window.removeEventListener('keydown', touch);
+      window.removeEventListener('scroll', scroll);
+    };
+  }, [refining]);
   // Empty until the AI-refine preference is readable, which suppresses the
   // fetch below. `semanticRerank` is part of this key, and local ownership is
   // established asynchronously, so firing before it settles sends one request
@@ -228,6 +273,10 @@ export function useResultsData(
       return;
     }
 
+    // With no interests, or for a student who wants a wide mix, the server has
+    // nothing to ask the model and answers with the rules' own list.
+    const refine = semanticRerank && !cursorsRef.current.rulesOnly
+      && !!reqProfile.research_interests?.trim() && !reqProfile.exploring;
     const controller = new AbortController();
     let active = true;
     const cacheKey = requestKey;
@@ -253,6 +302,8 @@ export function useResultsData(
     setRefining(false);
     setRefined(false);
     setRefineFailed(false);
+    setRefinedWaiting(false);
+    waitingRef.current = null;
     // Nothing reaches the page until THIS request cycle produces it. The
     // stored page is good for seven days; a listing closes in one. Painting it
     // first put a live Apply link, a pay badge, a deadline countdown and the
@@ -269,7 +320,7 @@ export function useResultsData(
     // A refine that fails AFTER the interim rule list painted keeps that list
     // rather than replacing it with an error: the interim came from this same
     // request cycle, so unlike the cache it cannot be a stale generation.
-    let interimPainted = false;
+    let interim: MatchesResponse | null = null;
 
     (async () => {
       // The funnel event below fires after the request settles; it belongs to
@@ -285,7 +336,7 @@ export function useResultsData(
           const walked = await getMatchView(reqProfile, reqView, {
             cursor: cursorsRef.current.byPage.get(hop) ?? null,
             pageSize: MATCH_VIEW_PAGE_SIZE,
-            llm: semanticRerank,
+            llm: refine,
             signal: controller.signal,
           });
           if (!painting()) return;
@@ -303,17 +354,15 @@ export function useResultsData(
         const request = getMatchView(reqProfile, reqView, {
           cursor: cursorsRef.current.byPage.get(page) ?? null,
           pageSize: MATCH_VIEW_PAGE_SIZE,
-          llm: semanticRerank,
+          llm: refine,
           signal: controller.signal,
         });
         const markSettled = () => { requestSettled = true; };
         request.then(markSettled, markSettled);
 
-        // A first-ever refined page costs about twenty seconds, and roughly
-        // four of them are the rule ranking the refine has to run before it can
-        // call the model at all. Ask for that ranking on its own as well: it is
-        // a real, complete answer, and it puts a list on screen in a quarter of
-        // the time. The refined list replaces it when it arrives.
+        // A first-ever refined page waits seven to nine seconds for the model.
+        // Ask for the rule ranking on its own as well: it is a real, complete
+        // answer, and it puts a list on screen in the meantime.
         //
         // Only when the refine is actually slow, though. A warm server snapshot
         // answers in a fraction of INTERIM_PAINT_AFTER_MS, and firing a second
@@ -327,7 +376,7 @@ export function useResultsData(
         // no longer paints, so a stored page is no longer something the
         // student is waiting in front of — it is nothing on screen, and the
         // interim is the only thing that can fill that wait honestly.
-        if (semanticRerank && page === 1) {
+        if (refine && page === 1) {
           // Race, don't sleep. Awaiting the timer outright would delay every
           // warm load by the full interval as well — the timer exists for the
           // cold case only — and would leave a live timer plus this whole
@@ -337,7 +386,8 @@ export function useResultsData(
           await Promise.race([
             request.then(() => undefined, () => undefined),
             new Promise<void>((resolve) => {
-              timer = setTimeout(resolve, INTERIM_PAINT_AFTER_MS);
+              timer = setTimeout(resolve, refinedProfileRef.current === hashProfile(reqProfile)
+                ? INTERIM_PAINT_AFTER_MS : FIRST_INTERIM_PAINT_AFTER_MS);
             }),
           ]);
           clearTimeout(timer);
@@ -356,7 +406,7 @@ export function useResultsData(
                 setData(ruleOnly);
                 setLoading(false);
                 setRefining(true);
-                interimPainted = true;
+                interim = ruleOnly;
                 // A complete page of this request cycle, so its cards' writing
                 // actions are live. Its cursor belongs to the rule snapshot,
                 // not the refined chain, so none is published.
@@ -395,24 +445,35 @@ export function useResultsData(
         // capability must authorize ALL visible state and cursor metadata,
         // not just the cache primitive or the response's card array.
         if (!painting()) return;
-        setData(result);
-        // What the server says happened, not what this request asked for. The
-        // two differ whenever the provider was unconfigured, the day budget
-        // degraded the call, or a batch came back unusable — and each of those
-        // still returns a complete rule ranking, so nothing else in the
-        // response distinguishes them.
-        setRefined(result.ai_refined === true);
-        if (result.has_more && result.next_cursor) {
-          cursorsRef.current.byPage.set(page + 1, result.next_cursor);
-        } else {
-          cursorsRef.current.byPage.delete(page + 1);
-        }
-        setPaginationReady(true);
-        pendingCommitRef.current = {
-          response: result,
-          state: { requestKey, page, cursors: [...cursorsRef.current.byPage.entries()] },
-          owner: cacheToken,
+        if (refine) refinedProfileRef.current = hashProfile(reqProfile);
+        const show = () => {
+          if (!painting()) return;
+          setData(result);
+          // What the server says happened, not what this request asked for. The
+          // two differ whenever the provider was unconfigured, the day's calls
+          // were used up or the answer was unusable — and each of those still
+          // returns a complete rule ranking, so nothing else in the response
+          // distinguishes them.
+          setRefined(result.ai_refined === true);
+          if (result.has_more && result.next_cursor) {
+            cursorsRef.current.byPage.set(page + 1, result.next_cursor);
+          } else {
+            cursorsRef.current.byPage.delete(page + 1);
+          }
+          setPaginationReady(true);
+          pendingCommitRef.current = {
+            response: result,
+            state: { requestKey, page, cursors: [...cursorsRef.current.byPage.entries()] },
+            owner: cacheToken,
+          };
         };
+        if (interim && touchedRef.current && !sameList(interim, result)) {
+          // Rows must not move under a student who is reading them.
+          waitingRef.current = show;
+          setRefinedWaiting(true);
+        } else {
+          show();
+        }
         trackOnce('matches_generated', {
           llm: semanticRerank,
           page,
@@ -436,8 +497,18 @@ export function useResultsData(
           onCursorReset?.();
           return;
         }
-        if (interimPainted) {
+        if (interim) {
           setRefineFailed(true);
+          // The list on screen is the whole answer now, its next page included.
+          const cursors = cursorsRef.current;
+          cursors.rulesOnly = true;
+          if (interim.has_more && interim.next_cursor) cursors.byPage.set(2, interim.next_cursor);
+          setPaginationReady(true);
+          pendingCommitRef.current = {
+            response: interim,
+            state: { requestKey, page, cursors: [...cursors.byPage.entries()] },
+            owner: cacheToken,
+          };
         } else {
           const code = caught instanceof ApiError || caught && typeof caught === 'object' && 'code' in caught && (caught.code === 'PROFILE_INPUT_LIMIT_EXCEEDED' || caught.code === 'PROFILE_INPUT_INVALID') ? caught.code : null;
           setErrorCode(typeof code === 'string' ? code : null);
@@ -473,6 +544,6 @@ export function useResultsData(
     // Not the bare state: it is reset in an effect, one render after the
     // request settles or stops being cross-school.
     showCrossSchoolHint: showCrossSchoolHint && loading && crossSchoolFirstPage,
-    paginationReady, refining, refined, refineFailed,
+    paginationReady, refining, refinedWaiting, showRefined, refined, refineFailed,
   };
 }

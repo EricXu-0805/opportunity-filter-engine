@@ -79,15 +79,15 @@ export function readInitialFiltersFromUrl(
 //                 ownership is not confirmed yet, which is NOT "no preference".
 //   prefValue   — the stored preference, JSON-decoded.
 //
-// Deterministic matching is the product default. AI refine is a paid,
-// user-triggered enhancement: an absent or malformed preference must never be
-// promoted into consent. The URL may carry an explicit choice for a shared
-// result, and a stored `1` records the user's own prior opt-in.
+// The small model's two jobs are on unless the student switched them off
+// (owner's decision, 2027-01-01). They cost the student nothing, have day
+// ceilings on the server, and the rules' list is served when a model does not
+// answer. A stored `1` is an older release's opt-in and means the same.
 //
 // An UNREADABLE preference resolves to off, not on. Ownership is established
 // asynchronously (supabase.ts's ensureAnonSession), so the first render
-// genuinely cannot read it, and treating that as "nothing stored" would spend
-// against a student who had already opted out.
+// genuinely cannot read it, and treating that as "nothing stored" would send
+// the interests of a student who had switched the model off.
 export function resolveSemanticRerank(
   urlPin: boolean | null,
   prefExists: boolean | undefined,
@@ -97,8 +97,7 @@ export function resolveSemanticRerank(
   if (!enabled) return false;
   if (urlPin !== null) return urlPin;
   if (prefExists === undefined) return false;
-  if (!prefExists) return false;
-  return prefValue === '1';
+  return !prefExists || prefValue !== '0';
 }
 
 /** ?ai=1 / ?ai=0, or null when the URL expresses no opinion. */
@@ -146,14 +145,10 @@ export function buildResultsUrl(state: ResultsUrlState): string {
   if (filters.minScore > 0) params.set('min', String(filters.minScore));
   if (filters.scope) params.set('scope', filters.scope);
   if (sortBy !== 'score') params.set('sort', sortBy);
-  // Only an accepted AI-refine release may serialize its state into a
-  // shareable URL, and only once that state is real. Writing during the
-  // unreadable window would stamp ?ai=0 into the address bar and turn a
-  // transient "we cannot see the preference yet" into an explicit opt-out
-  // that survives the next reload as a pin.
-  if (RELEASE_SCOPE.matchAiRefine && semanticSettled) {
-    params.set('ai', semanticRerank ? '1' : '0');
-  }
+  // Only the opt-out is written, and only once it is real. Writing during the
+  // unreadable window would turn a transient "we cannot see the preference
+  // yet" into an explicit opt-out that survives the next reload as a pin.
+  if (RELEASE_SCOPE.matchAiRefine && semanticSettled && !semanticRerank) params.set('ai', '0');
   const qs = params.toString();
   return qs ? `/results?${qs}` : '/results';
 }

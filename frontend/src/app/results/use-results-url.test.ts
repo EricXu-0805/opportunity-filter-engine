@@ -119,8 +119,8 @@ describe('resolveSemanticRerank', () => {
     expect(resolveSemanticRerank(false, true, '1', true)).toBe(false);
   });
 
-  it('keeps the deterministic default when the student has never chosen', () => {
-    expect(resolveSemanticRerank(null, false, null, true)).toBe(false);
+  it('is on for a student who has never chosen', () => {
+    expect(resolveSemanticRerank(null, false, null, true)).toBe(true);
   });
 
   it('honors a stored choice in both directions', () => {
@@ -130,8 +130,8 @@ describe('resolveSemanticRerank', () => {
 
   it('stays off while the stored preference is unreadable', () => {
     // `undefined` is "ownership is not confirmed yet", which is not "nothing was
-    // stored". Reading it as absent would turn the pass back on for a student
-    // who had already opted out — and spend on them — during every first render.
+    // stored". Reading it as absent would send the interests of a student who
+    // had switched the model off, during every first render.
     expect(resolveSemanticRerank(null, undefined, null, true)).toBe(false);
     expect(resolveSemanticRerank(null, undefined, '1', true)).toBe(false);
   });
@@ -179,7 +179,7 @@ describe('useResultsUrlSync (R69-A omit-sentinel)', () => {
       scope: '' as const,
     },
     sortBy: 'score' as const,
-    semanticRerank: false,
+    semanticRerank: true,
     semanticSettled: true,
   };
 
@@ -222,7 +222,6 @@ describe('useResultsUrlSync (R69-A omit-sentinel)', () => {
       debouncedQuery: 'nlp',
       filters: { ...EMPTY_STATE.filters, paid: 'yes', minScore: 60 },
       sortBy: 'deadline',
-      semanticRerank: false,
     }));
     const url = lastUrl();
     expect(url).toContain('tab=all');
@@ -241,16 +240,18 @@ describe('useResultsUrlSync (R69-A omit-sentinel)', () => {
     expect(lastUrl()).toBe('/results?scope=campus');
   });
 
-  it('removes stale AI-refine state from shareable URLs while closed', () => {
+  it('writes the AI step into the URL only when the student switched it off', () => {
     renderHook(() => useResultsUrlSync({ ...EMPTY_STATE, semanticRerank: true }));
     expect(lastUrl()).toBe('/results');
+    renderHook(() => useResultsUrlSync({ ...EMPTY_STATE, semanticRerank: false }));
+    expect(lastUrl()).toBe('/results?ai=0');
   });
 
   it('writes no ?ai= at all until the preference is readable', () => {
     // The unreadable window is not an opt-out. Stamping ?ai=0 during it would
     // survive into the address bar, and the next load would read that back as
     // an explicit URL pin — a transient unknown promoted to a permanent no.
-    renderHook(() => useResultsUrlSync({ ...EMPTY_STATE, semanticSettled: false }));
+    renderHook(() => useResultsUrlSync({ ...EMPTY_STATE, semanticRerank: false, semanticSettled: false }));
     expect(lastUrl()).toBe('/results');
   });
 
@@ -258,6 +259,7 @@ describe('useResultsUrlSync (R69-A omit-sentinel)', () => {
     renderHook(() => useResultsUrlSync({
       ...EMPTY_STATE,
       activeTab: 'all',
+      semanticRerank: false,
       semanticSettled: false,
     }));
     expect(lastUrl()).toBe('/results?tab=all');

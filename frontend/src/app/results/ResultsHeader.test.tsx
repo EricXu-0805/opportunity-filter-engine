@@ -12,15 +12,6 @@ vi.mock('@/lib/api', () => ({
   sendMatchesEmail: sendMatchesEmailMock,
 }));
 
-// The badge logic is what these tests are about, not the release gate that
-// currently hides it: match_ai_refine is closed on main, so an unmocked scope
-// would make every badge assertion pass for the wrong reason. Same framing
-// CompareTable.test.tsx uses.
-const releaseScopeRef = vi.hoisted(() => ({ matchAiRefine: false }));
-vi.mock('@/lib/release-scope', () => ({
-  RELEASE_SCOPE: releaseScopeRef,
-}));
-
 // The header's own onSend, captured off the button. Driving it directly is
 // what lets a test AWAIT the outcome: the click path fires and forgets, so a
 // rejection there is neither observable nor consumed, and swallowing it in
@@ -70,15 +61,12 @@ function renderHeader(
       loading={false}
       showSlowHint={false}
       refining={false}
-      refined={false}
-      refineFailed={false}
+      refinedWaiting={false}
       data={data}
       filteredTotal={0}
       counts={{ all: 5 }}
       favs={new Set<string>()}
       activeTab="all"
-      semanticRerank={false}
-      onSemanticChange={() => {}}
       onOpenHelp={() => {}}
       onExport={() => {}}
       loadEmailMatches={async () => []}
@@ -97,11 +85,6 @@ describe('ResultsHeader — the line of counts', () => {
     unmount();
     return text;
   };
-
-  it('hides AI refine until the server can attest a real refined result', () => {
-    renderHeader();
-    expect(screen.queryByTestId('semantic-toggle')).not.toBeInTheDocument();
-  });
 
   it('counts each kind by its own name, and says how many professors are near the student\'s topics', () => {
     expect(line({ professors: 1327, professors_on_topic: 37, summer_programs: 325, internships: 0, research_postings: 1, other_kinds: 0 }))
@@ -284,15 +267,12 @@ describe('ResultsHeader email payload', () => {
         loading={false}
         showSlowHint={false}
         refining={false}
-        refined={false}
-        refineFailed={false}
+        refinedWaiting={false}
         data={data}
         filteredTotal={matches.length}
         counts={{ all: matches.length }}
         favs={new Set<string>()}
         activeTab="all"
-        semanticRerank={false}
-        onSemanticChange={() => {}}
         onOpenHelp={() => {}}
         onExport={() => {}}
         loadEmailMatches={async () => matches}
@@ -342,15 +322,12 @@ describe('ResultsHeader email payload', () => {
         loading={false}
         showSlowHint={false}
         refining={false}
-        refined={false}
-        refineFailed={false}
+        refinedWaiting={false}
         data={data}
         filteredTotal={1}
         counts={{ all: 1 }}
         favs={new Set<string>()}
         activeTab="all"
-        semanticRerank={false}
-        onSemanticChange={() => {}}
         onOpenHelp={() => {}}
         onExport={() => {}}
         loadEmailMatches={async () => matches}
@@ -374,63 +351,45 @@ describe('ResultsHeader email payload', () => {
   });
 });
 
-describe('ResultsHeader refine state', () => {
-  // Opened only here. The badge logic has to be right for the release that
-  // reopens the flag, and main's own test asserts the control stays hidden
-  // while it is closed — a file-wide override would make that pass vacuously.
-  beforeEach(() => { releaseScopeRef.matchAiRefine = true; });
-  afterEach(() => { releaseScopeRef.matchAiRefine = false; });
-
-  it('does not call a list AI-refined while the refine is still running', () => {
-    renderHeader({ semanticRerank: true, refining: true });
-    expect(screen.getByText('results.aiRefining')).toBeInTheDocument();
-    expect(screen.queryByText('results.aiBadge')).not.toBeInTheDocument();
+describe('ResultsHeader — the order being worked out', () => {
+  it('says so while the model reads, and when its order waits to be taken', () => {
+    const { unmount } = renderHeader({ refining: true });
+    expect(screen.getByTestId('results-order-status')).toHaveTextContent('results.order.reading');
+    unmount();
+    renderHeader({ refinedWaiting: true });
+    expect(screen.getByTestId('results-order-status')).toHaveTextContent('results.order.waiting');
   });
 
-  it('claims the AI badge once the refined list is the one on screen', () => {
-    renderHeader({ semanticRerank: true, refining: false, refined: true });
-    expect(screen.getByText('results.aiBadge')).toBeInTheDocument();
-    expect(screen.queryByText('results.aiRefining')).not.toBeInTheDocument();
+  it('says nothing once the order is settled, and keeps the live region in place', () => {
+    renderHeader();
+    expect(screen.getByTestId('results-order-status')).toBeEmptyDOMElement();
   });
 
-  it('says so plainly when the refine failed, instead of a silent downgrade', () => {
-    renderHeader({ semanticRerank: true, refining: false, refined: false, refineFailed: true });
-    expect(screen.getByText('results.refineFailed')).toBeInTheDocument();
-    expect(screen.queryByText('results.aiBadge')).not.toBeInTheDocument();
-  });
-
-  it('wears no badge at all when the refine was asked for and never arrived', () => {
-    // The rule list is a real answer and stays on screen. What it is not is an
-    // AI-refined one, and the toggle being on is not evidence that it is.
-    renderHeader({ semanticRerank: true, refining: false, refined: false });
-    expect(screen.queryByText('results.aiBadge')).not.toBeInTheDocument();
-    expect(screen.queryByText('results.aiRefining')).not.toBeInTheDocument();
-  });
-
-  it('locks the toggle mid-refine so a click cannot land between two answers', () => {
-    renderHeader({ semanticRerank: true, refining: true });
-    expect(screen.getByTestId('semantic-toggle')).toBeDisabled();
+  it('says nothing about an order before there is a list', () => {
+    renderHeader({ loading: true, data: null, refining: true });
+    expect(screen.getByTestId('results-order-status')).toBeEmptyDOMElement();
   });
 });
 
 describe('ResultsHeader cross-school progress hint', () => {
   it('announces the cross-school wait in a status region instead of the generic slow hint', () => {
     renderHeader({ loading: true, data: null, showSlowHint: true, showCrossSchoolHint: true });
-    expect(screen.getByRole('status')).toHaveTextContent('results.crossSchoolSlowHint');
+    expect(screen.getByTestId('results-cross-school-hint')).toHaveAttribute('role', 'status');
+    expect(screen.getByTestId('results-cross-school-hint')).toHaveTextContent('results.crossSchoolSlowHint');
     expect(screen.queryByText('results.slowHint')).not.toBeInTheDocument();
   });
 
   it('keeps the status region empty when the hint is off or the list has loaded', () => {
     const { rerender } = renderHeader({ loading: true, data: null, showSlowHint: false, showCrossSchoolHint: false });
-    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+    expect(screen.getByTestId('results-cross-school-hint')).toBeEmptyDOMElement();
     rerender(
       <ResultsHeader
-        loading={false} showSlowHint={false} showCrossSchoolHint refining={false} refined={false}
-        refineFailed={false} data={null} filteredTotal={0} counts={{ all: 0 }} favs={new Set<string>()}
-        activeTab="all" semanticRerank={false} onSemanticChange={() => {}} onOpenHelp={() => {}}
+        loading={false} showSlowHint={false} showCrossSchoolHint refining={false} refinedWaiting={false}
+        data={null} filteredTotal={0} counts={{ all: 0 }} favs={new Set<string>()}
+        activeTab="all" onOpenHelp={() => {}}
         onExport={() => {}} loadEmailMatches={async () => []} {...NOTES} t={t}
       />,
     );
-    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+    expect(screen.getByTestId('results-cross-school-hint')).toBeEmptyDOMElement();
   });
 });

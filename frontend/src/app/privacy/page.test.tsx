@@ -1,6 +1,7 @@
 import { render } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
+import { translate } from '@/i18n/translate';
 import { MATERIAL_MAX_BYTES } from '@/lib/material-core';
 import { MAX_RESUME_TEXT_CHARACTERS } from '@/lib/resume-input';
 import PrivacyPage from './page';
@@ -48,6 +49,17 @@ describe('Privacy page', () => {
     expect(text).toContain("Some features need an account, such as seeing a recipient's email address. AI-assisted drafts and edits may need one too");
     expect(text).toContain('When you import an opportunity, the text you paste, or the link you enter and the text of its page, is sent to them as well, without your profile.');
     expect(text).toContain('do not use the résumé-tailoring, cold-email or import features');
+  });
+
+  it('says that research interests go to an AI provider to order the results, and how to turn that off', () => {
+    const { container } = render(<PrivacyPage />);
+    const text = container.textContent ?? '';
+    expect(text).toContain('This is on by default, with or without an account, and you can turn it off');
+    expect(text).toContain('the research interests on your profile, with email addresses taken out, your major and your academic year, plus what the public pages of up to 60 professors say about their research');
+    expect(text).toContain('Your name, skills, coursework and résumé are not sent for this.');
+    expect(text).toContain('Nothing is sent if you leave research interests blank or say you are still exploring.');
+    // The names of the panel and of its button, as the results page writes them.
+    expect(text).toContain(`open “${translate('en', 'results.built.title')}” on the results page and choose “${translate('en', 'results.built.order.turnOff')}”`);
   });
 
   it('says what the AI usage history holds, who can read it and when it goes', () => {

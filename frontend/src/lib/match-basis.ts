@@ -22,6 +22,11 @@ export type FacultyBasis =
   | { kind: 'department'; areas: string[]; topics: string[] }
   /** The page lists areas without the topic; a keyword of ours has it. */
   | { kind: 'tagged'; areas: string[]; topics: string[] }
+  /** The page lists an area that names a topic the small model added. */
+  | { kind: 'added'; areas: string[]; topics: string[] }
+  /** The small model put the professor among the first; no area of the page
+   *  (none at all, when `areas` is empty) names a topic. */
+  | { kind: 'judged'; areas: string[] }
   /** Everything the page lists is the name of a whole field. */
   | { kind: 'broad'; areas: string[] }
   /** The page lists areas, and no topic of the student's is among them. */
@@ -358,7 +363,40 @@ export function researchAreasText(listed: ListedAreas): string {
   return `${list?.join(', ') ?? source}${more ? '…' : ''}`;
 }
 
-export function facultyBasis(listed: ListedAreas, { topics, sentences, unread }: StudentTopics): FacultyBasis {
+/** What the small model did for a row. */
+export interface ModelRead {
+  /** The topic phrases it read in what the student typed. */
+  topics?: readonly string[];
+  /** It put this professor among the first. */
+  placed?: boolean;
+}
+
+export function facultyBasis(listed: ListedAreas, student: StudentTopics, { topics = [], placed = false }: ModelRead = {}): FacultyBasis {
+  const stated = statedBasis(listed, student);
+  switch (stated.kind) {
+    case 'none':
+      return placed ? { kind: 'judged', areas: [] } : stated;
+    // Part of a topic ("Machine Learning" for "teaching machines to see") says
+    // less than a whole one of the model's, or than that the model chose the row.
+    case 'near':
+    case 'broad':
+    case 'other':
+    case 'listed':
+      break;
+    default:
+      return stated;
+  }
+  const read = topics.length > 0 ? statedBasis(listed, { topics: [...topics], sentences: [], unread: false }) : null;
+  if (read?.kind === 'names' || read?.kind === 'narrower') {
+    return { kind: 'added', areas: read.areas, topics: read.topics.slice(0, read.areas.length) };
+  }
+  if (placed) return { kind: 'judged', areas: read?.kind === 'near' ? read.areas : stated.areas };
+  // An area with only a part of such a topic ("Physical Chemistry" for
+  // "physical fitness") is the one to quote, and explains nothing.
+  return read?.kind === 'near' && stated.kind !== 'near' && stated.kind !== 'broad' ? { ...stated, areas: read.areas } : stated;
+}
+
+function statedBasis(listed: ListedAreas, { topics, sentences, unread }: StudentTopics): FacultyBasis {
   const inferredKeywords = listed.keywordsAttribution === 'inferred' ? listed.keywords ?? [] : [];
   const list = listedKeywords(listed);
   const source = list ? '' : listed.researchAreas?.trim() ?? '';
@@ -439,18 +477,29 @@ export function facultyBasis(listed: ListedAreas, { topics, sentences, unread }:
 
 type T = (path: string, vars?: Record<string, string | number>) => string;
 
-/** The basis as one line. `departmentClose`: the ranking says the professor's
- *  department is close to the student's major. */
-export function facultyReason(basis: FacultyBasis, departmentClose: boolean, t: T): string {
-  // Chinese sentences take no space between them.
-  return reasonSentences(basis, departmentClose, t).replace(/。 /g, '。');
+/** How the professor's department stands to the student's major: the ranking
+ *  says it is close ('department'), and it may be the one of that name. */
+export type DepartmentTie = 'majorDepartment' | 'department';
+
+/** Whether a department is the major's own: of the same name, or of a joint
+ *  name with the major as one of its parts ("Physics and Astronomy"). */
+export function isMajorsDepartment(department: string | null | undefined, major: string | null | undefined): boolean {
+  const name = key(major ?? '');
+  const own = (department ?? '').replace(/^\s*(the\s+)?(department|dept\.?|school|division|program)\s+(of|in)\s+/i, '');
+  return !!name && [own, ...own.split(/\s*(?:,|&|\band\b)\s*/i)].some((part) => key(part) === name);
 }
 
-function reasonSentences(basis: FacultyBasis, departmentClose: boolean, t: T): string {
+/** The basis as one line. */
+export function facultyReason(basis: FacultyBasis, department: DepartmentTie | null, t: T): string {
+  // Chinese sentences take no space between them.
+  return reasonSentences(basis, department, t).replace(/。 /g, '。');
+}
+
+function reasonSentences(basis: FacultyBasis, department: DepartmentTie | null, t: T): string {
   const say = (name: string, vars?: Record<string, string>) => t(`card.basis.${name}`, vars);
   const quote = ([a, b]: string[]) => (b ? say('quoteTwo', { a, b }) : say('quoteOne', { a }));
   const list = ([a, b]: string[]) => (b ? say('topicTwo', { a, b }) : a);
-  const fallback = say(departmentClose ? 'department' : 'readPage');
+  const also = department ? ` ${say(department)}` : '';
   switch (basis.kind) {
     case 'names': {
       const areas = quote(basis.areas);
@@ -465,16 +514,19 @@ function reasonSentences(basis: FacultyBasis, departmentClose: boolean, t: T): s
       return say('names', { areas: quote(basis.areas), topics: list(basis.topics) });
     case 'narrower':
     case 'tagged':
+    case 'added':
       return say(basis.kind, { areas: quote(basis.areas), topics: list(basis.topics) });
     case 'broad':
       return `${say('broad', { areas: quote(basis.areas) })} ${say('readPage')}`;
+    case 'judged':
+      return `${basis.areas.length > 0 ? say('listed', { areas: quote(basis.areas) }) : say('none')} ${say('judged')}`;
     case 'other':
-      return `${say(basis.partial ? 'otherPartial' : 'other', { areas: quote(basis.areas) })}${departmentClose ? ` ${fallback}` : ''}`;
+      return say(basis.partial ? 'otherPartial' : 'other', { areas: quote(basis.areas) }) + also;
     case 'listed':
-      return `${say('listed', { areas: quote(basis.areas) })}${departmentClose ? ` ${fallback}` : ''}`;
+      return say('listed', { areas: quote(basis.areas) }) + also;
     case 'inferred':
       return say('inferred', { topics: basis.topics.join(', ') });
     case 'none':
-      return `${say('none')} ${fallback}`;
+      return say('none') + (also || ` ${say('readPage')}`);
   }
 }

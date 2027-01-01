@@ -9,17 +9,20 @@ const PROFILE: ProfileData = {
   research_interests: 'robotics', skills: [], seeking_types: ['research', 'summer_program'],
 };
 
-function show({ profile = {}, data = {}, citizensShown = false, locale = 'en' as 'en' | 'zh' } = {}) {
+type Order = React.ComponentProps<typeof HowListIsBuilt>['order'];
+
+function show({ profile = {}, data = {}, citizensShown = false, order = 'model' as Order, locale = 'en' as 'en' | 'zh' } = {}) {
   const onCitizensShownChange = vi.fn();
   const onEditProfile = vi.fn();
+  const onAiChange = vi.fn();
   render(
     <HowListIsBuilt id="notes" homeSchool="uiuc" shownSchools={[]} schoolFreshness={{ status: 'failed' }} locale={locale}
       data={{ total: 3, low_fit: 1200, view_counts: { all: 3, citizens_only: 249 }, ...data } as unknown as MatchesResponse}
       profile={{ ...PROFILE, ...profile }} citizensShown={citizensShown}
-      onCitizensShownChange={onCitizensShownChange} onEditProfile={onEditProfile}
+      onCitizensShownChange={onCitizensShownChange} order={order} onAiChange={onAiChange} onEditProfile={onEditProfile}
       t={(key, vars) => translate(locale, key, vars)} />,
   );
-  return { onCitizensShownChange, onEditProfile };
+  return { onCitizensShownChange, onEditProfile, onAiChange };
 }
 
 describe('How this list is built', () => {
@@ -56,6 +59,39 @@ describe('How this list is built', () => {
     show({ profile: { seeking_types: ['research'] } });
     expect(screen.queryByText(/UIUC database/)).toBeNull();
     expect(screen.getByText(/did not select them on your profile: Summer programs, Internships\./)).toBeInTheDocument();
+  });
+
+  it('says that a model read the interests and which words it added, and lets the student switch it off', () => {
+    const { onAiChange } = show({ data: { interest_topics: ['robot manipulation', 'motion planning'] } });
+    expect(screen.getByTestId('results-order-basis')).toHaveTextContent(
+      'A small AI model read your research interests and put the professors who fit them first. The rest of the order comes from rules that compare your profile with each page. It also looked for: robot manipulation, motion planning. The order does not predict admission or a reply.');
+    fireEvent.click(screen.getByRole('button', { name: 'Turn AI ordering off' }));
+    expect(onAiChange).toHaveBeenCalledWith(false);
+  });
+
+  it.each([
+    ['no-answer', 'AI did not help with this list.', 'Turn AI ordering off', false],
+    ['reading', 'A small AI model is reading your research interests and may change it.', 'Turn AI ordering off', false],
+    ['off', 'You turned AI ordering off.', 'Turn AI ordering on', true],
+  ] as const)('claims no model for a list in the rules\' own order (%s)', (order, text, button, next) => {
+    // The added words are the model's, and it has no part in this list.
+    const { onAiChange } = show({ order, data: { interest_topics: ['motion planning'] } });
+    const line = screen.getByTestId('results-order-basis');
+    expect(line).toHaveTextContent(text);
+    expect(line).not.toHaveTextContent(/put the professors who fit them first|motion planning/);
+    fireEvent.click(screen.getByRole('button', { name: button }));
+    expect(onAiChange).toHaveBeenCalledWith(next);
+  });
+
+  it('says the order goes by the major when the student gave no interests', () => {
+    show({ order: 'no-answer', profile: { research_interests: ' ' } });
+    expect(screen.getByTestId('results-order-basis')).toHaveTextContent('You gave no research interests, so the order goes by your major.');
+    expect(screen.queryByRole('button', { name: /AI ordering/ })).toBeNull();
+  });
+
+  it('puts no space between Chinese sentences', () => {
+    show({ locale: 'zh', data: { interest_topics: ['motion planning'] } });
+    expect(screen.getByTestId('results-order-basis').textContent).toContain('作比较。它还找了这些方向：motion planning。顺序不代表录取或收到回复的概率。');
   });
 
   it('says what the three tiers mean, and when the count of low scores is known, how many', () => {

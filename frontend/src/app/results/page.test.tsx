@@ -157,6 +157,7 @@ const TEST_PROFILE = {
 // null), then the next account's profile is accepted and the data hook
 // re-requests. Reset in beforeEach.
 const acceptedProfile = vi.hoisted(() => ({ current: null as unknown, cleared: false }));
+const profileEdit = vi.hoisted(() => ({ saved: [] as unknown[], applied: [] as Array<() => void> }));
 vi.mock('./use-results-profile-view', () => ({
   useAcceptedProfileView: () => ({
     accepted: acceptedProfile.cleared
@@ -165,7 +166,10 @@ vi.mock('./use-results-profile-view', () => ({
     accept: vi.fn(),
     clear: () => { acceptedProfile.cleared = true; },
   }),
-  useCrossSchoolToggle: () => ({ crossSchool: false, setCrossSchool: vi.fn(), clear: vi.fn() }),
+  useResultsProfileEdit: (_view: unknown, onApplied: () => void) => ({
+    busy: false, failed: false, retry: vi.fn(), clear: vi.fn(),
+    save: (changes: unknown) => { profileEdit.saved.push(changes); profileEdit.applied.push(onApplied); },
+  }),
 }));
 
 vi.mock('./use-results-keyboard-nav', () => ({
@@ -236,6 +240,8 @@ beforeEach(() => {
   lastMatchListProps = null;
   acceptedProfile.current = null;
   acceptedProfile.cleared = false;
+  profileEdit.saved = [];
+  profileEdit.applied = [];
   arrival.params = new URLSearchParams('');
   // Calls from an earlier test must not satisfy this test's waitFor: a
   // "was called" that is already true lets a deferred mock go unconsumed and
@@ -550,6 +556,84 @@ describe('ResultsPage — an empty High Priority list', () => {
   });
 });
 
+
+describe('ResultsPage — the small model\'s order', () => {
+  type Options = { llm: boolean };
+  const list = (id: string, high_priority: number, good_match: number, ai_refined = false) => ({
+    ...MATCH_VIEW_RESPONSE, result_set_id: id, ai_refined,
+    results: MATCH_VIEW_RESPONSE.results.map((row) => ({ ...row, opportunity_id: id, opportunity: { ...TEST_OPPORTUNITY, id } })),
+    view_counts: { ...MATCH_VIEW_RESPONSE.view_counts, high_priority, good_match },
+  });
+  const shownIds = () => (lastMatchListProps?.matches as Array<{ opportunity_id: string }>).map((row) => row.opportunity_id);
+  let answer: Array<(value: unknown) => void>;
+  beforeEach(() => { answer = []; });
+  const slowModel = (rules: unknown) => mockGetMatchView.mockImplementation((_profile, _view, options: Options) => (
+    options.llm ? new Promise((resolve) => { answer.push(resolve); }) : Promise.resolve(rules)));
+
+  it('waits behind a button once the student uses the quick list, and comes when they press it', async () => {
+    slowModel(list('rules', 1, 0));
+    render(<ResultsPage />);
+    await waitFor(() => expect(screen.getByTestId('results-order-status')).toHaveTextContent('results.order.reading'), { timeout: 4000 });
+    fireEvent.pointerDown(window);
+    await act(async () => { answer.at(-1)?.(list('model', 1, 0, true)); });
+    const button = await screen.findByRole('button', { name: /results\.order\.show/ });
+    expect(shownIds()).toEqual(['rules']);
+    fireEvent.click(button);
+    await waitFor(() => expect(shownIds()).toEqual(['model']));
+    expect(screen.queryByRole('button', { name: /results\.order\.show/ })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('tabpanel'));
+  });
+
+  it('opens on High Priority after all when the model finds professors for it', async () => {
+    slowModel(list('rules', 0, 7));
+    render(<ResultsPage />);
+    const lastTab = () => mockGetMatchView.mock.calls.at(-1)?.[1].tab;
+    await waitFor(() => expect(lastTab()).toBe('good_match'), { timeout: 4000 });
+    await waitFor(() => expect(screen.getByTestId('results-order-status')).toHaveTextContent('results.order.reading'), { timeout: 4000 });
+    mockGetMatchView.mockResolvedValue(list('model', 5, 7, true));
+    await act(async () => { answer.at(-1)?.(list('model', 5, 7, true)); });
+    await waitFor(() => expect(lastTab()).toBe('high_priority'));
+    await waitFor(() => expect(screen.getByRole('tab', { name: /results\.tabs\.highPriority/ })).toHaveAttribute('aria-selected', 'true'));
+  });
+});
+
+describe('ResultsPage — a student who gave no interests', () => {
+  const blank = { ...TEST_PROFILE, research_interests: '' };
+  const picks = () => screen.queryByTestId('topic-picks');
+
+  it('is asked for topics over the list, and the new list opens like a first one', async () => {
+    acceptedProfile.current = blank;
+    arrival.params = new URLSearchParams('tab=reach');
+    const { rerender } = render(<ResultsPage />);
+    await screen.findByTestId('mock-match-list');
+    // One thing asked at a time.
+    expect(screen.queryByText(/results\.completeness\.summary/)).toBeNull();
+    fireEvent.click(within(picks()!).getByRole('button', { name: 'Robotics' }));
+    fireEvent.click(within(picks()!).getByRole('button', { name: 'results.picks.apply' }));
+    expect(profileEdit.saved).toEqual([{ research_interests: 'Robotics' }]);
+    mockGetMatchView.mockClear();
+    acceptedProfile.current = { ...blank, research_interests: 'Robotics' };
+    act(() => profileEdit.applied[0]());
+    rerender(<ResultsPage />);
+    await screen.findByTestId('mock-match-list');
+    expect(mockGetMatchView.mock.calls.at(-1)?.[1].tab).toBe('high_priority');
+    expect(picks()).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('tabpanel'));
+  });
+
+  it.each([
+    ['gave interests', { ...TEST_PROFILE }, ''],
+    ['wants a wide mix', { ...blank, exploring: true }, ''],
+    ['is looking for a name', blank, 'q=chen'],
+    ['looks at the starred rows', blank, 'tab=starred'],
+  ])('is not asked when the student %s', async (_what, profile, query) => {
+    acceptedProfile.current = profile;
+    arrival.params = new URLSearchParams(query);
+    render(<ResultsPage />);
+    await screen.findByTestId('mock-match-list');
+    expect(picks()).toBeNull();
+  });
+});
 
 describe('ResultsPage — High Priority when the student asks for it', () => {
   const lastTab = () => mockGetMatchView.mock.calls.at(-1)?.[1].tab;
