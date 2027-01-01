@@ -291,31 +291,84 @@ class TestHighPriorityIsAStrictStableShortlist:
         assert result[0].opportunity_id == "row-029"
         assert [r.bucket for r in result] == ["high_priority"] * 20 + ["good_match"] * 10
 
-    def test_llm_rerank_reassigns_the_cap_after_mapping_scores_into_a_tie(self, monkeypatch):
-        from backend.routes import matches
 
-        rows = [_result(f"row-{i:03}", 100.0 - i, 2 if i == 29 else 1) for i in range(30)]
+class TestTheModelsOrderOfProfessors:
+    """``with_model_order``: the professors the small model placed lead the
+    research rows of the list the rules served."""
+
+    @staticmethod
+    def _listed(professors=30, programs=3):
+        rows = [_program(f"prof-{n:02}", 90.0 - n, kind="research", topic_sim=0.5) for n in range(professors)]
+        rows += [_program(f"prog-{n}", 80.0 - n, topic_sim=0.3) for n in range(programs)]
         ranker._assign_buckets(rows)
-        monkeypatch.setattr(matches, "_resolve", lambda name: object())
-        monkeypatch.setattr(matches, "_llm_rerank_cache", {})
-        monkeypatch.setattr(matches, "_llm_score_candidates", lambda q, candidates: {
-            ident: {"s": 100.0 if int(ident[-3:]) >= 7 else 0.0, "r": ""}
-            for ident, _ in candidates
-        })
-        outcome = matches.llm_rerank(
-            _profile(research_interests_text="computer vision"), rows,
-            {r.opportunity_id: _opp(r.opportunity_id) for r in rows}, top_k=30, weight=1.0,
-        )
-        assert outcome.applied is True
-        assert outcome.results[0].opportunity_id == "row-029"
-        high = [r for r in outcome.results if r.bucket == "high_priority"]
-        assert len(high) == 20
-        assert all(r.final_score == 100.0 for r in high)
-        assert sum(r.final_score == 100.0 and r.bucket == "good_match" for r in outcome.results) == 3
+        return ranker.served_order(rows)
+
+    def test_placed_professors_lead_and_hold_the_research_places(self):
+        listed = self._listed()
+        placed = ["prof-25", "prof-02", "prof-19"]
+        out = ranker.with_model_order(listed, placed)
+        research = [row for row in out if row.opportunity_type == "research"]
+        assert [row.opportunity_id for row in research[:3]] == placed
+        assert sorted(row.opportunity_id for row in out) == sorted(row.opportunity_id for row in listed)
+        # High Priority's research rows are the placed professors and nobody else.
+        high = {row.opportunity_id for row in out if row.bucket == "high_priority"}
+        assert {ident for ident in high if ident.startswith("prof")} == set(placed)
+        # Who loses a place is a Good Match; nobody else's label moves.
+        before = {row.opportunity_id: row.bucket for row in listed}
+        assert "high_priority" in {before[ident] for ident in before if ident not in high}
+        assert {row.opportunity_id: row.bucket for row in out if row.opportunity_id not in high} == {
+            ident: "good_match" if label == "high_priority" else label
+            for ident, label in before.items() if ident not in high
+        }
+
+    def test_programs_keep_their_turns_and_the_list_its_length_limit(self):
+        listed = self._listed()
+        out = ranker.with_model_order(listed, [f"prof-{n:02}" for n in range(29, 9, -1)])
+        high = [row for row in out if row.bucket == "high_priority"]
+        assert len(high) == ranker.HIGH_PRIORITY_TARGET_COUNT
+        assert high == out[:len(high)]
+        assert [n for n, row in enumerate(high) if row.opportunity_type != "research"] == [3, 7, 11]
+
+    def test_scores_stay_and_the_rules_own_list_is_untouched(self):
+        listed = self._listed()
+        before = deepcopy(listed)
+        out = ranker.with_model_order(listed, ["prof-25", "prof-02"])
+        assert listed == before
+        scores = {row.opportunity_id: row.final_score for row in listed}
+        assert all(row.final_score == scores[row.opportunity_id] for row in out)
+
+    def test_a_placed_professor_is_not_called_a_different_area(self):
+        mismatch = ranker.TOPIC_MISMATCH_GAP
+        odd = replace(_result("odd", 60.0), bucket="good_match", off_topic=True, reasons_gap=[mismatch, "Prefers juniors"])
+        left = replace(odd, opportunity_id="left", reasons_gap=[mismatch])
+        rows = {row.opportunity_id: row for row in ranker.with_model_order([odd, left], ["odd"])}
+        assert rows["odd"].reasons_gap == ["Prefers juniors"] and rows["odd"].off_topic is False
+        assert rows["left"].reasons_gap == [mismatch] and rows["left"].off_topic is True
+
+    def test_a_row_the_rules_held_back_takes_its_place_once_the_model_names_it(self):
+        listed = self._listed(professors=18, programs=0)
+        held_back = [
+            _program("posting", 50.0, kind="research", on_topic=False, bucket="reach"),
+            _program("own-major", 45.0, kind="research", professor="uiuc B", own_major=3, bucket="good_match"),
+        ]
+        out = ranker.with_model_order(ranker.served_order([*listed, *held_back]), ["posting", "own-major", "prof-04"])
+        assert [(row.opportunity_id, row.bucket) for row in out[:3]] == [
+            ("posting", "high_priority"), ("own-major", "high_priority"), ("prof-04", "high_priority")]
+
+    def test_a_professor_named_from_two_departments_takes_one_place(self):
+        twice = [
+            _program(ident, 80.0, kind="research", professor="uiuc B", bucket="high_priority")
+            for ident in ("first", "second")
+        ]
+        out = ranker.with_model_order([*self._listed(professors=4, programs=0), *twice], ["second", "prof-03", "first"])
+        labels = {row.opportunity_id: row.bucket for row in out}
+        assert [row.opportunity_id for row in out[:2]] == ["second", "prof-03"]
+        assert labels["second"] == "high_priority" and labels["first"] == "good_match"
+        assert out[-1].opportunity_id == "first"
 
 
-def _program(ident, score, *unknowns, kind="summer_program"):
-    return replace(_result(ident, score), opportunity_type=kind, unknowns=list(unknowns))
+def _program(ident, score, *unknowns, kind="summer_program", **fields):
+    return replace(_result(ident, score), opportunity_type=kind, unknowns=list(unknowns), **fields)
 
 
 class TestASummerProgramWithoutAStatedDeadlineIsNotHighPriority:
@@ -498,6 +551,24 @@ class TestHighPriorityIsAboutTheStudentsTopic:
         ranked = ranker.rank_all(_profile(**self.STATED), corpus)
         assert _places(ranked) == ["exactly", "mostly"]
         assert ranked[0].topic_sim > ranked[1].topic_sim > 0
+
+    def test_a_page_with_the_whole_topic_comes_before_one_with_a_part_of_it(self, pinned_scores):
+        areas = {"part": ["signal processing"], "pieces": ["neural engineering", "signal processing"],
+                 "whole": ["adaptive neural signal processing"], "second": ["radar"]}
+        corpus = [_professor(ident, keywords) for ident, keywords in areas.items()]
+        corpus.append(_professor("from-page", [], metadata={
+            "is_active": True, "research_areas_raw": "Optics; Neural signal processing | Circuits"}))
+        corpus.append(_opp("posting", title="Neural signal processing for prosthetics", keywords=["undergraduate research"]))
+        pinned_scores.update({"posting": (99.0, 1), "part": (95.0, 2), "pieces": (90.0, 2), "whole": (74.0, 1),
+                              "second": (73.0, 1), "from-page": (72.0, 1)})
+        typed = _profile(major="Computer Science", research_interests_text="neural signal processing, radar", desired_fields=[])
+        ranked = ranker.rank_all(typed, corpus)
+        assert _places(ranked) == ["posting", "whole", "second", "from-page", "part", "pieces"]
+        # Nor does a card about the topic say that it is about something else.
+        assert not any(ranker.TOPIC_MISMATCH_GAP in row.reasons_gap for row in ranked)
+        # Who typed nothing has no topic to be met in part.
+        blank = ranker.rank_all(_profile(major="Computer Science", research_interests_text="", desired_fields=[]), corpus)
+        assert not any(row.part_topic for row in blank)
 
     def test_a_professor_of_something_else_takes_no_place(self, pinned_scores, monkeypatch):
         corpus = [_professor("sees", ["computer vision"]), _professor("routes", ["computer networks"])]

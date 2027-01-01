@@ -684,30 +684,15 @@ class TestDownstreamFailsClosed:
             [with_papers.reasons_fit, with_papers.reasons_gap, with_papers.next_steps]
         )
 
-    def test_cannot_enter_the_match_reason_the_model_sees(self, monkeypatch):
-        """22. The rerank candidate text is where papers actually reach a
-        model, so that is where the exclusion has to be observed."""
-        from backend.routes import matches
-        from src.matcher.ranker import MatchResult
-
-        captured: dict = {}
-        monkeypatch.setattr(matches, "_resolve", lambda *a, **k: object())
-
-        def fake_score(query, cand):
-            captured["cand"] = dict(cand)
-            return {c[0]: {"s": 50.0, "r": ""} for c in cand}
-
-        monkeypatch.setattr(matches, "_llm_score_candidates", fake_score)
+    def test_cannot_enter_the_line_the_matching_model_reads(self):
+        """22. That line is where papers actually reach a model, so that is
+        where the exclusion has to be observed."""
+        from backend.lib.match_ai import _professor_line
 
         withdrawn = faculty("wd")
+        assert "SearchAuditor" in _professor_line(withdrawn)
         invalidate_record(withdrawn)
-        results = [
-            MatchResult(opportunity_id="wd", eligibility_score=50, readiness_score=50,
-                        upside_score=50, final_score=50.0, bucket="good_match",
-                        reasons_fit=[], reasons_gap=[], next_steps=[])
-        ]
-        matches.llm_rerank({"research_interests_text": "q"}, results, {"wd": withdrawn})
-        assert "SearchAuditor" not in json.dumps(captured.get("cand"))
+        assert "SearchAuditor" not in _professor_line(withdrawn)
 
     def test_cannot_enter_ask_ai_prompt_context(self):
         """24 + 25. Filtered before the context is built, not after."""

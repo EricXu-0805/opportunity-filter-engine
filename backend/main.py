@@ -249,30 +249,19 @@ GLOBAL_EMAIL_PER_HOUR = int(os.environ.get("OFE_GLOBAL_EMAIL_PER_HOUR", "60"))
 # The per-minute ceiling above bounds a burst, not a drip: 240/min sustained is
 # 345,600 requests a day against a shared provider key. The day ceiling lives in
 # backend.lib.llm_budget, counted at the provider boundary rather than here,
-# because most requests on the paid paths never reach a provider — the match
-# snapshot and the rerank score cache absorb a session's paging and filtering.
-# Counting requests here would degrade a working feature while the real bill sat
-# near zero. Email needs no day figure: its hourly cap already implies one.
+# because a request on a paid path can end without reaching a provider. Email
+# needs no day figure: its hourly cap already implies one.
 
 
 def _llm_degradable(path: str) -> bool:
     """Whether this endpoint has a free answer to fall back on.
 
-    The LLM pass on the matching routes is an ENHANCEMENT: the rule ranking and
-    its reasons are computed either way, so when a global ceiling is reached
-    these serve that instead of 429. Refusing them would deny a student results
-    that cost nothing to produce. Endpoints where the completion IS the product
-    — cold email, tailor, chat — still fail closed, because there is nothing
-    honest to serve in their place.
-
-    /explain is included with the list for the same reason its docstring gives
-    for mirroring the ``llm`` flag: the modal must reach the conclusion the list
-    reached. A degraded list beside a 429 modal is the split-brain that contract
-    exists to prevent.
+    The explanation of one match has the ranking's own reasons under it, so
+    when a global ceiling is reached it serves those instead of a 429.
+    Endpoints where the completion IS the product (cold email, tailor, chat)
+    still fail closed, because there is nothing honest to serve in their place.
     """
-    return path in ("/api/matches", "/api/matches/view") or (
-        path.startswith("/api/matches/") and path.endswith("/explain")
-    )
+    return path.startswith("/api/matches/") and path.endswith("/explain")
 
 _LLM_COST_PREFIXES = ("/api/cold-email", "/api/import-url", "/api/import-text")
 # Under the cold-email prefix but provider-free: the manual-draft check and the
@@ -334,25 +323,14 @@ def _billable_class(request: Request, path: str) -> str | None:
         return "llm"
     if path.startswith("/api/opportunities/") and path.endswith("/chat"):
         return "llm"
-    # Per-card explain is a paid LLM completion (the compare page fires one per
-    # card); the exact "/api/matches" check below misses it. Gap analysis and
-    # the plain matches list stay non-billable.
-    if path.startswith("/api/matches/") and path.endswith("/explain"):
-        if (
-            feature_enabled("match_ai_refine")
-            and _query_flag_true(request, "llm")
-        ):
-            return "llm"
-        return None
-    # /matches/view is the route the results page actually calls, so an AI-on
-    # session bills here, not on /matches. Counted per REQUEST, which
-    # overcounts: the match snapshot and the rerank score cache absorb most of
-    # a session's paging and filtering without a provider call. Overcounting
-    # only makes the day backstop conservative — it degrades to the rule
-    # ranking sooner than strictly necessary, never later.
+    # The explanation is a paid completion, one per card on the compare page. The
+    # lists are not billed here: the small model they ask has day ceilings of
+    # its own (match_ai).
     if (
-        path in ("/api/matches", "/api/matches/view")
+        path.startswith("/api/matches/")
+        and path.endswith("/explain")
         and feature_enabled("match_ai_refine")
+        and feature_enabled("compare")
         and _query_flag_true(request, "llm")
     ):
         return "llm"
@@ -576,6 +554,9 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
                     _global_buckets[klass].append(global_slot)
                     global_reserved = True
 
+        # Only an address no one else shares and no caller can write: the
+        # matching model's daily share is counted against it (match_ai).
+        request.state.visitor = _visitor_address(request) or ""
         request.state.reserve_llm_dispatch = (
             _llm_dispatch_reserver(bucket_key, max_requests, window)
             if klass == "llm" and global_reserved else _refuse_llm_dispatch

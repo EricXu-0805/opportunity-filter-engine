@@ -319,12 +319,11 @@ def test_match_cache_hit_does_not_block_live_while_scorer_holds_generation_lock(
     asyncio.run(probe_two_requests())
 
 
-def test_matches_llm_rerank_does_not_block_live(monkeypatch, profile):
-    fake, gate = _gated(
-        lambda _profile, results, _lookup: matches.RerankOutcome(results, True)
-    )
-    _fake_matches_corpus(monkeypatch, "threaded-rerank")
-    monkeypatch.setattr(matches, "llm_rerank", fake)
+@pytest.mark.parametrize("job", ["interest_topics", "order_professors"])
+def test_waiting_for_the_matching_model_does_not_block_live(monkeypatch, profile, job):
+    fake, gate = _gated(lambda *_args: ())
+    _fake_matches_corpus(monkeypatch, f"threaded-{job}")
+    monkeypatch.setattr(matches.match_ai, job, fake)
     response = _run_probe(
             "/api/matches?limit=1&llm=true",
         profile,

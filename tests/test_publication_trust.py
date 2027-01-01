@@ -122,47 +122,18 @@ class TestMatchSurfaces:
         card = _match_card(_opp())  # legacy
         assert "recent_works" not in card
 
-    def test_rerank_candidate_text_excludes_unverified_works(self, monkeypatch):
-        # Match score + reason: the LLM rerank only ever sees works through
-        # the gate, so an unverified paper can move neither the blended score
-        # nor the "why you match" line. (The rule-based ranker reads no
-        # publication data at all — see src/matcher/ranker.py.)
-        from backend.routes import matches
+    def test_the_matching_model_reads_no_unverified_works(self):
+        # The line it orders a professor by only ever carries works through
+        # the gate, so an unverified paper moves nobody. (The rule-based
+        # ranker reads no publication data at all, see src/matcher/ranker.py.)
+        from backend.lib.match_ai import _ORDER_SYSTEM, _professor_line
 
-        captured = {}
-        monkeypatch.setattr(matches, "_resolve", lambda *a, **k: object())
-
-        def fake_score(query, cand):
-            captured["cand"] = dict(cand)
-            return {c[0]: {"s": 50.0, "r": ""} for c in cand}
-
-        monkeypatch.setattr(matches, "_llm_score_candidates", fake_score)
-        from src.matcher.ranker import MatchResult
-
-        results = [
-            MatchResult(opportunity_id=i, eligibility_score=50, readiness_score=50,
-                        upside_score=50, final_score=50.0, bucket="good_match",
-                        reasons_fit=[], reasons_gap=[], next_steps=[])
-            for i in ("ver", "leg")
-        ]
-        lookup = {"ver": {**_opp(VERIFIED_AUTHOR_ID), "id": "ver"},
-                  "leg": {**_opp(NAME_MATCH), "id": "leg"}}
-        matches.llm_rerank({"research_interests_text": "trust-boundary-query"},
-                           results, lookup)
-        assert "NeuroFlow" in captured["cand"]["ver"]
-        assert "NeuroFlow" not in captured["cand"]["leg"]
-        assert "name-matched" not in captured["cand"]["leg"]
-
-    def test_rerank_prompt_carries_no_unverified_labeling_protocol(self):
-        # The system prompt must not teach the model a "name-matched" handling
-        # rule — exclusion happens before the prompt, not inside it.
-        import inspect
-
-        from backend.routes import matches
-
-        src = inspect.getsource(matches._llm_score_candidates)
-        assert "name-matched" not in src
-        assert "unverified" not in src
+        assert "NeuroFlow" in _professor_line(_opp(VERIFIED_AUTHOR_ID))
+        for status in (NAME_MATCH, "pending", "junk"):
+            line = _professor_line(_opp(status))
+            assert "NeuroFlow" not in line and "name-matched" not in line
+        # Exclusion happens before the prompt: it teaches no handling rule.
+        assert "name-matched" not in _ORDER_SYSTEM and "unverified" not in _ORDER_SYSTEM
 
 
 class TestAskAISurface:
@@ -351,11 +322,11 @@ class TestRecentListsOnly:
                 with pytest.raises(ValueError):
                     validate_paper_reading(_reading(work), target)
 
-    def test_an_old_list_reaches_no_writing_flow_and_a_recent_one_still_does(self, monkeypatch):
-        from backend.routes import matches, tailor
+    def test_an_old_list_reaches_no_writing_flow_and_a_recent_one_still_does(self):
+        from backend.lib.match_ai import _professor_line
+        from backend.routes import tailor
         from backend.routes.cold_email import _build_email_corpus, _professor_anchors, _render_professor_brief
         from backend.routes.opportunities import _build_chat_system_prompt
-        from src.matcher.ranker import MatchResult
         from src.recommender.cold_email import _common_parts
 
         profile = {"name": "Eric", "year": "freshman", "major": "CompE", "school": "UIUC",
@@ -370,24 +341,7 @@ class TestRecentListsOnly:
             assert ("zebrafinch" in _professor_anchors(parts, opp)) is shown
             anchors = tailor._snapshot_anchors(opp, opp)
             assert any(anchor.evidence["field"] == "paper_title" for anchor in anchors) is shown
-
-        captured = {}
-        monkeypatch.setattr(matches, "_resolve", lambda *a, **k: object())
-
-        def fake_score(query, cand):
-            captured["cand"] = dict(cand)
-            return {c[0]: {"s": 50.0, "r": ""} for c in cand}
-
-        monkeypatch.setattr(matches, "_llm_score_candidates", fake_score)
-        results = [
-            MatchResult(opportunity_id=i, eligibility_score=50, readiness_score=50,
-                        upside_score=50, final_score=50.0, bucket="good_match",
-                        reasons_fit=[], reasons_gap=[], next_steps=[])
-            for i in lookup
-        ]
-        matches.llm_rerank({"research_interests_text": "recent-lists-query"}, results, lookup)
-        assert "Zebrafinch" in captured["cand"]["kept"]
-        assert "Zebrafinch" not in captured["cand"]["old"]
+            assert ("Zebrafinch" in _professor_line(opp)) is shown
 
     def test_newest_paper_nine_years_old_serves_the_whole_list_as_before(self):
         from backend.lib.email_contact_context import validate_paper_reading

@@ -26,11 +26,9 @@ interest or pure experience. After additive bonuses, raw is capped at 100 and
 stretched as `0.55*x + 45/(1+exp(-0.07*(x-55)))`. Multipliers follow; final scores
 are rounded to one decimal, and buckets use that rounded score.
 
-Public Match defaults to deterministic ranking. AI refine is release-gated off;
-opening it requires acceptance, an explicit `llm=true` request, and budget.
-Its dormant implementation maps the model's scores onto the evaluated rule-score
-band before blending (default weight .70, top 20), then re-sorts and re-buckets.
-It does not blend uncalibrated model scores directly into the rule score.
+Only the rules score. A small model can add topic words to what the student typed
+and put the first professors in order; it changes no score ("The small model",
+below).
 
 ## Score 1: Eligibility (weight: 0.45)
 
@@ -204,7 +202,7 @@ labelled as its own type labels it, except for the shared shortlist below.
 `low_fit` results are counted but never returned by `/matches`.
 
 For 100 equal scores of 75 that may all be shortlisted, exactly 20 are high and 80 are good. Reordering the
-source corpus cannot change those 20 ids. Semantic and LLM reranking reapply
+source corpus cannot change those 20 ids. Semantic reranking reapplies
 the same per-type bands and cap after updating scores; the histogram-based
 public path keeps one histogram per type and orders its retained rows the same
 way before choosing the boundary.
@@ -221,29 +219,29 @@ matcher version, llm flag). Enforced by the snapshot pipeline in
 
 - `POST /matches` and `/matches/view` normally use `rank_visible_universe`, whose
   histogram represents all hard/minimum-filter survivors, including low-fit
-  scores. Its retained rows use the same bucket policy as `rank_all`.
-  An accepted, requested AI pass uses `rank_all` → bounded rerank → canonical
-  re-sort → `_assign_buckets`. Pages and view counts describe that snapshot.
+  scores. Its retained rows use the same bucket policy as `rank_all`. With
+  `llm=true` and `match_ai_refine` open, a small model takes part (see "The small
+  model"). Pages and view counts describe the snapshot that came out.
 - `POST /matches/{id}/explain` reads the SAME snapshot entry — identical
   `final_score`, `bucket`, `reasons_*`, `unknowns`. An opportunity the list
   excluded returns `in_results: false` + a reason-coded `excluded_reason`
   (from the shared `hard_exclusion` filter) and an informational standalone
   score, with the exclusion stated as the first gap reason.
 - Result fields: `opportunity_id, eligibility/readiness/upside/final_score,
-  bucket, reasons_fit, reasons_gap, next_steps, ai_reason, unknowns`; the
+  bucket, reasons_fit, reasons_gap, next_steps, unknowns`; the
   response carries `matcher_version` and the count invariant
   `total == high_priority + good_match + reach` (the pageable universe).
 - `reasons_fit_keys` / `reasons_gap_keys` (M107, /matches, /matches/view and
   explain): one `{key, params}` per reason line, index-aligned, null where no
-  template wrote the line (the rerank's own gap sentence) or the line is
-  longer than 2,000 characters (a long profile entry echoed whole). They are matched
+  template wrote the line or the line is longer than 2,000 characters (a long
+  profile entry echoed whole). They are matched
   from the served English lines (`src/matcher/reason_keys.py`), which stay the
   reasons; the zh interface renders from them (`frontend/src/lib/match-reasons.ts`)
   and shows the English line for a null, unknown or misaligned key.
 
 **Matcher versioning:** `src/matcher/config.py::MATCHER_VERSION` =
 hand-bumped base + a fingerprint hash over every tunable (weights, bucket
-thresholds, penalties, LLM rerank model/weight …), so env-knob drift changes
+thresholds, penalties …), so env-knob drift changes
 the served version automatically. It participates in the server snapshot key,
 the explain-prose cache key, and the frontend's localStorage/sessionStorage
 match caches — two matcher generations can never render together.
@@ -314,6 +312,55 @@ the row's department, and the areas its page lists
 and contact lines, and three ways of reading only the areas in it each let
 unrelated rows through.
 
+## The small model
+
+The rules compare words. Asked for with `llm=true` while `match_ai_refine` is
+open, a small model (`backend/lib/match_ai.py`) does two things around one rule
+ranking (`_compute_refined_snapshot`):
+
+1. `interest_topics`: the topic phrases professors use for what the student typed,
+   in English whatever language it was in. "Teaching machines to see" gains
+   "computer vision". The profile is ranked as if the student had typed them too
+   (`with_topics`). The response names them in `interest_topics`.
+2. `order_professors`: of the first 60 research rows in the list that name a
+   topic, an area or a paper, up to 20: first those whose own research is on what
+   the student typed or a part of it, then those close enough that the student
+   would also want to work there, each best first. Who shares only the broad field
+   is left out. `with_model_order` puts the 20 in front of the research rows and
+   gives them the High Priority places research takes, whatever label they had; a
+   professor who held one and was not placed becomes a Good Match. Programs keep
+   their turns and nobody's score changes.
+
+The model reads the year, the major and the interests box, and of a professor the
+department, keywords, areas and verified paper titles that the detail page shows:
+no name of either, no address, no skill, course or résumé. It gives no sentence
+that is shown.
+
+A job the model does not do leaves the order as it was: switched off
+(`OFE_MATCH_TOPICS=0`, `OFE_MATCH_ORDER=0`), no provider, slow, unreadable, over the
+day's calls (`OFE_MATCH_AI_PER_DAY`, 1,500 for everyone together;
+`OFE_MATCH_AI_PER_VISITOR_DAY`, 100 for one address), a box over 4,000 characters, or an
+explorer. Neither runs where the box is empty or says no more than the major ("not sure
+yet"); only a text in another script, which the rules cannot read, is sent to find out.
+`ai_refined` says whether either job changed this list, not whether one was asked for,
+and `model_placed` on a row that the second job put it there. An answer is kept until
+the process restarts, so the same student meeting the same professors is one call. With
+`OFE_RESEARCH_ROWS_PER_OTHER=0` a list is in score order and only the first job runs.
+Over every school only the second runs, unless the rules cannot read what was typed: one
+such ranking keeps the only ranking worker for about 20 s, and the first job needs a
+second one. A request waits 45 s for this list and is then served the rules' own. These
+rankings take one place in the ranking queue at a time, and wait for it when the queue is
+full.
+
+Measured on 158 made-up students at 67 schools (first 20 rows, judged by topic
+patterns and corrected by hand): 10.9 fit and 2.3 are unrelated by the rules, 13.0 and
+1.9 with both jobs; 25 students have no High Priority row by the rules, 6 with both. 69
+students get more rows that fit and 25 fewer. Where the model names few professors the
+rows after them follow the added phrases, which the rules compare word by word: "bird
+migration" then also meets human migration. Three ways of joining the two orders behind
+the named professors came out the same on average. Of 12 students who include other
+schools, 15.7 rows fit by the rules, 16.3 in the model's order and 18.6 with both jobs.
+
 ## Results search
 
 `POST /matches/view` filters the snapshot by `search_query`
@@ -351,7 +398,7 @@ its results page lists.
 
 - Canonical order: `(-final_score, -evidence_rank, not names_topic,
   opportunity_id)` — `canonical_sort_key` in the ranker. The unique id
-  tie-break makes it a total order; both rerank paths re-sort with the same key.
+  tie-break makes it a total order; the semantic rerank re-sorts with the same key.
   Evidence rank is 2 for bound email, 1 for a legacy email/nonempty application
   URL, and 0 for no actionable channel. This is not a live URL or mailbox check.
   `names_topic` puts a page that names a topic before one that names only its
@@ -360,11 +407,14 @@ its results page lists.
   three research rows, then one row of each other type, until none is left. A
   type that runs out leaves its turns to the rest. Each type's rows are taken in
   canonical order, except that summer programs go closest to the student's
-  topics first, professors listed for the major come after those the typed text
-  meets, and professors the on-topic view leaves out after all of them. Two kinds
-  of rows take no turn and come last in their label: programs, postings and
-  offices' pages about something else, and the second department's row of a
-  professor listed already. Explore mode subsequently interleaves within buckets,
+  topics first, professors the small model placed go first in its order,
+  professors with one area that holds all of something the student typed go
+  before those with a part of it ("signal processing" for "neural signal
+  processing", `part_topic`), professors listed for the major come after both, and
+  professors the on-topic view leaves out after all of them. Two kinds of rows
+  take no turn and come last in their label: programs, postings and offices'
+  pages about something else, and the second department's row of a professor
+  listed already. Explore mode subsequently interleaves within buckets,
   preserving membership.
 - `/matches` pages slice one snapshot → repeated/overlapping page requests
   within the snapshot TTL are duplicate-free and omission-free by

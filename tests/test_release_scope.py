@@ -310,7 +310,7 @@ def test_match_ai_query_is_not_billable_while_refine_is_unaccepted(scope_closed)
             "query_string": b"llm=true",
         }
     )
-    assert main_module._billable_class(request, "/api/matches") is None
+    assert main_module._billable_class(request, "/api/matches/abc123/explain") is None
 
 
 def _release_contract_snapshot(
@@ -354,18 +354,11 @@ def _release_contract_snapshot(
 def test_match_ai_query_reaches_only_the_deterministic_snapshot(monkeypatch):
     seen_modes: list[bool] = []
 
-    async def snapshot(_profile, llm):
+    async def snapshot(_profile, llm, _visitor=""):
         seen_modes.append(llm)
         return _release_contract_snapshot()
 
     monkeypatch.setattr(matches_module, "_get_or_compute_snapshot", snapshot)
-    monkeypatch.setattr(
-        matches_module,
-        "llm_rerank",
-        lambda *_args, **_kwargs: (_ for _ in ()).throw(
-            AssertionError("AI rerank must stay unreachable")
-        ),
-    )
 
     response = client.post("/api/matches?llm=true", json={})
     assert response.status_code == 200
@@ -390,7 +383,7 @@ def test_hidden_compare_explain_route_never_reaches_snapshot_or_ai(monkeypatch):
     }
     seen_modes: list[bool] = []
 
-    async def snapshot(_profile, llm):
+    async def snapshot(_profile, llm, _visitor=""):
         seen_modes.append(llm)
         return _release_contract_snapshot(opportunity=opportunity)
 

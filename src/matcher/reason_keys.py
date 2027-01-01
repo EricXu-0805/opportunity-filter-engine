@@ -202,18 +202,11 @@ def reason_keys(
     kind: str,
     *,
     record: dict | None = None,
-    model_reason: str | None = None,
 ) -> list[ReasonKey | None]:
     """``reason_key`` for each sentence, index-aligned with ``reasons``.
 
     ``record`` is the opportunity the reasons are about (its research
-    summary is one fit line). ``model_reason`` is a sentence a model wrote
-    into the list; it keeps a None key whatever it happens to look like,
-    since model output is never rendered from our table.
+    summary is one fit line).
     """
     summary = _summarize_research(record) if kind == "fit" and record else ""
-    return [
-        None if model_reason and reason == model_reason
-        else reason_key(reason, kind, research_summary=summary)
-        for reason in reasons
-    ]
+    return [reason_key(reason, kind, research_summary=summary) for reason in reasons]

@@ -184,6 +184,8 @@ def test_every_route_the_limiter_bills_to_a_model_has_a_class():
             if path not in ai_pricing.ROUTE_CLASSES:
                 missing.append(path)
     assert not missing
+    # The small model behind the lists has day ceilings of its own (match_ai).
+    billed |= {"/api/matches", "/api/matches/view"}
     assert set(ai_pricing.ROUTE_CLASSES) == billed, "a class for a route that is gone or calls no model"
 
 
@@ -192,7 +194,7 @@ def test_every_module_that_calls_a_model_is_known():
     callers = {str(path.relative_to(ROOT)) for folder in ("backend", "src") for path in (ROOT / folder).rglob("*.py")
                if re.search(r"^[^#\n]*(?<!def )\bchat_completion(?:_stream)?\(", path.read_text(), re.M)}
     assert callers == {
-        "backend/lib/llm.py", "backend/lib/evidence_map.py", "backend/lib/target_resume_ai.py",
+        "backend/lib/llm.py", "backend/lib/evidence_map.py", "backend/lib/match_ai.py", "backend/lib/target_resume_ai.py",
         "backend/routes/cold_email.py", "backend/routes/tailor.py", "backend/routes/matches.py",
         "backend/routes/opportunities.py", "src/collectors/url_parser.py", "src/collectors/uiuc_faculty.py"}
 

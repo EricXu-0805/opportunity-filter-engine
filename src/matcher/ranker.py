@@ -12,9 +12,9 @@ import re
 import threading
 import unicodedata
 from collections import Counter, OrderedDict, defaultdict
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from functools import lru_cache
 from itertools import pairwise
@@ -201,14 +201,6 @@ class MatchResult:
     # tie-break: a student who typed nothing sees their department's professors
     # in one wall of equal scores, and can read about these.
     names_topic: bool = False
-    # One concrete, student-specific sentence from the LLM rerank pass (the
-    # card's lead line for top-K results). None outside the reranked window or
-    # when the rerank is unavailable — the rule reasons are always the floor.
-    ai_reason: str | None = None
-    # The rerank's sentence for a candidate it rated low, appended to
-    # reasons_gap. Marked so the served reason keys (M107) leave model output
-    # unkeyed: it is never rendered from our translation table.
-    ai_gap_reason: str | None = None
     # Canonical unknown semantics: the inputs whose missing/unknown state left
     # this decision less certain (dotted "profile.*" / "opportunity.*" names).
     # Unknown NEVER silently becomes eligible/ineligible — each listed field was
@@ -238,6 +230,13 @@ class MatchResult:
     # A professor listed for the student's major, since what the student typed
     # meets too few (_list_own_major): how close, as _major_tie counts it.
     own_major: int = 0
+    # A professor whose page has what the student typed only in part, or in
+    # pieces: "signal processing" and "neural engineering" for "neural signal
+    # processing". Those with one area that holds all of it are listed first.
+    part_topic: bool = False
+    # Where the small model placed this research row among those it was shown
+    # (with_model_order). None on every other row.
+    model_place: int | None = None
 
 
 def canonical_sort_key(r: "MatchResult"):
@@ -256,11 +255,15 @@ def _stream_key(r: "MatchResult"):
     """The order the rows of one type are taken in: canonical_sort_key, except
     that a summer program goes by how close it is to the student's topics (its
     score says how well its terms fit, and most programs fit everyone's), a
-    professor listed for the student's major comes after those the typed text
-    meets, the closest department first and then those who name a topic, and
-    one the results view may leave out after all of them."""
+    professor the small model placed goes by that place, before the rest, one
+    whose page has only a part of what the student typed comes after those
+    with all of it, one listed for the student's major after both, the closest
+    department first and then those who name a topic, and one the results view
+    may leave out after all of them."""
+    placed = (1, 0) if r.model_place is None else (0, r.model_place)
     for_major = (r.own_major > 0, -r.own_major, r.own_major > 0 and not r.names_topic)
-    return (r.off_topic, *for_major, -r.topic_sim, *canonical_sort_key(r))
+    in_part = r.part_topic and not r.own_major
+    return (r.off_topic, *placed, *for_major, in_part, -r.topic_sim, *canonical_sort_key(r))
 
 
 def _about_something_else(r: "MatchResult") -> bool:
@@ -310,6 +313,36 @@ def served_order(results: "Iterable[MatchResult]") -> "list[MatchResult]":
     unlabelled = sorted(bands.pop("low_fit"), key=canonical_sort_key)
     people: set[str] = set()
     return [row for band in bands.values() for part in _take_turns(band, people) for row in part] + unlabelled
+
+
+def with_model_order(visible: "list[MatchResult]", order: "Sequence[str]") -> "list[MatchResult]":
+    """``visible`` with the professors in ``order`` (ids, best first) leading
+    its research rows and holding the High Priority places research takes. A
+    professor who held one and is not in ``order`` becomes a Good Match, as
+    does a row of another type whose turn no longer comes. Scores stay the
+    rules', and a changed row is a copy: another snapshot can hold the first.
+
+    A placed professor loses the line that their area looks different: the
+    rules compared words, the model read the page's topics and papers."""
+    place = {opportunity_id: n for n, opportunity_id in enumerate(order)}
+    rows = [
+        replace(
+            row, model_place=place[row.opportunity_id], off_topic=False, on_topic=True,
+            reasons_gap=[line for line in row.reasons_gap if line != TOPIC_MISMATCH_GAP],
+        )
+        if row.opportunity_id in place else row
+        for row in visible
+    ]
+    nominees = [
+        row for row in rows
+        if row.model_place is not None or (row.bucket == "high_priority" and row.opportunity_type != "research")
+    ]
+    shortlist = {row.opportunity_id for row in _take_turns(nominees, set())[0][:HIGH_PRIORITY_TARGET_COUNT]}
+    return served_order(
+        replace(row, bucket="high_priority" if row.opportunity_id in shortlist else "good_match")
+        if row.model_place is not None or row.bucket == "high_priority" else row
+        for row in rows
+    )
 
 
 # --- Field matching utilities ---
@@ -3453,6 +3486,18 @@ def _area_may_match(opportunity: dict, interests: "_ProfileInterests", whole: bo
     return bool(stems & interests.area_stems)
 
 
+def _area_names_it(opportunity: dict, interests: "_ProfileInterests") -> bool:
+    """Whether one area the page lists has every word of one thing the student
+    typed or chose."""
+    said = [str(keyword) for keyword in opportunity.get("keywords") or ()]
+    if not is_inferred(opportunity, "metadata.research_areas_raw"):
+        said.extend(_AREA_BREAK_RE.split(str((opportunity.get("metadata") or {}).get("research_areas_raw") or "")))
+    areas = [area.lower() for area in said]
+    return not interests.area_pairs.isdisjoint(_low_signal_pairs("\n".join(areas))) or any(
+        item <= stems for stems in map(_topic_word_stems, areas) for item in interests.area_items
+    )
+
+
 def _judged_by_text(opportunity: dict) -> bool:
     """A summer program, and a research row that is no professor. Most project
     postings carry "undergraduate research" for their only keyword, and say
@@ -3763,6 +3808,8 @@ _PAIR_TOKENS = (_LOW_SIGNAL_ALIGN_TOKENS - _GENERIC_INTEREST_WORDS) | {"learning
 
 # Where one thing a student listed ends and the next begins.
 _LIST_ITEM_RE = re.compile("[,;.\n\uff0c\u3001\uff1b\u3002]|\\band\\b")
+# Where one area on a professor's page ends and the next begins.
+_AREA_BREAK_RE = re.compile("[,;\n|\u2022\u00b7]")
 # The words every summer program's page prints. "Stress in college students"
 # met an archaeology field school on two of them.
 _PROGRAM_PAGE_WORDS_RE = re.compile(
@@ -4326,8 +4373,7 @@ def _interest_bonus_tokens(interests: str) -> frozenset[str]:
     Fallback (adversarial-review HIGH): when EVERY token is low-signal
     ("data science", "information theory"), the broad tokens ARE that
     student's topic — wiping the bonus dropped all on-topic results out of a
-    data-science persona's top-25 on the real corpus, below the LLM-rerank
-    window. The filter applies only when a distinctive token survives to
+    data-science persona's top-25 on the real corpus. The filter applies only when a distinctive token survives to
     carry the signal."""
     tokens = frozenset(
         t for t in _tokenize(interests) if t not in _GENERIC_INTEREST_WORDS
@@ -4686,6 +4732,10 @@ def _rank_opportunity_unlocked(
         near = by_text and topic_sim >= (PROGRAM_TOPIC_SIM if interests.stated else PROGRAM_MAJOR_SIM)
         if near:
             on_topic = True
+            if mismatch:
+                # Its keywords name another area; its title and text do not.
+                off_topic = False
+                elig_gap.remove(TOPIC_MISMATCH_GAP)
         elif kind == "summer_program":
             on_topic = None if not interests.topics_known and _open_to_every_major(opportunity) else False
         elif kind == "research" and (by_text or round(final, 1) >= float(BUCKET_THRESHOLDS[1][0])):
@@ -4697,6 +4747,14 @@ def _rank_opportunity_unlocked(
                 )
             if not interests.stated or interests.only_major and not on_topic:
                 on_topic = major_bonus > 0 or bool(st.kw_set & implicit_keywords)
+
+    professor = (
+        f"{opportunity.get('school')} {stated_pi_name(opportunity) or opportunity.get('id')}"
+        if faculty_contact_claims_unverified(opportunity) else ""
+    )
+    part_topic = bool(
+        professor and on_topic is not None and interests.stated and (interests.area_items or interests.area_pairs)
+    ) and not (on_topic and _area_names_it(opportunity, interests))
 
     # Specific-first ordering: the old elig+ready+up concatenation buried the
     # reasons that actually differentiate THIS opportunity (topical ties, skill
@@ -4763,10 +4821,8 @@ def _rank_opportunity_unlocked(
         off_topic=off_topic,
         on_topic=on_topic,
         topic_sim=round(topic_sim or 0.0, 4) if kind == "summer_program" else 0.0,
-        professor=(
-            f"{opportunity.get('school')} {stated_pi_name(opportunity) or opportunity.get('id')}"
-            if faculty_contact_claims_unverified(opportunity) else ""
-        ),
+        professor=professor,
+        part_topic=part_topic,
     )
     if bucket in ("high_priority", "good_match") and _about_something_else(result):
         result.bucket = "reach"
@@ -5040,8 +5096,8 @@ def _assign_buckets(results: list[MatchResult]) -> None:
     sorted by canonical_sort_key. Each opportunity type is banded on its own
     scores: the strict top-N cap + percentile banding for a type with >=10
     results, the flat BUCKET_THRESHOLDS floors below that. Mutates in place.
-    Shared by rank_all, semantic_rerank and the route's LLM rerank so a
-    re-blended score never keeps a stale bucket label."""
+    Shared by rank_all and semantic_rerank so a re-blended score never keeps a
+    stale bucket label."""
     scores_by_type: defaultdict[str, list[float]] = defaultdict(list)
     for result in results:
         scores_by_type[result.opportunity_type].append(result.final_score)

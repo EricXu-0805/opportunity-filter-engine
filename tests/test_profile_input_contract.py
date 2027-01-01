@@ -4,7 +4,6 @@ import socket
 from copy import deepcopy
 
 import pytest
-from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
@@ -21,7 +20,8 @@ from tests.test_cold_email_writing_quality import OPP
 from tests.test_match_consistency import snapshot_env  # noqa: F401
 
 REAL_EXPLANATION = matches._llm_explanation
-REAL_RERANK = matches._llm_score_candidates
+REAL_TOPICS = matches.match_ai.interest_topics
+REAL_ORDER = matches.match_ai.order_professors
 
 
 @pytest.fixture(autouse=True)
@@ -199,34 +199,18 @@ def test_explain_budget_rejects_before_provider(client, monkeypatch, snapshot_en
     assert response.json()['detail']['code'] == 'MATCH_EXPLANATION_INPUT_TOO_LARGE'
 
 
-def test_rerank_preflights_all_batches_before_first_provider(monkeypatch):
-    monkeypatch.setattr(matches, '_LLM_RERANK_BATCH', 1)
-    calls = []
-    def provider(messages, **_kwargs):
-        calls.append(messages)
-        return '{"0":{"s":50,"r":"controlled fit"}}'
-    monkeypatch.setattr(matches, 'chat_completion', provider)
-    assert REAL_RERANK('Q' * 118500, [('a', 'A')]) is not None
-    assert len(calls) == 1
-    calls.clear()
-    with pytest.raises(HTTPException) as error:
-        REAL_RERANK('Q' * 118500, [('a', 'A'), ('b', 'B' * 2000)])
-    assert error.value.status_code == 413
-    assert error.value.detail['code'] == 'MATCH_RERANK_INPUT_TOO_LARGE'
-    assert calls == []
-
-
-def test_real_rerank_budget_does_not_block_rule_mode(client, monkeypatch, snapshot_env):  # noqa: F811
-    monkeypatch.setattr(matches, '_llm_score_candidates', REAL_RERANK)
-    monkeypatch.setattr(matches, 'chat_completion', lambda *_a, **_k: pytest.fail('over-budget provider'))
+def test_interests_past_the_matching_models_limit_get_the_rule_list(client, monkeypatch, snapshot_env):  # noqa: F811
+    monkeypatch.setattr(matches.match_ai, 'interest_topics', REAL_TOPICS)
+    monkeypatch.setattr(matches.match_ai, 'order_professors', REAL_ORDER)
+    monkeypatch.setattr(matches.match_ai, 'chat_completion', lambda *_a, **_k: pytest.fail('over-limit text reached the model'))
     profile = long_profile()
     profile['research_interests_text'] = 'I' * 60000
     profile['hard_skills'] = [{'name': 'S' * 1000, 'level': 'beginner'} for _ in range(60)]
-    response = client.post('/api/matches?llm=false', json=profile)
-    assert response.status_code == 200
-    response = client.post('/api/matches?llm=true', json=profile)
-    assert response.status_code == 413, response.text
-    assert response.json()['detail']['code'] == 'MATCH_RERANK_INPUT_TOO_LARGE'
+    rules = client.post('/api/matches?llm=false', json=profile)
+    asked = client.post('/api/matches?llm=true', json=profile)
+    assert rules.status_code == asked.status_code == 200, asked.text
+    assert asked.json()['ai_refined'] is False
+    assert asked.json()['results'] == rules.json()['results']
 
 
 @pytest.mark.parametrize('path,nested,extra', [PROFILE_ROUTES[0], PROFILE_ROUTES[4], PROFILE_ROUTES[8], PROFILE_ROUTES[11]])
@@ -239,14 +223,15 @@ def test_shape_errors_with_surrogate_input_never_become_500(client, path, nested
     assert '\\ud800' not in response.text and 'private' not in response.text
 
 
-def test_non_budget_rerank_failure_keeps_rule_fallback(client, monkeypatch, snapshot_env):  # noqa: F811
-    def unavailable(*_args, **_kwargs):
-        raise HTTPException(status_code=503, detail='Controlled provider failure')
-    monkeypatch.setattr(matches, '_llm_score_candidates', unavailable)
+@pytest.mark.parametrize('job', ['interest_topics', 'order_professors'])
+def test_a_matching_model_that_breaks_leaves_the_rule_list(client, monkeypatch, snapshot_env, job):  # noqa: F811
+    def broken(*_args, **_kwargs):
+        raise RuntimeError('Controlled failure')
+    monkeypatch.setattr(matches.match_ai, job, broken)
     response = client.post('/api/matches?llm=true', json=long_profile())
     assert response.status_code == 200
     assert response.json()['results']
-    assert all(result['ai_reason'] is None for result in response.json()['results'])
+    assert response.json()['ai_refined'] is False
 
 
 @pytest.mark.parametrize('secret', ['PRIVATE_STUDENT_SENTINEL', '\ud800'])
