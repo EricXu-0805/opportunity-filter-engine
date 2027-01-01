@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { STORAGE_KEYS } from '../src/lib/storage-keys';
+import { openOptional } from './home-form';
 
 // Hold the SDK's real browser lock before initialization. The form can be used
 // while auth is pending; releasing the lock then exercises INITIAL_SESSION(null)
@@ -47,6 +48,7 @@ test.describe('Input during initial auth observation', () => {
       await page.goto('/');
       expect(await page.evaluate(() => (window as AuthGateWindow).__initialProfileAuthHeld)).toBe(true);
       const name = page.locator('#student_name'), research = page.locator('#research_interests');
+      await openOptional(page, 'name');
       await name.fill('First visitor 王'); await research.fill('Before auth');
       await expect(name).toHaveValue('First visitor 王'); await expect(research).toHaveValue('Before auth');
       await expect(research).toBeFocused();
@@ -101,7 +103,7 @@ test.describe('Input during initial auth observation', () => {
       await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
       expect(await page.evaluate(() => localStorage.getItem('ofe_auth'))).toBeNull();
       const name = page.locator('#student_name'), research = page.locator('#research_interests');
-      if (hadDraft) { await name.fill('First anonymous visitor 王'); await research.fill('Before first sign-in'); }
+      if (hadDraft) { await openOptional(page, 'name'); await name.fill('First anonymous visitor 王'); await research.fill('Before first sign-in'); }
       // focus() does not wait for actionability; a streamed Suspense segment
       // can still sit in React's hidden <div hidden id="S:0"> container.
       else { await expect(research).toBeVisible(); await research.focus(); }

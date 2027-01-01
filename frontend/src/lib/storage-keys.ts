@@ -64,10 +64,10 @@ export const STORAGE_KEYS = {
   GUEST_BANNER_DISMISSED: 'ofe_guest_banner_dismissed',
   LOCALE: 'ofe_lang',
   OAUTH_LINK_PROVIDER: 'ofe_oauth_link_provider',
+  // Left by the first-visit tour, which is gone. Read by SchoolConfirmGate only.
   ONBOARDING_SEEN: 'ofe_onboarding_seen',
-  // Separate from ONBOARDING_SEEN: returning users may have completed an older
-  // tour that never required an explicit campus choice. The matching scope is
-  // not trustworthy until the school gate has written this confirmation.
+  // The matching scope is not trustworthy until the student has confirmed the
+  // school once: with the home form's Generate or Change, or in the school gate.
   // Value: JSON {slug, ts} — see lib/school-confirmation.ts. User-scoped in
   // the W6 registry (school choice is an account-level decision).
   SCHOOL_CONFIRMED: 'ofe_school_confirmed',
@@ -110,7 +110,7 @@ export const STORAGE_KEYS = {
   FEEDBACK_DRAFT: 'ofe_feedback_draft',
 } as const;
 
-// Window CustomEvent fired when the onboarding school gate sets the campus, so a
+// Window CustomEvent fired when the school picker or gate sets the campus, so a
 // home profile form that already mounted (and already read its profile) updates
 // its home_school live instead of waiting for a reload. detail = school slug.
 export const HOME_SCHOOL_EVENT = 'ofe:home-school';

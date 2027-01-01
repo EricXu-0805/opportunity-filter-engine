@@ -12,7 +12,6 @@ export type FunnelEvent =
   | 'pay_qr_view'
   | 'order_created'
   | 'feedback_submitted'
-  | 'onboarding_completed'
   | 'school_confirmed';
 
 // Fire-and-forget funnel instrumentation. NEVER throws and NEVER blocks the UI:

@@ -1,6 +1,7 @@
 import { ACTIONABLE_LISTING_ID } from './actionable-listing.cjs';
 import { test, expect, type BrowserContext, type Page } from '@playwright/test';
 import { STORAGE_KEYS } from '../src/lib/storage-keys';
+import { openOptional } from './home-form';
 
 const TARGET = `/opportunities/${ACTIONABLE_LISTING_ID}`;
 type Locale = 'en' | 'zh';
@@ -121,6 +122,7 @@ test.describe('Server and client language recovery', () => {
     const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
     await seed(page, context, baseURL!, 'en', 'en');
     await page.goto('/');
+    await openOptional(page, 'name');
     await page.locator('#student_name').fill('Unsaved name 王');
     await page.locator('#research_interests').fill('Existing research draft stays in the form.');
     let release!: () => void; const gate = new Promise<void>(resolve => { release = resolve; });

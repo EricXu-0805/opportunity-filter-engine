@@ -8,7 +8,6 @@ vi.mock('@/components/AuthModal', () => ({ default: () => null }));
 vi.mock('@/components/BackendWaker', () => ({ default: () => null }));
 vi.mock('@/components/GuestBanner', () => ({ default: () => null }));
 vi.mock('@/components/FeedbackWidget', () => ({ default: () => null }));
-vi.mock('@/components/OnboardingIntro', () => ({ default: () => null }));
 vi.mock('@/components/SchoolConfirmGate', () => ({ default: () => null }));
 vi.mock('@/components/Header', () => ({ default: () => null }));
 

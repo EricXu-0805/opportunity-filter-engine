@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { chooseYear } from './home-form';
 
 async function expectMatchNav(page: Page, name: RegExp) {
   const link = page.getByRole('link', { name }).first();
@@ -85,7 +86,7 @@ test.describe('i18n: language switcher', () => {
 
     await page.selectOption('#college', 'Grainger College of Engineering');
     await page.selectOption('#major', { index: 1 });
-    await page.selectOption('#grade', { index: 1 });
+    await chooseYear(page);
     await page.getByRole('button', { name: /生成匹配/ }).click();
     await page.waitForURL('**/results*');
 

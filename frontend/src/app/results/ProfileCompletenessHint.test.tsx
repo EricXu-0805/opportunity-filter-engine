@@ -1,7 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { ProfileCompletenessHint } from './ProfileCompletenessHint';
-import { ProfileStrength } from '@/app/home/ProfileStrength';
 import type { ProfileData } from '@/lib/types';
 
 const t = (k: string, vars?: Record<string, string | number>) =>
@@ -92,10 +91,8 @@ describe('ProfileCompletenessHint', () => {
   });
 });
 
-describe('the two profile meters cannot disagree', () => {
-  it('reads the same list the home page strength meter reads', () => {
-    // One profile, both surfaces: what one calls 3/5 the other must too, and
-    // the items it names must be the ones the other is missing.
+describe('the count and the named items', () => {
+  it('names exactly what the profile is missing', () => {
     const profile = makeProfile({
       research_interests: 'ML',
       skills: [{ name: 'Python', level: 'expert' }],   // one skill: not yet 2+
@@ -108,8 +105,5 @@ describe('the two profile meters cannot disagree', () => {
     }
     expect(summary).not.toContain('results.completeness.fields.interests');
     expect(summary).not.toContain('results.completeness.fields.academic');
-
-    const { container } = render(<ProfileStrength profile={profile} t={t} />);
-    expect(container.textContent).toContain('2/5');
   });
 });

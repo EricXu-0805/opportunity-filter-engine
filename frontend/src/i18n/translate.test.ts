@@ -226,10 +226,10 @@ describe('dictionary parity', () => {
 
   it('the status for a profile waiting on college, major and grade resolves in both locales', () => {
     expect(translate('en', 'home.actions.profileAwaitingRequired')).toBe(
-      'Your entries are kept in this browser. Fill in your college, major, and grade to save your profile.',
+      'Kept in this browser. Choose college, major and year to save.',
     );
     expect(translate('zh', 'home.actions.profileAwaitingRequired')).toBe(
-      '已输入的内容保留在这个浏览器里。填好学院、专业和年级后，档案就会保存。',
+      '已保留在这个浏览器里。选好学院、专业和年级后就会保存。',
     );
   });
 

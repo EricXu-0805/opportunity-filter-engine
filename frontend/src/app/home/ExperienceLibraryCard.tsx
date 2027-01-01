@@ -81,6 +81,28 @@ function EntryEditor({ entry, sourceCurrent, disabled, onReplace, onRemove, t }:
   );
 }
 
+/** What an entry is checked against to count as confirmed and available: a
+ *  résumé excerpt has to match the résumé text on file now. */
+function useExperienceContext(raw: string) {
+  const [digest, setDigest] = useState<{ raw: string; value: string } | null>(null);
+  useEffect(() => {
+    let active = true;
+    sourceDigest(raw).then((value) => {
+      if (active) setDigest({ raw, value });
+    }).catch(() => {
+      if (active) setDigest(null);
+    });
+    return () => { active = false; };
+  }, [raw]);
+  return { rawText: raw, expectedDigest: digest?.raw === raw ? digest.value : '' };
+}
+
+export function useActiveExperienceCount(profile: ProfileData): number {
+  const context = useExperienceContext(profile.resume_text ?? '');
+  const checked = validateExperienceEntries(profile.experience_entries);
+  return checked.ok ? checked.value.filter((entry) => isActiveExperience(entry, context)).length : 0;
+}
+
 export function ExperienceLibraryCard({ profile, ready, onChange, t }: {
   profile: ProfileData;
   ready: boolean;
@@ -91,7 +113,6 @@ export function ExperienceLibraryCard({ profile, ready, onChange, t }: {
   const [pullUrl, setPullUrl] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [digest, setDigest] = useState<{ raw: string; value: string } | null>(null);
   const mounted = useRef(true);
   const raw = profile.resume_text ?? '';
   const checked = validateExperienceEntries(profile.experience_entries);
@@ -101,16 +122,7 @@ export function ExperienceLibraryCard({ profile, ready, onChange, t }: {
     mounted.current = true;
     return () => { mounted.current = false; };
   }, []);
-  useEffect(() => {
-    let active = true;
-    sourceDigest(raw).then((value) => {
-      if (active) setDigest({ raw, value });
-    }).catch(() => {
-      if (active) setDigest(null);
-    });
-    return () => { active = false; };
-  }, [raw]);
-  const context = { rawText: raw, expectedDigest: digest?.raw === raw ? digest.value : '' };
+  const context = useExperienceContext(raw);
   const activeCount = entries.filter((entry) => isActiveExperience(entry, context)).length;
   const reportError = (caught: unknown) => setError(t(caught instanceof ExperienceEvidenceError
     ? `home.experience.errors.${caught.code}` : 'home.experience.errors.failed'));

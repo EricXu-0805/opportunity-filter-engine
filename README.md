@@ -181,7 +181,7 @@ opportunity-filter-engine/
 ├── frontend/                 # Next.js 16 app
 │   ├── src/
 │   │   ├── app/              # Pages (home, results, opportunities/[id], favorites, tracker, dashboard, import, …)
-│   │   ├── components/       # MatchCard, ColdEmailModal, OnboardingIntro, etc.
+│   │   ├── components/       # MatchCard, ColdEmailModal, SchoolConfirmGate, etc.
 │   │   └── lib/              # API client, supabase wrapper, schools registry, release-scope.ts, types
 │   └── e2e/                  # Playwright specs
 ├── src/                      # Core Python engine
