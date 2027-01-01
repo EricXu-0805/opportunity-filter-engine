@@ -221,7 +221,7 @@ describe.each([
 });
 
 it('leaves the grant alone when an account has signed in from another tab: it is that account\'s merge', async () => {
-  const raw = JSON.stringify({ token: GRANT, uid: 'guest-uid', minted_at: Date.now() });
+  const raw = JSON.stringify({ token: GRANT, uid: 'guest-uid', secret: 's', minted_at: Date.now() });
   localStorage.setItem(STORAGE_KEYS.MERGE_GRANT, raw);
   mockGetSession.mockResolvedValue({ data: { session: { user: { id: 'account-uid', is_anonymous: false } } } });
   mockRpc.mockResolvedValueOnce({ data: null, error: { message: 'mint_merge_grant: only an anonymous session may mint a merge grant' } });
