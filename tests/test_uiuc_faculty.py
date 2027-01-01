@@ -4534,9 +4534,6 @@ def test_the_page_is_asked_for_once_as_the_collector_asks_for_a_page(monkeypatch
     class Response:
         status_code, url = 404, "https://physics.testu.edu/directory/profile/gone"
 
-        def close(self):
-            calls.append("closed")
-
     def get(url, **kwargs):
         calls.append((url, kwargs))
         return Response()
@@ -4544,7 +4541,78 @@ def test_the_page_is_asked_for_once_as_the_collector_asks_for_a_page(monkeypatch
     monkeypatch.setattr(f.requests, "get", get)
     assert f.profile_page_answer(Response.url) == (404, Response.url)
     # GET, redirects followed, certificates verified: nothing switched off.
-    assert calls == [(Response.url, {"headers": f.HEADERS, "timeout": 10, "stream": True}), "closed"]
+    assert calls == [(Response.url, {"headers": f.HEADERS, "timeout": 10})]
+
+
+_NAMELESS = ("<html><head><title> | Example Engineering | Illinois</title></head>"
+             "<body><main><h1></h1><h2>Related News</h2></main></body></html>")
+
+
+@pytest.mark.parametrize("page, nameless", [
+    (_NAMELESS, True),
+    (_NAMELESS.replace("<h1></h1>", '<h1 class="name">\n </h1>'), True),
+    # A page that names someone anywhere it should is a person's page.
+    (_NAMELESS.replace("<h1></h1>", "<h1>Avery Example</h1>"), False),
+    (_NAMELESS.replace("<h1></h1>", "<h1><span>Avery Example</span></h1>"), False),
+    (_NAMELESS.replace("<title> |", "<title>Avery Example |"), False),
+    # Some other template, an error page, or a page built by script.
+    (_NAMELESS.replace("<h1></h1>", ""), False),
+    ("<title>Example Engineering | Illinois</title><h1></h1>", False),
+    ("", False),
+])
+def test_a_200_that_names_nobody_is_told_apart_from_a_persons_page(monkeypatch, page, nameless):
+    from types import SimpleNamespace
+
+    import src.collectors.uiuc_faculty as f
+
+    url = "https://physics.testu.edu/directory/profile/gone"
+    monkeypatch.setattr(f.requests, "get", lambda *_a, **_k: SimpleNamespace(status_code=200, url=url, text=page))
+    assert f.profile_page_answer(url) == (f.NAMELESS_PROFILE if nameless else 200, url)
+
+
+def _nameless_run(controls: dict) -> tuple[dict, dict, list]:
+    """One unlisted person with a nameless page, and people listed 0, 1, 2…
+    days ago on the same host whose pages answer as ``controls`` says."""
+    from src.collectors.uiuc_faculty import NAMELESS_PROFILE
+
+    gone = _unlisted("gone")
+    listed = [_unlisted(slug, days=days) for days, slug in enumerate(controls)]
+    answers = {gone["source_url"]: NAMELESS_PROFILE,
+               **{row["source_url"]: controls[slug] for row, slug in zip(listed, controls, strict=True)}}
+    result, asked = _retire_gone([gone, *listed], answers)
+    assert all(row["metadata"].get("is_active") is not False for row in listed)
+    return gone, result, [url.rsplit("/", 1)[1] for url in asked]
+
+
+def test_a_nameless_page_retires_the_row_when_the_directory_still_names_someone_listed():
+    gone, result, asked = _nameless_run({"today": 200, "yesterday": 200})
+    assert (gone["metadata"]["is_active"], gone["metadata"]["deactivation_reason"]) == (False, "profile_page_gone")
+    assert (result["deactivated"], result["kept"], asked) == (1, {}, ["gone", "today"])
+
+
+def test_someone_listed_who_has_since_left_does_not_decide_it():
+    from src.collectors.uiuc_faculty import NAMELESS_PROFILE
+
+    gone, result, asked = _nameless_run({"left": NAMELESS_PROFILE, "slow": TimeoutError(), "here": 200})
+    assert gone["metadata"]["is_active"] is False
+    assert asked == ["gone", "left", "slow", "here"]
+
+
+@pytest.mark.parametrize("answer", ["nameless", 404, 503, (200, "https://physics.testu.edu/directory")])
+def test_a_directory_that_names_nobody_retires_nobody(answer):
+    from src.collectors.uiuc_faculty import NAMELESS_PROFILE
+
+    answer = NAMELESS_PROFILE if answer == "nameless" else answer
+    gone, result, asked = _nameless_run({"a": answer, "b": answer, "c": answer, "d": answer})
+    assert gone["metadata"].get("is_active") is not False
+    assert (result["deactivated"], result["kept"]) == (0, {"nameless_unconfirmed": 1})
+    assert asked == ["gone", "a", "b", "c"]
+
+
+def test_a_nameless_page_with_no_one_else_listed_on_its_host_keeps_the_row():
+    gone, result, _ = _nameless_run({})
+    assert gone["metadata"].get("is_active") is not False
+    assert result["kept"] == {"nameless_unconfirmed": 1}
 
 
 def test_a_row_retired_for_a_gone_page_is_live_again_once_a_roster_lists_it(tmp_path):

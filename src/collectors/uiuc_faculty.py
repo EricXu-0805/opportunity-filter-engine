@@ -3592,19 +3592,54 @@ PROFILE_PROBE_CAP = 400
 PROFILE_PROBE_SECONDS = 300
 
 
+# Grainger's directory answers 200 for a person it does not have, with the page
+# a made-up address gets: no name in the <h1>, and none before the unit in the
+# <title> (" | Materials Science & Engineering | Illinois"). Not an HTTP status.
+NAMELESS_PROFILE = -1
+_NAMELESS_TITLE_RE = re.compile(r"<title>\s*\|[^<|]+\|\s*Illinois\s*</title>")
+_H1_RE = re.compile(r"<h1\b[^>]*>(.*?)</h1>", re.DOTALL | re.IGNORECASE)
+
+
+def _is_nameless_profile(page: str) -> bool:
+    headings = _H1_RE.findall(page)
+    return bool(_NAMELESS_TITLE_RE.search(page) and headings and not any(h.strip() for h in headings))
+
+
 def profile_page_answer(url: str) -> tuple[int, str]:
     """The status a GET of ``url`` ends on, redirects followed, and the address
-    that gave it, asked for as the collector asks for a page."""
-    resp = requests.get(url, headers=HEADERS, timeout=10, stream=True)
-    resp.close()
+    that gave it, asked for as the collector asks for a page. A 200 that names
+    nobody is NAMELESS_PROFILE."""
+    resp = requests.get(url, headers=HEADERS, timeout=10)
+    if resp.status_code == 200 and _is_nameless_profile(resp.text):
+        return NAMELESS_PROFILE, resp.url
     return resp.status_code, resp.url
+
+
+def _names_a_listed_person(host: str, active: list[dict], carried: Counter, ask, pause) -> bool:
+    """Whether ``host`` serves the page of one of the three people a roster
+    listed most recently. Three, because the latest may have left since."""
+    listed = sorted(((seen, opp["id"], opp["source_url"], page) for opp in active
+                     if (page := canonical_profile_evidence_url(opp.get("source_url"))) is not None
+                     and page[0] == host and carried[page] == 1
+                     and (seen := _observed_at(opp)) is not None
+                     and not robots_disallowed(opp["source_url"])), reverse=True)
+    for _, _, url, page in listed[:3]:
+        pause()
+        try:
+            status, answered = ask(url)
+        except Exception:  # noqa: BLE001
+            continue
+        if status == 200 and canonical_profile_evidence_url(answered) == page:
+            return True
+    return False
 
 
 def deactivate_gone_profiles(all_opps: list[dict], today: date | None = None, ask=None,
                              clock=time.monotonic, sleep=time.sleep,
                              unread_departments: Iterable[str] = ()) -> dict:
     """Retire, in place, active UIUC faculty rows no roster has listed for more
-    than PROFILE_GONE_AFTER_DAYS whose own profile page answers 404 or 410.
+    than PROFILE_GONE_AFTER_DAYS whose own profile page answers 404 or 410, or
+    answers without naming anyone (NAMELESS_PROFILE).
 
     Absence alone retires no UIUC row (refresh_all holds uiuc_faculty out of
     deactivate_stale_faculty), so a row whose page was taken down stayed listed.
@@ -3617,7 +3652,9 @@ def deactivate_gone_profiles(all_opps: list[dict], today: date | None = None, as
     another row carries, whatever its source or state), a row the run did not
     get to. A row of one of ``unread_departments``, those whose list page read
     empty in this run, is kept without its page being asked for: a list nobody
-    could read says nothing about who is on it. A retired row keeps its id,
+    could read says nothing about who is on it. A nameless page counts only
+    when the same host still names someone a roster listed recently, so a
+    directory that lost every name retires nobody. A retired row keeps its id,
     and the merge puts it back live when a roster lists it again.
     """
     ask = ask or profile_page_answer
@@ -3657,6 +3694,7 @@ def deactivate_gone_profiles(all_opps: list[dict], today: date | None = None, as
     ready: dict[str, float] = {}
     probed = 0
     gone: list[dict] = []
+    nameless: dict[str, list[dict]] = {}
     while queues:
         if clock() - started >= PROFILE_PROBE_SECONDS:
             kept["out_of_time"] += queued - probed
@@ -3683,9 +3721,16 @@ def deactivate_gone_profiles(all_opps: list[dict], today: date | None = None, as
                 kept["redirected"] += 1
             elif status in (404, 410):
                 gone.append(opp)
+            elif status == NAMELESS_PROFILE:
+                nameless.setdefault(host, []).append(opp)
             else:
                 kept[f"http_{status}"] += 1
         ready[host] = clock() + DELAY
+    for host, rows in nameless.items():
+        if _names_a_listed_person(host, active, carried, ask, lambda: sleep(DELAY)):
+            gone.extend(rows)
+        else:
+            kept["nameless_unconfirmed"] += len(rows)
     for opp in gone:
         opp["metadata"].update(is_active=False, deactivated_at=today.isoformat(),
                                deactivation_reason=PROFILE_GONE_REASON)
