@@ -8,7 +8,7 @@ import {
   type FieldTruth,
   safeHttpUrl,
 } from '@/lib/detail-fields';
-import { hostOf } from './detail-utils';
+import { hostOf, isNsfAwardPage } from './detail-utils';
 import type { TFunc } from './types';
 
 // Three tones for three states, each with its own words — never colour alone.
@@ -177,7 +177,7 @@ export function FacetRow({ row, noSponsorship, provenance, heldText, seeApplicat
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1 text-indigo-600 hover:underline max-lg:-my-3 max-lg:py-3"
               >
-                {t('detail.facts.values.openLink')}
+                {t(isNsfAwardPage(href) ? 'detail.facts.values.openAwardPage' : 'detail.facts.values.openLink')}
                 <ExternalLink className="w-3 h-3" aria-hidden="true" />
               </a>
             )

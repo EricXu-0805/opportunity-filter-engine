@@ -583,6 +583,15 @@ describe('questions, and one line for everything not found', () => {
   });
 
   it.each([
+    ['en', 'The department page gives only a broad field. Look for a recent paper by this person before you write.'],
+    ['zh', '院系页面只写了一个宽泛的学科。写信前先找一篇这位教师的近期论文。'],
+  ] as const)('does not send a student to papers the page does not have (%s)', (locale, sentence) => {
+    const say = (key: string, vars?: Record<string, string | number>) => translate(locale, key, vars);
+    render(<DetailFactsSection fields={faculty({ explicit: { research_areas: 'Biology' } })} isFaculty broadFieldOnly t={say} />);
+    expect(screen.getByTestId('facts-broad-field')).toHaveTextContent(sentence);
+  });
+
+  it.each([
     ['en', 'The department page gives only a broad field. Read the profile or a recent paper before you write.'],
     ['zh', '院系页面只写了一个宽泛的学科。写信前先看教师主页或一篇近期论文。'],
   ] as const)('says when the page names only a broad field, after both kinds of topic (%s)', (locale, sentence) => {
@@ -591,7 +600,7 @@ describe('questions, and one line for everything not found', () => {
       inferred: { research_areas: { value: ['Genetics'], basis: 'external_enrichment', source_name: 'OpenAlex' } },
     });
     const say = (key: string, vars?: Record<string, string | number>) => translate(locale, key, vars);
-    const { rerender } = render(<DetailFactsSection fields={fields} isFaculty broadFieldOnly t={say} />);
+    const { rerender } = render(<DetailFactsSection fields={fields} isFaculty broadFieldOnly publications={<p>A paper</p>} t={say} />);
     const note = screen.getByText(sentence);
     const stated = row('research_content', 'research_areas', 'source');
     const inferred = row('research_content', 'research_areas', 'inferred');
@@ -599,6 +608,21 @@ describe('questions, and one line for everything not found', () => {
     expect(inferred.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     rerender(<DetailFactsSection fields={fields} isFaculty t={say} />);
     expect(screen.queryByText(sentence)).toBeNull();
+  });
+
+  it('does not call an NSF award page an application page', () => {
+    const say = (key: string, vars?: Record<string, string | number>) => translate('en', key, vars);
+    const linkFor = (url: string) => {
+      const fields = readDetailFields({ detail_fields: { version: DETAIL_FIELDS_VERSION, fields: {
+        application_method: { explicit: { application_url: url } },
+      } } })!;
+      const { unmount } = render(<DetailFactsSection fields={fields} isFaculty={false} t={say} />);
+      const text = within(row('application_method', 'application_url')).getAllByRole('link')[0].textContent;
+      unmount();
+      return text;
+    };
+    expect(linkFor('https://www.nsf.gov/awardsearch/showAward?AWD_ID=0000000')).toBe('Open NSF award page');
+    expect(linkFor('https://etap.nsf.gov/award/1/opportunity/2')).toBe('Open application page');
   });
 
   it('leaves the name, school, department and rank to the header unless one needs its label', () => {

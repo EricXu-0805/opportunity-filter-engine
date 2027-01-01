@@ -696,7 +696,8 @@ def research_text_is_generic(payload: dict, canonical: dict) -> bool:
 
     parts = [" ".join(part.split()).strip(" .:").casefold()
              for part in _RESEARCH_TEXT_PARTS.split(_stated_research_text(payload) or "")]
-    parts = [part for part in parts if part]
+    # "Research" by itself is a heading the scrape kept, not a field.
+    parts = [part for part in parts if part and part != "research"]
     return bool(parts) and all(part in _BROAD_FIELDS or part in _GENERIC_KEYWORDS for part in parts)
 
 

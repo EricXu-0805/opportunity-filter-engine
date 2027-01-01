@@ -805,6 +805,8 @@ class TestResearchTextIsGeneric:
     @pytest.mark.parametrize("stated", [
         "Computer vision", "Artificial Intelligence, scene understanding",
         "Mathematics of soft matter", None, "", " , ",
+        # A heading the scrape kept. It names no field at all.
+        "Research", " research. ",
     ])
     def test_a_named_topic_or_no_text_is_not_broad(self, stated):
         assert self._flag(self._faculty(stated)) is False

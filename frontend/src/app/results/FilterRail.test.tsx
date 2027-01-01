@@ -301,6 +301,9 @@ describe('sourceLabel (derived source filter)', () => {
     expect(sourceLabel('unregistered_faculty', t)).toBe('Unregistered Faculty');
     expect(sourceLabel('jhu_urca_projects', t)).toBe('Jhu Urca Projects');
   });
+  it('names the UCSB project list instead of reading its key aloud', () => {
+    expect(sourceLabel('ucsb_urca_projects', t)).toBe('results.filters.sourceUcsbUrcaProjects');
+  });
   it('every UC Berkeley faculty source maps to a label (no humanized fallback)', () => {
     // Mirrors the ucb_*_faculty collectors wired in refresh_all
     // (deactivate_stale_faculty.FACULTY_SOURCES). Each MUST resolve to a real

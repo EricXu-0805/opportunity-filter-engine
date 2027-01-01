@@ -208,7 +208,7 @@ export function DetailFactsSection({
           )}
           after={<>
             {broadFieldOnly && (
-              <p className="mt-4 text-[13px] text-gray-700" data-testid="facts-broad-field">{t('detail.broadFieldOnly')}</p>
+              <p className="mt-4 text-[13px] text-gray-700" data-testid="facts-broad-field">{t(publications ? 'detail.broadFieldOnly' : 'detail.broadFieldNoPaper')}</p>
             )}
             {publications ? (
               <div className={about.length > 0 ? 'mt-5 border-t border-gray-100 pt-5' : ''}>{publications}</div>
