@@ -1,22 +1,16 @@
 'use client';
 
-import { useMemo } from 'react';
+import { Fragment, useMemo } from 'react';
 import {
   AlertTriangle,
-  Building2,
-  Check,
   Clock,
   DollarSign,
   ExternalLink,
-  FileText,
   Globe,
-  Mail,
-  MapPin,
-  Share2,
-  Sparkles,
   Star,
 } from 'lucide-react';
-import type { Opportunity, ProfileData } from '@/lib/types';
+import type { DetailFields } from '@/lib/detail-fields';
+import type { Opportunity } from '@/lib/types';
 import {
   facultySafeInternational,
   getDeadlineUrgency,
@@ -24,21 +18,19 @@ import {
   opportunityRecordKind,
 } from '@/lib/match-utils';
 import {
-  facultyDirectoryUrl,
-  facultyProfileUrl,
-  opportunityApplicationUrl,
-  opportunityCitationUrl,
   pendingApplicationOpening,
   targetPosture,
   targetStatusReason,
   type TargetStatusReason,
 } from '@/lib/target-truth';
-import { facultyOutreachLabel, facultyPageLeads } from '@/lib/record-kind';
+import { facultyOutreachLabel } from '@/lib/record-kind';
 import { reviewedStaffRole } from '@/lib/reviewed-staff-role';
 import type { Locale } from '@/i18n/translate';
 import { RELEASE_SCOPE } from '@/lib/release-scope';
 import ResponsivenessBadge from '@/components/ResponsivenessBadge';
 import { DetailBadge } from './DetailBadge';
+import { OFFICIAL_PAGE_LABEL, officialPage } from './detail-utils';
+import { StateTag } from './FacetRow';
 import { typeLabel } from '@/app/results/types';
 import type { TFunc } from './types';
 
@@ -61,60 +53,53 @@ const STATUS_BANNER_KEY: Record<TargetStatusReason, string> = {
   status_unverified: 'detail.unverifiedBanner',
 };
 
-const primaryActionClass = 'inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 text-white text-[14px] font-semibold hover:bg-indigo-700 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500';
-const secondaryActionClass = 'inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white border border-gray-200 text-gray-700 text-[14px] font-medium hover:bg-gray-50 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500';
-
-export function OpportunityHeader({
-  opp,
-  profile,
-  isFavorited,
-  favoriteDisabled,
-  favoriteBusy,
-  shareCopied,
-  onStar,
-  onOpenEmailModal,
-  onOpenTailorModal,
-  tailorDisabled,
-  onOpenRenovationModal,
-  onShare,
-  locale = 'en',
-  t,
-}: {
-  opp: Opportunity;
-  profile: ProfileData | null;
+/** The one save control. The phone layout shows it in the bottom bar instead. */
+export function StarButton({ isFavorited, disabled, busy, onStar, className = '', t }: {
   isFavorited: boolean;
   /**
    * True whenever the star control must not be clicked: hydration/save in
    * flight, OR a hydration failure (isFavorited is a fabricated default
    * then, not a fact — Retry is the only recovery path).
    */
-  favoriteDisabled: boolean;
+  disabled: boolean;
   /** True only while hydration/save is actually in flight — an error is not "busy". */
-  favoriteBusy: boolean;
-  shareCopied: boolean;
+  busy: boolean;
   onStar: () => void;
-  // Optional for the same reason onOpenTailorModal is: withholding the opener
-  // is how the control leaves the accessibility tree rather than merely going
-  // grey. Absent = this target has no draft-email action.
-  onOpenEmailModal?: () => void;
-  /**
-   * Optional — when omitted the "Tailor resume" CTA is hidden. R71 PR-3
-   * passes it from `OpportunityDetail`; leaving it optional keeps the
-   * existing call sites (none today, but a defensive API surface) from
-   * breaking when this header is reused.
-   */
-  onOpenTailorModal?: () => void;
-  /** True while the owner identity for this target isn't confirmed yet —
-   *  fail-closed gate for the Tailor CTA (see ownerReady in
-   *  use-opportunity-detail.ts): opening it before an owner is known would
-   *  let Generate/Extract capture an unprimed token, and the draft would
-   *  have no safe scope to persist under. REQUIRED (no default) so a
-   *  caller can never forget it and end up silently fail-OPEN — every
-   *  call site must make an explicit, considered choice. */
-  tailorDisabled: boolean;
-  /** Optional — when omitted the "Renovate resume" CTA is hidden. */
-  onOpenRenovationModal?: () => void;
-  onShare: () => void;
+  className?: string;
+  t: TFunc;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onStar}
+      disabled={disabled}
+      aria-busy={busy}
+      className={`h-11 w-11 shrink-0 items-center justify-center rounded-xl hover:bg-amber-50 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 disabled:cursor-wait disabled:opacity-60 ${className}`}
+      aria-label={isFavorited ? t('detail.favoriteRemove') : t('detail.favoriteAdd')}
+      aria-pressed={isFavorited}
+    >
+      <Star className={`w-6 h-6 ${isFavorited ? 'fill-amber-400 text-amber-400' : 'text-gray-400'}`} aria-hidden="true" />
+    </button>
+  );
+}
+
+export function OpportunityHeader({
+  opp,
+  detailFields = null,
+  isFavorited,
+  favoriteDisabled,
+  favoriteBusy,
+  onStar,
+  locale = 'en',
+  t,
+}: {
+  opp: Opportunity;
+  /** The server's own classification, when the payload carries one. */
+  detailFields?: DetailFields | null;
+  isFavorited: boolean;
+  favoriteDisabled: boolean;
+  favoriteBusy: boolean;
+  onStar: () => void;
   locale?: Locale;
   t: TFunc;
 }) {
@@ -125,9 +110,6 @@ export function OpportunityHeader({
   const isFaculty = recordKind === 'faculty_contact';
   const facultyUnavailable = isFaculty
     && opp.faculty_availability_status === 'not_accepting_undergraduates';
-  // Apply and "read the source" are different links now. The old resolver fell
-  // back from application_url through url/source_url, so a closed listing's
-  // reference page was rendered under an Apply label.
   const posture = targetPosture(opp);
   // Both halves. `!isFaculty` treated a closed listing and an unreviewed row
   // as things with terms — a pay badge, an audience badge, a countdown — and
@@ -135,12 +117,15 @@ export function OpportunityHeader({
   const isCurrentListing = recordKind === 'listing' && posture === 'actionable';
   const statusReason = targetStatusReason(opp);
   const staffRole = reviewedStaffRole(opp, locale);
-  const applyUrl = opportunityApplicationUrl(opp);
   const opening = isCurrentListing ? pendingApplicationOpening(opp) : null;
-  const profileUrl = isFaculty ? facultyProfileUrl(opp) : undefined;
-  const directoryUrl = isFaculty && !profileUrl ? facultyDirectoryUrl(opp) : undefined;
-  const readUrl = profileUrl || directoryUrl || opportunityCitationUrl(opp);
-  const pageIsPrimary = facultyPageLeads(opp, profileUrl || directoryUrl, posture === 'actionable');
+  const page = isFaculty ? officialPage(opp) : null;
+  const rank = isFaculty && posture === 'actionable'
+    ? detailFields?.professor_or_lab.facets.find(({ facet }) => facet === 'faculty_rank')?.truth : undefined;
+  const international = detailFields?.eligibility.facets.filter(({ facet }) => facet === 'international_students') ?? [];
+  // The facts below tag this answer; the badge must not say it more firmly.
+  const internationalInferred = opp.international_attribution === 'inferred'
+    || (international.some(({ truth }) => truth.state === 'inferred')
+      && !international.some(({ truth }) => truth.state === 'source'));
   const effectiveIntl = facultySafeInternational(opp);
   const urgency = getDeadlineUrgency(
     opp.deadline,
@@ -164,11 +149,32 @@ export function OpportunityHeader({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isCurrentListing, opp.deadline, urgency, days]);
 
+  // A listing's location is where the work would happen, which is a term of an
+  // offer, so it goes when the offer does. A professor's is their school's
+  // city, which the school name already says.
+  // M03: a listing whose location is only its host school's city
+  // ('institution') shows none at all — the school's location is not where the
+  // work happens.
+  const location = opp.location && isCurrentListing && opp.location_attribution !== 'institution'
+    ? opp.location_attribution === 'inferred' ? t('detail.locationInferred', { location: opp.location }) : opp.location
+    : null;
+  const identity = [
+    rank && rank.state !== 'unknown' && typeof rank.value === 'string' && (
+      <span className="text-gray-800">
+        {rank.value}
+        {rank.state === 'inferred' && <span className="ml-2 inline-block"><StateTag truth={rank} t={t} /></span>}
+      </span>
+    ),
+    opp.department && <span>{opp.department}</span>,
+    opp.organization && <span>{opp.organization}</span>,
+    location && <span>{location}</span>,
+  ].filter(Boolean);
+
   return (
-    <div className="p-5 sm:p-8">
-      <div className="flex items-start justify-between gap-4 mb-4">
+    <div className="p-5 sm:p-7">
+      <div className="flex items-start justify-between gap-4">
         <div className="flex-1 min-w-0">
-          <div className="flex flex-wrap items-center gap-2 mb-3">
+          <div className="flex flex-wrap items-center gap-2 mb-2">
             {/* The record's own claim about what it is, published only where
                 it still describes something on offer. */}
             {isCurrentListing && (
@@ -214,7 +220,7 @@ export function OpportunityHeader({
             {/* Same rule as the pay badge: a welcome we inferred (a configured
                 program's answer, a keyword scan of the page) says so. */}
             {isCurrentListing && effectiveIntl === 'yes' && (
-              opp.international_attribution === 'inferred'
+              internationalInferred
                 ? <DetailBadge tone="gray" icon={<Globe className="w-3 h-3" />}>{t('badges.internationalFriendlyInferred')}</DetailBadge>
                 : <DetailBadge tone="indigo" icon={<Globe className="w-3 h-3" />}>{t('badges.internationalFriendly')}</DetailBadge>
             )}
@@ -231,46 +237,34 @@ export function OpportunityHeader({
           <h1 className="text-2xl sm:text-3xl font-bold text-gray-900 leading-tight tracking-tight">
             {opp.title}
           </h1>
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-3 text-[13px] sm:text-sm text-gray-500">
-            {opp.organization && (
-              <span className="inline-flex items-center gap-1.5">
-                <Building2 className="w-3.5 h-3.5" aria-hidden="true" />
-                {opp.organization}
-              </span>
-            )}
-            {opp.department && <span>· {opp.department}</span>}
-            {/* Two different facts wearing one pin. A faculty row's location
-                is where the person works — identity, true whether or not
-                they are taking students. A listing's location is where the
-                work would happen, which is a term of an offer, so it goes
-                when the offer does. */}
-            {/* M03: a listing whose location is only its host school's city
-                ('institution') shows no pin at all — the school's location is
-                not where the work happens. The faculty wording already says
-                affiliation, which is exactly what that value is. */}
-            {opp.location && (isFaculty || (isCurrentListing && opp.location_attribution !== 'institution')) && (
-              <span className="inline-flex items-center gap-1.5">
-                <MapPin className="w-3.5 h-3.5" aria-hidden="true" />
-                {isFaculty
-                  ? t('detail.fields.facultyAffiliationLocation', { location: opp.location })
-                  : opp.location_attribution === 'inferred'
-                    ? t('detail.locationInferred', { location: opp.location })
-                    : opp.location}
-              </span>
-            )}
-          </div>
+          <p className="mt-2 text-[14px] leading-relaxed text-gray-600">
+            {identity.map((part, index) => (
+              <Fragment key={index}>
+                {index > 0 && <span className="text-gray-400" aria-hidden="true">{' · '}</span>}
+                {part}
+              </Fragment>
+            ))}
+          </p>
+          {page && (
+            <a
+              href={page.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="-ml-2 -mb-3 mt-1 inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-[14px] font-medium text-indigo-700 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+            >
+              {t(OFFICIAL_PAGE_LABEL[page.kind])}
+              <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+            </a>
+          )}
         </div>
-        <button
-          type="button"
-          onClick={onStar}
+        <StarButton
+          isFavorited={isFavorited}
           disabled={favoriteDisabled}
-          aria-busy={favoriteBusy}
-          className="shrink-0 p-2 -mr-2 rounded-xl hover:bg-amber-50 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 disabled:cursor-wait disabled:opacity-60"
-          aria-label={isFavorited ? t('detail.favoriteRemove') : t('detail.favoriteAdd')}
-          aria-pressed={isFavorited}
-        >
-          <Star className={`w-6 h-6 ${isFavorited ? 'fill-amber-400 text-amber-400' : 'text-gray-300'}`} />
-        </button>
+          busy={favoriteBusy}
+          onStar={onStar}
+          className="hidden lg:inline-flex -mr-2 -mt-1"
+          t={t}
+        />
       </div>
 
       {/* `targetStatusReason` returns null exactly when the target is
@@ -297,77 +291,6 @@ export function OpportunityHeader({
           )}
         </div>
       )}
-
-      <div className="flex flex-wrap gap-2 mt-4">
-        {applyUrl && (
-          <a
-            href={applyUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className={primaryActionClass}
-          >
-            <ExternalLink className="w-4 h-4" aria-hidden="true" />
-            {t('detail.apply')}
-          </a>
-        )}
-        {/* A faculty page leads when the student has no verified way to inquire.
-            Historical records and directory citations remain readable. */}
-        {!applyUrl && readUrl && (
-          <a
-            href={readUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className={pageIsPrimary ? primaryActionClass : secondaryActionClass}
-          >
-            <ExternalLink className="w-4 h-4" aria-hidden="true" />
-            {t(profileUrl ? 'detail.viewFacultyProfile'
-              : directoryUrl ? 'detail.viewDepartmentDirectory' : 'detail.viewSource')}
-          </a>
-        )}
-        {profile && onOpenEmailModal && posture === 'actionable' && !facultyUnavailable && (
-          <button
-            type="button"
-            onClick={onOpenEmailModal}
-            className={secondaryActionClass}
-          >
-            <Mail className="w-4 h-4" aria-hidden="true" />
-            {t('detail.draftEmail')}
-          </button>
-        )}
-        {/* Same gate as Draft email. Both post to /api/tailor, which refuses a
-            non-actionable target with a 409 — so without this the page offers
-            two buttons whose only possible outcome is an error. */}
-        {profile && onOpenTailorModal && posture === 'actionable' && (
-          <button
-            type="button"
-            onClick={onOpenTailorModal}
-            disabled={tailorDisabled}
-            aria-busy={tailorDisabled}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-50 text-indigo-700 text-[14px] font-medium hover:bg-indigo-100 disabled:opacity-50 disabled:cursor-wait transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
-          >
-            <Sparkles className="w-4 h-4" aria-hidden="true" />
-            {t('card.tailorResume')}
-          </button>
-        )}
-        {profile && onOpenRenovationModal && posture === 'actionable' && (
-          <button
-            type="button"
-            onClick={onOpenRenovationModal}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-fuchsia-50 text-fuchsia-700 text-[14px] font-medium hover:bg-fuchsia-100 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-fuchsia-500"
-          >
-            <FileText className="w-4 h-4" aria-hidden="true" />
-            {t('card.renovateResume')}
-          </button>
-        )}
-        <button
-          type="button"
-          onClick={onShare}
-          className={secondaryActionClass}
-        >
-          {shareCopied ? <Check className="w-4 h-4 text-emerald-500" aria-hidden="true" /> : <Share2 className="w-4 h-4" aria-hidden="true" />}
-          {shareCopied ? t('detail.shareCopied') : t('detail.share')}
-        </button>
-      </div>
     </div>
   );
 }

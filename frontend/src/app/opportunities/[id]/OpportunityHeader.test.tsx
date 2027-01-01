@@ -1,12 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
-import type { Opportunity, ProfileData } from '@/lib/types';
+import { render, screen, within } from '@testing-library/react';
+import { DETAIL_FIELDS_VERSION, readDetailFields } from '@/lib/detail-fields';
+import type { Opportunity } from '@/lib/types';
 import { translate } from '@/i18n/translate';
 
 vi.mock('@/components/ResponsivenessBadge', () => ({
   default: () => <span>unaccepted-professor-signal</span>,
 }));
 
+import { mainAction, NextStepPanel, type NextStepActions } from './NextStepPanel';
 import { OpportunityHeader } from './OpportunityHeader';
 
 // Every action on this header gates on the server-stamped truth, so the
@@ -64,37 +66,49 @@ function facultyOpp(overrides: Record<string, unknown> = {}): Opportunity {
   return row as unknown as Opportunity;
 }
 
-const PROFILE = {
-  institution: 'Example University',
-  major: 'Computer Science',
-  grade: 'Junior',
-  research_interests: 'machine learning',
-  skills: [{ name: 'Python', level: 'experienced' }],
-} as ProfileData;
-
 const noop = () => {};
 const t = (key: string) => key;
 
-function renderHeader(overrides: Partial<React.ComponentProps<typeof OpportunityHeader>> = {}) {
+/**
+ * The header with the next step beside it, as the page lays them out. The
+ * buttons sat in the header until 2027-01-01; the rules about when one may
+ * show did not move with the markup, so they are checked over both.
+ */
+function renderHeader({ onOpenRenovationModal, t: say = t, ...overrides }:
+Partial<React.ComponentProps<typeof OpportunityHeader>> & Pick<NextStepActions, 'onOpenRenovationModal'> = {}) {
+  const opp = overrides.opp ?? OPP;
+  const actions: NextStepActions = {
+    profileState: 'ready', onOpenEmailModal: noop, onOpenTailorModal: noop, tailorDisabled: false,
+    onOpenRenovationModal, onShare: noop, shareCopied: false,
+  };
   return render(
-    <OpportunityHeader
-      opp={OPP}
-      profile={PROFILE}
-      isFavorited={false}
-      favoriteDisabled={false}
-      favoriteBusy={false}
-      shareCopied={false}
-      onStar={noop}
-      onOpenEmailModal={noop}
-      onOpenTailorModal={noop}
-      tailorDisabled={false}
-      onOpenRenovationModal={undefined}
-      onShare={noop}
-      t={t}
-      {...overrides}
-    />,
+    <>
+      <div data-testid="header">
+        <OpportunityHeader
+          opp={opp}
+          isFavorited={false}
+          favoriteDisabled={false}
+          favoriteBusy={false}
+          onStar={noop}
+          t={say}
+          {...overrides}
+        />
+      </div>
+      <NextStepPanel opp={opp} action={mainAction(opp, actions, say)} actions={actions} signedOut={false} locale="en" t={say}>
+        {null}
+      </NextStepPanel>
+    </>,
   );
 }
+
+const header = () => within(screen.getByTestId('header'));
+const step = () => within(screen.getByTestId('next-step'));
+/** A professor's page is linked from both, and both must agree on it. */
+function expectPageLinks(name: string, href: string) {
+  const links = screen.getAllByRole('link', { name });
+  expect(links.map((link) => link.getAttribute('href'))).toEqual(links.map(() => href));
+}
+const isMain = (element: HTMLElement) => element.classList.contains('bg-indigo-600');
 
 describe('a program whose page states an opening still ahead', () => {
   const program = (at: string | null) => ({
@@ -111,14 +125,15 @@ describe('a program whose page states an opening still ahead', () => {
 
   it('says when applications open and offers no Apply until then', () => {
     renderHeader({ opp: program('2999-11-15T06:00:00+00:00') });
-    expect(screen.getByText('badges.applicationsOpenOn')).toBeInTheDocument();
+    expect(header().getByText('badges.applicationsOpenOn')).toBeInTheDocument();
+    expect(step().getByText('badges.applicationsOpenOn')).toBeInTheDocument();
     expect(screen.queryByText('detail.apply')).toBeNull();
   });
 
   it.each([['en', 'Applications open November 15'], ['zh', '申请开放日：November 15']] as const)(
     'gives the opening date as the page writes it (%s)', (locale, badge) => {
       renderHeader({ opp: program('2999-11-15T06:00:00+00:00'), t: (key, vars) => translate(locale, key, vars) });
-      expect(screen.getByText(badge)).toBeInTheDocument();
+      expect(header().getByText(badge)).toBeInTheDocument();
       expect(screen.queryByText(/2026-11-15/)).toBeNull();
     },
   );
@@ -214,10 +229,12 @@ describe('OpportunityHeader MVP release surface', () => {
   ] as const)('emphasizes the individual faculty page when contact is unavailable (%s)', (status, primary) => {
     const person = 'https://example.edu/profiles/example-professor';
     renderHeader({ opp: facultyOpp({ url: person, contact_email_status: status }) });
-    const link = screen.getByRole('link', { name: 'detail.viewFacultyProfile' });
+    expect(header().getByRole('link', { name: 'detail.viewFacultyProfile' })).toHaveAttribute('href', person);
+    const link = step().getByRole('link', { name: primary ? 'detail.nextStep.openFacultyPage' : 'detail.viewFacultyProfile' });
     expect(link).toHaveAttribute('href', person);
-    expect(link.classList.contains('bg-indigo-600')).toBe(primary);
-    expect(screen.getByRole('button', { name: 'detail.draftEmail' })).toBeInTheDocument();
+    expect(isMain(link)).toBe(primary);
+    // One main button, never two.
+    expect(isMain(screen.getByRole('button', { name: 'detail.draftEmail' }))).toBe(!primary);
   });
 
   it.each([
@@ -231,7 +248,7 @@ describe('OpportunityHeader MVP release surface', () => {
     }) });
     expect(screen.queryByRole('link', { name: 'detail.viewFacultyProfile' })).toBeNull();
     if (directory) {
-      expect(screen.getByRole('link', { name: 'detail.viewSource' })).toHaveAttribute('href', directory);
+      expectPageLinks('detail.viewSource', directory);
     } else {
       expect(screen.queryByRole('link', { name: 'detail.viewSource' })).toBeNull();
     }
@@ -247,7 +264,7 @@ describe('OpportunityHeader MVP release surface', () => {
       target_truth: { ...FACULTY_TRUTH, actionable: false, reason_code: 'inactive' },
     }) });
     expect(screen.queryByRole('link', { name: 'detail.viewFacultyProfile' })).toBeNull();
-    expect(screen.getByRole('link', { name: 'detail.viewSource' })).toHaveAttribute('href', directory);
+    expectPageLinks('detail.viewSource', directory);
   });
 
   // Whether the link is the person's own page or a roster is the server's
@@ -259,15 +276,15 @@ describe('OpportunityHeader MVP release surface', () => {
     renderHeader({ opp: facultyOpp({
       source_url: roster, url: personal, faculty_page: { kind: 'profile', url: personal },
     }) });
-    expect(screen.getByRole('link', { name: 'detail.viewFacultyProfile' })).toHaveAttribute('href', personal);
+    expect(header().getByRole('link', { name: 'detail.viewFacultyProfile' })).toHaveAttribute('href', personal);
+    expect(step().getByRole('link', { name: 'detail.nextStep.openFacultyPage' })).toHaveAttribute('href', personal);
     expect(screen.queryByRole('link', { name: 'detail.apply' })).toBeNull();
   });
 
   it.each(['en', 'zh'] as const)('names a roster link as the department directory, never the profile (%s)', locale => {
     renderHeader({ opp: facultyOpp({ source_url: roster, url: roster, faculty_page: { kind: 'directory', url: roster } }),
       t: key => translate(locale, key) });
-    expect(screen.getByRole('link', { name: locale === 'en' ? 'View department directory' : '查看院系教师名录' }))
-      .toHaveAttribute('href', roster);
+    expectPageLinks(locale === 'en' ? 'View department directory' : '查看院系教师名录', roster);
     expect(screen.queryByRole('link', { name: translate(locale, 'detail.viewFacultyProfile') })).toBeNull();
     expect(screen.queryByRole('link', { name: translate(locale, 'detail.viewSource') })).toBeNull();
   });
@@ -278,10 +295,9 @@ describe('OpportunityHeader MVP release surface', () => {
     renderHeader({ opp: facultyOpp({
       source_url: roster, url: roster, faculty_page: { kind: 'directory', url: roster }, contact_email_status: status,
     }) });
-    const link = screen.getByRole('link', { name: 'detail.viewDepartmentDirectory' });
-    expect(link).toHaveAttribute('href', roster);
-    expect(link.classList.contains('bg-indigo-600')).toBe(primary);
-    expect(screen.getByRole('button', { name: 'detail.draftEmail' }).classList.contains('bg-indigo-600')).toBe(false);
+    expectPageLinks('detail.viewDepartmentDirectory', roster);
+    expect(isMain(step().getByRole('link', { name: 'detail.viewDepartmentDirectory' }))).toBe(primary);
+    expect(isMain(screen.getByRole('button', { name: 'detail.draftEmail' }))).toBe(!primary);
     expect(screen.queryByRole('link', { name: 'detail.viewFacultyProfile' })).toBeNull();
   });
 
@@ -289,7 +305,7 @@ describe('OpportunityHeader MVP release surface', () => {
     { kind: 'profile', url: 'javascript:alert(1)' }, { kind: 'lab', url: personal },
   ])('labels a link with an unreadable answer from the server as a source (%j)', (answer) => {
     renderHeader({ opp: facultyOpp({ source_url: roster, url: personal, faculty_page: answer }) });
-    expect(screen.getByRole('link', { name: 'detail.viewSource' })).toHaveAttribute('href', roster);
+    expectPageLinks('detail.viewSource', roster);
     expect(screen.queryByRole('link', { name: 'detail.viewFacultyProfile' })).toBeNull();
     expect(screen.queryByRole('link', { name: 'detail.viewDepartmentDirectory' })).toBeNull();
   });
@@ -297,14 +313,14 @@ describe('OpportunityHeader MVP release surface', () => {
   it.each([undefined, null])('keeps the link as before when the server gives no answer (%j)', (answer) => {
     // An API from before the field, while the site and the API deploy apart.
     renderHeader({ opp: facultyOpp({ source_url: personal, url: personal, faculty_page: answer }) });
-    expect(screen.getByRole('link', { name: 'detail.viewFacultyProfile' })).toHaveAttribute('href', personal);
+    expectPageLinks('detail.viewFacultyProfile', personal);
     expect(screen.queryByRole('link', { name: 'detail.viewDepartmentDirectory' })).toBeNull();
   });
 
   it.each([undefined, null])('does not emphasize a link the server has not classified (%j)', (answer) => {
     // An older API: the old guess can call a roster the faculty profile.
     renderHeader({ opp: facultyOpp({ source_url: personal, url: personal, faculty_page: answer, contact_email_status: 'unavailable' }) });
-    expect(screen.getByRole('link', { name: 'detail.viewFacultyProfile' }).classList.contains('bg-indigo-600')).toBe(false);
+    expect(isMain(step().getByRole('link', { name: 'detail.viewFacultyProfile' }))).toBe(false);
   });
 
   it('labels a faculty directory record as a contact, not a confirmed opening', () => {
@@ -332,7 +348,7 @@ describe('OpportunityHeader MVP release surface', () => {
       }),
     });
     expect(screen.getByText('card.facultyContactUnconfirmed')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'detail.viewFacultyProfile' })).toHaveAttribute(
+    expect(header().getByRole('link', { name: 'detail.viewFacultyProfile' })).toHaveAttribute(
       'href',
       'https://faculty.example.edu/real-profile',
     );
@@ -368,7 +384,7 @@ describe('OpportunityHeader MVP release surface', () => {
     expect(screen.getByText('card.facultyNotAcceptingUndergraduates')).toBeInTheDocument();
     expect(screen.queryByText('card.facultyContactUnconfirmed')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'detail.draftEmail' })).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'detail.viewFacultyProfile' })).toBeInTheDocument();
+    expectPageLinks('detail.viewFacultyProfile', 'https://faculty.example.edu/profile');
   });
 
   it.each([
@@ -434,7 +450,7 @@ describe('OpportunityHeader MVP release surface', () => {
     expect(screen.queryByText('apply-here')).not.toBeInTheDocument();
     // Reading the source stays available — that is what "kept for reference"
     // means.
-    expect(screen.getByRole('link', { name: 'detail.viewFacultyProfile' })).toBeInTheDocument();
+    expectPageLinks('detail.viewFacultyProfile', 'https://faculty.example.edu/profile');
   });
 
   it('renders research inactivity as a warning without disabling an inquiry', () => {
@@ -449,8 +465,9 @@ describe('OpportunityHeader MVP release surface', () => {
     // This leaf does not read the release flag. OpportunityDetail owns the
     // public gate; this preserves dormant implementation coverage without
     // making the MVP surface reachable.
-    renderHeader();
+    const { unmount } = renderHeader();
     expect(screen.queryByText('card.renovateResume')).not.toBeInTheDocument();
+    unmount();
 
     renderHeader({ onOpenRenovationModal: noop });
     expect(screen.getByText('card.renovateResume')).toBeInTheDocument();
@@ -599,12 +616,21 @@ describe('OpportunityHeader — a target we cannot vouch for states no terms', (
     expect(screen.getByRole('button', { name: 'detail.share' })).toBeInTheDocument();
     // Readable at the source, and never under an Apply label.
     expect(screen.queryByRole('link', { name: 'detail.apply' })).toBeNull();
-    const source = screen.getByRole('link', {
-      name: kind.source_type === 'faculty_research'
-        ? 'detail.viewFacultyProfile'
-        : 'detail.viewSource',
+    expectPageLinks(kind.source_type === 'faculty_research'
+      ? 'detail.viewFacultyProfile'
+      : 'detail.viewSource', 'https://example.edu/source');
+    // Nothing can be done about it, so nothing is drawn as the thing to do.
+    expect(document.querySelector('.bg-indigo-600')).toBeNull();
+  });
+
+  it.each([1, 20])('counts no days to a deadline we estimated (%i days ahead)', (days) => {
+    renderHeader({
+      opp: {
+        ...OPP, ...OFFER_POISON, deadline: localDateIn(days), deadline_is_estimate: true,
+        target_truth: { ...ACTIONABLE_TRUTH },
+      } as unknown as Opportunity,
     });
-    expect(source).toHaveAttribute('href', 'https://example.edu/source');
+    expect(screen.queryByText(/^deadline\./)).toBeNull();
   });
 
   it('keeps every one of those terms while the listing IS current', () => {
@@ -624,26 +650,47 @@ describe('OpportunityHeader — a target we cannot vouch for states no terms', (
     }
   });
 
-  it('a live faculty profile keeps its affiliation and contact framing but states no terms', () => {
+  it('a live faculty profile keeps its department, school and contact framing but states no terms', () => {
     // The other control, and the one that separates "hide everything for a
     // non-listing" from "hide the terms of an offer". A directory row is a
     // live thing to act on; it just has no offer.
     renderHeader({
-      opp: facultyOpp({ ...OFFER_POISON, location: 'Urbana, IL' }),
+      opp: facultyOpp({ ...OFFER_POISON, department: 'Department of Example Studies' }),
     });
     expect(screen.getByText('card.facultyContactUnconfirmed')).toBeInTheDocument();
-    expect(
-      screen.getByText('detail.fields.facultyAffiliationLocation'),
-    ).toBeInTheDocument();
+    expect(screen.getByText('Department of Example Studies')).toBeInTheDocument();
+    expect(screen.getByText('Example Lab')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'detail.draftEmail' })).toBeInTheDocument();
     for (const text of ['POISON TYPE', 'badges.paid', 'badges.onCampus',
-      'badges.remoteOk', 'badges.internationalFriendly', OFFER_POISON.deadline]) {
+      'badges.remoteOk', 'badges.internationalFriendly', OFFER_POISON.location, OFFER_POISON.deadline]) {
       expect(screen.queryByText(text)).toBeNull();
     }
     expect(screen.queryByText(/^deadline\./)).toBeNull();
     for (const banner of ALL_BANNERS) {
       expect(screen.queryByText(banner)).toBeNull();
     }
+  });
+});
+
+describe('who the professor is', () => {
+  const facts = (rank: object) => readDetailFields({ detail_fields: {
+    version: DETAIL_FIELDS_VERSION, fields: { professor_or_lab: rank },
+  } });
+  const opp = facultyOpp({ department: 'Biology', url: 'https://example.edu/people/ada' });
+
+  it('gives title, department, school and the official page in the header', () => {
+    renderHeader({ opp, detailFields: facts({ explicit: { faculty_rank: 'Associate Professor' } }) });
+    expect(screen.getByTestId('header')).toHaveTextContent('Associate Professor · Biology · Example Lab');
+    expect(header().getByRole('link', { name: 'detail.viewFacultyProfile' })).toHaveAttribute('href', 'https://example.edu/people/ada');
+  });
+
+  it('marks a title we wrote ourselves, and leaves out one nobody states', () => {
+    const { unmount } = renderHeader({ opp, detailFields: facts({ inferred: { faculty_rank: { value: 'Professor', basis: 'configured' } } }) });
+    expect(header().getByText('detail.facts.state.inferred')).toBeInTheDocument();
+    unmount();
+    renderHeader({ opp, detailFields: facts({}) });
+    expect(header().queryByText(/detail\.facts/)).toBeNull();
+    expect(screen.getByTestId('header')).toHaveTextContent('Biology · Example Lab');
   });
 });
 
@@ -690,9 +737,9 @@ describe('OpportunityHeader — M03 location and pay provenance', () => {
     expect(screen.getByText('detail.locationInferred')).toBeInTheDocument();
   });
 
-  it('keeps the faculty affiliation wording — that value IS the affiliation', () => {
+  it('states no city for a professor: it is the school\'s, which the school name already says', () => {
     renderHeader({ opp: facultyOpp({ location: 'Ann Arbor, MI', location_attribution: 'institution' }) });
-    expect(screen.getByText('detail.fields.facultyAffiliationLocation')).toBeInTheDocument();
+    expect(screen.queryByText(/Ann Arbor/)).toBeNull();
   });
 
   it('hedges a stipend we defaulted rather than read', () => {
@@ -734,6 +781,19 @@ describe('OpportunityHeader — M03 location and pay provenance', () => {
       expect(screen.getByText(label)).toBeInTheDocument();
       done();
     }
+  });
+
+  it('says no more than the facts below it: inferred there is inferred here', () => {
+    const opp = { ...OPP, eligibility: { international_friendly: 'yes' } } as unknown as Opportunity;
+    const facts = (truths: object) => readDetailFields({ detail_fields: {
+      version: DETAIL_FIELDS_VERSION, fields: { eligibility: truths },
+    } });
+    const inferred = { international_students: { value: 'yes', basis: 'program_policy' } };
+    const { unmount } = renderHeader({ opp, detailFields: facts({ inferred }) });
+    expect(screen.getByText('badges.internationalFriendlyInferred')).toBeInTheDocument();
+    unmount();
+    renderHeader({ opp, detailFields: facts({ explicit: { international_students: 'yes' } }) });
+    expect(screen.getByText('badges.internationalFriendly')).toBeInTheDocument();
   });
 
   it('keeps a stated international welcome plain', () => {

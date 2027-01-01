@@ -434,8 +434,8 @@ def build_idempotency_key(scope: str, *parts: str) -> str:
 def _deadline_phrase(row: MatchItem | FavoriteItem) -> str:
     """The deadline fragment for one email row.
 
-    "due" is a claim. For an NSF REU the date is derived from the award start
-    date and stamped `deadline_is_estimate`, and every in-app surface honours
+    "due" is a claim. For an NSF REU the date is the day such programs most
+    often name, stamped `deadline_is_estimate`, and every in-app surface honours
     that: the card renders a gray "2025-02-15 · estimated" badge and
     getDeadlineUrgency refuses to return 'passed' for it. The email said "due
     2025-02-15" — the one place the app's caveats cannot follow the student.

@@ -269,7 +269,7 @@ def stamp_inferred(metadata: dict, field: str, method: str) -> None:
     ``field`` is the dotted record path ("eligibility.international_friendly",
     "deadline", "keywords"); ``method`` names the producer
     ("rule:federal_org", "llm:bio_extraction", "policy:nsf_reu_solicitation",
-    "estimate:award_start_date"). Idempotent; last writer wins for the same
+    "estimate:typical_reu_deadline"). Idempotent; last writer wins for the same
     field, which is correct because the stamp describes the current value.
     """
     stamps = metadata.setdefault(INFERRED_FIELDS_KEY, {})

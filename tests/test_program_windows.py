@@ -334,37 +334,29 @@ def test_berkeley_lab_suli_keeps_its_id_and_uses_the_doe_application():
     assert row["eligibility"]["preferred_year"] == []
 
 
-def test_two_aggregated_estimates_use_the_reviewed_host_date_only_for_the_same_cohort():
+def test_an_aggregated_estimate_uses_the_reviewed_host_date_only_for_the_same_cohort():
     from src.collectors.base import RawOpportunity
-    from src.collectors.nsf_reu import normalize_award
     from src.collectors.uiuc_sro import raw_to_normalized
 
-    award = {"id": "2447669", "title": "REU Site: Genes & the Environment", "startDate": "11/01/2025"}
     directory = "https://researchops.web.illinois.edu/opportunity/cellular-and-molecular-biology-stress-summer-research-program"
+    host = "https://wiscience.wisc.edu/research/summer_research_program/"
     raw = RawOpportunity("uiuc_sro", "https://researchops.web.illinois.edu/?page=9", "Stress", "", directory,
                          extra_fields={"deadline_raw": "Anticipated 2/15/27"})
-    funded = normalize_award(award)
-    listed = raw_to_normalized(raw)
-    for row, date_text, host in (
-        (funded, "2026-03-15", "https://med.und.edu/education-training/biomedical-sciences/reu/index.html"),
-        (listed, "2027-02-10", "https://wiscience.wisc.edu/research/summer_research_program/"),
-    ):
-        assert (row["deadline"], row["is_rolling"], row["deadline_is_estimate"]) == (date_text, False, False)
-        timing = build_detail_fields(copy.deepcopy(row), row)["fields"]["timing"]
-        assert timing["explicit"]["deadline"] == date_text
-        assert timing["quotes"]["deadline"]["source_url"] == host
-        assert "deadline" not in row["metadata"].get("inferred_fields", {})
-        assert not row["metadata"].get("deadline_note")
-        for change in ({"id": "different"}, {"url": host}, {"source_url": host},
-                       {"deadline": "2028-02-15", "deadline_is_estimate": True}):
-            moved = {**row, **change}
-            assert reviewed_window(moved) is None
-            before = copy.deepcopy(moved)
-            apply_program_window(moved)
-            assert moved == before
+    row = raw_to_normalized(raw)
+    assert (row["deadline"], row["is_rolling"], row["deadline_is_estimate"]) == ("2027-02-10", False, False)
+    timing = build_detail_fields(copy.deepcopy(row), row)["fields"]["timing"]
+    assert timing["explicit"]["deadline"] == "2027-02-10"
+    assert timing["quotes"]["deadline"]["source_url"] == host
+    assert "deadline" not in row["metadata"].get("inferred_fields", {})
+    assert not row["metadata"].get("deadline_note")
+    for change in ({"id": "different"}, {"url": host}, {"source_url": host},
+                   {"deadline": "2028-02-15", "deadline_is_estimate": True}):
+        moved = {**row, **change}
+        assert reviewed_window(moved) is None
+        before = copy.deepcopy(moved)
+        apply_program_window(moved)
+        assert moved == before
 
-    assert normalize_award({**award, "id": "2447670"})["deadline"] == "2026-02-15"
-    assert normalize_award({**award, "startDate": "11/01/2026"})["deadline"] == "2027-02-15"
     raw.extra_fields = {"deadline_raw": "2/15/27", "deadline_anticipated": "No"}
     assert raw_to_normalized(raw)["deadline"] == "2027-02-15"
     raw.extra_fields = {"deadline_raw": "Anticipated 2/15/27", "program_url": "https://other.example.edu/"}
@@ -624,8 +616,9 @@ def test_crisp_and_smu_refresh_only_the_reviewed_opportunities_and_cohorts(monke
     monkeypatch.setattr(evidence, "_today", lambda: date(2026, 11, 26))
     award = {
         "id": "2447670", "title": "REU Site: Advancing Data Science in the Public Interest",
-        "awardeeName": "Southern Methodist University", "startDate": "12/01/2025",
+        "awardeeName": "Southern Methodist University", "startDate": "12/01/2025", "expDate": "11/30/2028",
     }
+    today = date(2026, 11, 26)
     crisp_url = "https://researchops.web.illinois.edu/opportunity/cancer-research-internship-summer-program-crisp"
     crisp_host = "https://cancer.iu.edu/education/summer/acs-cancer-research-internship.html"
     smu_host = (
@@ -639,7 +632,7 @@ def test_crisp_and_smu_refresh_only_the_reviewed_opportunities_and_cohorts(monke
             extra_fields={"deadline_raw": "Anticipated " + deadline, "program_url": host},
         ))
 
-    grant = normalize_award(award)
+    grant = normalize_award(award, today)
     smu = directory(SMU.directory_url, "2/15/27", smu_host)
     crisp = directory(crisp_url, "2/1/27", crisp_host)
     for row, close, opening, page in (
@@ -692,9 +685,9 @@ def test_crisp_and_smu_refresh_only_the_reviewed_opportunities_and_cohorts(monke
     assert crisp_fields["location"]["explicit"] == {"location": "Indianapolis, IN", "remote_option": "no"}
     assert crisp_fields["location"]["quotes"]["location"]["source_url"] == "https://cancer.iu.edu/education/summer/index.html"
     assert grant["metadata"]["superseded_work_auth_notes"]["basis"] == "nsf_reu_solicitation"
-    assert grant["start_date"] is None and grant["metadata"]["nsf_award_start_date"] == "12/01/2025"
+    assert grant["start_date"] is None and grant["metadata"]["nsf_award_start_date"] == "2025-12-01"
     assert grant["application"]["application_url"] == SMU.window.page
-    assert grant["metadata"]["superseded_award_deadline_estimate"]["date"] == "2026-02-15"
+    assert grant["metadata"]["superseded_award_deadline_estimate"]["date"] == "2027-02-01"
     assert smu["metadata"]["superseded_directory_deadline"]["date"] == "2027-02-15"
     assert crisp["metadata"]["superseded_directory_deadline"]["date"] == "2027-02-01"
     assert pairs_in_records([crisp, smu, grant]) == (SMU,)
@@ -719,9 +712,9 @@ def test_crisp_and_smu_refresh_only_the_reviewed_opportunities_and_cohorts(monke
         assert "incoming first-year students" not in changed["description_clean"]
         assert changed["location"] != "Indianapolis, IN" and changed["eligibility"]["work_auth_notes"] != "U.S. citizen or permanent resident"
     for item in (directory(crisp_url, "2/1/27", smu_host), directory(SMU.directory_url, "2/15/27", crisp_host),
-                 normalize_award({**award, "awardeeName": "Another university"}),
-                 normalize_award({**award, "title": "REU Site: Different program"}),
-                 normalize_award({**award, "startDate": "12/01/2027"})):
+                 normalize_award({**award, "awardeeName": "Another university"}, today),
+                 normalize_award({**award, "title": "REU Site: Different program"}, today),
+                 normalize_award(award, date(2027, 6, 1))):
         assert reviewed_window(item) is None and item["deadline_is_estimate"]
 
     # A legacy partial input may contain the new external link but no deep

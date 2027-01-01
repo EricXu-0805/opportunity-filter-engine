@@ -113,6 +113,7 @@ const SOURCE_LABEL_KEY: Record<string, string> = {
   ucb_urap: 'results.filters.sourceUcbUrap',
   ucb_urap_projects: 'results.filters.sourceUcbUrapProjects',
   cmu_uro_projects: 'results.filters.sourceCmuUroProjects',
+  ucsb_urca_projects: 'results.filters.sourceUcsbUrcaProjects',
   // UC Berkeley department faculty directories. One label per collector so the
   // source filter never falls back to a humanized "Ucb <Dept> Faculty" string.
   // Keep in lockstep with the ucb_*_faculty collectors wired in refresh_all.

@@ -92,8 +92,8 @@ def deactivate_past(opps: list[dict], today: date | None = None) -> dict:
             counts["skipped_no_deadline"] += 1
             continue
 
-        # An ESTIMATED deadline (nsf_reu derives one from the award start
-        # date) is a labeled guess — the hard is_active flip must not fire on
+        # An ESTIMATED deadline (nsf_reu writes the day REU programs most often
+        # name) is a labeled guess — the hard is_active flip must not fire on
         # it (truthfulness W11); the UI still shows the estimate as such.
         if opp.get("deadline_is_estimate"):
             counts["skipped_estimate"] += 1
