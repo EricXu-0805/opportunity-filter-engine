@@ -3595,43 +3595,63 @@ PROFILE_PROBE_SECONDS = 300
 # Grainger's directory answers 200 for a person it does not have, with the page
 # a made-up address gets: no name in the <h1>, and none before the unit in the
 # <title> (" | Materials Science & Engineering | Illinois"). Not an HTTP status.
+# Animal Sciences serves the same page for people it still lists, so the page
+# alone proves nothing (_confirmed_nameless).
 NAMELESS_PROFILE = -1
+NAMELESS_CONFIRM_SECONDS = 180
 _NAMELESS_TITLE_RE = re.compile(r"<title>\s*\|[^<|]+\|\s*Illinois\s*</title>")
-_H1_RE = re.compile(r"<h1\b[^>]*>(.*?)</h1>", re.DOTALL | re.IGNORECASE)
+_TITLE_RE = re.compile(r"<title>([^<]*)</title>")
+_H1_RE = re.compile(r"<h1\b[^>]*>((?:(?!<h1\b).)*?)</h1>", re.DOTALL | re.IGNORECASE)
 
 
 def _is_nameless_profile(page: str) -> bool:
+    if not _NAMELESS_TITLE_RE.search(page):
+        return False
     headings = _H1_RE.findall(page)
-    return bool(_NAMELESS_TITLE_RE.search(page) and headings and not any(h.strip() for h in headings))
+    return bool(headings) and not any(h.strip() for h in headings)
 
 
-def profile_page_answer(url: str) -> tuple[int, str]:
-    """The status a GET of ``url`` ends on, redirects followed, and the address
-    that gave it, asked for as the collector asks for a page. A 200 that names
-    nobody is NAMELESS_PROFILE."""
+def profile_page_answer(url: str) -> tuple[int, str, str]:
+    """The status a GET of ``url`` ends on, redirects followed, the address
+    that gave it, and the page's title and heading, asked for as the collector
+    asks for a page. A 200 that names nobody is NAMELESS_PROFILE."""
     resp = requests.get(url, headers=HEADERS, timeout=10)
-    if resp.status_code == 200 and _is_nameless_profile(resp.text):
-        return NAMELESS_PROFILE, resp.url
-    return resp.status_code, resp.url
+    if resp.status_code != 200:
+        return resp.status_code, resp.url, ""
+    page = resp.text
+    if _is_nameless_profile(page):
+        return NAMELESS_PROFILE, resp.url, ""
+    return 200, resp.url, " ".join([*_TITLE_RE.findall(page)[:1], *_H1_RE.findall(page)])
 
 
-def _names_a_listed_person(host: str, active: list[dict], carried: Counter, ask, pause) -> bool:
-    """Whether ``host`` serves the page of one of the three people a roster
-    listed most recently. Three, because the latest may have left since."""
-    listed = sorted(((seen, opp["id"], opp["source_url"], page) for opp in active
+def _confirmed_nameless(host: str, rows: list[dict], active: list[dict], carried: Counter,
+                        ask, pause, out_of_time) -> list[dict]:
+    """Those of ``rows`` (all on ``host``) whose page still names nobody once
+    the host is seen to name one of the three people a roster listed most
+    recently: three, because the latest may have left since. Each page is asked
+    for again after that, so an outage that ends meanwhile retires nobody."""
+    listed = sorted(((seen, opp["id"], opp["source_url"], page, opp.get("pi_name") or "") for opp in active
                      if (page := canonical_profile_evidence_url(opp.get("source_url"))) is not None
                      and page[0] == host and carried[page] == 1
                      and (seen := _observed_at(opp)) is not None
                      and not robots_disallowed(opp["source_url"])), reverse=True)
-    for _, _, url, page in listed[:3]:
+
+    def answer(url: str) -> tuple:
         pause()
         try:
-            status, answered = ask(url)
+            return ask(url)
         except Exception:  # noqa: BLE001
-            continue
-        if status == 200 and canonical_profile_evidence_url(answered) == page:
-            return True
-    return False
+            return None, url, ""
+
+    def named(url: str, page: tuple, name: str) -> bool:
+        status, answered, shown = answer(url)
+        surname = re.findall(r"\w+", name.casefold())[-1:]
+        return (status == 200 and canonical_profile_evidence_url(answered) == page
+                and bool(surname) and surname[0] in re.findall(r"\w+", shown.casefold()))
+
+    if not any(named(url, page, name) for _, _, url, page, name in listed[:3] if not out_of_time()):
+        return []
+    return [opp for opp in rows if not out_of_time() and answer(opp["source_url"])[0] == NAMELESS_PROFILE]
 
 
 def deactivate_gone_profiles(all_opps: list[dict], today: date | None = None, ask=None,
@@ -3653,8 +3673,8 @@ def deactivate_gone_profiles(all_opps: list[dict], today: date | None = None, as
     get to. A row of one of ``unread_departments``, those whose list page read
     empty in this run, is kept without its page being asked for: a list nobody
     could read says nothing about who is on it. A nameless page counts only
-    when the same host still names someone a roster listed recently, so a
-    directory that lost every name retires nobody. A retired row keeps its id,
+    when ``_confirmed_nameless`` finds the same host still naming someone a
+    roster listed recently, within NAMELESS_CONFIRM_SECONDS. A retired row keeps its id,
     and the merge puts it back live when a roster lists it again.
     """
     ask = ask or profile_page_answer
@@ -3709,7 +3729,7 @@ def deactivate_gone_profiles(all_opps: list[dict], today: date | None = None, as
             del queues[host]
         probed += 1
         try:
-            status, answered = ask(opp["source_url"])
+            status, answered, _ = ask(opp["source_url"])
         except Exception as exc:  # noqa: BLE001
             # Outside the collector's error handling: a failed request proves nothing.
             kept["certificate_error" if isinstance(exc, requests.exceptions.SSLError)
@@ -3726,11 +3746,13 @@ def deactivate_gone_profiles(all_opps: list[dict], today: date | None = None, as
             else:
                 kept[f"http_{status}"] += 1
         ready[host] = clock() + DELAY
+    confirming = clock()
     for host, rows in nameless.items():
-        if _names_a_listed_person(host, active, carried, ask, lambda: sleep(DELAY)):
-            gone.extend(rows)
-        else:
-            kept["nameless_unconfirmed"] += len(rows)
+        confirmed = _confirmed_nameless(host, rows, active, carried, ask, lambda: sleep(DELAY),
+                                        lambda: clock() - confirming >= NAMELESS_CONFIRM_SECONDS)
+        gone.extend(confirmed)
+        if len(confirmed) < len(rows):
+            kept["nameless_unconfirmed"] += len(rows) - len(confirmed)
     for opp in gone:
         opp["metadata"].update(is_active=False, deactivated_at=today.isoformat(),
                                deactivation_reason=PROFILE_GONE_REASON)
