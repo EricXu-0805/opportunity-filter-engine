@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from typing import Any, Literal
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -34,6 +35,8 @@ class FullTargetPlanRequest(BaseModel):
     locale: Literal["en", "zh"]
     include_check_version: bool = False
     include_generation_version: bool = False
+    # A JSON string, which a strict UUID field refuses. Sent, the answer carries `ai_usage`.
+    action_id: UUID | None = Field(default=None, strict=False)
     draft: dict[str, Any]
     document_signature: str = Field(pattern=r"^v1:sha256:[0-9a-f]{64}$")
     support_groups: list[ResumeSupportGroup] | None = Field(default=None, max_length=24)

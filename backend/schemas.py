@@ -4,6 +4,7 @@ import json
 import re
 from datetime import date
 from typing import Any, Literal, Union
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from pydantic_core import PydanticCustomError
@@ -714,6 +715,9 @@ class EmailContactReceipt(BaseModel):
 
 
 class ColdEmailRequest(BaseModel):
+    # One id per writing action, made by the browser and repeated on a retry or a
+    # further step (backend/lib/ai_ledger.py). Ignored while the ledger is off.
+    action_id: UUID | None = None
     contact_context: EmailContactContext | None = None
     expected_target_version: str | None = Field(
         default=None, strict=True, min_length=68, max_length=68,
@@ -957,6 +961,7 @@ MAX_REQUEST_BULLETS = 200
 
 
 class TailorRequest(BaseModel):
+    action_id: UUID | None = None
     profile: ProfileRequest
     opportunity_id: str
     # Blank layout lines are dropped below; past 12 bullets the route refuses by name.
@@ -1098,6 +1103,7 @@ class ResumeProcessingCoverage(BaseModel):
 
 
 class ExtractBulletsRequest(BaseModel):
+    action_id: UUID | None = None
     # Store/accept the complete supported document. Model inputs have their
     # own smaller bound and total time/concurrency budget in the route.
     resume_text: str = Field(default="", max_length=MAX_RESUME_TEXT_CHARACTERS)
@@ -1173,6 +1179,7 @@ class ResumeSection(BaseModel):
 
 
 class StructureResumeRequest(BaseModel):
+    action_id: UUID | None = None
     resume_text: str = Field(default="", max_length=MAX_RESUME_TEXT_CHARACTERS)
     locale: str = "en"
 
@@ -1191,6 +1198,7 @@ class StructureResumeResponse(BaseModel):
 
 
 class RenovateRequest(BaseModel):
+    action_id: UUID | None = None
     expected_target_version: str | None = Field(
         default=None, strict=True, min_length=68, max_length=68,
         pattern=r"^wt1:[0-9a-f]{64}$",
@@ -1303,6 +1311,9 @@ class RenovateResponse(BaseModel):
 
 
 class BulletOptimizeRequest(BaseModel):
+    action_id: UUID | None = None
+    # The charged résumé action this bullet came from.
+    parent_action_id: UUID | None = None
     expected_target_version: str | None = Field(
         default=None, strict=True, min_length=68, max_length=68,
         pattern=r"^wt1:[0-9a-f]{64}$",

@@ -35,13 +35,14 @@ from collections.abc import Callable
 from copy import deepcopy
 from dataclasses import replace
 from datetime import UTC, datetime
+from functools import partial
 from typing import Any
 
 import httpx
 from fastapi import APIRouter, Header, HTTPException, Request
 
 from backend.data_loader import load_opportunities_by_id
-from backend.lib import llm_budget
+from backend.lib import ai_ledger, llm_budget
 from backend.lib.blocking import SINGLE_LLM_TIMEOUT_SECONDS, BlockingWorkTimeout, run_blocking
 from backend.lib.evidence_map import (
     CHECK_TIMEOUT_SECONDS,
@@ -781,9 +782,16 @@ def _select_bullets_across_chunks(groups: list[list[str]], limit: int = 12) -> t
     return [bullet for _, _, bullet in sorted(selected)], len(seen) > len(selected)
 
 
+def _rewrites_nothing(_result: object) -> bool:
+    """Reading a résumé into bullets is a step of the action, never what it is charged for."""
+    return False
+
+
 @router.post("/tailor/extract-bullets", response_model=ExtractBulletsResponse)
 @json_body_bounds(RESUME_BOUNDS)
-async def extract_bullets(request: ExtractBulletsRequest, http_request: Request) -> ExtractBulletsResponse:
+async def extract_bullets(
+    request: ExtractBulletsRequest, http_request: Request, authorization: str | None = Header(default=None),
+) -> ExtractBulletsResponse:
     """Select reviewable bullets from every accepted part of the resume."""
     version = _require_pipeline_version(request.expected_pipeline_version)
     text = request.resume_text or ""
@@ -792,9 +800,10 @@ async def extract_bullets(request: ExtractBulletsRequest, http_request: Request)
             bullets=[], method="heuristic", pipeline_version=version,
             generated_at=datetime.now(UTC).isoformat(),
         )
-    results, coverage = await _process_resume_chunks(
-        text, _ai_extract_bullets, reserve_dispatch=_dispatch_reserver(http_request),
-    )
+    action = await ai_ledger.begin("/api/tailor/extract-bullets", authorization, request.action_id)
+    results, coverage = await ai_ledger.metered(action, partial(
+        _process_resume_chunks, text, _ai_extract_bullets, reserve_dispatch=_dispatch_reserver(http_request),
+    ), _rewrites_nothing)
     groups = [result or _heuristic_bullets(chunk, limit=1000)
               for result, (_, _, chunk) in zip(results, resume_chunks(text), strict=True)]
     bullets, limited = _select_bullets_across_chunks(groups)
@@ -804,10 +813,10 @@ async def extract_bullets(request: ExtractBulletsRequest, http_request: Request)
     # Kept whole for review; /tailor refuses it until the student shortens it.
     if any(len(b) > _MAX_BULLET_CHARACTERS for b in bullets):
         warnings.append("bullet_exceeds_tailor_limit")
-    return ExtractBulletsResponse(
+    return ai_ledger.with_receipt(ExtractBulletsResponse(
         bullets=bullets, method=_processing_method(coverage), warnings=warnings, processing=coverage,
         pipeline_version=version, generated_at=datetime.now(UTC).isoformat(),
-    )
+    ), action)
 
 
 @router.get("/tailor/status", response_model=TailorStatusResponse)
@@ -828,7 +837,9 @@ async def tailor_status() -> TailorStatusResponse:
 
 @router.post("/tailor", response_model=TailorResponse)
 @json_body_bounds(WRITING_BOUNDS)
-async def tailor_resume(request: TailorRequest) -> TailorResponse:
+async def tailor_resume(
+    request: TailorRequest, authorization: str | None = Header(default=None),
+) -> TailorResponse:
     """Apply the optional rule precondition and stamp every accepted outcome."""
     started = time.monotonic()
     version = _require_pipeline_version(request.expected_pipeline_version)
@@ -868,13 +879,18 @@ async def tailor_resume(request: TailorRequest) -> TailorResponse:
             "message": "This opportunity changed. Check it again before continuing.",
             "retryable": False,
         })
-    result = await _generate_tailor_response(request, snapshot, _snapshot_anchors(source, snapshot), started)
-    return result.model_copy(update={
+    anchors = _snapshot_anchors(source, snapshot)
+    action = await ai_ledger.begin("/api/tailor", authorization, request.action_id,
+                                   opportunity_id=request.opportunity_id)
+    result = await ai_ledger.metered(
+        action, lambda: _generate_tailor_response(request, snapshot, anchors, started),
+        lambda response: any(bullet.status == "rewritten" for bullet in response.tailored_bullets))
+    return ai_ledger.with_receipt(result.model_copy(update={
         "opportunity_id": request.opportunity_id,
         "generated_at": datetime.now(UTC).isoformat(),
         "pipeline_version": version,
         "target_version": target_version,
-    })
+    }), action)
 
 
 async def _generate_tailor_response(
@@ -1141,14 +1157,18 @@ def _merge_structure_chunks(groups: list[list[ResumeSection]]) -> tuple[list[Res
 
 @router.post("/tailor/structure", response_model=StructureResumeResponse)
 @json_body_bounds(RESUME_BOUNDS)
-async def structure_resume(request: StructureResumeRequest, http_request: Request) -> StructureResumeResponse:
+async def structure_resume(
+    request: StructureResumeRequest, http_request: Request, authorization: str | None = Header(default=None),
+) -> StructureResumeResponse:
     """Build a bounded experience projection while retaining the full source."""
     text = request.resume_text or ""
     if not text.strip():
         return StructureResumeResponse(sections=[], method="heuristic", warnings=["empty_resume"])
-    results, coverage = await _process_resume_chunks(
-        text, _ai_structure_resume, reserve_dispatch=_dispatch_reserver(http_request), locale=request.locale,
-    )
+    action = await ai_ledger.begin("/api/tailor/structure", authorization, request.action_id)
+    results, coverage = await ai_ledger.metered(action, partial(
+        _process_resume_chunks, text, _ai_structure_resume, reserve_dispatch=_dispatch_reserver(http_request),
+        locale=request.locale,
+    ), _rewrites_nothing)
     groups = [result or _heuristic_structure(chunk)
               for result, (_, _, chunk) in zip(results, resume_chunks(text), strict=True)]
     sections, limited = _merge_structure_chunks(groups)
@@ -1157,9 +1177,9 @@ async def structure_resume(request: StructureResumeRequest, http_request: Reques
         warnings.append("bullet_selection_limited")
     if not sections:
         warnings.append("no_bullets_found")
-    return StructureResumeResponse(
+    return ai_ledger.with_receipt(StructureResumeResponse(
         sections=sections, method=_processing_method(coverage), warnings=warnings, processing=coverage,
-    )
+    ), action)
 
 
 def _renovation_plan_messages(sections: list[ResumeSection], opp: dict) -> list[dict[str, str]]:
@@ -1341,13 +1361,18 @@ async def renovate_resume(
         raise HTTPException(status_code=404, detail="Opportunity not found")
     target = prepare_writing_snapshot(resolved, request.expected_target_version)
     anchors = _snapshot_anchors(deepcopy(resolved), target.public)
-    result = await _renovate_resume_snapshot(request, target.public, anchors, authorization, started)
-    return result.model_copy(update={
+    action = await ai_ledger.begin("/api/tailor/renovate", authorization, request.action_id,
+                                   opportunity_id=request.opportunity_id)
+    # method="ai" only says a plan was applied; a variant is a line that was rewritten.
+    result = await ai_ledger.metered(
+        action, lambda: _renovate_resume_snapshot(request, target.public, anchors, authorization, started),
+        lambda response: any(bullet.variants for section in response.sections for bullet in section.bullets))
+    return ai_ledger.with_receipt(result.model_copy(update={
         "opportunity_id": request.opportunity_id,
         "target_version": target.version,
         "pipeline_version": pipeline_version,
         "generated_at": datetime.now(UTC).isoformat(),
-    })
+    }), action)
 
 
 async def _renovate_resume_snapshot(
@@ -1465,13 +1490,17 @@ async def optimize_bullet(
         raise HTTPException(status_code=404, detail="Opportunity not found")
     target = prepare_writing_snapshot(resolved, request.expected_target_version)
     anchors = _snapshot_anchors(deepcopy(resolved), target.public)
-    result = await _optimize_bullet_snapshot(request, target.public, anchors, authorization, started)
-    return result.model_copy(update={
+    action = await ai_ledger.begin("/api/tailor/bullet", authorization, request.action_id,
+                                   opportunity_id=request.opportunity_id, parent_action_id=request.parent_action_id)
+    result = await ai_ledger.metered(
+        action, lambda: _optimize_bullet_snapshot(request, target.public, anchors, authorization, started),
+        lambda response: response.status == "rewritten" and response.changed)
+    return ai_ledger.with_receipt(result.model_copy(update={
         "opportunity_id": request.opportunity_id,
         "target_version": target.version,
         "pipeline_version": pipeline_version,
         "generated_at": datetime.now(UTC).isoformat(),
-    })
+    }), action)
 
 
 async def _optimize_bullet_snapshot(

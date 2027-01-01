@@ -13,6 +13,7 @@ from contextvars import copy_context
 from datetime import UTC, datetime
 from functools import partial
 from urllib.parse import quote
+from uuid import UUID
 
 from fastapi import APIRouter, Header, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
@@ -21,6 +22,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validat
 from pydantic_core import PydanticCustomError
 
 from backend.data_loader import corpus_version, load_opportunities_by_id
+from backend.lib import ai_ledger
 from backend.lib.blocking import (
     LOCAL_WORK_TIMEOUT_SECONDS,
     MULTI_LLM_TIMEOUT_SECONDS,
@@ -2159,6 +2161,17 @@ def _bound_email_response(
     })
 
 
+async def _begin_email(route: str, request: ColdEmailRequest, authorization: str | None) -> ai_ledger.Action | None:
+    """The template engine calls no model, so it stays open and uncounted."""
+    if request.engine != "ai":
+        return None
+    return await ai_ledger.begin(route, authorization, request.action_id, opportunity_id=request.opportunity_id)
+
+
+def _served_ai_draft(response: ColdEmailResponse) -> bool:
+    return response.method == "ai"
+
+
 @router.post("/cold-email", response_model=ColdEmailResponse)
 @json_body_bounds(DOCUMENT_BOUNDS)
 async def generate_email(
@@ -2184,7 +2197,8 @@ async def generate_email(
     target = _email_target(request)
     opp = target.public
 
-    uid = await authenticated_uid(authorization)
+    action = await _begin_email("/api/cold-email", request, authorization)
+    uid = action.uid if action else await authenticated_uid(authorization)
     authed = uid is not None
     profile_dict = request.profile.model_dump()
     if request.engine != "ai":
@@ -2193,24 +2207,28 @@ async def generate_email(
         response = await run_request_work(_run_engine, request, opp, profile_dict, authed)
         return _bound_email_response(response, request, target, pipeline_version, authed)
     arm = trial_arm(x_writing_trial, uid)
-    usage: list[dict] = []
+    # The ledger's own list, when there is one, so a trial's calls are costed too.
+    usage: list[dict] = action.usage if action else []
     engine = _run_engine if arm is None else partial(_run_trial_arm, arm, usage)
     try:
-        response = await run_blocking(
+        response = await ai_ledger.metered(action, partial(
+            run_blocking,
             engine,
             request,
             opp,
             profile_dict,
             authed,
             timeout_seconds=MULTI_LLM_TIMEOUT_SECONDS,
-        )
+        ), _served_ai_draft)
     except BlockingWorkTimeout:
         logger.warning("cold-email: generation timed out; using template")
         response = await run_request_work(_template_after_timeout, request, opp, profile_dict, authed)
     if arm is not None:
         http_response.headers["X-Writing-Trial-Usage"] = json.dumps(
             {"arm": x_writing_trial, "calls": usage}, separators=(",", ":"))
-    return _bound_email_response(response, request, target, pipeline_version, authed)
+    return ai_ledger.with_receipt(
+        _bound_email_response(response, request, target, pipeline_version, authed), action,
+        headers=dict(http_response.headers))
 
 
 # Bumped whenever generation logic changes materially — stamped on every
@@ -2701,26 +2719,29 @@ async def generate_email_stream(
     opp = target.public
     # Resolved before the stream starts: the generator outlives the request
     # handler, and the recipient decision must not wait behind LLM stages.
-    authed = await authenticated_uid(authorization) is not None
+    action = await _begin_email("/api/cold-email/stream", request, authorization)
+    authed = action is not None or await authenticated_uid(authorization) is not None
     profile_dict = request.profile.model_dump()
+    loop = asyncio.get_running_loop()
+    queue: asyncio.Queue = asyncio.Queue()
+
+    def on_stage(stage: str) -> None:
+        # Called from the executor thread — hop back to the loop.
+        loop.call_soon_threadsafe(queue.put_nowait, stage)
+
+    def work() -> ColdEmailResponse:
+        return _run_engine(request, opp, profile_dict, authed, on_stage=on_stage)
+
+    # Bounded-pool offload: every stage callback is scheduled onto the loop
+    # BEFORE the work future resolves, so draining the queue once the work
+    # task completes can never drop a stage event.
+    run_work = partial(run_blocking, work, timeout_seconds=MULTI_LLM_TIMEOUT_SECONDS)
+    # Held work starts here and settles in its own task: a tab closed at any
+    # point, even before the first frame, neither leaks the hold nor loses the charge.
+    held_task = action.start(run_work, _served_ai_draft) if action else None
 
     async def gen():
-        loop = asyncio.get_running_loop()
-        queue: asyncio.Queue = asyncio.Queue()
-
-        def on_stage(stage: str) -> None:
-            # Called from the executor thread — hop back to the loop.
-            loop.call_soon_threadsafe(queue.put_nowait, stage)
-
-        def work() -> ColdEmailResponse:
-            return _run_engine(request, opp, profile_dict, authed, on_stage=on_stage)
-
-        # Bounded-pool offload: every stage callback is scheduled onto the loop
-        # BEFORE the work future resolves, so draining the queue once the work
-        # task completes can never drop a stage event.
-        work_task = asyncio.create_task(
-            run_blocking(work, timeout_seconds=MULTI_LLM_TIMEOUT_SECONDS)
-        )
+        work_task = held_task or asyncio.create_task(run_work())
         while True:
             queue_task = asyncio.create_task(queue.get())
             done, _pending = await asyncio.wait(
@@ -2751,7 +2772,8 @@ async def generate_email_stream(
             logger.exception("cold-email stream: engine crashed; using template")
             resp = await run_request_work(_template_after_timeout, request, opp, profile_dict, authed)
         resp = _bound_email_response(resp, request, target, pipeline_version, authed)
-        yield _sse_frame({"stage": "done", **resp.model_dump()})
+        usage = {"ai_usage": action.receipt} if action else {}
+        yield _sse_frame({"stage": "done", **resp.model_dump(), **usage})
 
     return StreamingResponse(
         gen(),
@@ -2893,6 +2915,9 @@ def _selection_parts(body: str, selection: EmailRefineSelection) -> tuple[str, s
 
 
 class EmailRefineRequest(BaseModel):
+    action_id: UUID | None = None
+    # The charged email action this draft came from.
+    parent_action_id: UUID | None = None
     # All editing inputs are bounded and retained in full. Selection requests
     # additionally validate exact browser ranges and reject unknown fields.
     selection: EmailRefineSelection | None = None
@@ -3115,14 +3140,25 @@ def _local_refine_fallback(
 
 @router.post("/cold-email/refine")
 @json_body_bounds(DOCUMENT_BOUNDS)
-async def refine_email(request: EmailRefineRequest = json_body_on_lane(EmailRefineRequest)):
+async def refine_email(
+    request: EmailRefineRequest = json_body_on_lane(EmailRefineRequest),
+    authorization: str | None = Header(default=None),
+):
     pipeline_version = COLD_EMAIL_PIPELINE_VERSION
     target = _email_target(request)
-    result = await _refine_email_snapshot(request, target.public)
-    return {"target_conditions": email_target_conditions(_contact_safe_opportunity(target.public)), **result, "contact_context_receipt": contact_context_receipt(
+    action = await ai_ledger.begin("/api/cold-email/refine", authorization, request.action_id,
+                                   opportunity_id=request.opportunity_id, parent_action_id=request.parent_action_id)
+
+    def edited(result: dict) -> bool:
+        if request.selection is not None:
+            return result["outcome"] == "proposal"
+        return result["method"] == "llm" and result["body"].split() != request.current_body.split()
+
+    result = await ai_ledger.metered(action, lambda: _refine_email_snapshot(request, target.public), edited)
+    return ai_ledger.with_receipt({"target_conditions": email_target_conditions(_contact_safe_opportunity(target.public)), **result, "contact_context_receipt": contact_context_receipt(
                 request.contact_context.model_dump(exclude_none=True) if request.contact_context else None),
             "opportunity_id": request.opportunity_id,
-            "target_version": target.version, "pipeline_version": pipeline_version}
+            "target_version": target.version, "pipeline_version": pipeline_version}, action)
 
 
 @router.post("/cold-email/validate", response_model=EmailDraftValidationResponse)
