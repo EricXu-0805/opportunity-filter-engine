@@ -488,6 +488,57 @@ def is_publication_heading(keyword: str) -> bool:
     return " ".join(re.sub(r"[\W_]+", " ", (keyword or "").casefold()).split()) in _PUBLICATION_HEADINGS
 
 
+# A profile's link labels, contact lines and education dates, read as research
+# areas because they sit in the same block: "2017 BA" (UGA), "Kaun Lab Website"
+# and "Google Scholar" (Brown), "Office: PAB 3-911" (UCLA). Where the label
+# trails a real area ("Labor Economics Curriculum Vitae" at Utah, "Public
+# Finance Personal Homepage Email" at NYU) only the label goes.
+_PROFILE_LINK_TAIL_RE = re.compile(
+    r"(?<!\S)(?:curriculum vitae|personal homepage email|personal (?:home ?page|web ?site|web ?page))$"
+    r"|\(see [^()]*web ?(?:site|page)\)$"
+    r"|\.\s(?:for more (?:information|details?)|[^.]*\blab(?:oratory)? web ?(?:site|page))$",
+    re.IGNORECASE,
+)
+_PROFILE_LINK_RE = re.compile(
+    r"\bweb ?(?:site|page)$|\bhome ?page$|^(?:please )?(?:visit|see)\b.*(?:\bweb ?(?:site|page)\b|www\.|https?:|\bmore\b)"
+    r"|\bgoogle scholar\b|\bresearchgate|^orcid\b|\blinkedin$"
+    r"|^more (?:news|information|details?)$|\bfor more (?:detailed )?information$",
+    re.IGNORECASE,
+)
+_PROFILE_CONTACT_RE = re.compile(
+    r"^(?:office|phone|telephone|tel|fax|e-?mail|room)(?:\s*:.*)?$|^office hours\b|^office of the chair$",
+    re.IGNORECASE,
+)
+_YEAR = r"(?:19|20)\d\d"
+# A span starts in a working life, so "1900-1945" stays a period of history.
+_CAREER_YEAR = r"(?:19[6-9]|20\d)\d"
+_PROFILE_DATE_RE = re.compile(
+    rf"^{_YEAR}(?:\s*\([Ee]xpected\))?$"
+    rf"|^{_CAREER_YEAR}\s*[-–]\s*(?:{_YEAR}|\d\d|[Pp]resent)$"
+    rf"|^{_CAREER_YEAR}(?:\s*[-–]\s*(?:{_YEAR}|[Pp]resent))?:\s"
+    rf"|^{_YEAR}\s+(?:A\.?B|B\.?[AS]|M\.?[AS]|LL\.?[BM]|BL|J\.?D|BEc|MPhil|MMgt|MALD|MBA|MFA|MGS|MSS|MSW|MEd|ACC"
+    rf"|M\.?P\.?[AHP]|Master)\.?$"
+    rf"|^{_YEAR}(?:\s*[-–]\s*{_YEAR})?\s+(?i:(?:bachelor|master|doctor)(?:[’']?s)? (?:of|degree)\b.*"
+    rf"|graduate certificate|m[as] in .*)$"
+)
+# One named award or fellowship. "Literary awards" is a topic.
+_PROFILE_AWARD_RE = re.compile(
+    r"\b[Aa]ward$|\bFellowships?$|^(?i:honors and awards)$|^received\b.*\bawards$")
+
+
+def without_profile_residue(keyword: str) -> str | None:
+    """The keyword without a trailing link label, or ``None`` when nothing but a
+    link label, a contact line, an education date or an award is left."""
+    kept = keyword.strip()
+    topic = _PROFILE_LINK_TAIL_RE.sub("", kept)
+    if topic != kept:
+        kept = topic.strip(" .,;:-–—•*/|")
+    if not kept or any(pattern.search(kept) for pattern in (
+            _PROFILE_LINK_RE, _PROFILE_CONTACT_RE, _PROFILE_DATE_RE, _PROFILE_AWARD_RE)):
+        return None
+    return kept
+
+
 def _hygiene_keyword(k: str) -> str | None:
     """Clean one keyword (curated or derived): strip wrapping quotes and edge
     punctuation, fold an internal comma to ' / ' (a comma would fragment the
@@ -499,6 +550,7 @@ def _hygiene_keyword(k: str) -> str | None:
     # A research block written as a bullet list flattens to "- Synthesis,
     # processing…", so the marker is edge punctuation like any other.
     c = (k or "").strip().strip("\"'“”‘’").strip(" .,;:-–—•*").strip()
+    c = without_profile_residue(c)
     if not c:
         return None
     # A bare single nav word ("Research", "News") is zero-signal furniture and,
@@ -4808,7 +4860,8 @@ def clean_corpus_faculty_keywords(opps: list[dict]) -> int:
 
 
 def drop_non_topic_keywords(record: dict) -> dict:
-    """Drop publication headings and fragments of relative clauses from legacy faculty keywords.
+    """Drop publication headings, fragments of relative clauses and profile
+    link labels, contact lines and dates from legacy faculty keywords.
 
     Run at load, so rows stored before the hygiene dropped them are served
     without them until their school's next refresh rewrites them. The stored
@@ -4816,9 +4869,15 @@ def drop_non_topic_keywords(record: dict) -> dict:
     name as its title."""
     keywords = record.get("keywords")
     if record.get("source_type") == "faculty_research" and isinstance(keywords, list):
-        record["keywords"] = [k for k in keywords if not (
-            isinstance(k, str) and (is_publication_heading(k) or is_research_clause_fragment(k))
-        )]
+        kept: dict[object, object] = {}
+        for k in keywords:
+            if isinstance(k, str):
+                k = without_profile_residue(k)
+                if k is None or is_publication_heading(k) or is_research_clause_fragment(k):
+                    continue
+            # Taking the label off can leave an area the row already lists.
+            kept.setdefault(k.casefold() if isinstance(k, str) else id(k), k)
+        record["keywords"] = list(kept.values())
     return record
 
 

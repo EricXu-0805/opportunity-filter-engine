@@ -1984,11 +1984,11 @@ def refresh_all(
             run_start_active_ids=active_at_start,
         )
         # The hold leaves a UIUC row one way out: no roster has listed it for
-        # more than 14 days and its own profile page answers 404 or 410. A
-        # department whose list page read empty in this run listed nobody, so
-        # its rows are not asked about: the release verdict reports them as
-        # preserved untouched, and it counts them to tell that department from
-        # one that never had rows.
+        # more than 14 days and its own profile page answers 404 or 410, or
+        # names nobody. A department whose list page read empty in this run
+        # listed nobody, so its rows are not asked about: the release verdict
+        # reports them as preserved untouched, and it counts them to tell that
+        # department from one that never had rows.
         if "uiuc_faculty" in summary["sources"]:
             # First, so a row retired on its stored emeritus title is not
             # asked about below. Only rows of a department this run read.
