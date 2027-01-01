@@ -211,7 +211,7 @@ describe('redeemPendingMerge', () => {
     }
   });
 
-  it('redeems a pending token, maps the summary, and clears the token (success = definitive)', async () => {
+  it('redeems a pending token, maps the summary, and leaves the token for the caller to clear after the claim', async () => {
     localStorage.setItem(STORAGE_KEYS.MERGE_GRANT, GRANT);
     mockRpc.mockResolvedValueOnce({
       data: {
@@ -235,7 +235,7 @@ describe('redeemPendingMerge', () => {
       },
     });
     // token consumed on success
-    expect(localStorage.getItem(STORAGE_KEYS.MERGE_GRANT)).toBeNull();
+    expect(localStorage.getItem(STORAGE_KEYS.MERGE_GRANT)).not.toBeNull();
   });
 
   it('redeems a W14 email-path JSON slot {token, minted_at} with p_token only', async () => {
@@ -253,7 +253,7 @@ describe('redeemPendingMerge', () => {
     expect(mockRpc).toHaveBeenCalledWith('redeem_merge_grant', { p_token: GRANT });
     expect(res.kind).toBe('success');
     expect(res.kind === 'success' && res.summary.merged).toBe(true);
-    expect(localStorage.getItem(STORAGE_KEYS.MERGE_GRANT)).toBeNull();
+    expect(localStorage.getItem(STORAGE_KEYS.MERGE_GRANT)).not.toBeNull();
   });
 
   // The four dead-grant RAISE strings from the redeem_merge_grant bodies
@@ -322,7 +322,7 @@ describe('redeemPendingMerge', () => {
     expect(mockRpc).toHaveBeenCalledTimes(2);
     expect(res.kind).toBe('success');
     expect(res.kind === 'success' && res.summary.favorites).toBe(2);
-    expect(localStorage.getItem(STORAGE_KEYS.MERGE_GRANT)).toBeNull();
+    expect(localStorage.getItem(STORAGE_KEYS.MERGE_GRANT)).not.toBeNull();
   });
 
   it('redeems a JSON {token, secret} slot by presenting the secret (OAuth path)', async () => {
@@ -343,7 +343,7 @@ describe('redeemPendingMerge', () => {
     });
     expect(res.kind).toBe('success');
     expect(res.kind === 'success' && res.summary.merged).toBe(true);
-    expect(localStorage.getItem(STORAGE_KEYS.MERGE_GRANT)).toBeNull();
+    expect(localStorage.getItem(STORAGE_KEYS.MERGE_GRANT)).not.toBeNull();
   });
 
   it('an OAuth-path transport failure also keeps the {token,secret} JSON slot intact for retry', async () => {
@@ -415,6 +415,6 @@ describe('redeemPendingMerge', () => {
       },
     });
     // an explicit no-op is still a definitive verdict — token consumed
-    expect(localStorage.getItem(STORAGE_KEYS.MERGE_GRANT)).toBeNull();
+    expect(localStorage.getItem(STORAGE_KEYS.MERGE_GRANT)).not.toBeNull();
   });
 });

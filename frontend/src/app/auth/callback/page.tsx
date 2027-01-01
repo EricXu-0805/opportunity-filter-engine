@@ -33,6 +33,7 @@ import {
   findLatestProfileArchive,
   getAuthState,
   getDataInventory,
+  clearMergeGrantSlot,
   redeemPendingMerge,
   signInExistingOAuth,
   supabase,
@@ -93,14 +94,18 @@ function CallbackInner() {
     // push.ts keeps a guest's reminder subscription muted while the grant is
     // pending. The merge has now moved its row to this account or will not;
     // nothing else looks again before the next page load.
-    void synchronizePushOwner().catch(() => {});
-    if (cancelledRef.current) return;
+    const release = () => {
+      if (outcome.kind === 'success') clearMergeGrantSlot();
+      void synchronizePushOwner().catch(() => {});
+    };
+    if (cancelledRef.current) { release(); return; }
     if (outcome.kind === 'failed') {
       // Grant existed but its outcome could not be confirmed (network drop
       // mid-RPC) — the grant token itself is still intact in localStorage
       // (redeemPendingMerge only clears it on a CONFIRMED terminal
       // outcome), so Retry can safely re-present the same token; migration
       // 026 makes that idempotent even if the first attempt actually landed.
+      release();
       setStatus('merge-failed');
       return;
     }
@@ -120,6 +125,7 @@ function CallbackInner() {
       // so skipping it when sync isn't confirmed avoids a doomed write, not
       // just a redundant one.
       const synced = await syncLocalIdentityOwner(uid, { claim: merge !== null });
+      release();
       if (!synced) {
         console.warn('[ofe] local identity sync could not be verified after sign-in');
       }
@@ -148,8 +154,8 @@ function CallbackInner() {
         }
         await hydrateProfile().catch(() => {});
       }
-    }
-    // else: a live event already advanced the shared owner past this
+    } else release();
+    // A live event already advanced the shared owner past this
     // resolution before we got here — that event's own onAuthChange
     // handling already ran its own sync. Forcing THIS stale uid back over
     // it would be wrong; every read below (getDataInventory) goes through

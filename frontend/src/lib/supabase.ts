@@ -833,7 +833,8 @@ function isDefinitiveGrantError(message: string): boolean {
   return DEFINITIVE_GRANT_ERRORS.some((marker) => lower.includes(marker));
 }
 
-function clearMergeGrantSlot(): void {
+/** Call once the browser's local data has its new owner; see redeemPendingMerge. */
+export function clearMergeGrantSlot(): void {
   try { localStorage.removeItem(STORAGE_KEYS.MERGE_GRANT); } catch { /* private mode */ }
 }
 
@@ -852,6 +853,11 @@ function clearMergeGrantSlot(): void {
  * and a genuinely dead grant answers with a definitive error that clears
  * the slot. Abandoned stashes expire via identity-owner's minted_at check
  * and are dropped on sign-out.
+ *
+ * On success the token is still in its slot, and the caller clears it after
+ * the claim: while it is there, every other tab that has seen the sign-in
+ * leaves the guest's local data alone. Cleared first, such a tab could take
+ * the change of uid for a new person and sweep the data before the claim.
  *
  * The slot holds JSON `{token, minted_at}` (email path), JSON
  * `{token, secret, minted_at}` (OAuth path — the secret proves possession
@@ -922,8 +928,6 @@ export async function redeemPendingMerge(): Promise<MergeRedemptionOutcome> {
     console.warn('[ofe] merge redeem failed, keeping token:', error.message);
     return { kind: 'failed' };
   }
-  // Success (merged or explicit no-op) is a definitive verdict — consume.
-  clearMergeGrantSlot();
   const res = data as { merged?: boolean; summary?: Record<string, unknown> } | null;
   if (!res?.merged) {
     return {

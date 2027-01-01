@@ -277,7 +277,11 @@ for (const existing of [false, true]) {
     await expect(mail.getByRole('heading', { level: 1 })).toBeVisible();
     await expect.poll(() => mail.evaluate(() => JSON.parse(localStorage.getItem('ofe_auth') ?? '{}').user?.is_anonymous)).toBe(false);
     if (existing) {
-      await expect.poll(() => mail.evaluate((key) => localStorage.getItem(key), STORAGE_KEYS.AI_SIGN_IN_DRAFT)).toBeNull();
+      // An account without a school is asked for one, at a moment of its own.
+      const school = page.locator('[role=dialog][aria-labelledby=university-switcher-title]');
+      await page.addLocatorHandler(school, () => school.getByRole('button', { name: ui.copy.universitySwitcher.closeAria, exact: true }).click());
+      // Shown once everything of the guest's has moved.
+      await expect(mail.getByRole('heading', { level: 1, name: auth.callback.successTitle })).toBeVisible();
       await open();
     } else {
       await page.bringToFront();
