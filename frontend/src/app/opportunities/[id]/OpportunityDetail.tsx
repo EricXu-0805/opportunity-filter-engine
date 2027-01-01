@@ -1,11 +1,11 @@
 'use client';
 
 import dynamic from 'next/dynamic';
-import { Suspense, type ReactNode } from 'react';
+import { Suspense, useSyncExternalStore, type ReactNode } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { resultSessionUrl, publicResultsUrl, RESULT_SESSION_PARAM } from '@/lib/result-session';
 import Link from 'next/link';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, ExternalLink } from 'lucide-react';
 import { useCheckedWritingProfile } from '@/lib/use-checked-writing-profile';
 import { useProfileRefresh } from '@/lib/use-profile-refresh';
 import { useRetainedWritingProfile } from '@/lib/use-retained-writing-profile';
@@ -20,6 +20,7 @@ import { useT } from '@/i18n/client';
 import { RELEASE_SCOPE } from '@/lib/release-scope';
 import { isNoSponsorshipListing, opportunityRecordKind } from '@/lib/match-utils';
 import { canDeliverReminder } from '@/lib/reminders';
+import { useSignedOut } from '@/lib/use-signed-out';
 import { pendingApplicationOpening, targetPosture } from '@/lib/target-truth';
 import { contactEmailBlock } from '@/lib/contact-instructions';
 import ContactInstructionsPanel from '@/components/ContactInstructionsPanel';
@@ -35,11 +36,16 @@ import {
   AtAGlanceSection,
   DescriptionSection,
   EligibilitySection,
+  FoldedDescription,
   KeywordsSection,
+  recentWorks,
   RecentWorksSection,
+  Section,
 } from './DetailSections';
+import { currentFacts, deadlineCountdown, OFFICIAL_PAGE_LABEL, officialPage } from './detail-utils';
 import { InteractionPills } from './InteractionPills';
-import { OpportunityHeader } from './OpportunityHeader';
+import { mainAction, MainActionButton, NextStepPanel, SignInToRecord, type NextStepActions } from './NextStepPanel';
+import { OpportunityHeader, StarButton } from './OpportunityHeader';
 import { ProfessorFollowToggle } from './ProfessorFollowToggle';
 import { SimilarOpportunities } from './SimilarOpportunities';
 import { TrackerPanel } from './TrackerPanel';
@@ -64,12 +70,14 @@ function ResultsReturnLink({ label }: { label: string }) {
   const href = id ? resultSessionUrl(publicReturn, id) : publicReturn;
   return (
     <Link href={href} scroll={false} data-testid="return-to-results"
-      className="inline-flex items-center gap-2 text-sm text-gray-600 hover:text-gray-700 mb-6 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded">
+      className="-my-3 inline-flex min-h-11 items-center gap-2 text-sm text-gray-600 hover:text-gray-700 mb-1 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded">
       <ArrowLeft className="w-4 h-4" aria-hidden="true" />
       {label}
     </Link>
   );
 }
+
+const subscribeNever = () => () => {};
 
 export default function OpportunityDetail({
   opp,
@@ -155,12 +163,16 @@ export default function OpportunityDetail({
   const programDescription = reviewedSummary && !sourceDescription.startsWith(reviewedSummary)
     ? [reviewedSummary, sourceDescription].filter(Boolean).join('\n\n')
     : sourceDescription;
-  const description = localizedFacultyDescription(opp, programDescription, t) ?? programDescription;
+  const facultyDescription = localizedFacultyDescription(opp, programDescription, t);
+  const description = facultyDescription ?? programDescription;
   // M03: the server's per-field source / inference / unknown classification.
   // Null on an older backend or a cached payload — then the legacy sections
   // render with their own hedges, exactly as before.
   const detailFields = readDetailFields(opp);
   const showsFacts = showsProfileOrOffer && detailFields !== null;
+  const isFaculty = recordKind === 'faculty_contact';
+  const works = showsFacts ? recentWorks(opp, t) : null;
+  const current = currentFacts(opp, { newestPaper: works?.newestYear ?? null, canWrite: emailAllowed, t });
   // A day, as the facts show it: the clock time is our run's, not the page's.
   const listedOn = readDate(opp.last_seen_listed_at);
   // Set only when that day's sighting came from a yearly course catalog.
@@ -168,9 +180,53 @@ export default function OpportunityDetail({
     ? opp.last_seen_listed_in : null;
   const verifiedOn = readDate(opp.target_truth?.verified_at);
 
+  const signedOut = useSignedOut();
+  const hydrated = useSyncExternalStore(subscribeNever, () => true, () => false);
+  const actions: NextStepActions = {
+    // The stored profile is unreadable until its owner is known, which is not
+    // the same as there being none.
+    profileState: profile ? 'ready' : hydrated && ownerReady ? 'none' : 'checking',
+    onOpenEmailModal: profile && emailAllowed ? () => setEmailModalOpen(true) : undefined,
+    onOpenTailorModal: profile && actionable ? () => setTailorOpen(true) : undefined,
+    tailorDisabled: !ownerReady,
+    onOpenRenovationModal: RELEASE_SCOPE.resumeRenovate && profile && actionable
+      ? () => setRenovationOpen(true) : undefined,
+    onShare: handleShare,
+    shareCopied,
+  };
+  const action = mainAction(opp, actions, t);
+  const star = {
+    isFavorited,
+    disabled: !ownerReady || favoriteLoading || favoriteSaving || favoriteError,
+    busy: favoriteLoading || favoriteSaving,
+    onStar: () => { void handleStar(); },
+  };
+  const page = officialPage(opp);
+  const contact = (
+    <div className="space-y-4">
+      {/* Revealing a contact is a direct action, not a display detail: it
+          re-fetches the record to obtain the address, can raise the sign-in
+          modal, and ends in a mailto. None of that belongs on a target the
+          server would refuse to draft an email about. */}
+      {emailAllowed && <ContactRevealSection opp={opp} t={t} />}
+      <ContactInstructionsPanel target={opp} embedded />
+      {isFaculty && page && (
+        <a
+          href={page.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="-mx-2 -mb-3 inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-[14px] font-medium text-indigo-700 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+        >
+          {t(OFFICIAL_PAGE_LABEL[page.kind])}
+          <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+        </a>
+      )}
+    </div>
+  );
+
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-10">
-      <Suspense fallback={<span className="inline-flex mb-6 text-sm text-gray-600" aria-busy="true">{t('detail.backToMatches')}</span>}>
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 sm:pt-8 lg:pb-10">
+      <Suspense fallback={<span className="inline-flex mb-4 text-sm text-gray-600" aria-busy="true">{t('detail.backToMatches')}</span>}>
         <ResultsReturnLink label={t('detail.backToMatches')} />
       </Suspense>
 
@@ -180,32 +236,19 @@ export default function OpportunityDetail({
       <div className="flex flex-col lg:flex-row lg:gap-6 lg:items-start">
         {/* A div: the layout's <main id="main-content"> is the page's one main landmark. */}
         <div className="flex-1 min-w-0 lg:max-w-3xl">
-          <div className="bg-white rounded-2xl shadow-[0_1px_8px_rgba(0,0,0,0.05)] overflow-hidden mb-6">
+          <div className="bg-white rounded-2xl shadow-[0_1px_8px_rgba(0,0,0,0.05)] overflow-hidden mb-4">
             <OpportunityHeader
               locale={locale}
               opp={opp}
-              profile={profile}
+              detailFields={detailFields}
               isFavorited={isFavorited}
-              favoriteDisabled={!ownerReady || favoriteLoading || favoriteSaving || favoriteError}
-              favoriteBusy={favoriteLoading || favoriteSaving}
-              shareCopied={shareCopied}
-              onStar={handleStar}
-              // Undefined, not disabled: the header renders these controls
-              // only when it has an opener, so withholding it removes them
-              // from the accessibility tree and the tab order entirely. A
-              // disabled button is still announced, still focusable, and still
-              // says the action exists.
-              onOpenEmailModal={profile && emailAllowed ? () => setEmailModalOpen(true) : undefined}
-              onOpenTailorModal={profile && actionable ? () => setTailorOpen(true) : undefined}
-              tailorDisabled={!ownerReady}
-              onOpenRenovationModal={RELEASE_SCOPE.resumeRenovate && profile && actionable
-                ? () => setRenovationOpen(true)
-                : undefined}
-              onShare={handleShare}
+              favoriteDisabled={star.disabled}
+              favoriteBusy={star.busy}
+              onStar={star.onStar}
               t={t}
             />
             {(favoriteError || favoriteSaveError) && (
-              <div className="px-5 sm:px-8 pb-3 -mt-2" role="alert">
+              <div className="px-5 sm:px-7 pb-3 -mt-2" role="alert">
                 <p className="flex items-center gap-2 text-xs text-red-700">
                   {favoriteError ? t('detail.favorite.loadError') : t('detail.favorite.saveError')}
                   <button
@@ -218,20 +261,114 @@ export default function OpportunityDetail({
                 </p>
               </div>
             )}
+            {RELEASE_SCOPE.professorSignals && (
+              <ProfessorFollowToggle
+                professorId={opp.professor_id}
+                professorName={opp.pi_name}
+                school={opp.school}
+              />
+            )}
+          </div>
+
+          {historicalSource && typeof historicalAppointment?.title === 'string' && historicalAppointment.title.trim() && (
+            <section className="mb-6">
+              <h2 className="font-semibold text-gray-900">{t('detail.historicalFacultyAppointment')}</h2>
+              <p className="mt-1 text-gray-700">{historicalAppointment.title}</p>
+              <a href={historicalSource} className="text-sm text-indigo-700 underline">
+                {t('detail.universitySource')}
+              </a>
+            </section>
+          )}
+          {showsFacts && detailFields ? (
+            <DetailFactsSection
+              fields={detailFields}
+              isFaculty={isFaculty}
+              noSponsorship={isNoSponsorshipListing(opp)}
+              opening={isCurrentListing ? pendingApplicationOpening(opp) : null}
+              title={opp.title}
+              broadFieldOnly={opp.research_text_is_generic === true}
+              // The server's own sentences around a professor's research
+              // areas repeat the rows below them.
+              description={facultyDescription === null && description
+                ? <FoldedDescription description={description} t={t} /> : undefined}
+              publications={works && (
+                <>
+                  <h3 className="mb-3 text-[13px] font-semibold text-gray-900">{t('detail.sections.recentWorks')}</h3>
+                  {works.content}
+                </>
+              )}
+              current={current.facts}
+              currentNote={current.note}
+              deadlineNote={deadlineCountdown(opp, t) ?? undefined}
+              contact={contact}
+              t={t}
+            />
+          ) : (
+            <>
+              {showsProfileOrOffer && <DescriptionSection description={description} t={t} />}
+              {/* Publications are the record's history and stay whatever its
+                  posture is — the section already refuses anything without
+                  verified attribution. */}
+              <RecentWorksSection opp={opp} t={t} />
+              {showsProfileOrOffer && <AtAGlanceSection opp={opp} t={t} />}
+              {/* The faculty variant of this section is deliberately narrow — it
+                  hides year, major and required skills, and shows only the
+                  fail-closed international answer plus an explicit citizenship
+                  restriction. Those are evidenced negatives and verify-this
+                  prompts, not terms of an offer, so a live profile keeps them. */}
+              {showsProfileOrOffer && <EligibilitySection opp={opp} t={t} />}
+              {showsProfileOrOffer && <ApplicationSection opp={opp} t={t} />}
+              {showsProfileOrOffer && <Section title={t('detail.sections.contact')}>{contact}</Section>}
+            </>
+          )}
+          {/* Placed after the address, where the size of the job becomes
+              concrete. Bound to this record, because the work being asked for
+              is: read this lab, tailor to this lab, write to this person. */}
+          {RELEASE_SCOPE.conciergeRequests && actionable && <ConciergeRequestSection opportunityId={opp.id} t={t} />}
+          {/* The facts section already carries research areas, split into
+              what the page says and what we derived. */}
+          {!showsFacts && <KeywordsSection opp={opp} t={t} />}
+          {similarContent ?? <SimilarOpportunities similar={similar} t={t} />}
+
+          {/* With facts on the page, the question block about dates says this. */}
+          {!showsFacts && (
+            <div className="mt-8 pt-6 border-t border-gray-100 text-[11px] text-gray-600 space-y-1">
+              {opp.source && <p>{t('detail.source', { source: sourceLabel(opp.source, t) })}</p>}
+              {/* A faculty row's fields were read on verified_at, but a merged
+                  duplicate can carry a later day the person was listed; the
+                  server sends that day for faculty rows only. Otherwise from
+                  the truth envelope, not metadata: the server stopped serving
+                  metadata.last_verified once target_truth carried it, and one
+                  timestamp cannot disagree with itself. */}
+              {listedOn ? (
+                <p>{listedIn
+                  ? t('detail.lastSeenListedCatalog', { date: listedOn, edition: listedIn })
+                  : t('detail.lastSeenListed', { date: listedOn })}</p>
+              ) : verifiedOn && (
+                <p>{t('detail.lastVerified', { date: verifiedOn })}</p>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* With Ask AI on, the chat shares this column and the card scrolls with it. */}
+        <aside className={`mt-4 lg:mt-0 lg:w-[360px] xl:w-[400px] lg:shrink-0 ${RELEASE_SCOPE.askAi ? '' : 'lg:sticky lg:top-[4.5rem] lg:self-start'}`}>
+          <NextStepPanel opp={opp} action={action} actions={actions} signedOut={signedOut} locale={locale} t={t}>
             {interactionError && (
-              <div className="px-5 sm:px-8 pb-3 -mt-2" role="alert">
+              <div className="border-t border-gray-100 px-5 py-3 sm:px-6" role="alert">
                 <p className="flex items-center gap-2 text-xs text-red-700">
                   {t('detail.tracker.loadError')}
                   <button
                     type="button"
                     onClick={retryInteractionHydration}
-                    className="font-semibold text-indigo-600 hover:text-indigo-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded"
+                    className="inline-flex min-h-11 shrink-0 items-center font-semibold text-indigo-600 hover:text-indigo-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded"
                   >
                     {t('common.retry')}
                   </button>
                 </p>
               </div>
             )}
+            {signedOut && <SignInToRecord t={t} />}
             <InteractionPills
               // The remove-confirmation dialog is this component's own state;
               // keyed like TrackerPanel so it cannot outlive the account.
@@ -249,6 +386,10 @@ export default function OpportunityDetail({
               opportunityId={opp.id}
               ownerReady={ownerReady}
               onConfirmed={noteApplicationConfirmed}
+              // A visitor without an account is asked to sign in above; only
+              // an account that failed to load is "not ready".
+              explainNotReady={signedOut === false}
+              insetClassName="px-5 sm:px-6"
             />
             <TrackerPanel
               // Relying on interactionDetail merely passing through null
@@ -278,88 +419,25 @@ export default function OpportunityDetail({
               reminderEligible={canDeliverReminder(opp, interaction)}
               t={t}
             />
-            {RELEASE_SCOPE.professorSignals && (
-              <ProfessorFollowToggle
-                professorId={opp.professor_id}
-                professorName={opp.pi_name}
-                school={opp.school}
-              />
-            )}
-          </div>
-
-          {historicalSource && typeof historicalAppointment?.title === 'string' && historicalAppointment.title.trim() && (
-            <section className="mb-6">
-              <h2 className="font-semibold text-gray-900">{t('detail.historicalFacultyAppointment')}</h2>
-              <p className="mt-1 text-gray-700">{historicalAppointment.title}</p>
-              <a href={historicalSource} className="text-sm text-indigo-700 underline">
-                {t('detail.universitySource')}
-              </a>
-            </section>
-          )}
-          {showsProfileOrOffer && <DescriptionSection description={description} t={t} />}
-          {/* Publications are the record's history and stay whatever its
-              posture is — the section already refuses anything without
-              verified attribution. */}
-          <RecentWorksSection opp={opp} t={t} />
-          {showsFacts && detailFields && (
-            <DetailFactsSection
-              fields={detailFields}
-              isFaculty={recordKind === 'faculty_contact'}
-              noSponsorship={isNoSponsorshipListing(opp)}
-              opening={isCurrentListing ? pendingApplicationOpening(opp) : null}
-              t={t}
-            />
-          )}
-          {showsProfileOrOffer && !showsFacts && <AtAGlanceSection opp={opp} t={t} />}
-          {/* The faculty variant of this section is deliberately narrow — it
-              hides year, major and required skills, and shows only the
-              fail-closed international answer plus an explicit citizenship
-              restriction. Those are evidenced negatives and verify-this
-              prompts, not terms of an offer, so a live profile keeps them. */}
-          {showsProfileOrOffer && !showsFacts && <EligibilitySection opp={opp} t={t} />}
-          {showsProfileOrOffer && !showsFacts && <ApplicationSection opp={opp} t={t} />}
-          {showsProfileOrOffer && <div className="mb-4"><ContactInstructionsPanel target={opp} /></div>}
-          {/* Revealing a contact is a direct action, not a display detail: it
-              re-fetches the record to obtain the address, can raise the sign-in
-              modal, and ends in a mailto. None of that belongs on a target the
-              server would refuse to draft an email about. */}
-          {emailAllowed && <ContactRevealSection opp={opp} t={t} />}
-          {/* Placed after the address, where the size of the job becomes
-              concrete. Bound to this record, because the work being asked for
-              is: read this lab, tailor to this lab, write to this person. */}
-          {RELEASE_SCOPE.conciergeRequests && actionable && <ConciergeRequestSection opportunityId={opp.id} t={t} />}
-          {/* The facts section already carries research areas, split into
-              what the page says and what we derived. */}
-          {!showsFacts && <KeywordsSection opp={opp} t={t} />}
-          {similarContent ?? <SimilarOpportunities similar={similar} t={t} />}
-
-          <div className="mt-8 pt-6 border-t border-gray-100 text-[11px] text-gray-600 space-y-1">
-            {opp.source && <p>{t('detail.source', { source: sourceLabel(opp.source, t) })}</p>}
-            {/* A faculty row's fields were read on verified_at, but a merged
-                duplicate can carry a later day the person was listed; the
-                server sends that day for faculty rows only. Otherwise from
-                the truth envelope, not metadata: the server stopped serving
-                metadata.last_verified once target_truth carried it, and one
-                timestamp cannot disagree with itself. */}
-            {listedOn ? (
-              <p>{listedIn
-                ? t('detail.lastSeenListedCatalog', { date: listedOn, edition: listedIn })
-                : t('detail.lastSeenListed', { date: listedOn })}</p>
-            ) : verifiedOn && (
-              <p>{t('detail.lastVerified', { date: verifiedOn })}</p>
-            )}
-          </div>
-        </div>
-
-        {RELEASE_SCOPE.askAi && actionable && (
-          <aside className="hidden lg:block lg:w-[360px] xl:w-[400px] lg:sticky lg:top-[4.5rem] lg:self-start lg:shrink-0">
-            <div className="bg-white rounded-2xl shadow-[0_1px_8px_rgba(0,0,0,0.05)] border border-gray-100 overflow-hidden h-[calc(100vh-6rem)] max-h-[760px]">
+          </NextStepPanel>
+          {RELEASE_SCOPE.askAi && actionable && (
+            <div className="mt-4 hidden lg:block bg-white rounded-2xl shadow-[0_1px_8px_rgba(0,0,0,0.05)] border border-gray-100 overflow-hidden h-[calc(100vh-6rem)] max-h-[760px]">
               {/* The transcript is answers computed from ONE account's profile;
                   a fresh instance per identity, like TrackerPanel and TailorModal. */}
               <OpportunityChatbot key={`${identityGeneration}:${opp.id}`} opportunity={opp} profile={profile} />
             </div>
-          </aside>
-        )}
+          )}
+        </aside>
+      </div>
+
+      {/* Sticky, not fixed: it ends with the page's own content, so it never
+          covers the site footer below it. */}
+      <div
+        data-bottom-bar
+        className="sticky bottom-0 z-30 -mx-4 mt-6 flex items-center gap-2 border-t border-gray-200 bg-white px-4 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] sm:-mx-6 sm:px-6 lg:hidden"
+      >
+        {action && <MainActionButton action={action} className="min-w-0 flex-1" />}
+        <StarButton {...star} className="ml-auto inline-flex" t={t} />
       </div>
 
       {RELEASE_SCOPE.askAi && actionable && (

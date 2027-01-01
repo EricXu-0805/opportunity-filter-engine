@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import contract from '@/lib/detail-fields.contract.json';
 import { translate } from '@/i18n/translate';
 import { DETAIL_FIELDS_VERSION, readDetailFields } from '@/lib/detail-fields';
@@ -54,7 +54,7 @@ describe('DetailFactsSection', () => {
     expect(within(inferred).queryByRole('link')).not.toBeInTheDocument();
     expect(inferred).not.toHaveTextContent('2026-09-01');
     // No second, shared footer below both rows.
-    expect(within(screen.getByTestId('fact-field-research_content')).getAllByRole('link')).toHaveLength(1);
+    expect(within(screen.getByTestId('fact-block-about')).getAllByRole('link')).toHaveLength(1);
   });
 
   it.each(['OpenAlex', 'Illinois Experts', 'unrecognized provider', undefined])(
@@ -68,7 +68,7 @@ describe('DetailFactsSection', () => {
         } },
       } })!;
       render(<DetailFactsSection fields={fields} isFaculty t={(key, vars) => translate('en', key, vars)} />);
-      const group = screen.getByTestId('fact-field-research_content');
+      const group = screen.getByTestId('fact-block-about');
       expect(within(group).queryByRole('link')).not.toBeInTheDocument();
       expect(group).not.toHaveTextContent('2026-10-26');
       expect(group).toHaveTextContent('System inference');
@@ -93,7 +93,7 @@ describe('DetailFactsSection', () => {
     expect(within(stated).getByRole('link')).toHaveAttribute('href', 'https://example.edu/lab');
     expect(stated).toHaveTextContent('2026-10-20');
     expect(row('research_content', 'research_areas', 'inferred')).toHaveTextContent('根据匹配到的 Illinois Experts 记录推断的研究方向');
-    const group = screen.getByTestId('fact-field-research_content');
+    const group = screen.getByTestId('fact-block-about');
     expect(group).not.toHaveTextContent('2026-10-26');
     expect(within(group).getAllByRole('link')).toHaveLength(1);
   });
@@ -110,7 +110,7 @@ describe('DetailFactsSection', () => {
     render(<DetailFactsSection fields={fields} isFaculty t={(key, vars) => translate('en', key, vars)} />);
     expect(row('research_content', 'research_areas', 'source')).toHaveTextContent('Observed 2026-10-26');
     expect(row('research_content', 'research_areas', 'inferred')).not.toHaveTextContent('2026-10-26');
-    const group = screen.getByTestId('fact-field-research_content');
+    const group = screen.getByTestId('fact-block-about');
     expect(within(group).getAllByText(/2026-10-26/)).toHaveLength(1);
     expect(within(group).queryByRole('link')).not.toBeInTheDocument();
   });
@@ -330,11 +330,20 @@ describe('DetailFactsSection', () => {
     }
   });
 
-  it('shows a missing field as "Not provided"', () => {
+  it('lists a missing field behind the counted line, closed until it is opened', () => {
     renderCase('legacy_sparse');
     const dept = row('department', 'department');
     expect(dept.getAttribute('data-state')).toBe('unknown');
-    expect(within(dept).getAllByText('detail.facts.state.unknown').length).toBeGreaterThan(0);
+    expect(within(dept).getByText('detail.facts.state.unknown')).toBeInTheDocument();
+    const list = screen.getByTestId('facts-missing-list');
+    expect(list.contains(dept)).toBe(true);
+    expect(list).not.toBeVisible();
+    const toggle = screen.getByRole('button', { name: 'detail.missing.show' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(toggle.getAttribute('aria-controls')).toBe(list.id);
+    fireEvent.click(toggle);
+    expect(list).toBeVisible();
+    expect(screen.getByRole('button', { name: 'detail.missing.hide' })).toHaveAttribute('aria-expanded', 'true');
   });
 
   it('does not treat unknown eligibility as ineligible', () => {
@@ -420,7 +429,7 @@ describe('DetailFactsSection', () => {
     renderCase('faculty_profile', true);
     expect(within(row('research_content', 'research_areas', 'source')).getByText('Analytical engines; number theory')).toBeInTheDocument();
     expect(within(row('research_content', 'research_areas', 'inferred')).getByText('detail.facts.externalSource')).toBeInTheDocument();
-    expect(screen.getByTestId('facts-faculty-note')).toBeInTheDocument();
+    expect(screen.getByTestId('facts-missing-summary')).toHaveTextContent('detail.missing.faculty');
   });
 
   // M59 (axe definition-list + dlitem, serious): the label and its state tag
@@ -439,18 +448,22 @@ describe('DetailFactsSection', () => {
         expect(tags.every((tag) => tag === 'DT' || tag === 'DD')).toBe(true);
       }
     }
+    for (const toggle of screen.queryAllByRole('button', { name: 'detail.missing.show' })) fireEvent.click(toggle);
     const majors = row('eligibility', 'majors');
     expect(within(majors).getByRole('term')).toHaveTextContent('detail.facts.facets.majors');
   });
 
   it('carries provenance on a known field and none on an unknown one', () => {
-    renderCase('curated_campus_program');
-    const school = screen.getByTestId('fact-field-school');
-    expect(within(school).getByText('detail.facts.sourceLink').closest('a')?.getAttribute('href'))
-      .toBe('https://example.edu/programs/surf');
-    expect(within(school).getByText('detail.facts.observed')).toBeInTheDocument();
-    const location = screen.getByTestId('fact-field-location');
-    expect(within(location).queryByText('detail.facts.sourceLink')).not.toBeInTheDocument();
+    renderCase('stamped_listing');
+    // Every row here was read on the program's own page, so the block cites it once.
+    const eligible = screen.getByTestId('fact-block-eligible');
+    const cited = within(eligible).getAllByText('detail.facts.sourceLink');
+    expect(cited).toHaveLength(1);
+    expect(cited[0].closest('a')?.getAttribute('href')).toBe('https://example.edu/sro/1');
+    expect(within(eligible).getByText('detail.facts.observed')).toBeInTheDocument();
+    const missing = screen.getByTestId('facts-missing-list');
+    expect(missing.contains(row('location', 'location'))).toBe(true);
+    expect(within(missing).queryByText('detail.facts.sourceLink')).not.toBeInTheDocument();
   });
 });
 
@@ -477,7 +490,7 @@ describe('a program whose page states an opening still ahead', () => {
           t={(key, vars) => translate(locale, key, vars)} />,
       );
       const opens = row('timing', 'application_opens', 'source');
-      expect(within(screen.getByTestId('fact-field-timing')).getByTestId('fact-timing-application_opens')).toBe(opens);
+      expect(within(screen.getByTestId('fact-block-current')).getByTestId('fact-timing-application_opens')).toBe(opens);
       expect(opens).toHaveTextContent(label);
       expect(within(opens).getByText('November 15')).toBeInTheDocument();
       expect(within(opens).getByTestId('fact-timing-application_opens-quote').textContent)
@@ -515,5 +528,89 @@ describe('a program whose page states an opening still ahead', () => {
     const link = row('application_method', 'application_url', 'source');
     expect(within(link).getByRole('link', { name: 'Open application page' }))
       .toHaveAttribute('href', 'https://summerprogram.unl.edu/');
+  });
+});
+
+// 2027-01-01: a typical professor had 24 of 29 rows reading "Not provided",
+// four screens of them, around the five that said something.
+describe('questions, and one line for everything not found', () => {
+  const faculty = (research: object = {}) => readDetailFields({ detail_fields: {
+    version: DETAIL_FIELDS_VERSION,
+    fields: {
+      school: { explicit: { institution: 'Example University' } },
+      department: { explicit: { department: 'Biology' } },
+      professor_or_lab: { explicit: { principal_investigator: 'Ada Example', faculty_rank: 'Professor' } },
+      research_content: { ...research, provenance: { source_url: 'https://example.edu/people/ada', observed_at: '2026-12-01' } },
+    },
+  } })!;
+  const blocks = () => screen.queryAllByTestId(/^fact-block-/).map((node) => node.dataset.testid);
+
+  it('draws no question it has no fact for', () => {
+    const { rerender } = render(<DetailFactsSection fields={faculty()} isFaculty t={t} />);
+    expect(blocks()).toEqual([]);
+    rerender(<DetailFactsSection fields={faculty({ explicit: { research_areas: 'Genomics' } })} isFaculty t={t} />);
+    expect(blocks()).toEqual(['fact-block-about']);
+    rerender(<DetailFactsSection fields={faculty()} isFaculty current={[{ label: 'seen', value: '2026-12-01' }]} contact={<p>how</p>} t={t} />);
+    expect(blocks()).toEqual(['fact-block-current', 'fact-block-how']);
+  });
+
+  it.each([
+    ['en', 'This is a faculty profile, not a posting. We found 5 of the 29 details we look for. We did not find the other 24. Not found does not mean no.', 'Show the 24'],
+    ['zh', '这是教师主页，不是招募启事。我们会查 29 项信息，找到了 5 项。其余 24 项没有找到。没找到不等于没有。', '查看这 24 项'],
+  ] as const)('counts what it did not find once, and still lists each (%s)', (locale, line, show) => {
+    render(<DetailFactsSection fields={faculty({ explicit: { research_areas: 'Genomics' } })} isFaculty
+      t={(key, vars) => translate(locale, key, vars)} />);
+    expect(screen.getByTestId('facts-missing-summary').textContent).toBe(line);
+    fireEvent.click(screen.getByRole('button', { name: show }));
+    expect(screen.getByTestId('facts-missing-list').querySelectorAll('dt')).toHaveLength(24);
+    // The sentences that keep "not stated" from reading as "no".
+    for (const facet of ['international_students', 'citizenship', 'paid', 'deadline', 'location']) {
+      expect(screen.getByText(translate(locale, `detail.facts.unknownHint.${facet}`))).toBeVisible();
+    }
+  });
+
+  it('counts an inference as found, and says how many were ours', () => {
+    render(<DetailFactsSection isFaculty t={(key, vars) => translate('en', key, vars)}
+      fields={faculty({ inferred: { research_areas: { value: ['Genetics'], basis: 'external_enrichment', source_name: 'OpenAlex' } } })} />);
+    expect(screen.getByTestId('facts-missing-summary'))
+      .toHaveTextContent('We found 5 of the 29 details we look for. Of those, 1 came from our own inference.');
+  });
+
+  it('does not count a value our collector writes on every row as something found', () => {
+    renderCase('simplify_internship_template');
+    const paid = row('funding', 'paid', 'inferred');
+    expect(screen.getByTestId('facts-missing-list').contains(paid)).toBe(true);
+  });
+
+  it.each([
+    ['en', 'The department page gives only a broad field. Read the profile or a recent paper before you write.'],
+    ['zh', '院系页面只写了一个宽泛的学科。写信前先看教师主页或一篇近期论文。'],
+  ] as const)('says when the page names only a broad field, after both kinds of topic (%s)', (locale, sentence) => {
+    const fields = faculty({
+      explicit: { research_areas: 'Biology' },
+      inferred: { research_areas: { value: ['Genetics'], basis: 'external_enrichment', source_name: 'OpenAlex' } },
+    });
+    const say = (key: string, vars?: Record<string, string | number>) => translate(locale, key, vars);
+    const { rerender } = render(<DetailFactsSection fields={fields} isFaculty broadFieldOnly t={say} />);
+    const note = screen.getByText(sentence);
+    const stated = row('research_content', 'research_areas', 'source');
+    const inferred = row('research_content', 'research_areas', 'inferred');
+    expect(stated.compareDocumentPosition(inferred) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(inferred.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    rerender(<DetailFactsSection fields={fields} isFaculty t={say} />);
+    expect(screen.queryByText(sentence)).toBeNull();
+  });
+
+  it('leaves the name, school, department and rank to the header unless one needs its label', () => {
+    const { unmount } = render(<DetailFactsSection fields={faculty()} isFaculty t={t} />);
+    for (const id of ['school-institution', 'department-department', 'professor_or_lab-principal_investigator', 'professor_or_lab-faculty_rank']) {
+      expect(screen.queryByTestId(`fact-${id}`), id).toBeNull();
+    }
+    unmount();
+    const inferredRank = readDetailFields({ detail_fields: { version: DETAIL_FIELDS_VERSION, fields: {
+      professor_or_lab: { inferred: { faculty_rank: { value: 'Professor', basis: 'configured' } } },
+    } } })!;
+    render(<DetailFactsSection fields={inferredRank} isFaculty t={t} />);
+    expect(row('professor_or_lab', 'faculty_rank')).toHaveAttribute('data-state', 'inferred');
   });
 });

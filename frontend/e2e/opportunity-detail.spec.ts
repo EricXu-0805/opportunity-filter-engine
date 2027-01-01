@@ -45,7 +45,7 @@ test.describe('Opportunity detail page', () => {
     const response = await page.goto('/opportunities/uiuc-siebel-ugresearch');
     expect(response?.status()).toBe(200);
     await expect(page.getByRole('heading', { name: 'Siebel School — Undergraduate Research Opportunities' })).toBeVisible();
-    await expect(page.locator('a[href="https://siebelschool.illinois.edu/research/undergraduate-research"]').first()).toBeVisible();
+    await expect(page.locator('a[href="https://siebelschool.illinois.edu/research/undergraduate-research"]:visible').first()).toBeVisible();
     await expect(page.getByRole('button', { name: 'Draft email', exact: true })).toHaveCount(0);
     await expect(page.getByRole('link', { name: 'Apply now', exact: true })).toHaveCount(0);
   });
@@ -96,6 +96,50 @@ test.describe('Opportunity detail page', () => {
 
     await expect(page.getByRole('button', { name: /Share/i })).toBeVisible();
     await expect(page.getByRole('button', { name: /favorite|favorites/i })).toBeVisible();
+  });
+
+  for (const [name, width, height] of [['desktop', 1366, 900], ['short laptop', 1280, 640], ['phone', 390, 844]] as const) {
+    test(`the main button and the star stay in reach all the way down (${name})`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await page.goto(`/opportunities/${KNOWN_ID}`);
+      const main = page.getByRole('link', { name: 'Open listing page', exact: true });
+      await expect(main).toHaveCount(1);
+      await expect(page.getByRole('button', { name: /favorites/i })).toHaveCount(1);
+      const missed = await main.evaluate(async (button) => {
+        const out: number[] = [];
+        const end = document.documentElement.scrollHeight;
+        for (let y = 0; ; y += 150) {
+          window.scrollTo({ top: y, behavior: 'instant' });
+          await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+          const r = button.getBoundingClientRect();
+          const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          if (r.top < 0 || r.bottom > innerHeight || !button.contains(hit)) out.push(scrollY);
+          if (y >= end) return out;
+        }
+      });
+      expect(missed).toEqual([]);
+      const wide = await page.evaluate(() => document.documentElement.scrollWidth);
+      expect(wide).toBeLessThanOrEqual(width);
+    });
+  }
+
+  test('a visitor without an account is asked to sign in to keep a record, never told an account is not ready', async ({ page }) => {
+    await page.goto(`/opportunities/${KNOWN_ID}`);
+    const prompt = page.getByRole('button', { name: 'Sign in to keep a record', exact: true });
+    await expect(prompt).toBeVisible();
+    await expect(page.getByText(/account is not ready/i)).toHaveCount(0);
+    await prompt.click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+  });
+
+  test('what was not found is one line, and opens into the list', async ({ page }) => {
+    await page.goto(`/opportunities/${KNOWN_ID}`);
+    const toggle = page.getByRole('button', { name: /^Show the \d+$/ });
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(page.getByTestId('facts-missing-list')).toBeHidden();
+    await toggle.press('Enter');
+    await expect(page.getByTestId('facts-missing-list')).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Hide the \d+$/ })).toHaveAttribute('aria-expanded', 'true');
   });
 
   test('star toggle works', async ({ page }) => {

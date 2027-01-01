@@ -47,7 +47,8 @@ export type AuthModalReason =
   | 'email-digest'
   | 'contact-reveal'
   // Files can only be added from an account, so a guest is sent here to make one.
-  | 'tracker-attachments';
+  | 'tracker-attachments'
+  | 'tracker-records';
 
 interface OpenOptions {
   reason?: AuthModalReason;

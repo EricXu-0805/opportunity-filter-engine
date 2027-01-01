@@ -5,9 +5,11 @@ import { useT } from '@/i18n/client';
 import { contactEmailBlock, contactInstructionCopy, contactMaterialLabel, contactSourceUrl, needsContactSubjectReview, readContactInstructions, requiredContactSubject } from '@/lib/contact-instructions';
 
 /** Shows the same source-bound rules used by the email server and composer. */
-export default function ContactInstructionsPanel({ target, subject, onUseSubject, subjectFormatConfirmed = false, onConfirmSubjectFormat }: {
+export default function ContactInstructionsPanel({ target, subject, onUseSubject, subjectFormatConfirmed = false, onConfirmSubjectFormat, embedded = false }: {
   target: unknown; subject?: string; onUseSubject?: (value: string) => void;
   subjectFormatConfirmed?: boolean; onConfirmSubjectFormat?: (value: boolean) => void;
+  /** Inside a card that already frames it: no border, a row label for a title. */
+  embedded?: boolean;
 }) {
   const { locale } = useT();
   const [viewedAt] = useState(Date.now);
@@ -15,8 +17,8 @@ export default function ContactInstructionsPanel({ target, subject, onUseSubject
   const policy = readContactInstructions(target);
   const blocked = contactEmailBlock(target, subject, { subjectFormatConfirmed });
   const required = requiredContactSubject(target);
-  return <section className="rounded-xl border border-gray-200 bg-white p-4 space-y-3 min-w-0" aria-label={copy.title} data-testid="contact-instructions">
-    <h3 className="text-sm font-semibold text-gray-900">{copy.title}</h3>
+  return <section className={embedded ? 'min-w-0 space-y-1' : 'rounded-xl border border-gray-200 bg-white p-4 space-y-3 min-w-0'} aria-label={copy.title} data-testid="contact-instructions">
+    <h3 className={embedded ? 'text-[11px] uppercase tracking-wider text-gray-500' : 'text-sm font-semibold text-gray-900'}>{copy.title}</h3>
     {(!policy || policy.status === 'unknown') && <p className="text-sm text-gray-600">{policy ? copy.unknown : copy.unavailable}</p>}
     {blocked && policy && <p role="status" className="text-sm text-amber-800">{copy[blocked]}</p>}
     {required && <div className="space-y-1 text-sm">

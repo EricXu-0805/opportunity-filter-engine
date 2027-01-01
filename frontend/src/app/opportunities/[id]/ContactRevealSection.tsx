@@ -1,17 +1,16 @@
 'use client';
 
-import { useEffect, useState, useSyncExternalStore } from 'react';
-import { Lock, Mail } from 'lucide-react';
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { ApiError, getOpportunityById } from '@/lib/api';
 import { useAuthModal } from '@/lib/auth-modal-context';
 import { getAuthState, onAuthChange, type AuthState } from '@/lib/supabase';
 import { captureOwnerToken, isTokenOwnerStillCurrent, onLocalOwnerStateChange } from '@/lib/identity-owner';
 import type { Opportunity } from '@/lib/types';
-import { Section } from './DetailSections';
 import type { TFunc } from './types';
 
 export const CONTACT_AUTH_TIMEOUT_MS = 15_000;
-const buttonClass = 'mt-2 inline-flex min-h-10 items-center rounded-xl bg-indigo-600 px-3.5 py-2 text-[13px] font-semibold text-white hover:bg-indigo-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600';
+// Light, not solid: the page's one solid button is its next step.
+const buttonClass = 'mt-2 inline-flex min-h-11 items-center rounded-xl bg-indigo-50 px-3.5 py-2 text-[13px] font-semibold text-indigo-700 hover:bg-indigo-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600';
 
 function ownerSnapshot() {
   const { uid, epoch, generation } = captureOwnerToken();
@@ -25,6 +24,16 @@ function subscribeOwner(changed: () => void) {
 function blocksContact(opp: Pick<Opportunity, 'source_type' | 'faculty_availability_status' | 'target_truth'>) {
   return (opp.source_type === 'faculty_research' && opp.faculty_availability_status === 'not_accepting_undergraduates')
     || opp.target_truth?.actionable === false;
+}
+
+/** One row of the page's contact block. Every state of the address sits in it. */
+function ContactRow({ t, children }: { t: TFunc; children: ReactNode }) {
+  return (
+    <div className="min-w-0">
+      <p className="mb-1 text-[11px] uppercase tracking-wider text-gray-500">{t('detail.fields.contactEmail')}</p>
+      {children}
+    </div>
+  );
 }
 
 /** Contact responses belong to one target and one sign-in period. */
@@ -114,42 +123,33 @@ function ContactRead({ opp, t }: { opp: Opportunity; t: TFunc }) {
   if (result.state === 'sign_in_required') return <SignIn t={t} sessionRequired onRetry={() => { setResult({ state: 'loading' }); setAttempt(value => value + 1); }} />;
   if (result.state !== 'revealed') return null;
   return (
-    <Section title={t('detail.sections.contact')}>
-      <div className="flex items-start gap-3">
-        <span className="mt-0.5 shrink-0 text-gray-400" aria-hidden="true"><Mail /></span>
-        <div className="min-w-0">
-          <dt className="mb-0.5 text-[11px] uppercase tracking-wider text-gray-500">{t('detail.fields.contactEmail')}</dt>
-          <dd className="break-words text-[14px]">
-            <a href={`mailto:${encodeURIComponent(result.email)}`} className="text-indigo-600 hover:text-indigo-700 hover:underline" data-testid="contact-email-link">{result.email}</a>
-          </dd>
-          <p className="mt-1 text-[11px] text-gray-500">{t('detail.contactVerifyHint')}</p>
-        </div>
-      </div>
-    </Section>
+    <ContactRow t={t}>
+      <p className="break-words text-[14px]">
+        <a href={`mailto:${encodeURIComponent(result.email)}`} className="text-indigo-600 hover:text-indigo-700 hover:underline" data-testid="contact-email-link">{result.email}</a>
+      </p>
+      <p className="mt-1 text-[11px] text-gray-500">{t('detail.contactVerifyHint')}</p>
+    </ContactRow>
   );
 }
 function Loading({ t }: { t: TFunc }) {
-  return <Section title={t('detail.sections.contact')}><p role="status" data-testid="contact-reveal-loading" className="text-[14px] text-gray-600">{t('detail.contactLoading')}</p></Section>;
+  return <ContactRow t={t}><p role="status" data-testid="contact-reveal-loading" className="text-[14px] text-gray-600">{t('detail.contactLoading')}</p></ContactRow>;
 }
 function Unavailable({ t }: { t: TFunc }) {
-  return <Section title={t('detail.sections.contact')}><p role="status" data-testid="contact-unavailable" className="text-[14px] text-gray-600">{t('detail.contactUnavailable')}</p></Section>;
+  return <ContactRow t={t}><p role="status" data-testid="contact-unavailable" className="text-[14px] text-gray-700">{t('detail.contactUnavailable')}</p></ContactRow>;
 }
 function LoadError({ t, onRetry, authError = false }: { t: TFunc; onRetry: () => void; authError?: boolean }) {
-  return <Section title={t('detail.sections.contact')}>
+  return <ContactRow t={t}>
     <p role="alert" data-testid="contact-reveal-error" className="text-[14px] text-gray-700">{t(authError ? 'detail.contactAuthError' : 'detail.contactLoadError')}</p>
     <button type="button" className={buttonClass} onClick={onRetry}>{t('detail.contactRetry')}</button>
-  </Section>;
+  </ContactRow>;
 }
 function SignIn({ t, sessionRequired = false, onRetry }: { t: TFunc; sessionRequired?: boolean; onRetry?: () => void }) {
   const { openModal } = useAuthModal();
-  return <Section title={t('detail.sections.contact')}>
-    <div className="flex items-start gap-3" data-testid="contact-sign-in">
-      <span className="mt-0.5 shrink-0 text-gray-400" aria-hidden="true"><Lock /></span>
-      <div className="min-w-0">
-        <p className="text-[14px] text-gray-700">{t(sessionRequired ? 'detail.contactSessionRequired' : 'detail.contactSignInPrompt')}</p>
-        <button type="button" onClick={() => openModal({ reason: 'contact-reveal', ...(sessionRequired ? { phase: 'signin' as const } : {}) })} className={buttonClass}>{t('detail.contactSignInCta')}</button>
-        {onRetry && <button type="button" onClick={onRetry} className="ml-2 mt-2 inline-flex min-h-10 items-center rounded-xl border border-gray-300 px-3.5 py-2 text-[13px] font-semibold text-gray-700 hover:bg-gray-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600" data-testid="contact-check-again">{t('detail.contactCheckAgain')}</button>}
-      </div>
+  return <ContactRow t={t}>
+    <div data-testid="contact-sign-in">
+      <p className="text-[14px] text-gray-700">{t(sessionRequired ? 'detail.contactSessionRequired' : 'detail.contactSignInPrompt')}</p>
+      <button type="button" onClick={() => openModal({ reason: 'contact-reveal', ...(sessionRequired ? { phase: 'signin' as const } : {}) })} className={buttonClass}>{t('detail.contactSignInCta')}</button>
+      {onRetry && <button type="button" onClick={onRetry} className="ml-2 mt-2 inline-flex min-h-11 items-center rounded-xl border border-gray-300 px-3.5 py-2 text-[13px] font-semibold text-gray-700 hover:bg-gray-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600" data-testid="contact-check-again">{t('detail.contactCheckAgain')}</button>}
     </div>
-  </Section>;
+  </ContactRow>;
 }

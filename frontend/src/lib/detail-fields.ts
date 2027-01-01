@@ -59,6 +59,65 @@ const OPTIONAL_FACETS: Partial<Record<DetailFieldName, readonly string[]>> = {
   application_method: ['recommendation_deadline'],
 };
 
+export type DetailBlock = 'identity' | 'about' | 'eligible' | 'current' | 'how';
+
+/**
+ * Which question on the detail page each facet answers. `identity` is the
+ * header's own text; the other four are the page's question blocks, in order.
+ * detail-fields.test.ts fails if a facet is missing here or listed twice.
+ */
+export const BLOCK_FACETS: Record<DetailBlock, readonly (readonly [DetailFieldName, string])[]> = {
+  identity: [
+    ['school', 'institution'],
+    ['department', 'department'],
+    ['professor_or_lab', 'principal_investigator'],
+    ['professor_or_lab', 'faculty_rank'],
+    ['professor_or_lab', 'faculty_directory_section'],
+    ['professor_or_lab', 'lab_or_program'],
+  ],
+  about: [
+    ['timing', 'duration'],
+    ['location', 'location'],
+    ['funding', 'paid'],
+    ['funding', 'compensation'],
+    ['research_content', 'research_areas'],
+    ['timing', 'start_date'],
+    ['location', 'remote_option'],
+  ],
+  eligible: [
+    ['eligibility', 'international_students'],
+    ['eligibility', 'citizenship'],
+    ['eligibility', 'work_authorization_notes'],
+    ['eligibility', 'class_year'],
+    ['eligibility', 'majors'],
+    ['eligibility', 'min_gpa'],
+    ['eligibility', 'gpa_context'],
+    ['eligibility', 'degree_path'],
+    ['eligibility', 'transfer_students'],
+    ['eligibility', 'medical_students'],
+    ['eligibility', 'research_background'],
+    ['required_skills', 'required'],
+    ['required_skills', 'preferred'],
+    ['required_skills', 'mentioned'],
+  ],
+  current: [
+    ['timing', 'deadline'],
+    ['timing', 'rolling'],
+    ['timing', 'application_window'],
+    ['timing', 'posted_date'],
+  ],
+  how: [
+    ['application_method', 'application_url'],
+    ['application_method', 'contact_method'],
+    ['application_method', 'requirements'],
+    ['application_method', 'recommendation_deadline'],
+    ['application_method', 'effort'],
+  ],
+};
+
+/** How many details the server classifies on every record. */
+export const DETAIL_FACET_TOTAL = Object.values(FIELD_FACETS).reduce((sum, facets) => sum + facets.length, 0);
+
 export const INFERENCE_BASES = [
   'text_scan',
   'model_extraction',

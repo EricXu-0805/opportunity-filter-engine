@@ -1,10 +1,11 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import {
   AlertTriangle,
   Briefcase,
   Calendar,
+  ChevronDown,
   Clock,
   DollarSign,
   Globe,
@@ -21,6 +22,7 @@ import {
   cleanCompensation,
   friendlyLabel,
   noDeadlineKind,
+  splitDescription,
   type NoDeadlineKind,
 } from './detail-utils';
 import type { TFunc } from './types';
@@ -76,14 +78,39 @@ export function DetailRow({
   );
 }
 
+const proseClass = 'text-[14px] sm:text-[15px] text-gray-700 leading-relaxed whitespace-pre-wrap break-words';
+
 export function DescriptionSection({ description, t }: { description: string; t: TFunc }) {
   if (!description) return null;
   return (
     <Section title={t('detail.sections.description')}>
-      <p className="text-[14px] sm:text-[15px] text-gray-700 leading-relaxed whitespace-pre-wrap">
+      <p className={proseClass}>
         {description}
       </p>
     </Section>
+  );
+}
+
+/** A long description opens with its first lines; the rest is one press away. */
+export function FoldedDescription({ description, t }: { description: string; t: TFunc }) {
+  const [open, setOpen] = useState(false);
+  const parts = splitDescription(description);
+  if (!parts) return <p className={proseClass}>{description}</p>;
+  return (
+    <>
+      <p className={proseClass}>{parts.lead}</p>
+      <p id="description-rest" hidden={!open} className={`${proseClass} mt-2`}>{parts.rest}</p>
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls="description-rest"
+        onClick={() => setOpen((value) => !value)}
+        className="-mx-2 inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-[13px] font-medium text-indigo-700 hover:bg-indigo-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+      >
+        {t(open ? 'detail.hideFullText' : 'detail.showFullText')}
+        <ChevronDown className={`h-4 w-4 motion-safe:transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
+      </button>
+    </>
   );
 }
 
@@ -292,12 +319,16 @@ export function ApplicationSection({ opp, t }: { opp: Opportunity; t: TFunc }) {
   );
 }
 
-export function RecentWorksSection({ opp, t }: { opp: Opportunity; t: TFunc }) {
+/**
+ * A record's publications, and the year of the newest. Null when none may be
+ * shown: no verified match, or a research record this build cannot read.
+ */
+export function recentWorks(opp: Opportunity, t: TFunc): { content: ReactNode; newestYear: number | null } | null {
   const research = parseResearchContext(opp.research_context);
   if ('research_context' in opp && !research) return null;
   if (research?.snapshot) {
     const snapshot = research.snapshot;
-    return <Section title={t('detail.sections.recentWorks')}>
+    return { newestYear: newestYear(snapshot.works), content: <>
       <p className="mb-3 text-[12px] text-gray-500" data-testid="research-source-status">
         {t(research.status === 'stale' ? 'detail.researchSourcesStale' : 'detail.researchSourcesNote')}
       </p>
@@ -311,7 +342,7 @@ export function RecentWorksSection({ opp, t }: { opp: Opportunity; t: TFunc }) {
             : <p className="mt-2 text-[12px] text-gray-500">{t('detail.researchAbstractMissing')}</p>}
         </li>)}
       </ul>
-    </Section>;
+    </> };
   }
   if (opp.metadata && 'research_snapshot' in opp.metadata) return null;
   const works = opp.metadata?.recent_works;
@@ -323,9 +354,9 @@ export function RecentWorksSection({ opp, t }: { opp: Opportunity; t: TFunc }) {
   // absent, or unknown status → the section does not render at all).
   const verified = opp.metadata?.publication_attribution_status === 'verified_author_id';
   if (!verified) return null;
-  return (
-    <Section title={t('detail.sections.recentWorks')}>
-      <ul className="space-y-2.5">
+  return { newestYear: newestYear(works), content: (
+    <>
+      <ul className="lg:space-y-2.5">
         {works.slice(0, 5).map((w) => (
           <li key={w.title} className="flex items-baseline gap-2.5 text-[13px] leading-snug">
             {w.year != null && (
@@ -335,7 +366,7 @@ export function RecentWorksSection({ opp, t }: { opp: Opportunity; t: TFunc }) {
               href={`https://scholar.google.com/scholar?q=${encodeURIComponent(`"${w.title}"`)}`}
               target="_blank"
               rel="noopener noreferrer"
-              className="text-gray-700 hover:text-indigo-600 hover:underline transition-colors"
+              className="text-indigo-700 hover:underline max-lg:min-h-11 max-lg:py-1.5"
             >
               {w.title}
             </a>
@@ -344,15 +375,26 @@ export function RecentWorksSection({ opp, t }: { opp: Opportunity; t: TFunc }) {
       </ul>
       <p className="mt-3 text-[11px] text-gray-500">{t('detail.researchLegacySearchNote')}</p>
       {targetPosture(opp) === 'actionable' && (
-        <p className="mt-4 text-[11px] text-gray-500">
+        <p className="mt-1 text-[11px] text-gray-500">
           {t(allowsProfessorFraming(opp.metadata?.faculty_title)
             ? 'detail.recentWorksNote'
             : 'detail.recentWorksNoteNeutral')}
         </p>
       )}
-    </Section>
-  );
+    </>
+  ) };
 }
+
+function newestYear(works: readonly { year?: number | null }[]): number | null {
+  const years = works.flatMap(({ year }) => (typeof year === 'number' ? [year] : []));
+  return years.length > 0 ? Math.max(...years) : null;
+}
+
+export function RecentWorksSection({ opp, t }: { opp: Opportunity; t: TFunc }) {
+  const works = recentWorks(opp, t);
+  return works && <Section title={t('detail.sections.recentWorks')}>{works.content}</Section>;
+}
+
 
 export function KeywordsSection({ opp, t }: { opp: Opportunity; t: TFunc }) {
   if (!opp.keywords?.length) return null;
