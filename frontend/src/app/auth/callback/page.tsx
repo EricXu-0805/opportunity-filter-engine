@@ -40,6 +40,7 @@ import {
   type MergeSummary,
   type OAuthProvider,
 } from '@/lib/supabase';
+import { carryAiSignInDraft } from '@/lib/ai-sign-in-draft';
 import { advanceOwnerEpochIfUnchanged, captureOwnerToken, syncLocalIdentityOwner } from '@/lib/identity-owner';
 import { recordMergedGuestProfile } from '@/lib/merged-guest-profile';
 import { takeOrderReturn } from '@/lib/order-return';
@@ -122,6 +123,7 @@ function CallbackInner() {
       if (!synced) {
         console.warn('[ofe] local identity sync could not be verified after sign-in');
       }
+      await carryAiSignInDraft(merge !== null && synced);
       if (merge !== null && synced) {
         // The merge moved rows server-side, and when the TARGET already had
         // a profile the server KEPT that one — so the guest's local mirror,
