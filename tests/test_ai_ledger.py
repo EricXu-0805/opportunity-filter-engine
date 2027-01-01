@@ -397,9 +397,9 @@ def test_no_ai_draft_is_released(client, supabase, answers, monkeypatch, path, c
         assert body["method"] == "template" and body["ai_usage"]["outcome"] == "released"
     assert supabase.outcomes == ["released"]
     if case == "provider_error":
-        # Two drafts, two attempts each, and no stated cost for any: unknown, not zero.
+        # One draft, two attempts, and no stated cost for either: unknown, not zero.
         assert supabase.named("ai_ledger_settle")[0]["p_cost_usd"] is None
-        assert supabase.named("ai_ledger_settle")[0]["p_unpriced"] == 4
+        assert supabase.named("ai_ledger_settle")[0]["p_unpriced"] == 2
 
 
 @pytest.mark.parametrize("path", ["/api/cold-email", "/api/cold-email/stream"])

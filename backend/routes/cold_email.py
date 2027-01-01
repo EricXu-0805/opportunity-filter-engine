@@ -1375,12 +1375,14 @@ _DRAFT_ANGLES: tuple[str, ...] = (
 
 
 def _ndraft_count() -> int:
-    """Stage-2 parallel draft count (the judge tier). Default 2; clamped to
-    1..len(_DRAFT_ANGLES). 1 = single-draft pipeline (no judge)."""
+    """Stage-2 draft count, clamped to 1..len(_DRAFT_ANGLES). Default 1: one
+    draft, critiqued and revised. More are written in parallel and a judge
+    picks; in a blind comparison (10 professors, 2027-01-02) a second draft
+    was not preferred and cost about 40% more."""
     try:
-        n = int(os.getenv("OFE_COLD_EMAIL_NDRAFT", "2"))
+        n = int(os.getenv("OFE_COLD_EMAIL_NDRAFT", "1"))
     except ValueError:
-        n = 2
+        n = 1
     return max(1, min(n, len(_DRAFT_ANGLES)))
 
 
@@ -2210,8 +2212,8 @@ async def generate_email(
 # Bumped whenever generation logic changes materially — stamped on every
 # response so a cached client draft is traceable to the code that made it
 # (W12 draft provenance; the corpus side is covered by corpus_version()).
-# w12.26 requires a recipient to confirm shared-profile skills before naming them.
-COLD_EMAIL_PIPELINE_VERSION = "w12.26"
+# w12.27 writes one draft by default instead of two and a judge's pick.
+COLD_EMAIL_PIPELINE_VERSION = "w12.27"
 
 # Claims about the professor's research made when the record carries NO
 # research signal at all. The vocabulary-level fabrication gate can't see a

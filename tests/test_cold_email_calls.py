@@ -18,7 +18,8 @@ BODY = ("Dear Pat Lee,\n\nYour research on Python parser tools and Linux setup i
         f"{EVIDENCE}\n\n"
         "Would you have time for a conversation?\n\nBest regards,\nAudit Student")
 REVIEW, WRITER = "anthropic/claude-opus-5.6", "anthropic/claude-sonnet-5.6"
-ORDINARY = [("critique", REVIEW), ("draft", WRITER), ("draft", WRITER), ("judge", REVIEW)]
+ORDINARY = [("critique", REVIEW), ("draft", WRITER)]
+TWO_DRAFTS = [("critique", REVIEW), ("draft", WRITER), ("draft", WRITER), ("judge", REVIEW)]
 REQUEST = {**payload("Python", evidence=[EVIDENCE]), "engine": "ai"}
 
 
@@ -86,19 +87,22 @@ def logged(client):
     return write
 
 
-def test_every_call_is_logged_with_its_model_tokens_and_charge(logged, calls):
+@pytest.mark.parametrize("drafts,made,reviews", [(None, ORDINARY, ["critique"]), ("2", TWO_DRAFTS, ["judge", "critique"])])
+def test_every_call_is_logged_with_its_model_tokens_and_charge(logged, calls, monkeypatch, drafts, made, reviews):
+    if drafts:
+        monkeypatch.setenv("OFE_COLD_EMAIL_NDRAFT", drafts)
     log = logged()
-    assert sorted(calls) == ORDINARY
+    assert sorted(calls) == made
     billed = [entry for entry in log if "model" in entry]
-    assert sorted(entry["model"] for entry in billed) == sorted(model for _stage, model in ORDINARY)
+    assert sorted(entry["model"] for entry in billed) == sorted(model for _stage, model in made)
     assert all(entry["cost"] == 0.01 and entry["prompt_tokens"] == 10 for entry in billed)
-    assert [entry for entry in log if "stage" in entry] == [
-        {"stage": "judge", "usable": True}, {"stage": "critique", "usable": True}]
+    assert [entry for entry in log if "stage" in entry] == [{"stage": stage, "usable": True} for stage in reviews]
 
 
 @pytest.mark.parametrize("stage", ["judge", "critique"])
 @pytest.mark.parametrize("answer,errors", [(TimeoutError(), 2), ("Sure! here", 0)])
-def test_a_review_that_failed_or_cannot_be_read_is_named(logged, answers, stage, answer, errors):
+def test_a_review_that_failed_or_cannot_be_read_is_named(logged, answers, monkeypatch, stage, answer, errors):
+    monkeypatch.setenv("OFE_COLD_EMAIL_NDRAFT", "2")
     answers[stage] = answer
     log = logged()
     assert {entry["stage"]: entry["usable"] for entry in log if "stage" in entry} == {
