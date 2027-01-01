@@ -22,7 +22,8 @@ const ANSWER = 'min-h-11 rounded-lg px-4 py-2 text-[13px] font-medium text-indig
 /**
  * Keeps the page clear of the fixed bar, whatever height its text gives it:
  * the page ends above it, and a field that takes focus, or that a phone
- * keyboard pushes down, scrolls to where it can be seen.
+ * keyboard pushes down, scrolls to where it can be seen. The header is fixed
+ * over the top of the page, so going backwards needs the same room there.
  */
 function useRoomForBar() {
   const ref = useRef<HTMLDivElement>(null);
@@ -43,6 +44,7 @@ function useRoomForBar() {
       }
     };
     fit();
+    root.style.scrollPaddingTop = '4rem';
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(fit);
     observer?.observe(bar);
     window.addEventListener('resize', keepFieldVisible);
@@ -51,6 +53,7 @@ function useRoomForBar() {
       window.removeEventListener('resize', keepFieldVisible);
       document.body.style.paddingBottom = '';
       root.style.scrollPaddingBottom = '';
+      root.style.scrollPaddingTop = '';
     };
   }, []);
   return ref;
@@ -156,7 +159,7 @@ export function SubmitRow({
     if (missingSeekingTypes) return <span id="match-validation" className="text-amber-700">{t('home.validation.seekingRequired')}</span>;
     // Nothing failed: a first save cannot be sent until these three are
     // chosen, and then it is.
-    if (saveStatus === 'awaiting-required') {
+    if (!isValid && saveStatus === 'awaiting-required') {
       return <span data-testid="awaiting-required">{t('home.actions.profileAwaitingRequired')}</span>;
     }
     if (!isValid) return <span id="match-validation">{t('home.validation.requiredFields')}</span>;
@@ -178,7 +181,7 @@ export function SubmitRow({
 
   return (
     <>
-      <div id={PROBLEM_ID} tabIndex={-1} className="scroll-mt-24 outline-none">
+      <div id={PROBLEM_ID} tabIndex={-1} className="outline-none">
         {hydrationState === 'failed' && (
           <div className="mt-8 text-center text-[13px]" role="alert">
             <p data-testid="hydration-note" className="text-amber-700">

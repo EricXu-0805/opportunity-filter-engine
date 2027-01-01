@@ -1,14 +1,16 @@
 'use client';
 
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { Check, ChevronDown, ListChecks, Share2 } from 'lucide-react';
 import Card from '@/components/Card';
 import type { TFunc } from './types';
 
+const hashTarget = () => document.getElementById(window.location.hash.slice(1));
+
 /** Opens every closed row around the element a link's hash names, then
  *  scrolls to it: inside a closed row the element has no place to scroll to. */
 function revealHashTarget() {
-  const target = document.getElementById(window.location.hash.slice(1));
+  const target = hashTarget();
   let opened = false;
   for (let row = target?.closest('details'); row; row = row.parentElement?.closest('details')) {
     if (!row.open) {
@@ -24,7 +26,9 @@ function revealHashTarget() {
  * Native <details> keep their content mounted, so a row closes without losing
  * what is half typed inside it.
  */
-export function OptionalCard({ canShare, shareCopied, onShare, t, children }: {
+export function OptionalCard({ ready, canShare, shareCopied, onShare, t, children }: {
+  /** The profile has been read: what stands above this card has its height. */
+  ready: boolean;
   canShare: boolean;
   shareCopied: boolean;
   onShare: () => void;
@@ -33,8 +37,11 @@ export function OptionalCard({ canShare, shareCopied, onShare, t, children }: {
 }) {
   // Links into a row arrive three ways: with the page, from another link on it
   // (hashchange), and from the same link a second time, which changes no hash.
+  const arrivedInRowRef = useRef(false);
   useEffect(() => {
     revealHashTarget();
+    // Whether or not the row was still closed: browsers open it themselves.
+    arrivedInRowRef.current = !!hashTarget()?.closest('details');
     const onClick = (event: MouseEvent) => {
       const link = event.target instanceof Element ? event.target.closest('a[href^="#"]') : null;
       if (link && link.getAttribute('href') === window.location.hash) revealHashTarget();
@@ -46,6 +53,22 @@ export function OptionalCard({ canShare, shareCopied, onShare, t, children }: {
       document.removeEventListener('click', onClick);
     };
   }, []);
+
+  // A link that came with the page can lose its scroll while the page is still
+  // settling. It goes there once more when the form is ready, unless the
+  // student has started to do something else. The target is looked up again:
+  // the cards are replaced when the identity is settled.
+  useEffect(() => {
+    if (ready) {
+      if (arrivedInRowRef.current) hashTarget()?.scrollIntoView();
+      arrivedInRowRef.current = false;
+      return;
+    }
+    const events = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const;
+    const forget = () => { arrivedInRowRef.current = false; };
+    for (const name of events) window.addEventListener(name, forget, { passive: true });
+    return () => { for (const name of events) window.removeEventListener(name, forget); };
+  }, [ready]);
 
   return (
     <Card padding="p-5 sm:p-8">

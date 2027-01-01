@@ -133,6 +133,15 @@ describe('SubmitRow — generating matches requires a loaded profile row', () =>
       .toHaveAccessibleDescription('home.actions.profileAwaitingRequired');
   });
 
+  it('does not ask for college, major and year once all three are chosen', () => {
+    // Left within a second of choosing the year, the page comes back with a
+    // complete form whose first save is still marked as waiting for it.
+    renderRow({ saveStatus: 'awaiting-required', isValid: true });
+    expect(screen.getByTestId('generate-matches')).toBeEnabled();
+    expect(screen.queryByTestId('awaiting-required')).toBeNull();
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+  });
+
   it('the hint stays whenever the status line is not saying it', () => {
     renderRow({ saveStatus: 'saving', isValid: false });
     expect(screen.getByTestId('generate-matches')).toHaveAccessibleDescription('home.validation.requiredFields');
@@ -395,9 +404,12 @@ describe('SubmitRow — the bar at the bottom of the window', () => {
       const { unmount } = renderRow();
       expect(document.body.style.paddingBottom).toBe('88px');
       expect(document.documentElement.style.scrollPaddingBottom).toBe('calc(88px + 1rem)');
+      // The header is fixed over the top of the page in the same way.
+      expect(document.documentElement.style.scrollPaddingTop).toBe('4rem');
       unmount();
       expect(document.body.style.paddingBottom).toBe('');
       expect(document.documentElement.style.scrollPaddingBottom).toBe('');
+      expect(document.documentElement.style.scrollPaddingTop).toBe('');
     } finally {
       delete (HTMLElement.prototype as { offsetHeight?: number }).offsetHeight;
     }

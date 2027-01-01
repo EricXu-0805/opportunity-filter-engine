@@ -136,6 +136,42 @@ describe('a link into a closed row opens it', () => {
     expect(row('experience').open).toBe(false);
   });
 
+  it('from another page, and goes to it again once the form above it has its final height', () => {
+    window.history.replaceState(null, '', '/#resume-master');
+    renderHome({}, { hydrationState: 'loading' });
+    const scroll = vi.mocked(Element.prototype.scrollIntoView);
+    expect(scroll).toHaveBeenCalledTimes(1);
+    // The identity settles with the read, and that replaces the card inside.
+    act(() => form.set({ hydrationState: 'ready', identityGeneration: 1 }));
+    expect(scroll).toHaveBeenCalledTimes(2);
+    expect(scroll.mock.contexts[1]).toBe(document.querySelector('#resume-master'));
+    act(() => form.set({ hydrationState: 'loading' }));
+    act(() => form.set({ hydrationState: 'ready' }));
+    expect(scroll, 'once, not on every later read').toHaveBeenCalledTimes(2);
+  });
+
+  it('from another page, also when the browser has opened the row before this page runs', () => {
+    window.history.replaceState(null, '', '/#resume-master');
+    // Stands in for the browser: the row is open by the time it is looked at.
+    const open = vi.spyOn(HTMLDetailsElement.prototype, 'open', 'get').mockReturnValue(true);
+    try {
+      renderHome({}, { hydrationState: 'loading' });
+      expect(Element.prototype.scrollIntoView).not.toHaveBeenCalled();
+      act(() => form.set({ hydrationState: 'ready' }));
+      expect(Element.prototype.scrollIntoView).toHaveBeenCalledTimes(1);
+    } finally {
+      open.mockRestore();
+    }
+  });
+
+  it('from another page, but does not pull back a student who has already moved on', () => {
+    window.history.replaceState(null, '', '/#resume-master');
+    renderHome({}, { hydrationState: 'loading' });
+    fireEvent.wheel(window);
+    act(() => form.set({ hydrationState: 'ready' }));
+    expect(Element.prototype.scrollIntoView).toHaveBeenCalledTimes(1);
+  });
+
   it('from this page, and again after the row was closed', () => {
     renderHome();
     window.history.replaceState(null, '', '/#experience-library');

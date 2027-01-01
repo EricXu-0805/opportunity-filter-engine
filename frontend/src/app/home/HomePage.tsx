@@ -148,7 +148,7 @@ function HomePageInner() {
           {/* Everything with state of its own is keyed by identity: a half-typed
               skill, or the filename and the "resume on file" badge the uploader
               keeps, must not be shown to the next account as theirs. */}
-          <OptionalCard canShare={isValid} shareCopied={shareCopied} onShare={handleShare} t={t}>
+          <OptionalCard ready={hydrationState === 'ready'} canShare={isValid} shareCopied={shareCopied} onShare={handleShare} t={t}>
             <OptionalGroup title={t('home.optional.groups.list')}>
               <OptionalRow id="majors" title={t('home.optional.majors.title')} effect={t('home.optional.majors.effect')}
                 state={added(profile.additional_majors?.length ?? 0)} filled={!!profile.additional_majors?.length}>
@@ -185,7 +185,7 @@ function HomePageInner() {
                   value={profile.name ?? ''}
                   onChange={(e) => update('name', e.target.value)}
                   placeholder={t('home.form.namePlaceholder')}
-                  className="w-full px-4 py-3 border border-gray-200 rounded-2xl text-sm text-gray-700 placeholder:text-gray-400 focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-300 outline-none transition-all duration-300"
+                  className="w-full scroll-mt-24 px-4 py-3 border border-gray-200 rounded-2xl text-sm text-gray-700 placeholder:text-gray-400 focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-300 outline-none transition-all duration-300"
                 />
               </OptionalRow>
               <OptionalRow id="skills" title={t('home.form.skillsLabel')} effect={t('home.optional.skills.effect')}
