@@ -4342,8 +4342,9 @@ def _unlisted(slug: str, days: int = 30, host: str = "physics.testu.edu", **meta
 
 def _retire_gone(rows: list[dict], answers: dict, clock=None, today=None, **options) -> tuple[dict, list]:
     """The pass over ``rows`` and the pages it asked for. An answer is a
-    status, a (status, address that answered) pair, or the error raised. Under
-    a ``clock`` each request takes a quarter second and is listed with its time."""
+    status, a (status, address that answered[, title and heading]) tuple, the
+    error raised, or a list of those, one per request. Under a ``clock`` each
+    request takes a quarter second and is listed with its time."""
     from datetime import date
 
     from src.collectors.uiuc_faculty import deactivate_gone_profiles
@@ -4357,9 +4358,14 @@ def _retire_gone(rows: list[dict], answers: dict, clock=None, today=None, **opti
         if clock is not None:
             clock.now += 0.25
         answer = answers[url]
+        if isinstance(answer, list):
+            answer = answer.pop(0)
         if isinstance(answer, Exception):
             raise answer
-        return answer if isinstance(answer, tuple) else (answer, url)
+        status, answered, shown = (*answer, "")[:3] if isinstance(answer, tuple) else (answer, url, "")
+        # A person's page shows the name the row has, unless the answer says otherwise.
+        name = next((row["pi_name"] for row in rows if row["source_url"] == url), "")
+        return status, answered, shown or (name if status == 200 else "")
 
     timing = {"sleep": lambda seconds: None} if clock is None else {"clock": clock, "sleep": clock.sleep}
     return deactivate_gone_profiles(rows, today=today or date(2026, 11, 20), ask=ask, **timing, **options), asked
@@ -4406,6 +4412,8 @@ def _request_errors() -> list:
     ((404, "https://physics.testu.edu/directory"), "redirected"),
     ((404, "https://www.testu.edu/directory/profile/kept"), "redirected"),
     ((200, "https://physics.testu.edu/directory/profile/kept?moved=1"), "redirected"),
+    # A nameless page of another site (cs.illinois.edu answers from siebelschool).
+    ((-1, "https://www.testu.edu/directory/profile/kept"), "redirected"),
 ], ids=lambda value: value if isinstance(value, str) else "")
 def test_any_other_answer_keeps_the_row_and_is_counted_under_its_reason(answer, reason):
     row = _unlisted("kept")
@@ -4534,17 +4542,128 @@ def test_the_page_is_asked_for_once_as_the_collector_asks_for_a_page(monkeypatch
     class Response:
         status_code, url = 404, "https://physics.testu.edu/directory/profile/gone"
 
-        def close(self):
-            calls.append("closed")
-
     def get(url, **kwargs):
         calls.append((url, kwargs))
         return Response()
 
     monkeypatch.setattr(f.requests, "get", get)
-    assert f.profile_page_answer(Response.url) == (404, Response.url)
+    assert f.profile_page_answer(Response.url) == (404, Response.url, "")
     # GET, redirects followed, certificates verified: nothing switched off.
-    assert calls == [(Response.url, {"headers": f.HEADERS, "timeout": 10, "stream": True}), "closed"]
+    assert calls == [(Response.url, {"headers": f.HEADERS, "timeout": 10})]
+
+
+_NAMELESS = ("<html><head><title> | Example Engineering | Illinois</title></head>"
+             "<body><main><h1></h1><h2>Related News</h2></main></body></html>")
+
+
+@pytest.mark.parametrize("page, nameless", [
+    (_NAMELESS, True),
+    (_NAMELESS.replace("<h1></h1>", '<h1 class="name">\n </h1>'), True),
+    # A page that names someone anywhere it should is a person's page.
+    (_NAMELESS.replace("<h1></h1>", "<h1>Avery Example</h1>"), False),
+    (_NAMELESS.replace("<h1></h1>", "<h1><span>Avery Example</span></h1>"), False),
+    (_NAMELESS.replace("<title> |", "<title>Avery Example |"), False),
+    # Some other template, an error page, or a page built by script.
+    (_NAMELESS.replace("<h1></h1>", ""), False),
+    ("<title>Example Engineering | Illinois</title><h1></h1>", False),
+    ("", False),
+])
+def test_a_200_that_names_nobody_is_told_apart_from_a_persons_page(monkeypatch, page, nameless):
+    from types import SimpleNamespace
+
+    import src.collectors.uiuc_faculty as f
+
+    url = "https://physics.testu.edu/directory/profile/gone"
+    monkeypatch.setattr(f.requests, "get", lambda *_a, **_k: SimpleNamespace(status_code=200, url=url, text=page))
+    assert f.profile_page_answer(url)[:2] == (f.NAMELESS_PROFILE if nameless else 200, url)
+
+
+def test_a_persons_page_answers_with_its_title_and_heading(monkeypatch):
+    from types import SimpleNamespace
+
+    import src.collectors.uiuc_faculty as f
+
+    page = "<title>Avery Example | Example Engineering | Illinois</title><h1>Avery <b>Example</b></h1>"
+    monkeypatch.setattr(f.requests, "get", lambda *_a, **_k: SimpleNamespace(status_code=200, url="u", text=page))
+    assert f.profile_page_answer("u")[2] == "Avery Example | Example Engineering | Illinois Avery <b>Example</b>"
+
+
+NAMELESS = -1
+
+
+def _nameless_run(controls: dict, gone_answers=None, **options) -> tuple[dict, dict, list]:
+    """One unlisted person with a nameless page, and people listed 0, 1, 2…
+    days ago on the same host whose pages answer as ``controls`` says."""
+    gone = _unlisted("gone")
+    listed = [_unlisted(slug, days=days) for days, slug in enumerate(controls)]
+    answers = {gone["source_url"]: list(gone_answers or [NAMELESS, NAMELESS]),
+               **{row["source_url"]: controls[slug] for row, slug in zip(listed, controls, strict=True)}}
+    result, asked = _retire_gone([gone, *listed], answers, **options)
+    assert all(row["metadata"].get("is_active") is not False for row in listed)
+    return gone, result, [url.rsplit("/", 1)[1] for url in asked] if "clock" not in options else asked
+
+
+def test_a_nameless_page_retires_the_row_when_the_directory_still_names_someone_listed():
+    gone, result, asked = _nameless_run({"today": 200, "yesterday": 200})
+    assert (gone["metadata"]["is_active"], gone["metadata"]["deactivation_reason"]) == (False, "profile_page_gone")
+    assert (result["deactivated"], result["kept"], asked) == (1, {}, ["gone", "today", "gone"])
+
+
+def test_someone_listed_who_has_since_left_does_not_decide_it():
+    gone, _, asked = _nameless_run({"left": NAMELESS, "slow": TimeoutError(), "here": 200})
+    assert gone["metadata"]["is_active"] is False
+    assert asked == ["gone", "left", "slow", "here", "gone"]
+
+
+@pytest.mark.parametrize("answer", [
+    NAMELESS, 404, 503, (200, "https://physics.testu.edu/directory"),
+    # A 200 that is some other page, a maintenance notice say, names nobody listed.
+    (200, "https://physics.testu.edu/directory/profile/{slug}", "Site maintenance"),
+])
+def test_a_directory_that_names_nobody_retires_nobody(answer):
+    def at(slug):
+        return (answer[0], answer[1].format(slug=slug), *answer[2:]) if isinstance(answer, tuple) else answer
+
+    gone, result, asked = _nameless_run({slug: at(slug) for slug in "abcd"})
+    assert gone["metadata"].get("is_active") is not False
+    assert (result["deactivated"], result["kept"]) == (0, {"nameless_unconfirmed": 1})
+    assert asked == ["gone", "a", "b", "c"]
+
+
+@pytest.mark.parametrize("second", [200, 503, TimeoutError()])
+def test_a_page_that_is_not_nameless_when_asked_again_keeps_the_row(second):
+    gone, result, _ = _nameless_run({"here": 200}, [NAMELESS, second])
+    assert gone["metadata"].get("is_active") is not False
+    assert result["kept"] == {"nameless_unconfirmed": 1}
+
+
+def test_a_nameless_page_with_no_one_else_listed_on_its_host_keeps_the_row():
+    gone, result, _ = _nameless_run({})
+    assert gone["metadata"].get("is_active") is not False
+    assert result["kept"] == {"nameless_unconfirmed": 1}
+
+
+def test_each_host_answers_only_for_its_own_people():
+    # Animal Sciences shows a nameless page for people it still lists.
+    left, unread = _unlisted("left"), [_unlisted(s, host="ansc.testu.edu") for s in ("one", "two")]
+    here = _unlisted("here", days=0)
+    listed = _unlisted("listed", days=0, host="ansc.testu.edu")
+    shared = [_unlisted("shared", days=0, host="ansc.testu.edu") for _ in range(2)]
+    rows = [left, *unread, here, listed, *shared]
+    answers = {row["source_url"]: NAMELESS for row in (left, *unread, listed)} | {here["source_url"]: 200}
+    result, _ = _retire_gone(rows, answers)
+    assert result["deactivated_ids"] == [left["id"]]
+    assert result["kept"] == {"nameless_unconfirmed": 2}
+
+
+def test_confirming_nameless_pages_stops_at_its_own_time_limit(monkeypatch):
+    import src.collectors.uiuc_faculty as f
+
+    monkeypatch.setattr(f, "NAMELESS_CONFIRM_SECONDS", 2)
+    gone, result, asked = _nameless_run({"a": 503, "b": 503, "c": 200}, clock=_RunClock())
+    assert gone["metadata"].get("is_active") is not False
+    assert result["kept"] == {"nameless_unconfirmed": 1}
+    assert len(asked) == 3
 
 
 def test_a_row_retired_for_a_gone_page_is_live_again_once_a_roster_lists_it(tmp_path):

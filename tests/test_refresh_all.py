@@ -2701,7 +2701,7 @@ def test_a_uiuc_refresh_retires_an_unlisted_row_only_when_its_profile_page_is_go
     processed = _stub_with_processed_file(monkeypatch, tmp_path, [gone, live])
     monkeypatch.setattr(refresh_all, "fetch_faculty", lambda *a, **k: [{"id": f"f{i}"} for i in range(2)])
     monkeypatch.setattr("src.collectors.uiuc_faculty.profile_page_answer",
-                        lambda url: (404 if url == gone["source_url"] else 200, url))
+                        lambda url: (404 if url == gone["source_url"] else 200, url, ""))
 
     summary = refresh_all.refresh_all(deep=False, schools={"uiuc"})
 
@@ -2735,7 +2735,7 @@ def test_a_uiuc_refresh_retires_an_unlisted_row_stored_under_an_all_emeritus_tit
     unread = row("unread", "Professor Emeritus", department="Department of Tides")
     processed = _stub_with_processed_file(monkeypatch, tmp_path, [emeritus, retired, current, listed, unread])
     monkeypatch.setattr(refresh_all, "fetch_faculty", lambda *a, **k: [listed])
-    monkeypatch.setattr("src.collectors.uiuc_faculty.profile_page_answer", lambda url: (200, url))
+    monkeypatch.setattr("src.collectors.uiuc_faculty.profile_page_answer", lambda url: (200, url, ""))
 
     summary = refresh_all.refresh_all(deep=False, schools={"uiuc"})
 
