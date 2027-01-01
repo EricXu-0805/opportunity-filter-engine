@@ -2,6 +2,7 @@ import { test, expect, type APIRequestContext, type BrowserContext, type Page, t
 import { STORAGE_KEYS } from '../src/lib/storage-keys';
 import type { ProfileData, ResumeFact } from '../src/lib/types';
 import { attachProfileReadDiagnostics } from './profile-read-diagnostics';
+import { expectYear, openOptional } from './home-form';
 
 // Real loopback auth, profile CAS, production Home and SDK. Only the profile
 // response boundary is delayed/failed. This proves recovery, not the unique
@@ -89,8 +90,9 @@ async function assertRecoveredProfile(page: Page, value: ProfileData, interests:
   await expect(page.locator('#student_name')).toHaveValue(value.name!);
   await expect(page.locator('#college')).toHaveValue(value.college);
   await expect(page.locator('#major')).toHaveValue(value.major);
-  await expect(page.locator('#grade')).toHaveValue(value.grade);
+  await expectYear(page, value.grade);
   await expect(page.locator('#research_interests')).toHaveValue(interests);
+  await openOptional(page, 'master');
   const master = page.locator('#resume-master');
   await master.getByText('Open full résumé editor', { exact: true }).click();
   await expect(master.getByRole('textbox', { name: 'Full name', exact: true })).toHaveValue(value.name!);

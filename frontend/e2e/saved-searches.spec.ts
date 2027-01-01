@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { test, expect, type Page } from '@playwright/test';
+import { chooseYear } from './home-form';
 
 const ACCOUNT_SERVER = `http://127.0.0.1:${process.env.E2E_SUPABASE_PORT ?? 54321}`;
 
@@ -7,7 +8,7 @@ async function goToResults(page: Page) {
   await page.goto('/');
   await page.selectOption('#college', 'Grainger College of Engineering');
   await page.selectOption('#major', { index: 1 });
-  await page.selectOption('#grade', { index: 1 });
+  await chooseYear(page);
   await page.getByRole('button', { name: /Generate Matches/i }).click();
   await page.waitForURL('**/results*');
   await expect(page.locator('[id^="match-card-"]').first()).toBeVisible({ timeout: 30_000 });

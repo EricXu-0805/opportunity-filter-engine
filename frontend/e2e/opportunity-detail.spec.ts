@@ -1,6 +1,7 @@
 import { ACTIONABLE_LISTING_ID as KNOWN_ID } from './actionable-listing.cjs';
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test';
 import { PUBLIC_RELEASE_CACHE_VERSION } from '../src/lib/release-scope';
+import { chooseYear } from './home-form';
 
 
 // Corpus ids a URL path has to escape. On 2026-10-02, 217 of 140,840 ids had
@@ -30,7 +31,7 @@ async function goToResults(page: Page) {
   await page.goto('/');
   await page.selectOption('#college', 'Grainger College of Engineering');
   await page.selectOption('#major', { index: 1 });
-  await page.selectOption('#grade', { index: 1 });
+  await chooseYear(page);
   await page.getByRole('button', { name: /Generate Matches/i }).click();
   await page.waitForURL('**/results*');
   await expect(page.locator('[id^="match-card-"]').first()).toBeVisible({ timeout: 30_000 });

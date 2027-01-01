@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { attachProfileReadDiagnostics } from './profile-read-diagnostics';
+import { chooseYear } from './home-form';
 
 const LOCK = 'ofe-profile-local-storage';
 const marker = 'First restored owner — calibration evidence 王';
@@ -9,7 +10,7 @@ async function fields(page: Page) {
   return page.evaluate(() => ({
     college: (document.querySelector('#college') as HTMLSelectElement | null)?.value,
     major: (document.querySelector('#major') as HTMLSelectElement | null)?.value,
-    grade: (document.querySelector('#grade') as HTMLSelectElement | null)?.value,
+    grade: (document.querySelector('input[name="grade"]:checked') as HTMLInputElement | null)?.value,
     interests: (document.querySelector('#research_interests') as HTMLTextAreaElement | null)?.value,
   }));
 }
@@ -59,7 +60,7 @@ test('first restored owner preserves input while its native local-owner lock is 
       'Home has actually issued its fallback read before accepting input').toBeGreaterThan(0);
     await source.locator('#college').selectOption(wanted.college);
     await source.locator('#major').selectOption(wanted.major);
-    await source.locator('#grade').selectOption(wanted.grade);
+    await chooseYear(source, wanted.grade);
     await source.locator('#research_interests').fill(marker);
     expect(await fields(source)).toEqual(wanted);
     observations.push({ phase: 'before-owner-lock-release', fields: await fields(source) });

@@ -56,18 +56,21 @@ function answer(body: unknown, ok = true) {
 beforeEach(() => resetSchoolFreshnessForTests());
 afterEach(() => vi.unstubAllGlobals());
 
-describe('SchoolFreshnessNote — under the school picker', () => {
+describe('SchoolFreshnessNote — behind "About this data"', () => {
   function renderNote(slug: string, locale: 'en' | 'zh' = 'en') {
     render(<SchoolFreshnessNote slug={slug} t={tFor(locale)} locale={locale} />);
     return screen.getByTestId('school-freshness');
   }
 
-  it('says when the school was last checked successfully and that part of it was not', async () => {
-    answer(BODY);
-    const note = renderNote('uiuc');
-    await waitFor(() => expect(note).toHaveTextContent('Last successful check: Oct 12, 2026'));
-    expect(note).toHaveTextContent('Some pages lack a recent successful read.');
-  });
+  // Owner's decision, 2027-01-01. 87 of 115 schools were partly unchecked, so
+  // the line said little about any one of them; the results page keeps it.
+  it.each([['uiuc', 'Oct 12'], ['dartmouth', 'Oct 17'], ['brown', 'Oct 15']])(
+    'gives a partly unchecked school (%s) its date and nothing else', async (slug, day) => {
+      answer(BODY);
+      const note = renderNote(slug);
+      await waitFor(() => expect(note.textContent).toBe(`Last successful check: ${day}, 2026`));
+    },
+  );
 
   it('shows a school the runner is refused by with its real date and the stale hint', async () => {
     answer(BODY);
@@ -91,22 +94,6 @@ describe('SchoolFreshnessNote — under the school picker', () => {
     await waitFor(() => expect(note).toHaveTextContent('Last successful check: Oct 5, 2026'));
     expect(note).toHaveTextContent('Most professors: no recent successful read.');
     expect(note).not.toHaveTextContent(/since/i);
-  });
-
-  it('claims no failed check for a school partly unchecked by a source never read', async () => {
-    answer(BODY);
-    const note = renderNote('dartmouth');
-    await waitFor(() => expect(note).toHaveTextContent('Last successful check: Oct 17, 2026'));
-    expect(note).toHaveTextContent('Some pages lack a recent successful read.');
-    expect(note).not.toHaveTextContent(/fail|couldn't|could not/i);
-  });
-
-  it('does not say pages went unread when a read brought records back and still failed', async () => {
-    answer(BODY);
-    const note = renderNote('brown');
-    await waitFor(() => expect(note).toHaveTextContent('Last successful check: Oct 15, 2026'));
-    expect(note).toHaveTextContent('Some pages lack a recent successful read.');
-    expect(note).not.toHaveTextContent(/(haven't|not) been read(?! successfully)|unread/i);
   });
 
   it('dates a school by its newest successful check, not as last checked then: later reads failed', async () => {
@@ -138,7 +125,6 @@ describe('SchoolFreshnessNote — under the school picker', () => {
     answer(BODY);
     const partly = renderNote('uiuc', 'zh');
     await waitFor(() => expect(partly).toHaveTextContent('最近成功检查：2026年10月12日'));
-    expect(partly).toHaveTextContent('这所学校有些页面最近没有成功读取。');
   });
 
   it('dates a school by its newest successful check in Chinese too, with the stale hint', async () => {
@@ -164,20 +150,6 @@ describe('SchoolFreshnessNote — under the school picker', () => {
     expect(stale).not.toHaveTextContent(/未能|失败/);
   });
 
-  it('holds its two lines while loading, and fills them in place', async () => {
-    let release!: () => void;
-    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => {
-      release = () => resolve({ ok: true, json: async () => BODY } as unknown as Response);
-    })));
-    const note = renderNote('uiuc');
-    expect(note).toBeEmptyDOMElement();
-    expect(note).toHaveClass('min-h-[2rem]', 'leading-4');
-    await act(async () => { release(); });
-    await waitFor(() => expect(note).toHaveTextContent('Last successful check: Oct 12, 2026'));
-    expect(screen.getByTestId('school-freshness')).toBe(note);
-    expect(note.querySelectorAll('p')).toHaveLength(2);
-  });
-
   it.each([
     ['the read fails', () => answer(BODY, false)],
     ['the body is an older schema', () => answer({ schools: BODY.schools })],
@@ -189,7 +161,6 @@ describe('SchoolFreshnessNote — under the school picker', () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     await act(async () => {});
     expect(note).toBeEmptyDOMElement();
-    expect(note).toHaveClass('min-h-[2rem]');
   });
 });
 

@@ -2,23 +2,17 @@ import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
+const confirmed = vi.hoisted(() => ({ slugs: [] as string[] }));
 vi.mock('@/lib/school-confirmation', () => ({
+  isSchoolConfirmed: (slug: string) => confirmed.slugs.includes(slug),
   persistHomeSchool: vi.fn(async () => ({ ok: true, synced: true, cacheCleared: true })),
 }));
 
-
-// The course list's release switch, as this branch ships it unless a test
-// turns it off.
-const release = vi.hoisted(() => ({ courseStatus: true }));
-vi.mock('@/lib/release-scope', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/lib/release-scope')>();
-  return { ...actual, RELEASE_SCOPE: { ...actual.RELEASE_SCOPE, get courseStatus() { return release.courseStatus; } } };
-});
-
+const language = vi.hoisted(() => ({ locale: 'en' }));
 vi.mock('@/i18n/client', () => ({
-  useLocale: () => 'en',
+  useLocale: () => language.locale,
   useT: () => ({
-    locale: 'en',
+    locale: language.locale,
     t: (key: string, vars?: Record<string, string | number>) =>
       vars ? `${key}:${Object.values(vars).join(',')}` : key,
   }),
@@ -27,11 +21,12 @@ vi.mock('@/i18n/client', () => ({
 import { persistHomeSchool } from '@/lib/school-confirmation';
 import { AcademicProfileCard } from './AcademicProfileCard';
 import { DEFAULT_PROFILE } from './types';
+import { GRADES } from '@/lib/colleges';
 import { translate } from '@/i18n/translate';
 import { advanceOwnerEpoch, captureOwnerToken, syncLocalIdentityOwner } from '@/lib/identity-owner';
 import { makeProfileViewSnapshot, type ProfileViewSnapshot } from '@/lib/profile-sync';
 import { SCHOOL_FRESHNESS_SCHEMA, resetSchoolFreshnessForTests } from '@/lib/school-freshness';
-import { STORAGE_KEYS } from '@/lib/storage-keys';
+import { HOME_SCHOOL_EVENT, STORAGE_KEYS } from '@/lib/storage-keys';
 import type { ProfileData } from '@/lib/types';
 
 const t = (key: string, vars?: Record<string, string | number>) =>
@@ -72,14 +67,16 @@ function renderCard(
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  confirmed.slugs = [];
+  language.locale = 'en';
 });
 
 describe('AcademicProfileCard — school row + switcher entry', () => {
   it('keeps core opportunity types while hiding Fellowships', () => {
     renderCard();
-    expect(screen.getByText('home.form.seekingResearch')).toBeInTheDocument();
-    expect(screen.getByText('home.form.seekingInternship')).toBeInTheDocument();
-    expect(screen.queryByText('home.form.seekingFellowship')).not.toBeInTheDocument();
+    expect(screen.getByText('home.form.lookingFor.research')).toBeInTheDocument();
+    expect(screen.getByText('home.form.lookingFor.internship')).toBeInTheDocument();
+    expect(screen.queryByText('home.form.lookingFor.fellowship')).not.toBeInTheDocument();
   });
 
   it('shows the current school name and a Change button (default uiuc)', () => {
@@ -132,6 +129,34 @@ describe('AcademicProfileCard — school row + switcher entry', () => {
   });
 });
 
+describe('AcademicProfileCard — a school nobody has confirmed yet', () => {
+  const NOTE = 'home.form.schoolPrefilled';
+
+  it('is the first field of the form, and says we filled it in', () => {
+    renderCard();
+    expect(screen.getByText(NOTE)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'home.form.changeSchool' }))
+      .toHaveAccessibleDescription(`University of Illinois Urbana-Champaign ${NOTE}`);
+    const controls = document.querySelectorAll('input, select, textarea, button');
+    expect(controls[0]).toBe(screen.getByRole('button', { name: 'home.form.changeSchool' }));
+  });
+
+  it('says nothing once it is confirmed, here or in another tab', () => {
+    renderCard();
+    confirmed.slugs = ['uiuc'];
+    act(() => { window.dispatchEvent(new CustomEvent(HOME_SCHOOL_EVENT, { detail: 'uiuc' })); });
+    expect(screen.queryByText(NOTE)).not.toBeInTheDocument();
+    cleanup();
+    renderCard();
+    expect(screen.queryByText(NOTE)).not.toBeInTheDocument();
+  });
+
+  it('says nothing before this browser knows whose profile it is showing', () => {
+    renderCard({}, null);
+    expect(screen.queryByText(NOTE)).not.toBeInTheDocument();
+  });
+});
+
 describe('AcademicProfileCard — when the selected school was last checked (checklist M10)', () => {
   const FRESHNESS = {
     schema: SCHOOL_FRESHNESS_SCHEMA,
@@ -150,21 +175,16 @@ describe('AcademicProfileCard — when the selected school was last checked (che
     resetSchoolFreshnessForTests();
   });
 
-  it('shows the date and hint under the picker, before the next field', async () => {
+  it('keeps the date behind one closed "About this data", and says nothing of partly unread pages', async () => {
     renderCard();
     const note = screen.getByTestId('school-freshness');
     await waitFor(() => expect(note).toHaveTextContent('schoolFreshness.lastChecked:Oct 12, 2026'));
-    expect(note).toHaveTextContent('schoolFreshness.partlyUnchecked');
-    const change = screen.getByText('home.form.changeSchool');
-    const college = document.querySelector('label[for="college"]')!;
-    expect(change.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(note.compareDocumentPosition(college) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const about = screen.getByTestId('about-this-data');
+    expect(about).toContainElement(note);
+    expect(about).not.toHaveAttribute('open');
+    expect(screen.getByText('home.form.aboutData').tagName).toBe('SUMMARY');
+    expect(document.body).not.toHaveTextContent('schoolFreshness.partlyUnchecked');
     expect(fetch).toHaveBeenCalledWith('/api/opportunities/freshness?schema=school-freshness-v2');
-    // Someone tabbing through the form hears it with the one control on the
-    // row, after the name of the school it is about.
-    expect(screen.getByRole('button', { name: 'home.form.changeSchool' })).toHaveAccessibleDescription(
-      'University of Illinois Urbana-Champaign schoolFreshness.lastChecked:Oct 12, 2026 '
-      + 'schoolFreshness.partlyUnchecked');
   });
 
   it('follows the selected school: Swarthmore keeps its real date with the stale hint', async () => {
@@ -172,8 +192,6 @@ describe('AcademicProfileCard — when the selected school was last checked (che
     const note = screen.getByTestId('school-freshness');
     await waitFor(() => expect(note).toHaveTextContent('schoolFreshness.lastChecked:Sep 5, 2026'));
     expect(note).toHaveTextContent('schoolFreshness.stale');
-    expect(screen.getByRole('button', { name: 'home.form.changeSchool' })).toHaveAccessibleDescription(
-      /^Swarthmore College schoolFreshness\.lastChecked/);
   });
 
   it.each([
@@ -362,9 +380,9 @@ describe('AcademicProfileCard — catalog vs free-text fallback', () => {
 
 describe('AcademicProfileCard — opportunity-type multi-select', () => {
   const labels = {
-    research: 'home.form.seekingResearch',
-    summer_program: 'home.form.seekingSummer',
-    internship: 'home.form.seekingInternship',
+    research: 'home.form.lookingFor.research',
+    summer_program: 'home.form.lookingFor.summer_program',
+    internship: 'home.form.lookingFor.internship',
   };
   const combinations = [
     ['research'], ['summer_program'], ['internship'],
@@ -404,21 +422,6 @@ describe('AcademicProfileCard — opportunity-type multi-select', () => {
 
 
 describe('AcademicProfileCard — private controls reset independently of text inputs', () => {
-  it('keeps controlled input DOM but clears pending skill and major searches on generation change', () => {
-    const profile = { ...DEFAULT_PROFILE, home_school: 'unc', major: 'Biology', research_interests: 'Retained draft' };
-    const update = vi.fn();
-    const view = render(<AcademicProfileCard profile={profile} update={update} viewSnapshot={null} identityGeneration={0} t={t} />);
-    const text = view.container.querySelector('#research_interests');
-    fireEvent.change(screen.getByPlaceholderText('skills.searchPlaceholder'), { target: { value: 'Private skill search' } });
-    fireEvent.change(screen.getByPlaceholderText('home.form.additionalMajorsPlaceholder'), { target: { value: 'Private major search' } });
-    view.rerender(<AcademicProfileCard profile={profile} update={update} viewSnapshot={null} identityGeneration={1} t={t} />);
-    expect(view.container.querySelector('#research_interests')).toBe(text);
-    expect(text).toHaveValue('Retained draft');
-    expect(screen.getByPlaceholderText('skills.searchPlaceholder')).toHaveValue('');
-    expect(screen.getByPlaceholderText('home.form.additionalMajorsPlaceholder')).toHaveValue('');
-    expect(update).not.toHaveBeenCalled();
-  });
-
   it.each(['success', 'failure'] as const)('an old school selection %s cannot close or label the new picker', async outcome => {
     let finish!: (value: Awaited<ReturnType<typeof persistHomeSchool>>) => void;
     vi.mocked(persistHomeSchool).mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
@@ -440,13 +443,68 @@ describe('AcademicProfileCard — private controls reset independently of text i
   });
 });
 
-describe('AcademicProfileCard — quick-add interests (M175)', () => {
-  it('hides a suggestion the box already names after a full-width comma or ideographic comma', () => {
-    renderCard({ major: 'Computer Science', research_interests: 'machine learning，computer vision、algorithms' });
-    expect(screen.queryByRole('button', { name: '+ Machine Learning' })).toBeNull();
-    expect(screen.queryByRole('button', { name: '+ Computer Vision' })).toBeNull();
-    expect(screen.queryByRole('button', { name: '+ Algorithms' })).toBeNull();
-    expect(screen.getByRole('button', { name: '+ Artificial Intelligence' })).toBeInTheDocument();
+describe('AcademicProfileCard — year', () => {
+  it('offers every year as one of a named group, with what the year means', () => {
+    const { update } = renderCard({ grade: 'Sophomore' });
+    const group = screen.getByRole('group', { name: 'home.form.gradeLabel' });
+    expect(group).toHaveAccessibleDescription('home.form.gradeHint');
+    expect(screen.getAllByRole('radio').map((year) => (year as HTMLInputElement).value)).toEqual([
+      ...GRADES,
+    ]);
+    expect(screen.getByRole('radio', { name: 'Sophomore' })).toBeChecked();
+    fireEvent.click(screen.getByRole('radio', { name: 'Junior' }));
+    expect(update).toHaveBeenCalledWith('grade', 'Junior');
+  });
+});
+
+describe('AcademicProfileCard — research areas', () => {
+  function Interests({ start = '', major = 'Computer Science' }: { start?: string; major?: string }) {
+    const [profile, setProfile] = useState<ProfileData>({ ...DEFAULT_PROFILE, major, research_interests: start });
+    return <AcademicProfileCard profile={profile} viewSnapshot={null} t={t}
+      update={(key, value) => setProfile((current) => ({ ...current, [key]: value }))} />;
+  }
+  const box = () => document.querySelector('#research_interests') as HTMLTextAreaElement;
+  const topic = (name: string) => screen.getByRole('button', { name });
+
+  it('keeps a chosen topic in place, and takes only that topic out again', () => {
+    render(<Interests start="robots that help nurses" />);
+    const order = () => screen.getAllByRole('button').map((button) => button.textContent);
+    const before = order();
+    fireEvent.click(topic('Computer Vision'));
+    expect(box()).toHaveValue('robots that help nurses, Computer Vision');
+    expect(topic('Computer Vision')).toHaveAttribute('aria-pressed', 'true');
+    expect(order()).toEqual(before);
+    fireEvent.click(topic('Computer Vision'));
+    expect(box()).toHaveValue('robots that help nurses');
+    expect(topic('Computer Vision')).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('shows a topic the student typed as chosen, after a full-width or ideographic comma too', () => {
+    render(<Interests start="machine learning，computer vision、algorithms" />);
+    for (const name of ['Machine Learning', 'Computer Vision', 'Algorithms']) {
+      expect(topic(name)).toHaveAttribute('aria-pressed', 'true');
+    }
+    expect(topic('Artificial Intelligence')).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('follows the major', () => {
+    render(<Interests major="History" />);
+    expect(topic('Medieval')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Computer Vision' })).not.toBeInTheDocument();
+  });
+
+  it('shows the Chinese name and still writes the English term the records use', () => {
+    language.locale = 'zh';
+    render(<Interests />);
+    fireEvent.click(topic('计算机视觉'));
+    expect(box()).toHaveValue('Computer Vision');
+    expect(topic('计算机视觉')).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('says next to the label that the areas decide the order of professors', () => {
+    render(<Interests />);
+    expect(box()).toHaveAccessibleName('home.form.interestsLabel');
+    expect(box()).toHaveAccessibleDescription('home.form.interestsHint');
   });
 });
 
@@ -460,43 +518,5 @@ describe('AcademicProfileCard — international status switch', () => {
     expect(toggle).toHaveAccessibleDescription('home.form.internationalHint');
     fireEvent.click(toggle);
     expect(update).toHaveBeenCalledWith('is_international', true);
-  });
-});
-
-describe('AcademicProfileCard — courses (checklist M13)', () => {
-  afterEach(() => { release.courseStatus = true; });
-
-  it.each([true, false])('shows the course list only while RELEASE_SCOPE.courseStatus is on (%s)', (on) => {
-    release.courseStatus = on;
-    renderCard({ courses: [{ name: 'CS 225', source: 'manual', status: 'completed' }], coursework: ['CS 225'] });
-    expect(screen.queryByText('courses.label') !== null).toBe(on);
-    expect(screen.queryByLabelText('courses.statusOf:CS 225') !== null).toBe(on);
-    expect(screen.queryByLabelText('courses.addLabel') !== null).toBe(on);
-    // Off, the interests box says what it said before the course list.
-    expect(screen.getByPlaceholderText(on ? 'home.form.interestsPlaceholder' : 'home.form.interestsPlaceholderOff')).toBeInTheDocument();
-  });
-
-  it('shows a profile saved before statuses as courses not marked, and marks one through the form update', () => {
-    const { update } = renderCard({ coursework: ['CS 225', 'CS 446'] });
-    expect((screen.getByLabelText('courses.statusOf:CS 225') as HTMLSelectElement).value).toBe('unknown');
-    expect((screen.getByLabelText('courses.statusOf:CS 446') as HTMLSelectElement).value).toBe('unknown');
-    fireEvent.change(screen.getByLabelText('courses.statusOf:CS 446'), { target: { value: 'planned' } });
-    // Only the status the student set is written: CS 225 stays unset. A
-    // status click says so, and the form writes the course list alone.
-    expect(update).toHaveBeenCalledWith('courses', [
-      { name: 'CS 225', source: 'resume' },
-      { name: 'CS 446', source: 'resume', status: 'planned' },
-    ], 'status');
-  });
-
-  it('shows the status the current résumé text gives a course nobody set, as one to check', () => {
-    renderCard({
-      resume_text: 'Current courses: CS 374\nRelevant Coursework: CS 225',
-      courses: [{ name: 'CS 225', source: 'resume' }, { name: 'CS 374', source: 'resume' }],
-      coursework: ['CS 225', 'CS 374'],
-    });
-    expect((screen.getByLabelText('courses.statusOf:CS 374') as HTMLSelectElement).value).toBe('in_progress');
-    expect((screen.getByLabelText('courses.statusOf:CS 225') as HTMLSelectElement).value).toBe('unknown');
-    expect(screen.getAllByText('courses.inferred')).toHaveLength(1);
   });
 });

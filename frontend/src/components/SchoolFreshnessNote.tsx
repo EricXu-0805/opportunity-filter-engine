@@ -56,28 +56,23 @@ export function SchoolFreshnessDot({ slug }: { slug: string }) {
 }
 
 /**
- * Under the school picker: when the selected school's pages were last read
- * successfully, and a one-line hint when that read does not cover the school.
- *
- * Both lines are reserved from the first render, so the answer lands without
- * moving the form below it. A failed read, or a school the ledger does not
- * monitor, leaves them empty.
+ * Behind "About this data" under the school picker: when the selected
+ * school's pages were last read successfully, and for a stale school that most
+ * of its professors were not. A partly unchecked school says only its date
+ * here (owner's decision, 2027-01-01); the results page has the full line. A
+ * failed read, or a school the ledger does not monitor, leaves it empty.
  */
-export function SchoolFreshnessNote({ slug, t, locale, id }: {
-  slug: string; t: T; locale: string; id?: string;
-}) {
+export function SchoolFreshnessNote({ slug, t, locale }: { slug: string; t: T; locale: string }) {
   const freshness = useSchoolFreshness();
   const entry = freshness.status === 'ready' ? freshness.schools.get(slug) : undefined;
   const date = entry ? checkedDate(entry, locale) : null;
-  const hint = entry ? hintKey(entry, date) : null;
+  const hint = entry?.status === 'stale' ? hintKey(entry, date) : null;
   return (
-    <div id={id} data-testid="school-freshness" className="mt-2 min-h-[2rem] text-xs leading-4 text-gray-500">
+    <div data-testid="school-freshness" className="mt-1 leading-4">
       {entry && (
         <p>{date ? t('schoolFreshness.lastChecked', { date }) : t('schoolFreshness.neverChecked')}</p>
       )}
-      {entry && hint && (
-        <p className={entry.status === 'stale' ? 'text-amber-700' : undefined}>{t(hint)}</p>
-      )}
+      {hint && <p className="text-amber-700">{t(hint)}</p>}
     </div>
   );
 }

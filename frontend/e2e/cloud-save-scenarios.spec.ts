@@ -3,6 +3,7 @@ import { test, expect, request as apiRequest, type APIRequestContext, type Brows
 import { randomUUID } from 'node:crypto';
 import { STORAGE_KEYS } from '../src/lib/storage-keys';
 import type { ProfileData } from '../src/lib/types';
+import { chooseYear, expectYear, openOptional } from './home-form';
 
 // M19 scenario acceptance for cloud save, end to end: the production Home form,
 // AuthModal and /auth/callback, a real supabase-js client, and the loopback
@@ -101,10 +102,11 @@ async function waitForForm(page: Page) {
 }
 
 async function fillForm(page: Page, profile: Pick<ProfileData, 'name' | 'college' | 'major' | 'grade' | 'research_interests'>) {
+  await openOptional(page, 'name');
   await page.locator('#student_name').fill(profile.name ?? '');
   await page.locator('#college').selectOption(profile.college);
   await page.locator('#major').selectOption(profile.major);
-  await page.locator('#grade').selectOption(profile.grade);
+  await chooseYear(page, profile.grade);
   await page.locator('#research_interests').fill(profile.research_interests);
 }
 
@@ -112,7 +114,7 @@ async function expectForm(page: Page, profile: Pick<ProfileData, 'name' | 'colle
   await expect(page.locator('#student_name')).toHaveValue(profile.name ?? '');
   await expect(page.locator('#college')).toHaveValue(profile.college);
   await expect(page.locator('#major')).toHaveValue(profile.major);
-  await expect(page.locator('#grade')).toHaveValue(profile.grade);
+  await expectYear(page, profile.grade);
   await expect(page.locator('#research_interests')).toHaveValue(profile.research_interests);
 }
 
@@ -444,7 +446,7 @@ test.describe('M19 cloud save scenarios', () => {
       await restore.click();
       await expect(notice).toContainText('Your guest profile is restored.', { timeout: 15_000 });
       await expectForm(page, guest);
-      await expect(status).not.toContainText("couldn't sync");
+      await expect(page.getByTestId('profile-save-problem')).not.toContainText("couldn't sync");
       // One revision-checked save of the whole profile, against the account
       // revision that was on screen: the account's profile was revision 2,
       // the guest's is 3.
@@ -504,7 +506,7 @@ test.describe('M19 cloud save scenarios', () => {
       await restore.click();
       await expect(notice).toContainText('Your guest profile was not restored, and the profile below is unchanged.', { timeout: 15_000 });
       await expectForm(page, ACCOUNT_PROFILE);
-      await expect(status).not.toContainText("couldn't sync");
+      await expect(page.getByTestId('profile-save-problem')).not.toContainText("couldn't sync");
       await expect(restore).toBeEnabled();
       await expect(page.getByTestId('keep-account-profile')).toBeEnabled();
       expect(attempts).toMatchObject([{ name: guest.name, major: guest.major }]);
@@ -622,7 +624,7 @@ test.describe('M19 cloud save scenarios', () => {
       await expect(notice).toContainText('Checking whether your guest profile was restored', { timeout: 15_000 });
       await expect(page.getByTestId('keep-account-profile')).toBeDisabled();
       await expect(notice).toContainText('You can keep your account profile once the restore has finished.');
-      await page.locator('#grade').selectOption('Senior');
+      await chooseYear(page, 'Senior');
       const hold = page.getByTestId('guest-restore-hold');
       await expect(hold).toHaveText('Saving and matching are paused until we know whether your guest profile was restored. Your entries are kept.');
       await expect(page.getByTestId('generate-matches')).toBeDisabled();
@@ -684,10 +686,10 @@ test.describe('M19 cloud save scenarios', () => {
       await expect(notice).toContainText("We couldn't check whether your guest profile was restored.", { timeout: 15_000 });
       await page.unroute('**/rest/v1/rpc/commit_profile_patch_cas');
 
-      await page.locator('#grade').selectOption('Senior');
+      await chooseYear(page, 'Senior');
       await page.waitForTimeout(3_000);
       expect(attempts, 'nothing is sent offline').toHaveLength(1);
-      await expect(status).not.toContainText("couldn't sync");
+      await expect(page.getByTestId('profile-save-problem')).not.toContainText("couldn't sync");
       await expect(page.getByTestId('guest-restore-hold')).toBeVisible();
 
       // Back online: the notice reads the profile back, finds the restore,
@@ -924,9 +926,10 @@ test.describe('M19 cloud save scenarios', () => {
 
       // The phone still shows revision 1 and edits two fields; the laptop has
       // just changed one of them.
-      await phone.locator('#grade').selectOption('Senior');
+      await chooseYear(phone, 'Senior');
       await phone.locator('#research_interests').fill(phoneText);
-      await expect(phone.locator('#profile-save-status'))
+      await expect(phone.locator('#profile-save-status')).toContainText('Your profile was also changed somewhere else.', { timeout: 15_000 });
+      await expect(phone.getByTestId('profile-save-problem'))
         .toContainText('Changed somewhere else — this edit was not saved yet.', { timeout: 15_000 });
       await expect(phone.getByTestId('conflict-keep-mine')).toBeVisible();
       await expect(phone.getByTestId('conflict-use-cloud')).toBeVisible();
@@ -940,7 +943,9 @@ test.describe('M19 cloud save scenarios', () => {
       expect(Object.keys(phoneCas[1].patch)).toEqual(['grade']);
       expect(await profileRows(http, account.uid), 'the laptop text is still the stored one')
         .toMatchObject([{ revision: 3, profile_data: { grade: 'Senior', research_interests: laptopText } }]);
-      await phone.locator('#profile-save-status').scrollIntoViewIfNeeded();
+      // The bar's link brings the question and its two answers into view.
+      await phone.getByRole('link', { name: 'Review', exact: true }).click();
+      await expect(phone.getByTestId('conflict-keep-mine')).toBeInViewport();
       await phone.screenshot({ path: info.outputPath('conflict-on-phone.png') });
 
       await phone.getByTestId('conflict-keep-mine').click();
@@ -979,11 +984,11 @@ test.describe('M19 cloud save scenarios', () => {
       await context.setOffline(true);
       await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(false);
       await page.locator('#research_interests').fill(offlineText);
-      await expect(status).toContainText("Saved on this device only — we couldn't sync it.", { timeout: 15_000 });
+      await expect(page.getByTestId('profile-save-problem')).toContainText("Saved on this device only — we couldn't sync it.", { timeout: 15_000 });
       await expect(page.getByTestId('retry-sync')).toBeVisible();
       expect(receipts, 'no write reached the server').toEqual([]);
       expect(await profileRows(http, account.uid)).toMatchObject([{ revision: 1, profile_data: ACCOUNT_PROFILE }]);
-      await status.scrollIntoViewIfNeeded();
+      await page.getByTestId('profile-save-problem').scrollIntoViewIfNeeded();
       await page.screenshot({ path: info.outputPath('offline-save-failed.png') });
 
       // Hold the resend so the screen can be read while it is in flight, and
@@ -1214,6 +1219,7 @@ test.describe('M101 leaving Home and coming back in the same page', () => {
 
       await page.route('**/rest/v1/rpc/commit_profile_patch_cas', async (route) => { await held; await route.continue(); });
       const sent = page.waitForRequest((request) => isCas(request.url()));
+      await openOptional(page, 'name');
       await page.locator('#student_name').fill(name);
       await page.locator('#research_interests').fill(text);
       expect(Object.keys((await sent).postDataJSON().p_patch).sort()).toEqual(['name', 'research_interests']);
@@ -1231,7 +1237,7 @@ test.describe('M101 leaving Home and coming back in the same page', () => {
 
       const status = page.locator('#profile-save-status');
       await expect(page.getByTestId('conflict-keep-mine'), 'the question is asked').toBeVisible({ timeout: 10_000 });
-      await expect(status).toContainText('Changed somewhere else — this edit was not saved yet.');
+      await expect(page.getByTestId('profile-save-problem')).toContainText('Changed somewhere else — this edit was not saved yet.');
       await expect(page.locator('#research_interests')).toHaveValue(text);
       await expect.poll(() => receipts.length).toBe(2);
       expect(receipts, 'the name nobody else changed went through').toMatchObject([
@@ -1293,7 +1299,7 @@ test.describe('M102 two tabs of one account', () => {
       await page.bringToFront();
       await page.evaluate(() => window.dispatchEvent(new Event('focus')));
       await expect(page.getByTestId('conflict-keep-mine'), 'asked here too').toBeVisible({ timeout: 15_000 });
-      await expect(page.locator('#profile-save-status')).toContainText('Changed somewhere else');
+      await expect(page.getByTestId('profile-save-problem')).toContainText('Changed somewhere else');
       await expect(page.locator('#research_interests'), 'what was typed, not the value it drew before').toHaveValue(typed);
       expect(idleCas).toEqual([]);
 

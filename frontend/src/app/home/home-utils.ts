@@ -13,12 +13,9 @@ export function translateKey(t: TFunc, namespace: string, name: string): string 
 export type ProfileCheckKey = 'academic' | 'skills' | 'interests' | 'resume' | 'type';
 
 /**
- * The one list of what a complete profile has. The home page's strength
- * meter and the results page's completeness hint both read it — a tester
- * walking production saw "Profile strength 4/5, + Resume uploaded" on one
- * page and "Profile 2/4 complete — add coursework, résumé" on the next, for
- * the same profile in the same session, because each surface kept its own
- * list with its own denominator and its own thresholds.
+ * The one list of what a complete profile has, read by the results page's
+ * completeness hint. Any other surface that counts reads it too: two lists
+ * once told one student "4/5" on one page and "2/4" on the next.
  */
 export function profileChecks(profile: ProfileData): Array<{ key: ProfileCheckKey; done: boolean }> {
   return [
@@ -26,8 +23,8 @@ export function profileChecks(profile: ProfileData): Array<{ key: ProfileCheckKe
     { key: 'skills', done: (profile.skills?.length ?? 0) >= 2 },
     { key: 'interests', done: !!profile.research_interests?.trim() },
     { key: 'resume', done: !!profile.resume_text?.trim() },
-    // The chips and the match request both default a missing field to
-    // Research + Summer program; the meter has to count the same selection.
+    // The form and the match request both default a missing field to
+    // Research + Summer program; this has to count the same selection.
     { key: 'type', done: hasSelectedSeekingType(profile) },
   ];
 }

@@ -43,9 +43,8 @@ afterEach(() => { cleanup(); vi.clearAllTimers(); vi.useRealTimers(); });
 describe('Home input continuity during the first auth observation', () => {
   it('keeps the focused research field attached when the first no-user observation arrives', () => {
     const view = render(<HomeInputs />);
-    const name = view.container.querySelector('#student_name') as HTMLInputElement;
     const interests = view.container.querySelector('#research_interests') as HTMLTextAreaElement;
-    fireEvent.change(name, { target: { value: 'Unsaved name 王' } });
+    fireEvent.click(screen.getByRole('radio', { name: 'Junior' }));
     interests.focus();
     expect(document.activeElement).toBe(interests);
     const priorGeneration = currentForm.identityGeneration;
@@ -55,7 +54,7 @@ describe('Home input continuity during the first auth observation', () => {
     act(() => mocks.auth?.({ user: null }));
     expect(captureOwnerToken()).toEqual(priorOwner);
     expect(currentForm.identityGeneration).toBe(priorGeneration + 1);
-    expect(view.container.querySelector('#student_name')).toHaveValue('Unsaved name 王');
+    expect(screen.getByRole('radio', { name: 'Junior' })).toBeChecked();
     expect(view.container.querySelector('#research_interests'),
       'the first null observation must not detach an active typing target').toBe(interests);
     expect(document.activeElement).toBe(interests);
@@ -155,14 +154,14 @@ describe('Home input continuity during the first auth observation', () => {
 
   it.each(['anonymous-owner', 'registered-owner'])('keeps carried input but clears private picker for the first real %s', async uid => {
     const view = render(<HomeInputs />);
-    const name = view.container.querySelector('#student_name') as HTMLInputElement;
-    fireEvent.change(name, { target: { value: 'Visitor input' } });
+    const field = view.container.querySelector('#research_interests') as HTMLTextAreaElement;
+    fireEvent.change(field, { target: { value: 'Visitor input' } });
     fireEvent.click(screen.getByText('home.form.changeSchool'));
     expect(screen.getByRole('dialog')).toBeInTheDocument();
     await act(async () => { advanceOwnerEpoch(uid); await syncLocalIdentityOwner(uid); mocks.auth?.({ user: { id: uid } }); });
-    expect(view.container.querySelector('#student_name')).toBe(name);
+    expect(view.container.querySelector('#research_interests')).toBe(field);
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(view.container.querySelector('#student_name')).toHaveValue('Visitor input');
+    expect(view.container.querySelector('#research_interests')).toHaveValue('Visitor input');
   });
 
   it.each(['registered-owner', null])('clears academic private state when an anonymous owner changes to %s', async next => {
@@ -181,17 +180,17 @@ describe('Home input continuity during the first auth observation', () => {
 
   it.each([null, 'first-after-stored-row'])('still remounts after a stored row was accepted before the first %s observation', async uid => {
     mocks.load.mockImplementation(async () => ({ source: 'local-only', revision: 0,
-      profile: { ...DEFAULT_PROFILE, name: 'Stored profile' }, token: captureOwnerToken() }));
+      profile: { ...DEFAULT_PROFILE, research_interests: 'Stored profile' }, token: captureOwnerToken() }));
     const view = render(<HomeInputs />);
     await act(async () => { await vi.advanceTimersByTimeAsync(0); });
     expect(currentForm.hydrationState).toBe('ready');
-    const field = view.container.querySelector('#student_name');
+    const field = view.container.querySelector('#research_interests');
     expect(field).toHaveValue('Stored profile');
     await act(async () => {
       if (uid) { advanceOwnerEpoch(uid); await syncLocalIdentityOwner(uid); }
       mocks.auth?.({ user: uid ? { id: uid } : null });
     });
-    expect(view.container.querySelector('#student_name')).not.toBe(field);
+    expect(view.container.querySelector('#research_interests')).not.toBe(field);
   });
 
 });

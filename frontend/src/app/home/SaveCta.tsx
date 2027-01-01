@@ -2,7 +2,7 @@
 
 /*
  * SaveCta — inline "Save my work" callout that lives at the bottom of
- * the home page, BELOW the SubmitRow / ProfileStrength block.
+ * the home page, BELOW the SubmitRow block.
  *
  * R67 problem #1 fix: in R66 we renamed the header pill to "Save" to
  * avoid a hard "Sign in" CTA, but real users couldn't tell the product
@@ -57,7 +57,7 @@ export function SaveCta({ t }: { t: TFunc }) {
 
   return (
     <section
-      className="mt-10 max-w-2xl mx-auto"
+      className="max-w-2xl mx-auto lg:max-w-none"
       aria-label={t('home.saveCta.title')}
       data-testid="home-save-cta"
     >

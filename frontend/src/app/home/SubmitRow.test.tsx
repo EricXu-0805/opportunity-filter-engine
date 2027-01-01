@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { translate } from '@/i18n/translate';
 import { SubmitRow } from './SubmitRow';
 
@@ -9,7 +9,6 @@ function renderRow(overrides: Partial<Parameters<typeof SubmitRow>[0]> = {}) {
   return render(
     <SubmitRow
       isValid
-      shareCopied={false}
       saveStatus="idle"
       hydrationState="ready"
       isSubmitting={false}
@@ -20,7 +19,6 @@ function renderRow(overrides: Partial<Parameters<typeof SubmitRow>[0]> = {}) {
       onKeepMyChanges={vi.fn()}
       onUseCloudVersion={vi.fn()}
       onSubmit={vi.fn()}
-      onShare={vi.fn()}
       t={t}
       {...overrides}
     />,
@@ -121,7 +119,7 @@ describe('SubmitRow — generating matches requires a loaded profile row', () =>
     renderRow({ saveStatus: 'awaiting-required', isValid: false, canRetrySync: true });
     const status = screen.getByTestId('awaiting-required');
     expect(status.textContent).toBe('home.actions.profileAwaitingRequired');
-    expect(status.className).toContain('text-gray-600');
+    expect(status.closest('.text-amber-700'), 'said plainly, not as a warning').toBeNull();
     expect(screen.queryByTestId('retry-sync')).toBeNull();
     expect(screen.queryByText('home.actions.profileSaveFailed')).toBeNull();
     expect(screen.queryByTestId('conflict-keep-mine')).toBeNull();
@@ -261,8 +259,8 @@ describe('SubmitRow — generating matches requires a loaded profile row', () =>
   // shared one line, and each button was squeezed to three or four lines.
   // jsdom has no layout, so this pins the class that moves them under it.
   it('lets the answer buttons move under the message when both do not fit on one line', () => {
-    const { container } = renderRow({ saveStatus: 'cloud-failed', hasConflict: true, canRetrySync: true });
-    const line = container.querySelector('#profile-save-status')!;
+    renderRow({ saveStatus: 'cloud-failed', hasConflict: true, canRetrySync: true });
+    const line = screen.getByTestId('profile-save-problem');
     expect(line).toContainElement(screen.getByTestId('conflict-keep-mine'));
     expect([...line.classList], 'the status line wraps').toContain('flex-wrap');
     expect([...line.classList].filter((name) => name.endsWith('flex-nowrap')), 'at every width').toEqual([]);
@@ -317,12 +315,14 @@ describe('SubmitRow — background profile checks', () => {
     expect(onRetrySync).not.toHaveBeenCalled(); expect(onSubmit).not.toHaveBeenCalled();
   });
 
-  it('makes an explicit pending check unavailable for duplicate reads and matching without changing save status', () => {
+  it('makes an explicit pending check unavailable for duplicate reads and matching, and then says what the save did', () => {
     renderRow({ profileRefreshStatus: 'checking', onRetryProfileRefresh: vi.fn(), saveStatus: 'saved' });
     expect(screen.getByTestId('generate-matches')).toBeDisabled();
     expect(screen.getByTestId('home-profile-refresh-status')).toHaveTextContent('home.actions.profileRefreshing');
-    expect(screen.getByText('home.actions.profileSaved')).toBeVisible();
     expect(screen.queryByTestId('retry-profile-refresh')).toBeNull();
+    cleanup();
+    renderRow({ profileRefreshStatus: 'ready', saveStatus: 'saved' });
+    expect(screen.getByText('home.actions.profileSaved')).toBeVisible();
   });
 
   it('retains the conflict question while a failed read pauses its answer buttons', () => {
@@ -346,5 +346,49 @@ describe('SubmitRow — background profile checks', () => {
     expect(screen.getByTestId('conflict-keep-mine')).toBeDisabled();
     expect(screen.getByTestId('conflict-use-cloud')).toBeDisabled();
     expect(screen.queryByTestId('home-profile-refresh-status')).toBeNull();
+  });
+});
+
+describe('SubmitRow — the bar at the bottom of the window', () => {
+  const bar = () => screen.getByTestId('generate-bar');
+
+  it('holds the one Generate button, and the one line that is announced', () => {
+    renderRow({ saveStatus: 'saved' });
+    expect(screen.getAllByTestId('generate-matches')).toHaveLength(1);
+    expect(bar()).toContainElement(screen.getByTestId('generate-matches'));
+    expect(bar()).toContainElement(screen.getByRole('status'));
+    expect(screen.getByRole('status')).toHaveTextContent('home.actions.profileSaved');
+  });
+
+  it.each([
+    [{ hydrationState: 'failed' }, 'home.bar.loadFailed', 'retry-profile-load'],
+    [{ profileRefreshStatus: 'failed', onRetryProfileRefresh: vi.fn() }, 'home.bar.paused', 'retry-profile-refresh'],
+    [{ guestRestoreHeld: true }, 'home.bar.paused', 'guest-restore-hold'],
+    [{ hasConflict: true }, 'home.bar.conflict', 'conflict-keep-mine'],
+    [{ saveStatus: 'cloud-failed', canRetrySync: true }, 'home.bar.cloudFailed', 'retry-sync'],
+    [{ saveStatus: 'device-failed', canRetrySync: true }, 'home.bar.deviceFailed', 'retry-sync'],
+    [{ saveStatus: 'error', canRetrySync: true }, 'home.bar.notSaved', 'retry-sync'],
+    [{ saveStatus: 'conflict-gone' }, 'home.bar.settled', 'conflict-gone'],
+  ] as const)('with %o says one short line, and links to where the page explains it', (state, line, control) => {
+    renderRow(state as never);
+    expect(screen.getByRole('status')).toHaveTextContent(line);
+    const review = screen.getByRole('link', { name: 'home.bar.review' });
+    const target = document.querySelector(review.getAttribute('href')!)!;
+    expect(target).toContainElement(screen.getByTestId(control));
+    expect(bar()).not.toContainElement(screen.getByTestId(control));
+  });
+
+  it('leaves the page room for its own height, and gives it back on the way out', () => {
+    Object.defineProperty(HTMLElement.prototype, 'offsetHeight', { configurable: true, get: () => 88 });
+    try {
+      const { unmount } = renderRow();
+      expect(document.body.style.paddingBottom).toBe('88px');
+      expect(document.documentElement.style.scrollPaddingBottom).toBe('calc(88px + 1rem)');
+      unmount();
+      expect(document.body.style.paddingBottom).toBe('');
+      expect(document.documentElement.style.scrollPaddingBottom).toBe('');
+    } finally {
+      delete (HTMLElement.prototype as { offsetHeight?: number }).offsetHeight;
+    }
   });
 });
