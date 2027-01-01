@@ -465,7 +465,9 @@ LLM_RERANK_CACHE_MAX = int(_env_float("OFE_LLM_RERANK_CACHE_MAX", 1000))
 # the professors of the major follow them. A joint major the table does not have
 # counts as each field it joins. An NSF award's start date is not read as a
 # program that has begun.
-_MATCHER_VERSION_BASE = "48"
+# 49: a major's name cut short ("econ") is read as the name, and a chosen plural
+# ("languages", "cells") meets its singular again.
+_MATCHER_VERSION_BASE = "49"
 
 
 def _matcher_fingerprint() -> str:

@@ -790,7 +790,8 @@ class TestWhatTheStudentTypedIsRead:
         ("lasers", "laser physics", True), ("compiler", "compilers", True), ("soft robots", "soft robot design", True),
         ("galaxies", "galaxy formation", True), ("viral disease", "viral diseases", True), ("stem cell", "stem cells", True),
         # Two subjects, unless another word says which.
-        ("language", "programming languages", False), ("securities", "food security", False), ("films", "thin film growth", False),
+        ("language", "programming languages", False), ("securities", "food security", False), ("film", "thin films", False),
+        ("languages", "language acquisition", True), ("cells", "cell biology", True), ("films", "film history", True),
         # Another word, or one that names no topic by itself.
         ("news", "new materials", False), ("genetics", "genetic counseling", False), ("systems", "system identification", False),
     ])
@@ -831,6 +832,9 @@ class TestWhatTheStudentTypedIsRead:
         ("Applied Mathematics", "applied maths"), ("Computer Science", "CS"), ("Art History", "art history"),
         ("Physics", "I want to learn more about physics"), ("Artificial Intelligence", "Artificial Intelligence"),
         ("Civil and Environmental Engineering", "civil and environmental engineering"),
+        # Cut short.
+        ("Economics", "econ"), ("Psychology", "Psych!"), ("Biological Sciences", "bio"), ("Chemical Engineering", "chem eng"),
+        ("Materials Science and Engineering", "materials"),
     ])
     def test_the_majors_own_name_is_a_topic_beside_the_major(self, major, text):
         read = ranker._ProfileInterests(_profile(major=major, research_interests_text=text, desired_fields=[text]))
@@ -847,12 +851,20 @@ class TestWhatTheStudentTypedIsRead:
         assert {row.opportunity_id for row in ranked if row.on_topic} == {"prints-it", "narrower"}
         assert not any(row.off_topic for row in ranked)
 
-    @pytest.mark.parametrize("major, half", [
+    def test_a_name_of_one_broad_word_counts_its_department_too(self, pinned_scores):
+        """"Design" meets no area by itself, as "systems" does not."""
+        corpus = [_professor("own", ["typography"], "Design"), _professor("elsewhere", ["circuit design"], "Electrical Engineering")]
+        pinned_scores.update({row["id"]: (60.0, 1) for row in corpus})
+        ranked = ranker.rank_all(_profile(major="Design", research_interests_text="design", desired_fields=["design"]), corpus)
+        assert {row.opportunity_id for row in ranked if row.on_topic} >= {"own"}
+
+    @pytest.mark.parametrize("major, part", [
         ("Computer Science + Education", "education"), ("Mathematics & Computer Science", "computer science"),
         ("Business + Data Science", "business"), ("Electrical Engineering and Computer Science", "electrical engineering"),
+        ("Computer Science + Economics", "econ"), ("Art History", "art"),
     ])
-    def test_one_half_of_a_joint_major_is_a_topic_like_any_other(self, major, half):
-        read = ranker._ProfileInterests(_profile(major=major, research_interests_text=half, desired_fields=[half]))
+    def test_a_part_of_the_majors_name_is_a_topic_like_any_other(self, major, part):
+        read = ranker._ProfileInterests(_profile(major=major, research_interests_text=part, desired_fields=[part]))
         assert (read.stated, read.only_major) == (True, False)
 
     @pytest.mark.parametrize("word", [

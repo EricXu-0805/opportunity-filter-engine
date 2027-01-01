@@ -1767,12 +1767,21 @@ def _names_a_topic(profile: dict) -> bool:
     return bool(_telling_words(said) - {"science", "sciences"} or _low_signal_pairs(said))
 
 
+# What a short form of a major's name leaves out: "psych", "chem", "materials".
+_FIELD_NOUNS = frozenset({"science", "sciences", "engineering"})
+
+
 def _says_only_the_major(profile: dict) -> bool:
-    """Whether what the student typed is the major's own name. It is looked for
-    as any topic is, since a school can file the field under another name
-    (artificial intelligence at Carnegie Mellon), and the department of that
-    name counts beside it, since most of its pages list narrower areas."""
-    return _telling_words(_said(profile)) == _telling_words(str(profile.get("major") or ""))
+    """Whether what the student typed is the major's own name, whole or cut
+    short ("econ", "chem eng"). It is looked for as any topic is, since a
+    school can file the field under another name (artificial intelligence at
+    Carnegie Mellon), and the department of that name counts beside it, since
+    most of its pages list narrower areas."""
+    typed, major = _telling_words(_said(profile)), _telling_words(str(profile.get("major") or ""))
+    if typed == major:
+        return True
+    begins = {word: {name for name in major if len(word) > 2 and name.startswith(word)} for word in typed}
+    return all(begins.values()) and set().union(*begins.values()) >= major - _FIELD_NOUNS
 
 
 def _major_topics(profile: dict) -> tuple[str, bool]:
@@ -3017,13 +3026,14 @@ def _word_count(term: str) -> int:
     return sum(1 for word in re.split(_TERM_GAP, term.translate(_GAP_FOLD)) if any(ch.isalnum() for ch in word))
 
 
-# Words whose singular and plural are two subjects when they stand alone: a
-# linguist's "language" is not "programming languages", and "securities" are
-# not food security. "Stem cell" is "stem cells".
-_TWO_SUBJECTS = frozenset(
-    form for word in ("language", "security", "structure", "communication", "film", "game", "cell", "space")
-    for form in (word, word[:-1] + "ies" if word.endswith("y") else word + "s")
-)
+# Words that stand for another subject in their other number when they are
+# typed alone: a linguist's "language" is not "programming languages", and
+# "securities" are not food security. "Stem cell" is "stem cells", and who
+# types "languages" or "cells" also means what pages call language or cell.
+_TWO_SUBJECTS = frozenset({
+    "language", "security", "securities", "structure", "structures", "communication", "film", "game", "games",
+    "cell", "space",
+})
 
 
 class _ChipMatch:

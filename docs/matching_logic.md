@@ -107,17 +107,18 @@ XR mean something else in other fields, so they are read that way only for a
 student in a computing, mathematics or machine-building field, or beside another
 computing word (`_means_computing`). "Math" is read as "mathematics". The reasons
 still name what was typed. A chosen field also meets its own singular or plural
-("lasers" and "laser physics"), unless the two are different subjects ("language"
-and "programming languages", `_TWO_SUBJECTS`).
+("lasers" and "laser physics"), unless it stands for another subject there
+("language" and "programming languages", `_TWO_SUBJECTS`).
 
 A text with no word to compare a page with counts as blank: "not sure yet",
 "N/A", "C++", "something in science", a script nothing here can read. The major's
 own name is a topic like any other, since a school can file the field under
 another name (artificial intelligence at Carnegie Mellon) and half of a joint
-major says which half. Where the text is the whole name (`only_major`), the
-department of that name counts beside it: most of its pages list narrower areas
-than "physics". One broad word ("systems", "theory") is looked for as typed in
-keywords and areas, and read beside the major's topics for summer programs.
+major says which half. Where the text is the whole name, or short for it ("econ",
+"chem eng"; `only_major`), the department of that name counts beside it: most of
+its pages list narrower areas than "physics". One broad word ("systems",
+"theory") is looked for as typed in keywords and areas, and read beside the
+major's topics for summer programs.
 
 **A blank box** leaves the major. A row that wants the student's major, or a
 professor whose field is in the same group of `MAJOR_GROUPS`, gets
