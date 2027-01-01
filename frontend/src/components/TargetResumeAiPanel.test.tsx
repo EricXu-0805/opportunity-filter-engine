@@ -688,6 +688,11 @@ describe('the usage ledger', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Generate AI suggestions' })).toBeEnabled());
     expect(mocked.generate).not.toHaveBeenCalled(); expect(screen.queryByRole('alert')).toBeNull();
   });
+  it('tells a guest to save first: only a saved draft comes along', async () => {
+    mocked.usage.mockRejectedValue(new ApiError(401, 'SIGN_IN_REQUIRED', 'x', false));
+    render(<TargetResumeAiPanel {...props()} />);
+    await waitFor(() => expect(line()).toHaveTextContent('Save this draft first so it comes with you.'));
+  });
   it.each(['en', 'zh'])('the daily limit is not read as the used-up AI budget (%s)', async (locale) => {
     mocked.locale = locale; mocked.usage.mockResolvedValue(on(1));
     mocked.generate.mockRejectedValueOnce(new ApiError(429, 'AI_STEPS_LIMIT', 'x', false));

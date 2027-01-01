@@ -455,6 +455,11 @@ describe('the usage ledger', () => {
     expect(mocked.generate.mock.calls[0][1].usage.actionId).toMatch(/^[0-9a-f-]{36}$/);
     expect(screen.getByTestId('target-plan-usage')).toHaveTextContent('A plan alone uses nothing.');
   });
+  it('tells a guest to save first: only a saved draft comes along', async () => {
+    mocked.usage.mockRejectedValue(new ApiError(401, 'SIGN_IN_REQUIRED', 'x', false));
+    render(<TargetResumePlanPanel {...props()} />);
+    await waitFor(() => expect(screen.getByTestId('target-plan-usage')).toHaveTextContent('Save this draft first so it comes with you.'));
+  });
   it('the daily limit is not read as the used-up AI budget', async () => {
     mocked.usage.mockResolvedValue({ gift: { email: 3, resume: 1, resetsAt: '2027-02-01T00:00:00+00:00' }, package: { email: 0, resume: 0, nextExpiresAt: null },
       balanceCents: 0, includedEdits: 3, prices: { email: 80, resume: 80, edit: 10 }, freeRepeats: { email: 2, resume: 39, edit: 2 }, actions: [] });

@@ -1376,9 +1376,9 @@ _DRAFT_ANGLES: tuple[str, ...] = (
 
 def _ndraft_count() -> int:
     """Stage-2 draft count, clamped to 1..len(_DRAFT_ANGLES). Default 1: one
-    draft, critiqued and revised. More are written in parallel and a judge
-    picks; in a blind comparison (10 professors, 2027-01-02) a second draft
-    was not preferred and cost about 40% more."""
+    draft, critiqued and revised. More are written in parallel, and a judge
+    picks when the free checks tie. In a blind comparison over 10 professors
+    a second draft was not preferred, and it cost about 40% more."""
     try:
         n = int(os.getenv("OFE_COLD_EMAIL_NDRAFT", "1"))
     except ValueError:
