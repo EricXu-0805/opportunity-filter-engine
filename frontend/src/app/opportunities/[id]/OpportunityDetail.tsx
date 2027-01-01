@@ -51,6 +51,7 @@ import { SimilarOpportunities } from './SimilarOpportunities';
 import { TrackerPanel } from './TrackerPanel';
 import ApplicationRecordForm from '@/components/ApplicationRecordForm';
 import { useOpportunityDetail } from './use-opportunity-detail';
+import { useRevealRecords } from './use-reveal-records';
 
 const ColdEmailModal = dynamic(() => import('@/components/CheckedColdEmailModal'), { ssr: false });
 // R71 PR-3: second entry point for the tailor modal (first was MatchCard).
@@ -89,6 +90,7 @@ export default function OpportunityDetail({
   similarContent?: ReactNode;
 }) {
   const { t, locale } = useT();
+  useRevealRecords();
   const rawProfile = useLocalStorageJSON<ProfileData>(STORAGE_KEYS.PROFILE);
   const {
     identityGeneration,

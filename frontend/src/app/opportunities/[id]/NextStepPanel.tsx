@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import type { ReactNode } from 'react';
+import { useRef, type FocusEvent, type ReactNode } from 'react';
 import { Check, ExternalLink, FileText, Mail, Share2, Sparkles, UserRound } from 'lucide-react';
 import { useAuthModal } from '@/lib/auth-modal-context';
 import { contactEmailBlock, contactInstructionCopy } from '@/lib/contact-instructions';
@@ -142,6 +142,14 @@ export function NextStepPanel({ opp, action, actions, signedOut, locale, childre
   const page = officialPage(opp);
   const isFaculty = opportunityRecordKind(opp) === 'faculty_contact';
   const actionable = targetPosture(opp) === 'actionable';
+  const top = useRef<HTMLDivElement>(null);
+  // At the end of the page the record controls slide under the card's top, and
+  // the browser counts a covered control as visible. Bring the focused one out.
+  const uncover = ({ target }: FocusEvent<HTMLElement>) => requestAnimationFrame(() => {
+    if (!top.current || !target.matches(':focus-visible')) return;
+    const covered = top.current.getBoundingClientRect().bottom + 6 - target.getBoundingClientRect().top;
+    if (covered > 0) window.scrollBy({ top: -covered, behavior: 'instant' });
+  });
   return (
     <section
       aria-labelledby="next-step-heading"
@@ -150,7 +158,7 @@ export function NextStepPanel({ opp, action, actions, signedOut, locale, childre
     >
       {/* Outside the scrolling part, and sticky inside the sticky card: neither
           a short window nor the end of the page takes the button out of view. */}
-      <div className="z-10 shrink-0 rounded-t-2xl border-b border-gray-100 bg-white px-5 pb-3.5 pt-5 sm:px-6 lg:sticky lg:top-[4.5rem]">
+      <div ref={top} className="z-10 shrink-0 rounded-t-2xl border-b border-gray-100 bg-white px-5 pb-3.5 pt-5 sm:px-6 lg:sticky lg:top-[4.5rem]">
         <h2 id="next-step-heading" className="text-[14px] font-semibold tracking-tight text-gray-900">
           {t(action?.solid ? 'detail.nextStep.title' : 'detail.nextStep.titleClosed')}
         </h2>
@@ -161,7 +169,7 @@ export function NextStepPanel({ opp, action, actions, signedOut, locale, childre
         {action && <MainActionButton action={action} className="mt-3 hidden w-full lg:inline-flex" />}
         {notes.map((note) => <p key={note} className="mt-2 text-[12px] leading-relaxed text-gray-600">{note}</p>)}
       </div>
-      <div className="min-h-0 overflow-y-auto rounded-b-2xl">
+      <div className="min-h-0 overflow-y-auto rounded-b-2xl" onFocus={uncover}>
         <div className="px-5 py-1.5 sm:px-6">
           {page && isFaculty && action?.id !== 'page' && (
             <a href={page.url} target="_blank" rel="noopener noreferrer" className={linkClass}>

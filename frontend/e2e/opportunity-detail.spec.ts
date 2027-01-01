@@ -15,6 +15,9 @@ import { PUBLIC_RELEASE_CACHE_VERSION } from '../src/lib/release-scope';
 // fixture rather than as this bug. Update both if these change.
 const ESCAPED_IDS = ['faculty-social work-e62c849b', 'faculty-art & design-ba84594d'];
 
+// A professor with an address on file, so the card has links above Share.
+const FACULTY_ID = 'faculty-cs-dce9b068';
+
 async function recordTitle(request: APIRequestContext, id: string): Promise<string> {
   const response = await request.get(
     `/api/opportunities/${encodeURIComponent(id)}?_release_scope=${encodeURIComponent(PUBLIC_RELEASE_CACHE_VERSION)}`,
@@ -131,6 +134,65 @@ test.describe('Opportunity detail page', () => {
     await prompt.click();
     await expect(page.getByRole('dialog')).toBeVisible();
   });
+
+  for (const [name, width, height] of [['phone', 390, 844], ['short laptop', 1280, 640]] as const) {
+    test(`"View records" in the tracker lands on the records (${name})`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await page.goto(`/opportunities/${KNOWN_ID}`);
+      const applied = page.getByRole('button', { name: 'Applied', exact: true });
+      await applied.click();
+      await expect(applied).toHaveAttribute('aria-pressed', 'true');
+      await page.goto('/tracker');
+      await page.getByRole('link', { name: 'View records', exact: true }).first().click();
+      await page.waitForURL(`**/opportunities/${KNOWN_ID}#tracker-records`);
+      const toggle = page.locator('#tracker-records').getByRole('button', { name: /^Records, notes & reminders/ });
+      await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+      // Nothing above it may push it away later, so it has to hold for a while.
+      const inView = () => toggle.evaluate((button) => {
+        const r = button.getBoundingClientRect();
+        return r.top >= 0 && r.bottom <= innerHeight && button.contains(document.elementFromPoint(r.left + 30, r.top + r.height / 2));
+      });
+      await expect.poll(inView).toBe(true);
+      await page.waitForTimeout(1500);
+      expect(await inView()).toBe(true);
+      // It lets go as soon as the student scrolls.
+      await page.mouse.move(width / 3, height / 2);
+      await page.mouse.wheel(0, -5000);
+      await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
+      await page.waitForTimeout(500);
+      expect(await page.evaluate(() => scrollY)).toBe(0);
+    });
+  }
+
+  for (const id of [KNOWN_ID, FACULTY_ID]) {
+    for (const [width, height] of [[1366, 900], [1280, 640]] as const) {
+      test(`tabbing into the next step card from the end of the page never hides the focus (${id}, ${width}x${height})`, async ({ page }) => {
+        await page.setViewportSize({ width, height });
+        await page.goto(`/opportunities/${id}`);
+        const card = page.getByTestId('next-step');
+        await expect(card.getByRole('button', { name: 'Applied', exact: true })).toBeEnabled();
+        const similar = page.locator('section[aria-labelledby="similar-heading"]').getByRole('link').last();
+        await similar.scrollIntoViewIfNeeded();
+        await page.evaluate(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }));
+        await similar.focus();
+        const hidden: string[] = [];
+        for (let i = 0; i < 20; i += 1) {
+          await page.keyboard.press('Tab');
+          await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+          const seen = await card.evaluate((node) => {
+            const at = document.activeElement!;
+            if (!node.contains(at)) return null;
+            const r = at.getBoundingClientRect();
+            const shows = [r.top + 3, r.bottom - 3].every((y) => at.contains(document.elementFromPoint(r.left + r.width / 2, y)));
+            return { name: at.textContent, shows };
+          });
+          if (!seen) break;
+          if (!seen.shows) hidden.push(seen.name ?? '');
+        }
+        expect(hidden).toEqual([]);
+      });
+    }
+  }
 
   test('what was not found is one line, and opens into the list', async ({ page }) => {
     await page.goto(`/opportunities/${KNOWN_ID}`);
