@@ -109,7 +109,7 @@ export default function TargetResumePlanPanel({ supportGroups, draft, profile, p
     target_too_large: copy('The opportunity details exceed this request’s limit. Your draft is kept.', '机会资料超过本次处理容量，原稿保留。'),
     interests_too_large: translate(locale, 'tailor.fullTarget.interestsTooLarge', { limit: FULL_TARGET_AI_MAX_INTERESTS_CHARACTERS }),
     no_plan_items: copy('This draft has no content blocks to plan beyond contact details.', '本稿除基本信息外，没有可安排的内容块。'),
-    budget_exhausted: copy('The AI allowance is used up. Your draft and any earlier plan are kept.', 'AI 额度已用完，原稿及已有安排保留。'),
+    budget_exhausted: copy('AI cannot take more requests right now. Try again in a few minutes, or tomorrow if it stops again. Your draft and any earlier plan are kept.', 'AI 现在接不了更多请求。过几分钟再试；如果又停下，请明天再试。原稿及已有安排保留。'),
     timeout: copy('The plan did not finish in time. Your draft and any earlier plan are kept.', '选材未及时完成，原稿及已有安排保留。'),
     invalid_response: copy('The complete plan could not be verified. Your draft is unchanged.', '无法核对完整选材安排，文稿未变。'),
     invalid_model_response: copy('The complete plan could not be verified. Your draft is unchanged.', '无法核对完整选材安排，文稿未变。'),

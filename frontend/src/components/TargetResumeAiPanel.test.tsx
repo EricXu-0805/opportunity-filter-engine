@@ -132,7 +132,7 @@ describe('AI action profile checks and partial coverage', () => {
       result.method = 'partial'; skipped.status = 'skipped'; skipped.reason_code = 'budget_exhausted'; skipped.suggestion = null; return result;
     });
     const view = render(<TargetResumeAiPanel {...p} profileRefresh={{ status: 'ready', refresh, checkForAction: firstCheck }} />);
-    await generate(); expect(await screen.findByRole('alert')).toHaveTextContent('allowance is used up');
+    await generate(); expect(await screen.findByRole('alert')).toHaveTextContent('cannot take more requests right now');
     const coverage = screen.getByText(/0 rewrites · 8 advice-only · 0 no change · 0 pending · 1 unprocessed/); expect(coverage).toBeVisible();
     const wait = deferred<ProfileActionReceipt | null>(), checkForAction = vi.fn(() => wait.promise);
     view.rerender(<TargetResumeAiPanel {...p} profileRefresh={{ status: 'ready', refresh, checkForAction }} />);
@@ -262,7 +262,7 @@ describe('authority rejection after partial AI results', () => {
     const p = props(); render(<TargetResumeAiPanel {...p} />); const retryId = await startPartial();
     mocked.generate.mockRejectedValueOnce(new ApiError(status, code, 'PRIVATE PROVIDER MESSAGE', false));
     fireEvent.click(screen.getByRole('button', { name: 'Continue remaining suggestions' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent(code === 'budget_exhausted' ? 'allowance is used up' : 'did not finish in time');
+    expect(await screen.findByRole('alert')).toHaveTextContent(code === 'budget_exhausted' ? 'cannot take more requests right now' : 'did not finish in time');
     expect(screen.getByRole('checkbox', { name: /Use rewrite:/ })).toBeChecked(); expect(screen.getByRole('button', { name: 'Apply selected suggestions' })).toBeEnabled();
     expect(p.onApply).not.toHaveBeenCalled(); expect(mocked.generate).toHaveBeenCalledTimes(2); expect(p.onAuthorityRefusal).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Continue remaining suggestions' })); await reviewReady();
@@ -366,7 +366,7 @@ describe('a batch from another generation configuration', () => {
     return { ...result, method: 'unavailable' as const, logical_calls: calls, provider_attempts_upper_bound: 2 * calls, ...(version === undefined ? {} : { generation_version: version }) };
   };
   it.each([
-    ['budget_exhausted', b, 'The AI allowance is used up.'], ['budget_exhausted', undefined, 'The AI allowance is used up.'],
+    ['budget_exhausted', b, 'AI cannot take more requests right now.'], ['budget_exhausted', undefined, 'AI cannot take more requests right now.'],
     ['model_unavailable', b, 'AI is unavailable.'], ['model_unavailable', undefined, 'AI is unavailable.'],
   ] as const)('reports a second batch with every unit skipped (%s, version %s) by its own reason and keeps the first', async (reason, second, text) => {
     const p = await twoBatches();

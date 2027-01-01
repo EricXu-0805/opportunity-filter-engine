@@ -100,8 +100,8 @@ describe('while the ledger is off or cannot be reached before it was ever on', (
   it('on, and the allowance still cannot be read: nothing goes out until it can', async () => {
     mocks.read.mockRejectedValue(refusal('HTTP_502', 502));
     const view = await open();
-    expect(await fail(view.ai().begin() as AiCall, refusal('AI_ACTION_ID_REQUIRED'))).toContain('could not be checked, so nothing ran');
-    expect(view.ai().draftLine()).toBe('Your AI allowance could not be checked, so nothing ran. Try again shortly.');
+    expect(await fail(view.ai().begin() as AiCall, refusal('AI_ACTION_ID_REQUIRED'))).toContain('could not be checked, so AI writing cannot run right now');
+    expect(view.ai().draftLine()).toBe('Your AI allowance could not be checked, so AI writing cannot run right now. Try again shortly.');
     expect(await begin(view)).toBeNull();
   });
 });
@@ -200,8 +200,8 @@ describe('refusals', () => {
     ['AI_ACTION_IN_PROGRESS', 'This one is still being written. Try again in a minute; it counts once.', true],
     ['AI_ACTION_FINISHED', 'That draft is finished. Generate again to start a new one.', false],
     ['AI_ACTION_CONFLICT', 'That draft could not be continued, and nothing was used. Generate again to start a new one.', false],
-    ['AI_LEDGER_UNAVAILABLE', 'Your AI allowance could not be checked, so nothing ran. Try again shortly.', true],
-    ['SIGN_IN_UNCHECKED', 'Your AI allowance could not be checked, so nothing ran. Try again shortly.', true],
+    ['AI_LEDGER_UNAVAILABLE', 'Your AI allowance could not be checked, so AI writing cannot run right now. Try again shortly.', true],
+    ['SIGN_IN_UNCHECKED', 'Your AI allowance could not be checked, so AI writing cannot run right now. Try again shortly.', true],
   ])('%s', async (code, text, same) => {
     mocks.read.mockResolvedValue(usage());
     const view = await open();
@@ -293,7 +293,7 @@ describe('a guest', () => {
   it('is sent to sign in before anything is asked for, and the line changes once they have', async () => {
     mocks.read.mockRejectedValue(refusal('SIGN_IN_REQUIRED', 401));
     const view = await open();
-    expect(view.ai().draftLine()).toBe('Sign in to use AI writing. We try to bring this draft along; copy it first to be safe.');
+    expect(view.ai().draftLine()).toBe('Sign in to use AI writing. If you have written anything here, copy it first; we try to bring it along.');
     act(() => { expect(view.ai().signInFirst()).toBe(true); });
     expect(mocks.open).toHaveBeenCalledWith({ reason: 'ai-writing', phase: 'signin' });
     act(() => mocks.auth!({ user: { id: 'u' }, isAnonymous: true }));
@@ -421,6 +421,14 @@ describe('edits', () => {
     const view = await open();
     const refused = vi.fn();
     expect(await begin(view, { edit: 'shorter', onRefused: refused })).toBeNull();
-    expect(refused).toHaveBeenCalledWith('AI edits come with an AI draft. Generate one first. Editing by hand is always free.');
+    expect(refused).toHaveBeenCalledWith('To use AI edits here, generate a new AI draft. Editing by hand is always free.');
+  });
+  it.each(['email', 'resume'] as const)('without a counted %s and with none left, never asks for a new one', async (kind) => {
+    mocks.read.mockResolvedValue(usage({ gift: gift(0, 0) }));
+    const view = await open(kind);
+    const refused = vi.fn();
+    expect(await begin(view, { edit: 'shorter', onRefused: refused })).toBeNull();
+    expect(refused).toHaveBeenCalledWith(view.ai().editLine);
+    expect(view.ai().editLine).toContain(`Your free ${kind === 'email' ? 'emails' : 'résumés'} for this month are used. They return on February 1.`);
   });
 });

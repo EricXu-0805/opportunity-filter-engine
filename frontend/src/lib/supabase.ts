@@ -637,10 +637,8 @@ export async function signInOrLinkEmail(
  * the `email-taken` outcome from `signInOrLinkEmail` — it surfaces a
  * button that calls this directly.
  *
- * Note: the anon-session's data stays under its own auth.uid() (not
- * destroyed, but not visible to the permanent user until Flow B cross-
- * device merge ships). This is the caveat the email-taken message warns
- * about.
+ * Note: the anon-session's data follows via the Flow B merge grant minted
+ * below, except its tracker files.
  */
 export async function signInExistingEmail(
   email: string,
@@ -1099,7 +1097,7 @@ function mapAuthError(raw: string, code?: string): SignInOutcome {
     return {
       ok: false,
       reason: 'identity-taken',
-      message: 'This Google/Microsoft account already belongs to another account. Sign in to that account instead — your current guest data stays on this device.',
+      message: 'This Google/Microsoft account already belongs to another account. Sign in to that account instead.',
     };
   }
   // GoTrue's email_address_invalid is a VALIDATION rejection (malformed /
@@ -1129,7 +1127,7 @@ function mapAuthError(raw: string, code?: string): SignInOutcome {
     return {
       ok: false,
       reason: 'email-taken',
-      message: 'This email already has an account. Sign in instead — your current device data stays on this device for now.',
+      message: 'This email already has an account. Sign in to it instead.',
     };
   }
   if (lower.includes('rate') || lower.includes('too many')) {

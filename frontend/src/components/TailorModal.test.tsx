@@ -2338,7 +2338,7 @@ describe('TailorModal and the usage ledger', () => {
     await open('opp-ledger-2');
     await waitFor(() => expect(line()).toHaveTextContent('free résumé'));
     fireEvent.click(screen.getByRole('button', { name: /tailor\.generate/ }));
-    await waitFor(() => expect(line()).toHaveTextContent('Your AI allowance could not be checked, so nothing ran. Try again shortly.'));
+    await waitFor(() => expect(line()).toHaveTextContent('Your AI allowance could not be checked, so AI writing cannot run right now. Try again shortly.'));
     expect(screen.queryByText('server text')).toBeNull();
     expect(screen.queryByText('tailor.tryAgain')).toBeNull();
   });

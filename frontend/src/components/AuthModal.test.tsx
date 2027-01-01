@@ -203,6 +203,13 @@ describe('AuthModal — signin phase', () => {
     expect(screen.getByText('auth.modal.signin.trust')).toBeInTheDocument();
   });
 
+  it.each([['ai-writing', 'sublineAi', 'subline'], ['header', 'subline', 'sublineAi']])('opened for %s, says why to sign in', async (reason, shown, other) => {
+    modalState = { open: true, phase: 'signin', reason };
+    render(<AuthModal />);
+    expect(await screen.findByText(`auth.modal.signin.${shown}`)).toBeInTheDocument();
+    expect(screen.queryByText(`auth.modal.signin.${other}`)).toBeNull();
+  });
+
   it('transitions to the sent phase on successful submit', async () => {
     mockSignIn.mockResolvedValue({ ok: true, mode: 'link-anon', message: 'check inbox' });
     render(<AuthModal />);
@@ -245,6 +252,8 @@ describe('AuthModal — signin phase', () => {
     await waitFor(() => {
       expect(screen.getByTestId('auth-modal-signin-existing')).toBeInTheDocument();
     });
+    expect(screen.getByText('auth.modal.signin.emailTakenMsg')).toBeInTheDocument();
+    expect(screen.queryByText('taken')).toBeNull();
   });
 
   // Signing a guest in to an account it already has merges its rows but not

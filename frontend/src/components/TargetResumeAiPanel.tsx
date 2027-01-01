@@ -133,7 +133,7 @@ export default function TargetResumeAiPanel({ supportGroups, draft, profile, pro
     rewrite_rejected: copy('Kept your wording: the suggestion did not pass the fact check.', '保留你的表述：建议未通过事实核对。'),
     review_rejected: copy('Kept your wording: the suggestion did not pass the fact check.', '保留你的表述：建议未通过事实核对。'),
     legacy_target_context: copy('This older draft is missing saved opportunity requirements. Rebuild before using AI.', '旧稿缺少完整机会要求，请重新创建后再用 AI。'),
-    budget_exhausted: copy('The AI allowance is used up. Continue after it becomes available.', 'AI 额度已用完，恢复后可继续。'),
+    budget_exhausted: copy('AI cannot take more requests right now. Continue in a few minutes, or tomorrow if it stops again.', 'AI 现在接不了更多请求。过几分钟再继续；如果又停下，请明天再试。'),
     missing_result: copy('AI did not return this item. It remains unchanged.', 'AI 未返回此项结果，内容未变。'),
     no_change: copy('No change suggested.', '建议保留原文。'),
     invalid_response: copy('The suggestions could not be verified. Your draft is unchanged.', '无法核对这批建议，文稿未变。'),

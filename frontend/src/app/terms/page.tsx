@@ -7,7 +7,7 @@ export const generateMetadata = selfReferencingMetadata('/terms', {
     'The terms governing your use of JoinALab, including your responsibilities when contacting third parties and AI-content disclaimers.',
 });
 
-const EFFECTIVE_DATE = 'June 15, 2026';
+const EFFECTIVE_DATE = 'January 2, 2027';
 
 const CONTENT = `# Terms of Service
 
@@ -46,7 +46,7 @@ You agree not to: misuse or attempt to break the service; access other users' da
 
 ## 6. Accounts
 
-JoinALab works without an account by default. If you create one by email or, when offered, a linked Google account, you are responsible for activity under your account. Authentication is handled by our provider (Supabase).
+Most of JoinALab works without an account. Some features need one, such as seeing a recipient's email address. AI-assisted drafts and edits may need an account with a confirmed email address, and may be limited to a number each month. If you create an account by email or, when offered, a linked Google account, you are responsible for activity under your account. Authentication is handled by our provider (Supabase).
 
 ## 7. Payment, paid features, and refunds
 

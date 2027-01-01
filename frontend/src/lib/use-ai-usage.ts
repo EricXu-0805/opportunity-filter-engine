@@ -198,11 +198,13 @@ export function useAiWriting({ active, kind, opportunityId, locale, slot = '' }:
     if (quote.from === 'counted') return quote.until === null ? t(`${kind}.counted`) : t('resume.countedUntil', { time: formatMoment(quote.until, locale) });
     return t(`${kind}.usedUp`, { date: resets(usage) });
   };
+  // An AI draft made before counting began has no edits either: the line asks for a new one, while one can be had.
+  const noDraftText = (usage: AiUsage): string => draftQuote(usage).from === 'none' ? draftText(usage) : t('edit.noDraft');
   const editText = (usage: AiUsage, quote = quoteEdit(usage, kind, opportunityId)): string => {
     const total = usage.includedEdits;
     if (quote.from === 'included') return t('edit.left', { n: quote.left, total });
     if (quote.from === 'balance') return t('edit.price', { total, price: formatCents(quote.cents), balance: formatCents(usage.balanceCents) });
-    if (quote.from === 'no-draft') return t('edit.noDraft');
+    if (quote.from === 'no-draft') return noDraftText(usage);
     return quoteDraft(usage, kind).from === 'none' ? t('edit.usedUp', { total, date: resets(usage) }) : t('edit.usedNewDraft', { total });
   };
   const stateText = (now: AiUsageState): string | null =>
@@ -373,7 +375,7 @@ export function useAiWriting({ active, kind, opportunityId, locale, slot = '' }:
           return after.status === 'guest' ? t('guest') : say(t('again'));
         }
         if (after.status !== 'on') return say(t('unavailable'), true);
-        if (refusal === 'AI_EDIT_PARENT_REQUIRED') return say(t('edit.noDraft'), true);
+        if (refusal === 'AI_EDIT_PARENT_REQUIRED') return say(noDraftText(after.usage), true);
         return edit === undefined ? draftText(after.usage) : editText(after.usage);
       },
     };
