@@ -3,6 +3,7 @@ import { contactReceiptForRequest } from './email-contact-receipt';
 import { test, expect, request as apiRequest, type APIRequestContext, type BrowserContext, type Page } from '@playwright/test';
 import { STORAGE_KEYS } from '../src/lib/storage-keys';
 import type { MatchResult, MatchesResponse, ProfileData, ResumeFact } from '../src/lib/types';
+import { openOptional } from './home-form';
 
 // Only the independent API client changes cloud data after setup. No profile
 // localStorage writes, synthetic DOM events, or second Home saves. The real
@@ -72,6 +73,7 @@ async function seedOwner(page: Page): Promise<CloudOwner> {
     const read = page.waitForResponse(response => isProfileRead(response.url()) && response.status() === 200);
     await page.goto('/');
     expectCloudRow(await (await read).json(), 1);
+    await openOptional(page, 'master');
     await page.locator('#resume-master').getByText('Open full résumé editor', { exact: true }).click();
     await expect(page.locator('#resume-master').getByRole('textbox', { name: 'Full name', exact: true })).toHaveValue(NAME);
     return owner;

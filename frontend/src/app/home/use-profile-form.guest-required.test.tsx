@@ -26,6 +26,7 @@ import { SubmitRow } from './SubmitRow';
 import { translate } from '@/i18n/translate';
 import { advanceOwnerEpoch, captureOwnerToken, syncLocalIdentityOwner } from '@/lib/identity-owner';
 import { HOME_FORM_WRITER, readProfileSyncEnvelope, resetProfileDirtyLedger } from '@/lib/profile-sync';
+import { readSchoolConfirmation } from '@/lib/school-confirmation';
 import { STORAGE_KEYS } from '@/lib/storage-keys';
 import { readOutstandingOps, resetJournalLaneForTests, startDocumentForTests } from '@/lib/profile-journal';
 
@@ -85,7 +86,6 @@ function Home() {
         <div key={locale} data-testid={`row-${locale}`}>
           <SubmitRow
             isValid={home.isValid}
-            shareCopied={home.shareCopied}
             saveStatus={home.saveStatus}
             hydrationState={home.hydrationState}
             isSubmitting={home.isSubmitting}
@@ -95,7 +95,6 @@ function Home() {
             onKeepMyChanges={home.keepMyChanges}
             onUseCloudVersion={home.useCloudVersion}
             onSubmit={home.handleSubmit}
-            onShare={home.handleShare}
             t={t as never}
           />
         </div>
@@ -139,9 +138,9 @@ describe('a fresh guest who has not filled in college, major and grade yet', () 
     expect(form().saveStatus).toBe('awaiting-required');
     expect(form().canRetrySync, 'nothing failed, so there is nothing to retry').toBe(false);
     expect(statusRow('en').textContent).toBe(
-      'Your entries are kept in this browser. Fill in your college, major, and grade to save your profile.',
+      'Kept in this browser. Choose college, major and year to save.',
     );
-    expect(statusRow('zh').textContent).toBe('已输入的内容保留在这个浏览器里。填好学院、专业和年级后，档案就会保存。');
+    expect(statusRow('zh').textContent).toBe('已保留在这个浏览器里。选好学院、专业和年级后就会保存。');
     expect(screen.queryByTestId('retry-sync')).toBeNull();
     expect(screen.queryByText("Couldn't save your profile — please retry.")).toBeNull();
     expect(sends(), 'no save request').toEqual([]);
@@ -243,7 +242,7 @@ describe('a guest who comes back in a new browser session before the row exists'
 // can reach a server this visit, or a question holds one of them back.
 // Neither is "fill in your college, major, and grade".
 describe('a guest whose college, major and grade are all filled in, two visits apart', () => {
-  const FILL_IN = 'Fill in your college, major, and grade';
+  const FILL_IN = 'Choose college, major and year';
   async function newSession() {
     cleanup(); await drain();
     resetJournalLaneForTests(); resetProfileDirtyLedger();
@@ -372,7 +371,7 @@ describe('a guest with two tabs open before the row exists', () => {
     await edit('grade', 'Junior');
     expect(sends(), 'no create without a major').toEqual([]);
     expect(form().saveStatus).toBe('awaiting-required');
-    expect(statusRow('en').textContent).toContain('Fill in your college, major, and grade');
+    expect(statusRow('en').textContent).toContain('Choose college, major and year');
     expect([form().profile.college, form().profile.major, form().profile.grade])
       .toEqual(['College of Liberal Arts & Sciences', '', 'Junior']);
 
@@ -469,5 +468,72 @@ describe('a guest with two tabs open before the row exists', () => {
       college: 'College of Liberal Arts & Sciences', major: 'Mathematics', grade: 'Junior', research_interests: 'vision',
     });
     expect(form().profile.research_interests).toBe('vision');
+  });
+});
+
+describe('Generate confirms the school on the form', () => {
+  const COMPLETE = {
+    home_school: 'uiuc', college: 'Grainger College of Engineering', major: 'Computer Science',
+    grade: 'Junior', search_weight: 50, skills: [],
+  } as unknown as ProfileData;
+  const confirmedSchool = () => readSchoolConfirmation()?.slug ?? null;
+  async function generate() {
+    service.router.push.mockClear();
+    await act(async () => { await form().handleSubmit(); }); await drain();
+  }
+
+  it('writes the receipt with the first complete create, and not before', async () => {
+    await mount();
+    await edit('college', COMPLETE.college);
+    await edit('major', COMPLETE.major);
+    await edit('grade', COMPLETE.grade);
+    expect(confirmedSchool(), 'an autosave confirms nothing').toBeNull();
+    await generate();
+    expect(service.router.push).toHaveBeenCalledWith('/results');
+    expect(confirmedSchool()).toBe('uiuc');
+  });
+
+  it('confirms the school a stored profile names, with nothing else to save', async () => {
+    row = { profile: { ...COMPLETE, home_school: 'mit', college: 'School of Engineering' }, revision: 4 };
+    await mount();
+    await generate();
+    expect(sends()).toEqual([]);
+    expect(confirmedSchool()).toBe('mit');
+  });
+
+  it('confirms nothing when the save fails', async () => {
+    row = { profile: COMPLETE, revision: 1 };
+    await mount();
+    service.commit.mockResolvedValue({ status: 'transport-error', message: 'offline' });
+    act(() => { form().update('research_interests', 'optics'); });
+    await generate();
+    expect(service.router.push).not.toHaveBeenCalled();
+    expect(confirmedSchool()).toBeNull();
+  });
+
+  it('does not confirm a school another device put there while the student was looking at this one', async () => {
+    row = { profile: COMPLETE, revision: 1 };
+    await mount();
+    row = { profile: { ...COMPLETE, home_school: 'mit' }, revision: 2 };
+    act(() => { form().update('research_interests', 'optics'); });
+    await generate();
+    expect(confirmedSchool()).toBeNull();
+  });
+
+  it('still shows the matches when the receipt cannot be written', async () => {
+    row = { profile: COMPLETE, revision: 1 };
+    await mount();
+    const write = localStorage.setItem.bind(localStorage);
+    const spy = vi.spyOn(localStorage, 'setItem').mockImplementation((key, value) => {
+      if (key.includes(STORAGE_KEYS.SCHOOL_CONFIRMED)) throw new DOMException('full', 'QuotaExceededError');
+      write(key, value);
+    });
+    try {
+      await generate();
+      expect(service.router.push).toHaveBeenCalledWith('/results');
+      expect(confirmedSchool()).toBeNull();
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

@@ -2,7 +2,7 @@
 
 /*
  * SaveCta — inline "Save my work" callout that lives at the bottom of
- * the home page, BELOW the SubmitRow / ProfileStrength block.
+ * the home page, BELOW the SubmitRow block.
  *
  * R67 problem #1 fix: in R66 we renamed the header pill to "Save" to
  * avoid a hard "Sign in" CTA, but real users couldn't tell the product
@@ -57,7 +57,7 @@ export function SaveCta({ t }: { t: TFunc }) {
 
   return (
     <section
-      className="mt-10 max-w-2xl mx-auto"
+      className="max-w-2xl mx-auto lg:max-w-none"
       aria-label={t('home.saveCta.title')}
       data-testid="home-save-cta"
     >
@@ -66,7 +66,7 @@ export function SaveCta({ t }: { t: TFunc }) {
           type="button"
           onClick={handleDismiss}
           aria-label={t('home.saveCta.dismiss')}
-          className="absolute top-3 right-3 p-1 rounded-md text-gray-400 hover:text-gray-600 hover:bg-white/60 transition-colors"
+          className="absolute top-0.5 right-0.5 flex h-11 w-11 items-center justify-center rounded-md text-gray-400 hover:text-gray-600 hover:bg-white/60 transition-colors"
           data-testid="home-save-cta-dismiss"
         >
           <X className="w-3.5 h-3.5" aria-hidden="true" />
@@ -87,7 +87,7 @@ export function SaveCta({ t }: { t: TFunc }) {
               type="button"
               onClick={handleClick}
               data-testid="home-save-cta-button"
-              className="mt-3 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-[12.5px] font-medium text-white bg-indigo-600 hover:bg-indigo-700 transition-colors shadow-[0_1px_4px_rgba(79,70,229,0.25)]"
+              className="mt-3 inline-flex min-h-11 items-center gap-1.5 rounded-full px-4 sm:min-h-9 text-[12.5px] font-medium text-white bg-indigo-600 hover:bg-indigo-700 transition-colors shadow-[0_1px_4px_rgba(79,70,229,0.25)]"
             >
               <Sparkles className="w-3 h-3" aria-hidden="true" />
               {t('home.saveCta.cta')}

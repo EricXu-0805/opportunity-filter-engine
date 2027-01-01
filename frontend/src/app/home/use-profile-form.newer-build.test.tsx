@@ -150,10 +150,10 @@ describe('a conflict question holding an operation carrying `courses` (checklist
     expect(conflicts.some((c) => 'newerBuild' in c), 'no field is held for another build').toBe(false);
     expect(saveStatus).toBe('conflict');
     // The props Home draws the status line with (app/page.tsx).
-    const rendered = render(<SubmitRow isValid shareCopied={false} saveStatus={saveStatus} hydrationState="ready" isSubmitting={false}
+    const rendered = render(<SubmitRow isValid saveStatus={saveStatus} hydrationState="ready" isSubmitting={false}
       hasConflict={conflicts.length > 0} conflictHeldForNewerBuild={conflicts.length > 0 && conflicts.every((c) => c.newerBuild === true)}
       canRetrySync={false} onRetrySync={vi.fn()} onRetryProfileLoad={vi.fn()} onKeepMyChanges={vi.fn()}
-      onUseCloudVersion={vi.fn()} onSubmit={vi.fn()} onShare={vi.fn()} t={t as never} />);
+      onUseCloudVersion={vi.fn()} onSubmit={vi.fn()} t={t as never} />);
     expect(rendered.getByTestId('conflict-keep-mine')).toBeTruthy();
     expect(rendered.getByTestId('conflict-use-cloud')).toBeTruthy();
     expect(rendered.queryByTestId('conflict-newer-build')).toBeNull();

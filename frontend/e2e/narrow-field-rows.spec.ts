@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { openOptional } from './home-form';
 
 // Checklist M144. A flex-1 text field keeps its automatic minimum width unless
 // it also has min-w-0, so on a narrow phone the button beside it was pushed
@@ -22,6 +23,7 @@ function rowsPastTheirEdge(page: Page) {
 for (const [name, path, field] of [['home', '/', '#github_url'], ['import', '/resources?tab=import', 'input[type="url"]']] as const) {
   test(`320 px ${name}: no field row reaches past its edge`, async ({ page }) => {
     await page.goto(path);
+    if (name === 'home') await openOptional(page, 'name', 'skills', 'courses', 'experience', 'links', 'master');
     await expect(page.locator(field)).toBeVisible();
     expect(await rowsPastTheirEdge(page)).toEqual([]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);

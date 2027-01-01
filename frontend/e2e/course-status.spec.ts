@@ -2,6 +2,7 @@ import { test, expect, type APIRequestContext, type Page } from '@playwright/tes
 import AxeBuilder from '@axe-core/playwright';
 import { STORAGE_KEYS } from '../src/lib/storage-keys';
 import type { CourseEntry, ProfileData, ProfileRequest } from '../src/lib/types';
+import { openOptional } from './home-form';
 
 // Checklist M13 end to end: a profile saved before course statuses existed
 // (only `coursework` names) reads as courses not marked; the student marks
@@ -71,6 +72,7 @@ for (const locale of ['en', 'zh'] as const) {
     page.on('pageerror', (error) => errors.push(error.message));
 
     await page.goto('/');
+    await openOptional(page, 'courses');
     const statusOf = (course: string) => page.getByLabel(copy(`Status of ${course}`, `${course} 的状态`), { exact: true });
     // A course saved before statuses existed is never shown as completed.
     await expect(statusOf('CS 225')).toHaveValue('unknown');
@@ -111,6 +113,7 @@ for (const locale of ['en', 'zh'] as const) {
 
     // Read back from the cloud row: the statuses the student chose.
     await page.goto('/');
+    await openOptional(page, 'courses');
     await expect(statusOf('CS 225')).toHaveValue('completed');
     await expect(statusOf('CS 446')).toHaveValue('planned');
     await expect(statusOf('STAT 400')).toHaveValue('in_progress');
@@ -150,6 +153,7 @@ for (const [locale, width] of [['zh', 390], ['en', 1280]] as const) {
     page.on('pageerror', (error) => errors.push(error.message));
 
     await page.goto('/');
+    await openOptional(page, 'courses');
     const statusOf = (course: string) => page.getByLabel(copy(`Status of ${course}`, `${course} 的状态`), { exact: true });
     const removeOf = (course: string) => page.getByRole('button', { name: copy(`Remove ${course}`, `移除 ${course}`), exact: true });
     await expect(statusOf('MATH 415')).toBeVisible();

@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { attachProfileReadDiagnostics } from './profile-read-diagnostics';
+import { chooseYear } from './home-form';
 
 // Observations only: no wait, event dispatch, retry or profile mutation. Keep
 // source and imported fields separate so a missing clipboard value cannot be
@@ -16,7 +17,7 @@ async function shareSnapshot(page: Page, phase: string, shareUrl?: string) {
   const form = await page.evaluate(() => ({
     college: (document.querySelector('#college') as HTMLSelectElement | null)?.value ?? null,
     major: (document.querySelector('#major') as HTMLSelectElement | null)?.value ?? null,
-    grade: (document.querySelector('#grade') as HTMLSelectElement | null)?.value ?? null,
+    grade: (document.querySelector('input[name="grade"]:checked') as HTMLInputElement | null)?.value ?? null,
     interests: (document.querySelector('#research_interests') as HTMLTextAreaElement | null)?.value ?? null,
     hydration: document.querySelector('[data-testid="hydration-note"]')?.textContent ?? null,
     freshness: document.querySelector('[data-testid="home-profile-refresh-status"]')?.textContent ?? null,
@@ -34,8 +35,8 @@ test.describe('Profile share URL', () => {
     await page.goto('/');
     await page.selectOption('#college', 'Grainger College of Engineering');
     await page.selectOption('#major', { index: 1 });
-    await page.selectOption('#grade', { index: 1 });
-    await page.getByRole('textbox', { name: /Research Interests/i }).fill('signed-profile-marker-abc123');
+    await chooseYear(page);
+    await page.getByRole('textbox', { name: /Research areas/i }).fill('signed-profile-marker-abc123');
 
     const shareBtn = page.getByRole('button', { name: /Share profile/i });
     await expect(shareBtn).toBeVisible();
@@ -57,8 +58,8 @@ test.describe('Profile share URL', () => {
       await page.goto('/');
       await page.selectOption('#college', 'Grainger College of Engineering');
       await page.selectOption('#major', { index: 1 });
-      await page.selectOption('#grade', { index: 1 });
-      await page.getByRole('textbox', { name: /Research Interests/i })
+      await chooseYear(page);
+      await page.getByRole('textbox', { name: /Research areas/i })
         .fill('MARKER_SHARED_E2E_ZZZ');
       observations.push(await shareSnapshot(page, 'source-after-fill'));
 

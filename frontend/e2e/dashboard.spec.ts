@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { en } from '../src/i18n/dictionaries';
+import { chooseYear } from './home-form';
 
 test.describe('Dashboard', () => {
   test('shows the personal activity summary instead of database-wide stats', async ({ page }) => {
@@ -153,7 +154,7 @@ test.describe('Deep-link URL filters', () => {
     await page.goto('/');
     await page.selectOption('#college', 'Grainger College of Engineering');
     await page.selectOption('#major', { index: 1 });
-    await page.selectOption('#grade', { index: 1 });
+    await chooseYear(page);
     await page.getByRole('button', { name: /Generate Matches/i }).click();
     await page.waitForURL('**/results*');
     await expect(page.locator('[id^="match-card-"]').first()).toBeVisible({ timeout: 30_000 });

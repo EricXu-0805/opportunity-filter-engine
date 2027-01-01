@@ -10413,7 +10413,6 @@ function SubmitRowHarness() {
       >ri</button>
       <SubmitRow
         isValid={form.isValid}
-        shareCopied={form.shareCopied}
         saveStatus={form.saveStatus}
         hydrationState={form.hydrationState}
         isSubmitting={form.isSubmitting}
@@ -10423,7 +10422,6 @@ function SubmitRowHarness() {
         onKeepMyChanges={form.keepMyChanges}
         onUseCloudVersion={form.useCloudVersion}
         onSubmit={form.handleSubmit}
-        onShare={form.handleShare}
         t={stableT}
       />
     </div>
