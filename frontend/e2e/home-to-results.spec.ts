@@ -42,14 +42,3 @@ test.describe('Home → Results core flow', () => {
     await expect(page.locator('[id^="match-card-"]').first().getByRole('heading').first()).toBeInViewport({ ratio: 1 });
   });
 });
-
-test.describe('Profile strength widget', () => {
-  test('hides when profile complete enough', async ({ page }) => {
-    await page.goto('/');
-    await page.selectOption('#college', 'Grainger College of Engineering');
-    await page.selectOption('#major', { index: 1 });
-    await chooseYear(page);
-    const strength = page.getByText(/Profile strength/);
-    expect(await strength.count()).toBeGreaterThanOrEqual(0);
-  });
-});

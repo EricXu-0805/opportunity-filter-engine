@@ -273,6 +273,16 @@ describe('a first visit', () => {
     expect(title()).not.toBeInTheDocument();
   });
 
+  it('is not asked under the sign-in dialog, and is asked on the page after it', async () => {
+    nav.pathname = '/auth/sign-in';
+    const { rerender } = render(<SchoolConfirmGate />);
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+    expect(title()).not.toBeInTheDocument();
+    nav.pathname = '/favorites';
+    rerender(<SchoolConfirmGate />);
+    expect(await screen.findByText('schoolConfirm.title')).toBeInTheDocument();
+  });
+
   it('closes the question on the way to the home page', async () => {
     const { rerender } = render(<SchoolConfirmGate />);
     await screen.findByText('schoolConfirm.title');

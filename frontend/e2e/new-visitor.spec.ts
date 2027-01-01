@@ -74,6 +74,27 @@ test('a first visit to another page is asked for the school once', async ({ page
   await expect(page.getByText(dictionaries.en.schoolConfirm.title)).toHaveCount(0);
 });
 
+test('a first visit to the sign-in page is not asked for the school underneath the sign-in dialog', async ({ page }) => {
+  await page.goto('/auth/sign-in');
+  const email = page.getByRole('dialog').getByLabel('Email', { exact: true });
+  await expect(email).toBeVisible({ timeout: 20_000 });
+  await page.waitForLoadState('networkidle');
+  await page.waitForTimeout(1_000); // the question follows a profile read
+  await expect(page.getByRole('dialog')).toHaveCount(1);
+  await expect(page.getByText(dictionaries.en.schoolConfirm.title)).toHaveCount(0);
+});
+
+for (const id of ['resume-master', 'experience-library', 'student_name']) {
+  test(`a link to /#${id} opens its row below the header`, async ({ page }) => {
+    await page.goto(`/#${id}`);
+    await expect(page.locator('#college')).toBeEnabled({ timeout: 30_000 });
+    await expect.poll(async () => {
+      const top = (await page.locator(`#${id}`).boundingBox())?.y ?? -1;
+      return top >= 48 && top <= 260;
+    }).toBe(true);
+  });
+}
+
 for (const [name, viewport] of [['desktop', { width: 1366, height: 900 }], ['phone', PHONE], ['small phone', { width: 320, height: 568 }]] as const) {
   test(`${name}: Generate is on screen at every scroll position and covers nothing at the end of the page`, async ({ page }) => {
     await page.setViewportSize(viewport);
@@ -101,10 +122,25 @@ test('phone: school, major and year are all on the first screen', async ({ page 
   expect(years.y + years.height).toBeLessThanOrEqual(bar.y);
   // Phone controls are at least 44 px high.
   const low = await page.locator('main').evaluate((main) => [...main.querySelectorAll('button, select, summary, label:has(input)')]
-    .filter((node) => node.checkVisibility() && !node.closest('[data-testid="home-save-cta"]'))
+    .filter((node) => node.checkVisibility())
     .filter((node) => node.getBoundingClientRect().height < 44)
     .map((node) => `${node.tagName} ${node.textContent?.trim().slice(0, 30)} ${node.getBoundingClientRect().height}`));
   expect(low).toEqual([]);
+});
+
+test('phone: tabbing backwards never stops with a control under the header', async ({ page }) => {
+  await page.setViewportSize(PHONE);
+  await page.goto('/');
+  await expect(page.locator('#college')).toBeEnabled({ timeout: 30_000 });
+  await page.getByTestId('home-save-cta-button').focus();
+  for (let step = 0; step < 30; step += 1) {
+    await page.keyboard.press('Shift+Tab');
+    await expect.poll(() => page.evaluate(() => {
+      const header = document.querySelector('header')!.getBoundingClientRect().bottom;
+      const at = document.activeElement!.getBoundingClientRect();
+      return at.top >= header ? 'clear' : `${document.activeElement!.textContent?.slice(0, 30)} at ${at.top}`;
+    })).toBe('clear');
+  }
 });
 
 test('phone: the bar does not cover the field being typed in when the keyboard takes half the screen', async ({ page }) => {

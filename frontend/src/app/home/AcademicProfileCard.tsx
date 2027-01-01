@@ -317,15 +317,18 @@ function AcademicSchoolPicker({ homeSchool, schoolName, viewSnapshot, t, locale 
   // which school it is about and, until it is confirmed, that we filled it in.
   const schoolNameId = useId();
   const prefilledId = useId();
-  // Nobody has confirmed this school yet. Decided after mount because it reads
+  // What to say while nobody has confirmed this school: that we filled it in,
+  // or, when a stored profile names it, only to check it. The receipt is kept
+  // per browser, so an account's own school has none on a new device. Decided after mount because it reads
   // this browser's storage, and only for an accepted view: until then nobody
   // knows whose school this is.
-  const [prefilled, setPrefilled] = useState(false);
+  const [schoolNote, setSchoolNote] = useState<'schoolPrefilled' | 'schoolUnconfirmed' | null>(null);
   useEffect(() => {
     // A view withdrawn for a moment (a refresh check) changes nothing here; an
     // account switch remounts the picker.
     if (!viewSnapshot) return;
-    const check = () => setPrefilled(!isSchoolConfirmed(homeSchool, viewSnapshot.token));
+    const check = () => setSchoolNote(isSchoolConfirmed(homeSchool, viewSnapshot.token) ? null
+      : viewSnapshot.baseProfile?.home_school ? 'schoolUnconfirmed' : 'schoolPrefilled');
     check();
     window.addEventListener(HOME_SCHOOL_EVENT, check);
     window.addEventListener('storage', check);
@@ -403,8 +406,8 @@ function AcademicSchoolPicker({ homeSchool, schoolName, viewSnapshot, t, locale 
           {t('home.form.changeSchool')}
         </button>
       </div>
-      <p id={prefilledId} data-testid="school-prefilled" className={`text-xs text-gray-500 ${prefilled ? 'mt-1.5' : ''}`}>
-        {prefilled && t('home.form.schoolPrefilled')}
+      <p id={prefilledId} data-testid="school-prefilled" className={`text-xs text-gray-500 ${schoolNote ? 'mt-1.5' : ''}`}>
+        {schoolNote && t(`home.form.${schoolNote}`)}
       </p>
       {switcherOpen && (
         <UniversitySwitcherModal

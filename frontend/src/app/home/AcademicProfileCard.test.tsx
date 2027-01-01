@@ -48,6 +48,15 @@ function viewFor(overrides: Partial<ProfileData> = {}, revision = 1) {
   });
 }
 
+/** What a browser with no stored profile shows: our guess, and no row. */
+function firstVisitView() {
+  const owner = captureOwnerToken();
+  return makeProfileViewSnapshot({
+    baseProfile: null, renderedProfile: DEFAULT_PROFILE, revision: 0,
+    token: owner, identityGeneration: owner.epoch, source: 'hydration',
+  });
+}
+
 function renderCard(
   overrides: Partial<ProfileData> = {},
   viewSnapshot: ProfileViewSnapshot | null = viewFor(overrides),
@@ -133,7 +142,7 @@ describe('AcademicProfileCard — a school nobody has confirmed yet', () => {
   const NOTE = 'home.form.schoolPrefilled';
 
   it('is the first field of the form, and says we filled it in', () => {
-    renderCard();
+    renderCard({}, firstVisitView());
     expect(screen.getByText(NOTE)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'home.form.changeSchool' }))
       .toHaveAccessibleDescription(`University of Illinois Urbana-Champaign ${NOTE}`);
@@ -142,18 +151,31 @@ describe('AcademicProfileCard — a school nobody has confirmed yet', () => {
   });
 
   it('says nothing once it is confirmed, here or in another tab', () => {
-    renderCard();
+    renderCard({}, firstVisitView());
     confirmed.slugs = ['uiuc'];
     act(() => { window.dispatchEvent(new CustomEvent(HOME_SCHOOL_EVENT, { detail: 'uiuc' })); });
-    expect(screen.queryByText(NOTE)).not.toBeInTheDocument();
+    expect(screen.getByTestId('school-prefilled')).toBeEmptyDOMElement();
     cleanup();
-    renderCard();
+    renderCard({}, firstVisitView());
+    expect(screen.getByTestId('school-prefilled')).toBeEmptyDOMElement();
+  });
+
+  it('asks, and does not say we filled it in, when the school comes from a stored profile', () => {
+    // A receipt is kept per browser, so a student who signs in on a new device
+    // has none for the school their own account holds.
+    renderCard({ home_school: 'mit' }, viewFor({ home_school: 'mit' }));
+    expect(screen.getByText('home.form.schoolUnconfirmed')).toBeInTheDocument();
     expect(screen.queryByText(NOTE)).not.toBeInTheDocument();
+  });
+
+  it('still says we filled it in when the stored profile names no school', () => {
+    renderCard({ home_school: undefined }, viewFor({ home_school: undefined }));
+    expect(screen.getByText(NOTE)).toBeInTheDocument();
   });
 
   it('says nothing before this browser knows whose profile it is showing', () => {
     renderCard({}, null);
-    expect(screen.queryByText(NOTE)).not.toBeInTheDocument();
+    expect(screen.getByTestId('school-prefilled')).toBeEmptyDOMElement();
   });
 });
 

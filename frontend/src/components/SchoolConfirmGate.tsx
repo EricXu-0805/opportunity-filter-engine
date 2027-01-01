@@ -23,6 +23,10 @@ const SESSION_DEFER_KEY = 'ofe_school_confirm_deferred';
 const READ_RETRIES = 4;
 const READ_RETRY_MS = 400;
 
+/** Pages where the question is never put: the home page has the school as the
+ *  first field of its form, and /auth opens a dialog of its own. */
+const neverAskedOn = (pathname: string | null) => pathname === '/' || !!pathname?.startsWith('/auth/');
+
 /** A browser that finished the first-visit tour this site used to open with.
  *  Nothing writes the mark any more. */
 const sawTour = () => localStorage.getItem(STORAGE_KEYS.ONBOARDING_SEEN) === '1';
@@ -79,7 +83,7 @@ export default function SchoolConfirmGate() {
 
   const evaluate = useCallback((): PendingConfirmation | null => {
     try {
-      if (pathname === '/') return null;
+      if (neverAskedOn(pathname)) return null;
       if (startedAtHome && !sawTour()) return null;
       if (sessionStorage.getItem(SESSION_DEFER_KEY) === '1') return null;
       // ONE read decides BOTH what this gate displays and what it will later
@@ -148,7 +152,7 @@ export default function SchoolConfirmGate() {
     let retry: ReturnType<typeof setTimeout> | undefined;
     const readFirstVisit = (attempt = 0) => {
       try {
-        if (pathname === '/' || startedAtHome || sawTour()) return;
+        if (neverAskedOn(pathname) || startedAtHome || sawTour()) return;
         if (sessionStorage.getItem(SESSION_DEFER_KEY) === '1') return;
         if (readProfileView(captureOwnerToken())) return;
       } catch { return; }
