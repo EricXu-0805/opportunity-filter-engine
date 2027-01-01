@@ -3,6 +3,7 @@ import { STORAGE_KEYS } from '../src/lib/storage-keys';
 import { encodeProfile } from '../src/lib/profile-share';
 import type { ProfileData, ResumeFact } from '../src/lib/types';
 import { attachProfileReadDiagnostics } from './profile-read-diagnostics';
+import { expectYear, openOptional } from './home-form';
 
 // Production Home/SDK with genuine loopback rows and independent CAS. Only
 // response delivery/failure is controlled. The clock advances the shipped 60s
@@ -120,10 +121,11 @@ async function expectFields(page: Page, value: ProfileData) {
   await expect(page.locator('#student_name')).toHaveValue(value.name!);
   await expect(page.locator('#college')).toHaveValue(value.college);
   await expect(page.locator('#major')).toHaveValue(value.major);
-  await expect(page.locator('#grade')).toHaveValue(value.grade);
+  await expectYear(page, value.grade);
   await expect(page.locator('#research_interests')).toHaveValue(value.research_interests);
 }
 async function openMaster(page: Page) {
+  await openOptional(page, 'master');
   await page.locator('#resume-master').getByText('Open full résumé editor', { exact: true }).click();
   await expect(page.locator('#resume-master').getByRole('textbox', { name: 'Full name', exact: true })).toHaveValue(NAME);
 }

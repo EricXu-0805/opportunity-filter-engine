@@ -61,11 +61,6 @@ describe('tracker copy names outreach as well as applications', () => {
     expect(en.dashboard.subtitle).toBe(
       'Your saved targets, deadlines, outreach, and application progress.',
     );
-    expect(en.onboarding.trackerTitle).toBe('Track every outreach and application');
-    expect(en.onboarding.trackerBody).toBe(
-      'Move each opportunity through Contacted → Applied → Replied → Interviewing, '
-      + 'add notes, and set reminders so nothing slips.',
-    );
     expect(en.home.walkthrough.steps.tracker.title)
       .toBe('Track your outreach and applications');
     expect(en.home.walkthrough.steps.tracker.caption).toBe(
@@ -84,9 +79,6 @@ describe('tracker copy names outreach as well as applications', () => {
     expect(zh.account.tracker).toBe('联系与申请追踪');
     expect(zh.nav.tracker).toBe('联系与申请追踪');
     expect(zh.dashboard.subtitle).toBe('你的收藏、截止日期、联系与申请进度。');
-    expect(zh.onboarding.trackerTitle).toBe('追踪每一次联系与申请');
-    expect(zh.onboarding.trackerBody)
-      .toBe('把每个机会在「已联系 → 已申请 → 已回复 → 面试中」之间推进,记笔记、设提醒,不漏任何一步。');
   });
 });
 

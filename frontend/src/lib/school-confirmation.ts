@@ -1,9 +1,9 @@
 // W10b one-time school re-confirmation (the INTENT of Codex's school gate,
 // built small on main's onboarding): the matching scope is not trustworthy
 // until the user has explicitly confirmed their campus once. Choosing a school
-// — in the onboarding tour, the profile switcher, or the confirm gate itself —
-// IS confirming, so every write path records the same receipt and the gate
-// never asks again.
+// (the home form's Change or the confirm gate) and generating matches for the
+// one on the form both confirm it, so each records the same receipt and the
+// gate never asks again.
 
 import { clearMatchCache } from './match-cache';
 import { hashString } from './match-utils';
@@ -193,7 +193,7 @@ export async function persistHomeSchool(
   // 'staged-local' is a real success for this caller: the campus is durably
   // recorded on this device and goes out with the first complete profile
   // create. A brand-new account has no row to patch yet, and refusing here is
-  // what left the onboarding tour unable to close.
+  // what would leave the gate unable to close.
   const landed = result.status === 'saved' || result.status === 'already-saved'
     || result.status === 'local-only' || result.status === 'staged-local';
   if (!landed) return { ok: false, reason: result.status };

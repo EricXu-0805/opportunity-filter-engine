@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { en } from '../src/i18n/dictionaries';
+import { chooseYear } from './home-form';
 
 test.describe('Home → Results core flow', () => {
   test('loads home, shows opportunity count', async ({ page }) => {
@@ -20,7 +21,7 @@ test.describe('Home → Results core flow', () => {
 
     await page.selectOption('#college', 'Grainger College of Engineering');
     await page.selectOption('#major', { index: 1 });
-    await page.selectOption('#grade', { index: 1 });
+    await chooseYear(page);
 
     await expect(button).toBeEnabled();
   });
@@ -30,7 +31,7 @@ test.describe('Home → Results core flow', () => {
     await page.goto('/', { waitUntil: 'networkidle' });
     await page.selectOption('#college', 'Grainger College of Engineering');
     await page.selectOption('#major', { index: 1 });
-    await page.selectOption('#grade', { index: 1 });
+    await chooseYear(page);
 
     await page.getByRole('button', { name: /Generate Matches/i }).click();
     await page.waitForURL('**/results*', { timeout: 30_000 });
@@ -39,16 +40,5 @@ test.describe('Home → Results core flow', () => {
     await expect(page.getByText(en.results.scoreMeaning, { exact: true })).toBeVisible();
     // The title, tabs, search and filters leave room for the first result.
     await expect(page.locator('[id^="match-card-"]').first().getByRole('heading').first()).toBeInViewport({ ratio: 1 });
-  });
-});
-
-test.describe('Profile strength widget', () => {
-  test('hides when profile complete enough', async ({ page }) => {
-    await page.goto('/');
-    await page.selectOption('#college', 'Grainger College of Engineering');
-    await page.selectOption('#major', { index: 1 });
-    await page.selectOption('#grade', { index: 1 });
-    const strength = page.getByText(/Profile strength/);
-    expect(await strength.count()).toBeGreaterThanOrEqual(0);
   });
 });

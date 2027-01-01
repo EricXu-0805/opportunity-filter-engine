@@ -3,6 +3,7 @@ import { test, expect, request as apiRequest, type APIRequestContext, type Page 
 import { STORAGE_KEYS } from '../src/lib/storage-keys';
 import type { ProfileData, ResumeFact } from '../src/lib/types';
 import { attachProfileReadDiagnostics } from './profile-read-diagnostics';
+import { openOptional } from './home-form';
 
 // Real Home + SDK + coordinator. Only local Storage writes and delivery of the
 // loopback CAS response are controlled; no app state/callback is substituted.
@@ -71,6 +72,7 @@ async function seed(page: Page): Promise<Owner> {
     expect(await (await loaded).json()).toMatchObject([{ revision: 1, profile_data: profile() }]);
     await expect(page.locator('#student_name')).toHaveValue(profile().name!);
     await expect(page.getByTestId('generate-matches')).toBeEnabled();
+    await openOptional(page, 'resume');
     await expect(page.getByRole('button', { name: 'Remove file', exact: true })).toBeVisible();
     return owner;
   } catch (error) { await http.dispose(); throw error; }
@@ -85,7 +87,7 @@ test('removal retries stage locally, preserve the exact source bundle through a 
     resume_text: '', resume_incomplete_digest: null, coursework: [], courses: [],
     experience_entries: [MANUAL], resume_master: profile().resume_master,
   };
-  const savedStatus = page.locator('#profile-save-status');
+  const savedStatus = page.locator('#profile-save-status'), problem = page.getByTestId('profile-save-problem');
   try {
     await page.route('**/rest/v1/rpc/commit_profile_patch_cas', async route => {
       expect(new URL(route.request().url()).origin).toBe(STUB.origin);
@@ -116,7 +118,7 @@ test('removal retries stage locally, preserve the exact source bundle through a 
       };
     });
     await page.getByRole('button', { name: 'Remove file', exact: true }).click();
-    await expect(savedStatus).toContainText("Couldn't save your profile — please retry.");
+    await expect(problem).toContainText("Couldn't save your profile — please retry.");
     expect(await page.evaluate(() => (window as FaultWindow).removalWriteFault!.attempts)).toBeGreaterThan(0);
     expect(attempts).toHaveLength(0);
     expect(await rows(owner)).toEqual([{ profile_data: profile(), revision: 1 }]);
@@ -137,7 +139,7 @@ test('removal retries stage locally, preserve the exact source bundle through a 
     phase = 'release-cloud-failure';
     const failed = page.waitForResponse(response => isCas(response.url()) && response.status() === 503);
     first.release(); await failed;
-    await expect(savedStatus).toContainText("Saved on this device only — we couldn't sync it.");
+    await expect(problem).toContainText("Saved on this device only — we couldn't sync it.");
     await page.clock.fastForward(2_001);
     expect(attempts).toHaveLength(1); // No automatic retry; wait for the user.
     expect((await mirror(page)).envelope.pending.desiredProfile).toMatchObject(patch);

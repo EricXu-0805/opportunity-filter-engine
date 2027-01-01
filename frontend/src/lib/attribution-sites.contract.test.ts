@@ -76,9 +76,6 @@ const EXEMPT: Record<string, Record<string, string>> = {
   'components/ImportOpportunityDetails.tsx': {
     location: 'a private import the student added; guessed fields carry its own inferred marker',
   },
-  'components/OnboardingIntro.tsx': {
-    location: 'a school\'s location in the school picker, not an opportunity value',
-  },
 };
 
 describe('every site that shows an inferrable value reads its source flag', () => {
