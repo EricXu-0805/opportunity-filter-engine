@@ -39,6 +39,7 @@ from backend.lib.opportunity_detail import (
     last_seen_listed,
     last_seen_listed_in,
     note_says_rolling,
+    research_text_is_generic,
 )
 from backend.lib.position_truth import displayed_title
 from backend.lib.prompt_budget import check_prompt_size
@@ -691,6 +692,8 @@ async def get_opportunity(
     # projection just built (so nothing the projector stripped comes back)
     # with the canonical record consulted only for how each value was made.
     detail["detail_fields"] = build_detail_fields(detail, opp)
+    # A display hint for the research row; no writing generator reads it.
+    detail["research_text_is_generic"] = research_text_is_generic(detail, opp)
     # After the version: a footer date that no writing generator reads.
     detail["last_seen_listed_at"] = last_seen_listed(opp)
     # Only on a row whose day is a course catalogue's: the edition it was.

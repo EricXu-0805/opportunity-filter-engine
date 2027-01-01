@@ -672,13 +672,37 @@ def skills_basis(canonical: dict, path: str) -> str | None:
     return stamped
 
 
-def _research_content(payload: dict, canonical: dict) -> _Field:
-    field = _Field("research_content")
-    metadata = _dict(payload.get("metadata"))
-    stated = _text(metadata.get("research_areas_raw"))
+def _stated_research_text(payload: dict) -> str | None:
+    stated = _text(_dict(payload.get("metadata")).get("research_areas_raw"))
     if stated is None:
         areas = payload.get("research_areas")
         stated = _text(areas) if isinstance(areas, str) else (", ".join(_str_list(areas)) or None)
+    return stated
+
+
+_RESEARCH_TEXT_PARTS = re.compile(r"[,;/|&\n•·]|\band\b", re.IGNORECASE)
+
+
+def research_text_is_generic(payload: dict, canonical: dict) -> bool:
+    """Whether a professor's page states only broad fields ("Mathematics").
+
+    True only when every part of the page's own research text is on one of the
+    ranker's broad-word lists. Topics we inferred do not count either way.
+    """
+    if canonical.get("source_type") != "faculty_research":
+        return False
+    # Imported here: the ranker imports this module at load time.
+    from src.matcher.ranker import _BROAD_FIELDS, _GENERIC_KEYWORDS
+
+    parts = [" ".join(part.split()).strip(" .:").casefold()
+             for part in _RESEARCH_TEXT_PARTS.split(_stated_research_text(payload) or "")]
+    parts = [part for part in parts if part]
+    return bool(parts) and all(part in _BROAD_FIELDS or part in _GENERIC_KEYWORDS for part in parts)
+
+
+def _research_content(payload: dict, canonical: dict) -> _Field:
+    field = _Field("research_content")
+    stated = _stated_research_text(payload)
     constants = campus_constant_keywords(canonical)
     keywords = [k for k in _str_list(payload.get("keywords")) if k.casefold() not in constants]
     keyword_basis = keywords_basis(canonical)
