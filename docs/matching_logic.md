@@ -26,9 +26,9 @@ interest or pure experience. After additive bonuses, raw is capped at 100 and
 stretched as `0.55*x + 45/(1+exp(-0.07*(x-55)))`. Multipliers follow; final scores
 are rounded to one decimal, and buckets use that rounded score.
 
-Only the rules score. A small model can add topic words to what the student typed
-and put the first professors in order; it changes no score ("The small model",
-below).
+Only the rules score. A small model can add topic words to what the student typed,
+which the rules then score like the student's own, and put the first professors in
+order, which changes no score ("The small model", below).
 
 ## Score 1: Eligibility (weight: 0.45)
 
@@ -321,7 +321,8 @@ ranking (`_compute_refined_snapshot`):
 1. `interest_topics`: the topic phrases professors use for what the student typed,
    in English whatever language it was in. "Teaching machines to see" gains
    "computer vision". The profile is ranked as if the student had typed them too
-   (`with_topics`). The response names them in `interest_topics`.
+   (`with_topics`), so scores move and rows about something else leave the list. The
+   response names the phrases in `interest_topics`.
 2. `order_professors`: of the first 60 research rows in the list that name a
    topic, an area or a paper, up to 20: first those whose own research is on what
    the student typed or a part of it, then those close enough that the student
@@ -329,12 +330,15 @@ ranking (`_compute_refined_snapshot`):
    is left out. `with_model_order` puts the 20 in front of the research rows and
    gives them the High Priority places research takes, whatever label they had; a
    professor who held one and was not placed becomes a Good Match. Programs keep
-   their turns and nobody's score changes.
+   taking turns, at other places where High Priority became longer or shorter, and
+   nobody's score changes.
 
 The model reads the year, the major and the interests box, and of a professor the
-department, keywords, areas and verified paper titles that the detail page shows:
-no name of either, no address, no skill, course or résumé. It gives no sentence
-that is shown.
+department, keywords, areas and verified paper titles that the detail page shows. It
+is not sent the name of either, a skill, a course or a résumé. An email address in the
+three fields is taken out, and a box that spells one out is not sent at all; a phone
+number, a link or a name typed into the box goes with the text. The model writes no
+sentence that is shown.
 
 A job the model does not do leaves the order as it was: switched off
 (`OFE_MATCH_TOPICS=0`, `OFE_MATCH_ORDER=0`), no provider, slow, unreadable, over the
@@ -360,6 +364,11 @@ rows after them follow the added phrases, which the rules compare word by word: 
 migration" then also meets human migration. Three ways of joining the two orders behind
 the named professors came out the same on average. Of 12 students who include other
 schools, 15.7 rows fit by the rules, 16.3 in the model's order and 18.6 with both jobs.
+Two larger models, not told which list was which, scored 12 of the 158, drawn at random
+outside UIUC: 5.4 fit and 3.4 are unrelated by the rules, 6.0 and 2.6 with both jobs; 6
+students were better off, 4 the same and 2 worse. In one of the two, "cognitive
+behavioral therapy" brought every cognitive psychologist to a student of teenage
+depression, and the clinical ones fell out of the 60 the second job reads.
 
 ## Results search
 
@@ -378,21 +387,44 @@ matches "machine learning"). A row matches a term when:
   spaces, commas and hyphens (`search_title_words`): "Adve, Sarita" finds
   "Sarita V Adve". A word typed twice has to be there twice: "Wei Wei" is not
   "Wei He", and "Tong Zhang" is not "Tongxiao Zhang". On a faculty row a
-  leading "Prof.", "Professor" or "Dr." is dropped first.
+  leading "Prof.", "Professor" or "Dr." is dropped first; or
+- the query has several different words and the row shows each of them somewhere in
+  its title, organization, department, keywords or stated research areas
+  (`_every_word_matcher`): "robotics stanford". The rest of the description is not
+  read for this, and "and", "of" and the like are left aside. A word is read from its
+  start, and as a whole word in a person's name and, once another word of the query
+  is in the name, in their university's: "John Smith" is not every Smith at Johns
+  Hopkins.
+
+On a faculty row a word of the name that holds a term anywhere but at its start is
+left out of everything that is searched (`without_inner_name_matches`): "RISS" is a
+program and not everyone named Morrissey, and "morris" still finds Morrissey.
 
 Folding alone would lose rows: a keyword stored with two spaces is found by
 two spaces, and a short term can end at a combining mark ("go" in a "Gökçe"
 stored as letters and marks). So the first rule is also applied to the query
 as typed, and without the spaces around it, against the text in lower case
-and not folded (`search_texts`). No query finds fewer rows than it did
-before the folding.
+and not folded (`search_texts`), so folding loses no row.
 
 The saved-search refresh (`src/saved_searches/filter.py`) uses the first rule
-only, on the query without the spaces around it and without the folding. Its
+and the one on names, on the query without the spaces around it and without the folding. Its
 stored baseline (`last_result_ids`) does not record which rule built it, so a
 wider rule there would report every record the rule adds as a new match. The
 page reads the query that way too, so a saved search reports a subset of what
 its results page lists.
+
+## Filters by type and citizenship
+
+`opportunity_type` takes the record's own types and two that split "research":
+`professor` (a faculty profile) and `research_posting` (a posted opening).
+"research" reads both, as saved searches do.
+
+An international student's ranking leaves out programs listed for U.S. citizens and
+permanent residents only. The same job ranks those apart (`_rank_citizens_only`),
+never as High Priority. `view_counts.citizens_only` says how many there are under the
+other filters, and `intl: "no"` lists them: they take their turns among the student's
+own rows, which keep their labels and scores. One with a star is listed under Starred
+either way. Saved-search emails never count them.
 
 ## Ordering & pagination
 

@@ -1039,6 +1039,19 @@ def test_several_words_find_a_row_that_shows_them_in_different_places():
     assert _found(records, "vision chemistry") == []
 
 
+def test_a_persons_name_does_not_meet_half_a_universitys():
+    """"John Smith" listed every Smith at Johns Hopkins, and John Smith last."""
+    smiths = [
+        _faculty("avery", title="Avery Smith — ME", pi_name="Avery Smith", organization="Johns Hopkins University"),
+        _faculty("john", title="John Smith — ME", pi_name="John Smith", organization="Example University"),
+    ]
+    assert _found(smiths, "John Smith") == ["john"]
+    assert _found(smiths, "smith johns hopkins") == ["avery"]
+    # Without a name in it the university is read from its start, as before.
+    areas = [_faculty("jo", title="Jo Vale — ME", pi_name="Jo Vale", organization="Johns Hopkins University", keywords=["haptics"])]
+    assert _found(areas, "john hopkins haptics") == ["jo"]
+
+
 def _view_counts(records: list[dict], **view) -> dict:
     rows = {record["id"]: m_module._match_view_row(record) for record in records}
     state = MatchViewState(today=_TODAY, **{"tab": "all", **view})

@@ -598,6 +598,7 @@ class _PageableMatchView:
 class _CitizensOnly:
     results: list[MatchResult]
     rows: dict[str, _MatchViewRow]
+    exploring: bool = False
 
 
 @dataclass
@@ -634,6 +635,12 @@ class _MatchSnapshot:
     # for U.S. citizens and permanent residents only (_rank_citizens_only).
     # Never part of `visible` or of the counts above.
     citizens_only: _CitizensOnly | None = None
+
+    @cached_property
+    def with_citizens_only(self) -> list[MatchResult]:
+        """The whole list with those programs in it. Over every school this
+        takes seconds, so a route asks for it off the event loop first."""
+        return _with_citizens_only(self.visible, self.citizens_only.results, self.citizens_only, self.view_rows)
 
     @cached_property
     def listing_aliases(self) -> dict[str, str]:
@@ -1441,7 +1448,11 @@ def _compute_refined_snapshot(
     return snap
 
 
-async def _get_or_compute_snapshot(profile_dict: dict, llm: bool, visitor: str = "") -> _MatchSnapshot:
+async def _get_or_compute_snapshot(
+    profile_dict: dict, llm: bool, visitor: str = "", page_of: str | None = None,
+) -> _MatchSnapshot:
+    """The ranking a request is served. ``page_of`` is the result set a cursor
+    continues."""
     # Load FIRST: load_opportunities() is what advances corpus_version() on a
     # reload, so the key must be derived after it, never before. Both real
     # reload parsing/registration and an ad-hoc missing registration run off
@@ -1477,8 +1488,15 @@ async def _get_or_compute_snapshot(profile_dict: dict, llm: bool, visitor: str =
     key = _snapshot_key(profile_dict, llm, corpus_generation)
     responsiveness = await _responsiveness_for_matching()
     ranked_with = _ranked_with(responsiveness)
+    rules_key = _snapshot_key(profile_dict, False, corpus_generation) if llm else key
     with _match_inflight_lock:
         snap = _stored_snapshot(key, corpus_identity, ranked_with)
+        if llm and page_of and (snap is None or snap.result_set_id != page_of):
+            # The small model was late or busy for the first page, so that page
+            # was the rules' own. So is the next one, or it would be refused.
+            rules = _stored_snapshot(rules_key, corpus_identity, ranked_with)
+            if rules is not None and rules.result_set_id == page_of:
+                return rules
         if snap is not None:
             return snap
 
@@ -1502,9 +1520,8 @@ async def _get_or_compute_snapshot(profile_dict: dict, llm: bool, visitor: str =
             logger.warning("match_ai_list_skipped status=%d", exc.status_code)
         except Exception:
             logger.exception("Refining a ranking failed; serving the rule order")
-        key = _snapshot_key(profile_dict, False, corpus_generation)
     return await _get_or_compute_rule_snapshot(
-        key,
+        rules_key,
         profile_dict,
         corpus_identity,
         opportunities,
@@ -1612,7 +1629,9 @@ def _every_word_matcher(query: str) -> Callable[[_MatchViewRow], bool] | None:
     Not the rest of the description, where "computer" in one sentence and
     "vision" in another is no computer vision. A word is read from its start
     ("robot" finds robotics), and as a whole word where the whole-term match
-    does that and in a person's name ("Tong Zhang" is not Tongxiao Zhang).
+    does that, in a person's name ("Tong Zhang" is not Tongxiao Zhang), and in
+    their university's once another word is in the name ("John Smith" is not
+    every Smith at Johns Hopkins).
 
     None for a query of one word, or with a word typed twice: "Wei Wei" asks
     for a title that holds two (`_title_words_matcher`).
@@ -1633,17 +1652,23 @@ def _every_word_matcher(query: str) -> Callable[[_MatchViewRow], bool] | None:
     def matches(row: _MatchViewRow) -> bool:
         person = row.kind == "faculty_contact"
         title = fold_search_text(row.title)
+        organization = fold_search_text(row.organization)
         areas = row.description.partition("Research areas: ")[2] if person else ""
-        texts = [fold_search_text(text) for text in (row.organization, row.department, areas, *row.keywords)]
+        texts = [fold_search_text(text) for text in (row.department, areas, *row.keywords)]
+        wanted = person_words if person else words
+
+        def in_title(terms) -> bool:
+            return any(term in title and (whole if person else starts).search(title) for term, whole, starts in terms)
+
+        named = person and any(in_title(needed[word]) for word in wanted)
 
         def found(terms) -> bool:
-            return any(
-                (term in title and (whole if person else starts).search(title) is not None)
-                or any(term in text and starts.search(text) is not None for text in texts)
+            return in_title(terms) or any(
+                (term in organization and (whole if named else starts).search(organization))
+                or any(term in text and starts.search(text) for text in texts)
                 for term, whole, starts in terms
             )
 
-        wanted = person_words if person else words
         return len(wanted) > 1 and all(found(needed[word]) for word in wanted)
 
     return matches
@@ -2100,30 +2125,33 @@ def _rank_citizens_only(
         and (eligibility.get("international_friendly") == "no" or eligibility.get("citizenship_required") is True)
         and hard_exclusion(opportunity, context) == "citizenship_restricted"
     ]
+    exploring = bool(profile_dict.get("exploring"))
     if not left_out:
-        return _CitizensOnly([], {})
+        return _CitizensOnly([], {}, exploring)
     everyone = {**profile_dict, "preferences": {**preferences, "exclude_citizenship_restricted": False}}
     results = _rank_for_generation(everyone, left_out, responsiveness, corpus_identity)[1].visible
     for result in results:
         if result.bucket == "high_priority":
             result.bucket = "good_match"
     return _CitizensOnly(
-        results, _snapshot_view_rows(left_out, {result.opportunity_id for result in results}, corpus_identity),
+        results, _snapshot_view_rows(left_out, {result.opportunity_id for result in results}, corpus_identity), exploring,
     )
 
 
 def _with_citizens_only(
-    visible: list[MatchResult], left_out: _CitizensOnly, rows: dict[str, _MatchViewRow], exploring: bool,
+    own: list[MatchResult], added: list[MatchResult], left_out: _CitizensOnly, rows: Mapping[str, _MatchViewRow],
 ) -> list[MatchResult]:
-    """The student's list with the left-out programs taking their turns in it."""
-    results = served_order([*visible, *left_out.results])
-    if exploring:
-        results = _diversify_explore(results, {ident: row.record for ident, row in rows.items()})
+    """``own`` rows of the student's list with ``added`` left-out programs
+    taking their turns among them."""
+    results = served_order([*own, *added])
+    if left_out.exploring:
+        records = {**rows, **left_out.rows}
+        results = _diversify_explore(results, {row.opportunity_id: records[row.opportunity_id].record for row in results})
     return results
 
 
 def _pageable_match_view(
-    snapshot: _MatchSnapshot, view: MatchViewState, view_id: str, home_school: str, exploring: bool = False,
+    snapshot: _MatchSnapshot, view: MatchViewState, view_id: str, home_school: str,
 ) -> _PageableMatchView:
     # The cursor's existing view id covers filters, sort order, the local day
     # and the sets of favorite and dismissed ids. Page size and offset only
@@ -2135,7 +2163,7 @@ def _pageable_match_view(
     left_out = snapshot.citizens_only
     if left_out is not None and view.intl == "no":
         rows = {**rows, **left_out.rows}
-        visible = _with_citizens_only(visible, left_out, rows, exploring)
+        visible = snapshot.with_citizens_only
     results, counts, sources, scope_available, deadlines = _apply_match_view_rows(visible, rows, view, home_school)
     if left_out is not None:
         # How many the switch adds under the other filters, whatever the tab.
@@ -2146,13 +2174,12 @@ def _pageable_match_view(
         # A star is the student's own: hiding the set keeps it in Starred.
         favorite_ids = set(view.favorite_ids)
         if view.intl != "no" and any(result.opportunity_id in favorite_ids for result in left_out.results):
-            both = {**rows, **left_out.rows}
-            mine = [
-                result for result in _with_citizens_only(visible, left_out, both, exploring)
-                if result.opportunity_id in favorite_ids
-            ]
+            mine = _with_citizens_only(
+                *([row for row in of if row.opportunity_id in favorite_ids] for of in (visible, left_out.results)),
+                left_out, rows,
+            )
             starred_view = view.model_copy(update={"tab": "starred"})
-            starred = _apply_match_view_rows(mine, both, starred_view, home_school)[0]
+            starred = _apply_match_view_rows(mine, {**rows, **left_out.rows}, starred_view, home_school)[0]
             counts["starred"] = len(starred)
             if view.tab == "starred":
                 results = starred
@@ -2232,7 +2259,9 @@ async def get_matches(
             ) from exc
 
     profile_dict = _normalized_profile(profile)
-    snap = await _get_or_compute_snapshot(profile_dict, _ai_pass_allowed(llm), _visitor(request))
+    snap = await _get_or_compute_snapshot(
+        profile_dict, _ai_pass_allowed(llm), _visitor(request), decoded_cursor and decoded_cursor[0],
+    )
 
     counts, relevant = _default_program_counts(snap)
     total = len(snap.visible) - len(snap.duplicate_program_indices)
@@ -2332,7 +2361,9 @@ async def get_match_view(
             ) from exc
 
     profile_dict = _normalized_profile(body.profile)
-    snap = await _get_or_compute_snapshot(profile_dict, _ai_pass_allowed(llm), _visitor(request))
+    snap = await _get_or_compute_snapshot(
+        profile_dict, _ai_pass_allowed(llm), _visitor(request), decoded_cursor and decoded_cursor[0],
+    )
     view_id = _match_view_id(body.view)
     page_offset = 0
     if decoded_cursor is not None:
@@ -2355,9 +2386,9 @@ async def get_match_view(
             )
 
     left_out = snap.citizens_only
-    pageable = _pageable_match_view(
-        snap, body.view, view_id, profile_dict.get("home_school") or "uiuc", bool(profile_dict.get("exploring")),
-    )
+    if left_out is not None and body.view.intl == "no":
+        await asyncio.to_thread(getattr, snap, "with_citizens_only")
+    pageable = _pageable_match_view(snap, body.view, view_id, profile_dict.get("home_school") or "uiuc")
     page = pageable.results[page_offset:page_offset + body.page_size]
     cards = _snapshot_cards(snap, page)
     rows = ChainMap(snap.view_rows, left_out.rows) if left_out is not None else snap.view_rows

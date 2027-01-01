@@ -24,6 +24,7 @@ from collections.abc import Callable, Sequence
 from backend.lib.llm import chat_completion, model_for
 from backend.lib.prompt_safety import sanitize_field
 from backend.lib.public_opportunity_detail import project_public_detail
+from backend.lib.public_projection import contains_embedded_email, redact_embedded_emails
 from backend.lib.publication_attribution import verified_recent_works
 from src.evidence import record_kind
 from src.matcher.ranker import _names_a_topic, _says_only_the_major
@@ -32,9 +33,10 @@ logger = logging.getLogger("ofe.match_ai")
 
 # Model calls per UTC day, everyone's together and one address's. A first
 # results page makes two, a changed interests box two more, a filter or a next
-# page none. Topic phrases cost about $0.0001 and an order $0.0014, so the first
-# number is about $1 a day and $2 at most. In memory and per process, like
-# llm_budget: a backstop, not a ledger.
+# page none. Topic phrases cost about $0.0002 and an order $0.0013, so the first
+# number is about $1 a day, $2 if every call is an order, and $5 if every prompt
+# and reply is as long as it can be. In memory and per process, like llm_budget:
+# a backstop, not a ledger.
 PER_DAY = 1_500
 PER_VISITOR_DAY = 100
 
@@ -143,16 +145,27 @@ def _json_object(reply: str) -> dict:
     return said if isinstance(said, dict) else {}
 
 
+# "name @ example.edu" as well. Without a dot behind it an "@" is a word of the
+# text, as in "learning @ scale".
+_ADDRESS_RE = re.compile(r"(?<!\S)(?:\S*\s?@\s?\S*\.\S*|\S*@\S*)")
+
+
 def _typed(profile: dict) -> str:
     """The interests box on one line, without email addresses, or "" where
     neither job applies: nothing typed or only the major's own name, a student
-    who asked to explore, a text past the limit."""
+    who asked to explore, a text past the limit, an address spelled out."""
     typed = str(profile.get("research_interests_text") or "")
     if profile.get("exploring") or len(typed) > _MAX_INTEREST_CHARS:
         return ""
     if _names_a_topic(profile) and _says_only_the_major(profile):
         return ""
-    return sanitize_field(re.sub(r"(?<!\S)\S*@\S*", " ", typed), max_len=None)
+    said = _ADDRESS_RE.sub(" ", typed)
+    return "" if contains_embedded_email(said) else sanitize_field(said, max_len=None)
+
+
+def _stated(profile: dict, name: str) -> str:
+    """A short profile field, free text to the API, without an address in it."""
+    return sanitize_field(redact_embedded_emails(str(profile.get(name) or "")), max_len=120)
 
 
 # ── The interests box in professors' words ──────────────────────────────────
@@ -195,7 +208,7 @@ def interest_topics(profile: dict, visitor: str = "") -> tuple[str, ...]:
         return ()
     topics = _ask(
         "interest_topics", _TOPICS_SYSTEM,
-        f"Major: {sanitize_field(profile.get('major') or 'not given', max_len=120)}\n"
+        f"Major: {_stated(profile, 'major') or 'not given'}\n"
         f"Typed: {json.dumps(text, ensure_ascii=False)}",
         _read_topics, max_tokens=500, seconds=10.0, visitor=visitor,
     )
@@ -267,7 +280,7 @@ def order_professors(profile: dict, records: Sequence[dict], visitor: str = "") 
     # Listed by a hash of the id: in our own order the model follows it, and
     # the same professors in a new order would be a new call.
     listed = sorted(records, key=lambda record: hashlib.sha256(str(record["id"]).encode()).digest())
-    student = " ".join(sanitize_field(profile.get(name) or "", max_len=120) for name in ("year", "major")).strip()
+    student = " ".join(_stated(profile, name) for name in ("year", "major")).strip()
 
     def read(reply: str) -> tuple[int, ...] | None:
         said = _json_object(reply)

@@ -16,6 +16,7 @@ matcher version, llm flag):
     by a shard-level duplicate.
 """
 
+import asyncio
 import json
 import os
 import subprocess
@@ -1083,6 +1084,34 @@ class TestRowsListedForCitizensOnly:
         assert shown == {*default, "us-strong", "us-strong-2"}
         assert calls and all({"us-strong", "us-strong-2"} <= records for records in calls)
 
+    def test_the_list_with_them_in_it_is_made_once_and_off_the_event_loop(self, snapshot_env, monkeypatch):
+        """Over every school it takes seconds, and nobody else is answered
+        while the event loop sorts."""
+        made, plain = [], m_module._with_citizens_only
+
+        def recording(own, added, *rest):
+            with pytest.raises(RuntimeError):
+                asyncio.get_running_loop()
+            made.append((len(own), len(added)))
+            return plain(own, added, *rest)
+
+        monkeypatch.setattr(m_module, "_with_citizens_only", recording)
+        profile = _profile(international_student=True)
+        listed = self._serve(monkeypatch, profile, intl="no")
+        for view in ({"intl": "no", "sort_by": "newest"}, {"intl": "no", "tab": "reach"}, {}):
+            assert client.post("/api/matches/view", json=TestServerMatchView._request(profile, **view)).status_code == 200
+        assert made == [(listed["view_counts"]["all"] - 2, 2)]
+
+    def test_a_star_orders_the_starred_rows_alone(self, snapshot_env, monkeypatch):
+        profile = _profile(international_student=True)
+        other = self._serve(monkeypatch, profile)["results"][0]["opportunity_id"]
+        made, plain = [], m_module._with_citizens_only
+        monkeypatch.setattr(
+            m_module, "_with_citizens_only", lambda own, added, *rest: made.append((len(own), len(added))) or plain(own, added, *rest),
+        )
+        self._serve(monkeypatch, profile, tab="starred", favorite_ids=["us-strong", other])
+        assert made == [(1, 1)]
+
     def test_the_rows_page_through_a_cursor(self, snapshot_env, monkeypatch):
         profile = _profile(international_student=True)
         everything = self._serve(monkeypatch, profile, intl="no")
@@ -1169,9 +1198,9 @@ class TestServerMatchView:
         seen: list[bool] = []
         original = matches_mod._get_or_compute_snapshot
 
-        async def _record(profile_dict, llm, visitor=""):
+        async def _record(profile_dict, llm, *rest):
             seen.append(llm)
-            return await original(profile_dict, llm, visitor)
+            return await original(profile_dict, llm, *rest)
 
         monkeypatch.setattr(matches_mod, "_get_or_compute_snapshot", _record)
 
@@ -2500,6 +2529,9 @@ class TestTheSmallModelsPartInAList:
         assert not any(row["model_placed"] for row in rules.values())
         assert {row["opportunity_id"] for row in listed if row["bucket"] == "high_priority"} == set(placed)
         assert all(row["final_score"] == rules[row["opportunity_id"]]["final_score"] for row in listed)
+        # The labels moved, so they are counted again.
+        assert sum(row["bucket"] == "high_priority" for row in rules.values()) != len(placed)
+        assert self._ask()["high_priority"] == len(placed)
 
     def test_it_is_shown_the_first_research_rows_that_say_what_they_are_about(self, monkeypatch):
         records = {
@@ -2546,11 +2578,12 @@ class TestTheSmallModelsPartInAList:
         monkeypatch.setattr(main_module, "RATE_LIMIT_DISABLED", False)
         monkeypatch.setattr(main_module, "PROXY_SECRET", "s" * 32)
         main_module._rate_buckets.clear()
-        for headers in ({"cf-connecting-ip": "203.0.113.7"}, {"x-forwarded-for": "203.0.113.7"}):
-            m_module._match_snapshots.clear()
-            assert client.post("/api/matches?llm=true", json=_profile(), headers=headers).status_code == 200
+        for path, body in (("", _profile()), ("/view", TestServerMatchView._request(_profile()))):
+            for headers in ({"cf-connecting-ip": "203.0.113.7"}, {"x-forwarded-for": "203.0.113.7"}):
+                m_module._match_snapshots.clear()
+                assert client.post(f"/api/matches{path}?llm=true", json=body, headers=headers).status_code == 200
         # An address the caller wrote themselves is no address.
-        assert seen == ["203.0.113.7", "203.0.113.7", "", ""]
+        assert seen == ["203.0.113.7", "203.0.113.7", "", ""] * 2
 
     def test_with_no_room_to_ask_the_rule_list_is_served(self, snapshot_env, monkeypatch):
         rules = self._ask(llm="false")
@@ -2572,6 +2605,32 @@ class TestTheSmallModelsPartInAList:
         monkeypatch.setattr(m_module, "_compute_refined_snapshot", refuse)
         asked = self._ask()
         assert (asked["ai_refined"], asked["results"]) == (False, rules["results"])
+
+    @pytest.mark.parametrize("path, body", [
+        ("?llm=true&limit=5", _profile()),
+        ("/view?llm=true", {"profile": _profile(), "view": {"tab": "all", "today": date.today().isoformat()}, "page_size": 5}),
+    ])
+    def test_the_next_page_of_a_rule_list_is_of_that_list(self, snapshot_env, monkeypatch, path, body):
+        """The model was busy for page 1 and is free for page 2: a list in its
+        order would refuse the cursor and send the student back to the top."""
+        def page(cursor=None):
+            sent = {**body, "cursor": cursor} if "view" in body else body
+            query = f"&cursor={cursor}" if cursor and "view" not in body else ""
+            response = client.post(f"/api/matches{path}{query}", json=sent)
+            assert response.status_code == 200, response.text
+            return response.json()
+
+        with monkeypatch.context() as busy:
+            busy.setattr(m_module, "_refine_capacity", SimpleNamespace(acquire=lambda **_: False))
+            first = page()
+        second = page(first["next_cursor"])
+        assert (first["ai_refined"], second["ai_refined"]) == (False, False)
+        assert first["result_set_id"] == second["result_set_id"]
+        assert not {r["opportunity_id"] for r in first["results"]} & {r["opportunity_id"] for r in second["results"]}
+        assert snapshot_env["calls"] == {"topics": 0, "order": 0}
+        # A new visit gets the model's order, and keeps it from page to page.
+        again = page()
+        assert again["ai_refined"] is True and page(again["next_cursor"])["result_set_id"] == again["result_set_id"]
 
     def test_it_waits_for_room_to_rank(self, snapshot_env, monkeypatch):
         full = threading.BoundedSemaphore(1)
