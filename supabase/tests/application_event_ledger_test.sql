@@ -48,16 +48,18 @@ BEGIN
 END $$;
 DO $$
 DECLARE u text:='32000000-0000-4000-8000-000000000001'; state text; r jsonb; count_before int;
+ -- Later than the call, whatever day the suite runs: a newer stamp must survive.
+ later timestamptz:=now()+interval '1 year';
 BEGIN
  FOREACH state IN ARRAY ARRAY['contacted','applied','replied','interviewing','rejected','dismissed'] LOOP
   INSERT INTO public.interactions(device_id,opportunity_id,interaction_type,notes,remind_at,last_contacted_at,updated_at)
-    VALUES(u,'state-'||state,state,'Keep notes','2026-12-21','2026-01-03','2027-01-01');
+    VALUES(u,'state-'||state,state,'Keep notes','2026-12-21','2026-01-03',later);
   SELECT count(*) INTO count_before FROM public.interaction_status_changes WHERE device_id=u AND opportunity_id='state-'||state;
   r:=public.confirm_application_event(u,gen_random_uuid(),'state-'||state,'other','Paper submission');
   IF r#>>'{interaction,interaction_type}'<>(CASE WHEN state IN('contacted','dismissed','rejected') THEN 'applied' ELSE state END)
     OR r#>>'{interaction,notes}'<>'Keep notes' OR r#>>'{interaction,remind_at}'<>'2026-12-21'
     OR (r#>>'{interaction,last_contacted_at}')::timestamptz<>'2026-01-03'
-    OR (r#>>'{interaction,updated_at}')::timestamptz<>'2027-01-01'
+    OR (r#>>'{interaction,updated_at}')::timestamptz<>later
     OR r#>'{event,actual_submitted_at}'<>'null'::jsonb THEN RAISE EXCEPTION 'state preservation failed %',state; END IF;
   IF (SELECT count(*) FROM public.interaction_status_changes WHERE device_id=u AND opportunity_id='state-'||state)
     <>count_before+(CASE WHEN state IN('contacted','dismissed','rejected') THEN 1 ELSE 0 END) THEN RAISE EXCEPTION 'fabricated status history %',state; END IF;
