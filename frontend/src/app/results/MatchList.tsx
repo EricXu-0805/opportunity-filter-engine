@@ -152,7 +152,7 @@ export function MatchList({
     : [], [ownerReady, profile?.experience_entries, profile?.resume_text]);
   return (
     <>
-      {mixesOpportunityTypes(matches) && (
+      {(mixesOpportunityTypes(matches) || matches[0]?.opportunity.opportunity_type === 'summer_program') && (
         <p data-testid="results-tier-legend" className="mb-4 text-[12px] text-gray-600">
           {t('results.tierLegend')}
         </p>

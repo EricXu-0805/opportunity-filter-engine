@@ -6,7 +6,9 @@ whether a chip matches a keyword again on every row that carries the keyword.
 A ranking now prepares the profile once (_ProfileInterests), decides each
 distinct keyword once, and makes a chip a pattern only when a keyword
 contains it. These tests hold the new path to the rule as the ranking ran it
-before, and count the work instead of timing it.
+before, and count the work instead of timing it. Two things about what is read
+changed on 2027-01-01 and are written into the old rule here: an initialism is
+read as the words it stands for, and a text that names no topic is not read.
 
 An interest line names at most eight of the chips it matched, the first in
 alphabetical order; the score still counts every match. A chip of more than
@@ -72,6 +74,23 @@ def _overlap_before(desired, keywords, reverse_re):
     return matched
 
 
+def _overlap_by_letters_or_words(chips, keywords, reverse_re, computing=True):
+    """That rule on each chip as typed and, since 2027-01-01, as the words its
+    initialisms stand for, and on both with the last word in the other number.
+    One broad word ("systems") keeps its own."""
+    by_chip = {}
+    for chip in chips:
+        written = {chip.strip(), rk._spell_out(chip.strip(), computing)}
+        for form in tuple(written):
+            before, gap, last = form.rpartition(" ")
+            others = {before + gap + other for other in rk._number_forms(last)}
+            if gap or rk._LOW_SIGNAL_ALIGN_TOKENS.isdisjoint(others):
+                written |= others
+        by_chip[chip] = _overlap_before(written, keywords, reverse_re)
+    return {chip: next(iter(how.values())) for chip, how in by_chip.items() if how} | _overlap_before(
+        chips, keywords, reverse_re)
+
+
 _LOW = sorted(rk._LOW_SIGNAL_ALIGN_TOKENS)
 _SYNONYM_GROUPS = [sorted(group | {name}) for name, group in sorted(rk.SKILL_SYNONYMS.items())]
 _SYNONYMS = sorted({spelling for group in _SYNONYM_GROUPS for spelling in group})
@@ -131,10 +150,14 @@ def fresh_keyword_patterns(monkeypatch):
 def test_the_ranking_overlap_matches_the_rule_it_had_on_generated_profiles(fresh_keyword_patterns):
     seen = {"same term": 0, "same canonical form": 0, "chip in keyword": 0, "keyword in chip": 0}
     for chips, rows in _generated_cases(seed=172, count=2000):
+        profile = {"desired_fields": chips}
         desired = {chip.lower() for chip in chips}
-        interests = rk._ProfileInterests({"desired_fields": chips})
+        if not rk._names_a_topic(profile) and any(rk._tokenize(chip) for chip in desired):
+            desired = set()
+        interests = rk._ProfileInterests(profile)
+        computing = rk._means_computing(profile, rk._typed(profile))
         for keywords in rows:
-            before = _overlap_before(desired, keywords, rk._kw_word_re)
+            before = _overlap_by_letters_or_words(desired, keywords, rk._kw_word_re, computing)
             static = rk._build_opp_static({"keywords": keywords})
             assert interests.chips.overlap(static.ov_kws) == set(before), (chips, keywords)
             for how in before.values():
@@ -149,9 +172,9 @@ def test_the_direct_overlap_keeps_its_own_rule_on_generated_profiles(fresh_keywo
     for chips, rows in _generated_cases(seed=271, count=2000):
         desired = {chip.lower() for chip in chips}
         for keywords in rows:
-            before = set(_overlap_before(desired, keywords, rk._word_re))
+            before = set(_overlap_by_letters_or_words(desired, keywords, rk._word_re))
             assert rk._desired_field_overlap(desired, keywords) == before, (chips, keywords)
-            differ += before != set(_overlap_before(desired, keywords, rk._kw_word_re))
+            differ += before != set(_overlap_by_letters_or_words(desired, keywords, rk._kw_word_re))
     assert differ > 0
 
 
@@ -213,25 +236,26 @@ def test_each_distinct_keyword_is_decided_once_per_ranking(monkeypatch):
 
 
 def _bonus_before(profile, opportunity):
-    """_interest_bonus as it counted before M172: token by token."""
+    """_interest_bonus as it counted before M172: token by token. Since
+    2027-01-01 a text under four letters counts too ("dna"), and a two-letter
+    word hits a whole word only."""
     interests = str(profile.get("research_interests_text") or "").strip()
-    if len(interests) < 4:
-        return 0.0
     signal_text = rk._opp_static(opportunity).signal_text
     tokens = rk._interest_bonus_tokens(interests)
     if not signal_text or not tokens:
         return 0.0
-    hits = sum(1 for t in tokens if f" {t}" in signal_text)
+    hits = sum(1 for t in tokens if (f" {t} " if len(t) == 2 else f" {t}") in signal_text)
     return min(INTEREST_BONUS_CAP, hits * INTEREST_BONUS_PER_HIT) if hits else 0.0
 
 
 def _penalty_before(profile, opportunity):
-    """_topic_alignment_penalty as it read the text before M172."""
+    """_topic_alignment_penalty as it read the text before M172. Since
+    2027-01-01 a text of broad words alone names nothing to have missed."""
     if opportunity.get("opportunity_type", "") != "research" or profile.get("exploring"):
         return 1.0
     interest = (profile.get("research_interests_text") or "").strip().lower()
     tokens, canon_tokens = rk._topic_interest_sets(interest)
-    if len(tokens) < 2:
+    if len(tokens - rk._INTEREST_INITIALISMS.keys()) < 2:
         return 1.0
     st = rk._opp_static(opportunity)
     if not st.topic_has_specific:
@@ -374,6 +398,7 @@ def test_the_research_text_becomes_one_query_vector_per_ranking(isolated_corpus_
     from backend.data_loader import _opportunity_corpus_text
 
     corpus = [_row(i, [["genetics"], ["neuroscience", "memory"], ["zoology"]][i % 3]) for i in range(30)]
+    corpus += [{**_row(i, ["memory"]), "opportunity_type": "summer_program"} for i in range(30, 40)]
     emb.fit_tfidf_corpus([_opportunity_corpus_text(o) for o in corpus])
     rk.register_corpus(corpus)
     monkeypatch.setattr(rk, "_SIMILARITY_CHUNK_SIZE", 4)
@@ -385,9 +410,11 @@ def test_the_research_text_becomes_one_query_vector_per_ranking(isolated_corpus_
         return real(documents)
 
     monkeypatch.setattr(emb._tfidf_vectorizer, "transform", spy)
-    text = "The Neuroscience of memory"
+    text = "The Neuroscience of memory in college students"
     results = rk.rank_all(_profile(research_interests_text=text), corpus)
-    assert transformed == [[text.lower()]]
+    # And one for the programs, which are not met on "college" and "students".
+    assert [" ".join(document.split()) for document, in transformed] == [
+        text.lower(), "the neuroscience of memory in"]
     assert any(r.field_relevant for r in results)
 
 

@@ -505,15 +505,21 @@ describe('ResultsPage — professors of another research area', () => {
 
 describe('ResultsPage — an empty High Priority list', () => {
   const lastTab = () => mockGetMatchView.mock.calls.at(-1)?.[1].tab;
-  const counted = (high_priority: number, good_match: number) => mockGetMatchView.mockResolvedValue({
+  const counted = (high_priority: number, good_match: number, reach = 3) => mockGetMatchView.mockResolvedValue({
     ...MATCH_VIEW_RESPONSE,
-    view_counts: { ...MATCH_VIEW_RESPONSE.view_counts, high_priority, good_match },
+    view_counts: { ...MATCH_VIEW_RESPONSE.view_counts, high_priority, good_match, reach },
   });
 
   it('opens on Good Match when High Priority holds nothing', async () => {
     counted(0, 7);
     render(<ResultsPage />);
     await waitFor(() => expect(lastTab()).toBe('good_match'));
+  });
+
+  it('opens on Reach when Good Match holds nothing either', async () => {
+    counted(0, 0);
+    render(<ResultsPage />);
+    await waitFor(() => expect(lastTab()).toBe('reach'));
   });
 
   it('decides again for the next account', async () => {
@@ -533,13 +539,13 @@ describe('ResultsPage — an empty High Priority list', () => {
   });
 
   it.each([
-    ['High Priority has rows', 1, 7],
-    ['Good Match is empty too', 0, 0],
-  ])('stays on High Priority when %s', async (_label, high, good) => {
-    counted(high, good);
+    ['it has rows', 1, 7, 3],
+    ['no label has any', 0, 0, 0],
+  ])('stays on High Priority when %s', async (_label, high, good, reach) => {
+    counted(high, good, reach);
     render(<ResultsPage />);
     await waitFor(() => expect(screen.getByTestId('mock-match-list')).toBeInTheDocument());
-    expect(mockGetMatchView.mock.calls.map(call => call[1].tab)).not.toContain('good_match');
+    expect(new Set(mockGetMatchView.mock.calls.map(call => call[1].tab))).toEqual(new Set(['high_priority']));
   });
 });
 

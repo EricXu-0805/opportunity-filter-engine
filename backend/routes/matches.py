@@ -113,7 +113,7 @@ from src.matcher.ranker import (
     registered_corpus_identity_nowait,
     search_texts,
     search_title_words,
-    served_sort_key,
+    served_order,
     without_web_addresses,
 )
 from src.matcher.reason_keys import reason_key, reason_keys
@@ -776,7 +776,7 @@ def llm_rerank(profile, results, opportunities_by_id, top_k=_LLM_RERANK_TOPK,
     # holds, then blend. rank_all decides membership and the score band; the
     # model decides the order inside it. Because both terms then lie within
     # [band_lo, band_hi] and band_lo is by construction >= the best score below
-    # the slice, no evaluated card can fall behind an unevaluated one — the
+    # the slice, no evaluated card can score below an unevaluated one — the
     # model is never asked to outrank something it was not shown.
     rated = [(r, scores[r.opportunity_id]) for r in top if r.opportunity_id in scores]
     if rated:
@@ -821,7 +821,7 @@ def llm_rerank(profile, results, opportunities_by_id, top_k=_LLM_RERANK_TOPK,
     # rank_all established — equal-score bands could reorder between requests.
     results.sort(key=canonical_sort_key)
     _assign_buckets(results)
-    results.sort(key=served_sort_key)
+    results[:] = served_order(results)
     # A reply that named none of the ids we sent leaves `rated` empty: parsed,
     # paid for, and worth nothing to this student. That is not a refined list.
     return RerankOutcome(results, bool(rated))

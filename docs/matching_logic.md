@@ -96,8 +96,43 @@ holds pay/first-experience/campus at 40/40/50; directory metadata is not an offe
 
 Interest keywords start at 25, rise to 75/100 for one/two matched desired fields,
 and may be raised by corpus-fitted TF-IDF to `min(100,15+400*cosine)`. Implicit
-major keywords provide a capped steer when no explicit interest is given.
-Interest text does not establish research experience.
+major keywords provide a capped steer when no explicit interest is given, on a
+row that names a topic of its own and not only its field. Interest text does not
+establish research experience.
+
+**How the interests box is read** (`_ProfileInterests`). Initialisms are read as
+words too (`_INTEREST_INITIALISMS`: ML, NLP, HCI, ...; "AR" only in a text that
+says "VR" or "XR" too), since most pages write the words. CV, CS, RL, DL, HPC and
+XR mean something else in other fields, so they are read that way only for a
+student in a computing, mathematics or machine-building field, or beside another
+computing word (`_means_computing`). "Math" is read as "mathematics". The reasons
+still name what was typed. A chosen field also meets its own singular or plural
+("lasers" and "laser physics"), unless the two are different subjects ("language"
+and "programming languages", `_TWO_SUBJECTS`).
+
+A text with no word to compare a page with counts as blank: "not sure yet",
+"N/A", "C++", "something in science", a script nothing here can read. The major's
+own name is a topic like any other, since a school can file the field under
+another name (artificial intelligence at Carnegie Mellon) and half of a joint
+major says which half. Where the text is the whole name (`only_major`), the
+department of that name counts beside it: most of its pages list narrower areas
+than "physics". One broad word ("systems", "theory") is looked for as typed in
+keywords and areas, and read beside the major's topics for summer programs.
+
+**A blank box** leaves the major. A row that wants the student's major, or a
+professor whose field is in the same group of `MAJOR_GROUPS`, gets
+`EMPTY_INTEREST_MAJOR_BONUS` (6). One that names that major and not only its group
+(finance and economics are one group) gets `OWN_MAJOR_BONUS` (1) more, and the
+department that carries the major's name gets it twice. Names are compared without
+"Department of", "&", commas, slashes and dashes (`_major_name`). The own
+department also counts as part of the student's college when the college's word
+list leaves it out (`_college_affinity`).
+
+**A joint major outside `MAJOR_GROUPS`** counts as each field it joins, whatever
+the box says: "Electrical Engineering and Computer Sciences", "Statistics and
+Machine Learning", "Business: Finance, Investment, and Banking" (`_major_fields`).
+One inside it counts as the group it is filed under: "Computer Science +
+Economics" as computer science.
 
 ## Recommendation Buckets
 
@@ -121,23 +156,57 @@ labelled as its own type labels it, except for the shared shortlist below.
 - **< 10 results of a type:** flat floors from `BUCKET_THRESHOLDS` — 70.0 /
   62.0 / 42.0 (env-overridable `OFE_BUCKET_HIGH/GOOD/REACH`; an override
   changes `MATCHER_VERSION`, see below).
-- **High Priority is one shortlist for the whole selection.** Each type
-  nominates its first `HIGH_PRIORITY_TARGET_COUNT` (20) results in canonical
-  order that score at least 70, clear its good cutoff, and may be shortlisted;
-  a summer program whose source states no deadline may not (see "Unknown semantics"
-  below), and the next one takes its place. `high_priority` is the first 20 nominees in
-  canonical order across the selection. Boundary ties do not expand the
-  shortlist: evidence strength, then opportunity id, decide which tied rows
-  occupy the remaining places. A nominee past the twentieth place, and any
-  other tied row, falls through to `good_match`.
+- **A summer program about the student's topic** is labelled by the flat floors
+  alone. The percentile cutoffs keep the many programs that fit everyone's terms
+  from filling a label; they also hid a chemistry REU from a chemistry student.
+  One about something else is a `reach` row at most, and so is a project posting
+  or an office's page.
+- **High Priority is one shortlist for the whole selection** (owner's decision,
+  2027-01-01). A type nominates the rows that clear its good cutoff and may be
+  shortlisted; outside research they must score at least 70 too. A professor's
+  page states no terms, so one who works on exactly what the student typed can
+  score in the 60s, where a program open to their year and major scores in the
+  70s. A row may not be shortlisted when
+  - it is not about the student's topic (`on_topic`). A professor is on topic when
+    their keywords align with the text (see "Topic alignment") and a keyword, a
+    listed area or the department's name meets the text or a chosen field. From 70
+    up one word in common is enough; below it both words of one thing the student
+    listed are needed, or its only word ("forest biology" does not meet
+    "reproductive biology"). A keyword that holds a chosen field, or that one
+    holds ("robotics" in "soft robotics"), is enough at any score. A summer
+    program is on topic when its TF-IDF similarity to the text, without the words
+    every program's page prints ("students", "college", "experience"), is at
+    least `PROGRAM_TOPIC_SIM` (.10). A project posting or an office's page, a
+    research row without a professor, can meet the text either way.
+    With a blank box, a research row must be of the major's group or list one of
+    its topics, and a program must reach `PROGRAM_MAJOR_SIM` (.05) against those
+    topics. Where nothing is known about the major but its name, a program that
+    does not print it has to be open to every major. An explorer is not asked, nor
+    is an internship; or
+  - it is a summer program whose source states no deadline (see "Unknown
+    semantics" below).
+
+  `high_priority` is the first `HIGH_PRIORITY_TARGET_COUNT` (20) nominees when the
+  types take turns: three research rows, then one row of each other type
+  (`RESEARCH_ROWS_PER_OTHER`, `_take_turns`; see "Ordering & pagination"). Every
+  other nominee is a `good_match`.
+- **The student's own department follows when too few rows are about what they
+  typed** (`_list_own_major`): fewer than 15 research rows, three in four of the
+  first 20, labelled `high_priority` or `good_match`. The professors of the major
+  are then `good_match` at any score, and the view does not leave them out: the
+  department of the major's name first, then who names the major, then its group,
+  each with the pages that name a topic first. Not for an explorer, for one who
+  typed nothing, or for one who does not seek research.
+- `OFE_RESEARCH_ROWS_PER_OTHER=0` switches off the turns, the topic question and
+  the last rule: one score order, and 70 for a High Priority place of any type.
 
 `low_fit` results are counted but never returned by `/matches`.
 
 For 100 equal scores of 75 that may all be shortlisted, exactly 20 are high and 80 are good. Reordering the
 source corpus cannot change those 20 ids. Semantic and LLM reranking reapply
 the same per-type bands and cap after updating scores; the histogram-based
-public path keeps one histogram per type and sorts its retained rows
-canonically before choosing the tied boundary.
+public path keeps one histogram per type and orders its retained rows the same
+way before choosing the boundary.
 
 Lists and view pagination share a canonical snapshot. The internal explain and
 compare implementations read its buckets too; their release gates still control
@@ -191,6 +260,7 @@ silently converted to eligible or ineligible — and traced in `unknowns`:
 | `international_friendly` unknown (F-1 student) | verify-don't-rule-out: 60 (72 for internships) + verify reason; never a hard exclusion unless `citizenship_required` is explicit |
 | `paid` null / missing / unrecognized | all collapse to `unknown` → 40; UI renders "Not disclosed", never "Unpaid" |
 | research topic unknown | multiplier 1.0; heuristic absence of meaningful keyword overlap can apply .8 when sufficient explicit interests exist (see Topic alignment) |
+| `start_date` of an `nsf_reu` row | the day the award began, which pays for several summers: never read as a program that has started |
 | `deadline` missing, invalid, estimated, or inference-stamped | no expiry/urgency conclusion, no deadline penalty, no seasonal boost; traced as `opportunity.deadline` unknown. A summer program in this state is never `high_priority`: it is a `good_match` at best, its score unchanged, and its card says the date is to be checked, or that admission is rolling when its deadline note says so |
 | `min_gpa` present on the record | NOT evaluated (the product doesn't collect student GPA) — surfaced as `profile.gpa` in `unknowns` |
 
@@ -278,13 +348,23 @@ its results page lists.
 
 ## Ordering & pagination
 
-- Canonical order (every sorted surface): `(-final_score, -evidence_rank,
+- Canonical order: `(-final_score, -evidence_rank, not names_topic,
   opportunity_id)` — `canonical_sort_key` in the ranker. The unique id
   tie-break makes it a total order; both rerank paths re-sort with the same key.
   Evidence rank is 2 for bound email, 1 for a legacy email/nonempty application
   URL, and 0 for no actionable channel. This is not a live URL or mailbox check.
-  Explore mode subsequently interleaves within buckets, preserving membership
-  while deliberately relaxing global descending score order.
+  `names_topic` puts a page that names a topic before one that names only its
+  field; `OFE_RESEARCH_ROWS_PER_OTHER=0` leaves it out.
+- Served order (`served_order`): High Priority, Good Match, Reach; inside each,
+  three research rows, then one row of each other type, until none is left. A
+  type that runs out leaves its turns to the rest. Each type's rows are taken in
+  canonical order, except that summer programs go closest to the student's
+  topics first, professors listed for the major come after those the typed text
+  meets, and professors the on-topic view leaves out after all of them. Two kinds
+  of rows take no turn and come last in their label: programs, postings and
+  offices' pages about something else, and the second department's row of a
+  professor listed already. Explore mode subsequently interleaves within buckets,
+  preserving membership.
 - `/matches` pages slice one snapshot → repeated/overlapping page requests
   within the snapshot TTL are duplicate-free and omission-free by
   construction.
@@ -360,11 +440,10 @@ Input: (student_profile, list[opportunity])
   ├─ Step 5: Combine scores
   │   final = 0.45*elig + 0.35*ready + 0.20*upside
   │
-  ├─ Step 6: Canonical sort
-  │   (-final_score, not actionable, opportunity_id) — total order
-  │
-  ├─ Step 7: Bucket assignment (_assign_buckets, per-type percentiles + top-N cap)
+  ├─ Step 6: Bucket assignment (_assign_buckets, per-type percentiles + top-N cap)
   │   High Priority / Good Match / Reach / Low Fit
+  │
+  ├─ Step 7: Served order (served_order): the types take turns inside each label
   │
   └─ Step 8: Generate explanations
       Template-based (V1) or LLM-based (V2)
