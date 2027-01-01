@@ -240,7 +240,11 @@ export function hasSerializationBackend(): boolean {
  *     generation and only re-points the uid: the grant proved one human owns
  *     both sessions, and their local data — notably custom imports, which
  *     have no cloud copy — must transfer intact rather than be copied across
- *     a boundary where half of it could be lost.
+ *     a boundary where half of it could be lost. It proved that for
+ *     `guestUid`, who minted it, and for nobody else: when the marker names
+ *     neither that guest nor `uid`, this is the change of hands above, and
+ *     `onClaimed` is not called. A grant stashed by a tab on an older build
+ *     does not say who minted it, and claims whatever is here.
  *
  * Returns whether the marker now verifiably reflects `uid` at a ready
  * generation. Callers MUST NOT treat `false` as "safe to proceed as this
@@ -248,7 +252,7 @@ export function hasSerializationBackend(): boolean {
  */
 export async function syncLocalIdentityOwner(
   uid: string | null | undefined,
-  opts?: { claim?: boolean },
+  opts?: { claim?: boolean; guestUid?: string; onClaimed?: () => void },
 ): Promise<boolean> {
   // null uid = transient signed-out state (e.g. mid sign-out, before the
   // replacement anon session exists). Ownership can't be attributed yet;
@@ -273,16 +277,22 @@ export async function syncLocalIdentityOwner(
     // The wait is unbounded. Whoever we were transitioning to may not be the
     // current owner any more.
     if (uid !== currentOwnerUid || epochAtStart !== currentOwnerEpoch) return;
-    established = transitionLocked(uid, opts?.claim === true);
+    const redeemed = opts?.claim === true;
+    const guestUid = opts?.guestUid;
+    const read = readMarker();
+    const holder = read.status === 'present' ? read.marker.uid : null;
+    const claim = redeemed && holder !== null
+      && (guestUid === undefined || holder === guestUid || holder === uid);
+    established = transitionLocked(uid, read, redeemed, claim);
+    if (established && claim) opts?.onClaimed?.();
   });
   return established;
 }
 
-/** The whole transition, inside the lock. Split out so the lock body stays one
- *  synchronous statement — there is no await in here, and there must not be:
+/** The whole transition, inside the lock. Split out so the lock body stays
+ *  short and synchronous — there is no await in here, and there must not be:
  *  a network round trip under this lock freezes every other tab. */
-function transitionLocked(uid: string, claim: boolean): boolean {
-  const read = readMarker();
+function transitionLocked(uid: string, read: MarkerRead, redeemed: boolean, claim: boolean): boolean {
   if (read.status === 'unavailable' && read.reason === 'storage-error') {
     setLocalOwnerState(uid, 'blocked');
     return false;
@@ -312,7 +322,9 @@ function transitionLocked(uid: string, claim: boolean): boolean {
     return publishGeneration(uid, existing.generation);
   }
 
-  if (existing && !claim) {
+  // Once redeemed, the grant in the slot has nothing left to wait for, whoever
+  // it turned out to speak for.
+  if (existing && !redeemed) {
     // A stashed merge grant means a Flow B "sign in to my existing account"
     // hand-off is in flight: SIGNED_IN fires (and lands here) before
     // /auth/callback can redeem the grant, and allocating a new generation

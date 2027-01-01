@@ -598,6 +598,7 @@ export async function signInOrLinkEmail(
       message: 'You are already signed in.',
     };
   }
+  dropOtherGuestsGrant(session);
 
   if (session?.user && anon) {
     const { error } = await supabase.auth.updateUser(
@@ -716,11 +717,50 @@ export interface MergeSummary {
  */
 export type MergeRedemptionOutcome =
   | { kind: 'none' }
-  | { kind: 'success'; summary: MergeSummary }
+  /** `guestUid`: who minted the grant. Absent when a tab on an older build did. */
+  | { kind: 'success'; summary: MergeSummary; guestUid?: string }
   | { kind: 'failed' };
 
 function asCount(v: unknown): number {
   return typeof v === 'number' && Number.isFinite(v) ? v : 0;
+}
+
+/**
+ * Called where a sign-in starts. Any account can redeem a grant bound to this
+ * browser's secret, so the sign-in that ends next would take one an earlier
+ * guest left, and one that mints nothing of its own (a link to the current
+ * guest, a failed mint, no session to mint from) does not replace it. The
+ * sign-in it was minted for cannot finish here any more: the one starting now
+ * overwrites its PKCE verifier. A grant bound to an email stays. Only that
+ * account can redeem it, and its link may yet be opened.
+ *
+ * With no session there is no telling who is here, so the grant counts as
+ * another guest's. With an account signed in, it is that account's merge, in
+ * another tab or waiting for a retry.
+ */
+function dropOtherGuestsGrant(session: Session | null): void {
+  if (session && !isAnonymousUser(session)) return;
+  try {
+    const stashed = localStorage.getItem(STORAGE_KEYS.MERGE_GRANT);
+    if (!stashed?.startsWith('{')) return;
+    const { uid, secret } = JSON.parse(stashed) as { uid?: unknown; secret?: unknown };
+    if (typeof secret === 'string' && typeof uid === 'string' && uid !== session?.user.id) clearMergeGrantSlot();
+  } catch { /* unreadable: redeemPendingMerge answers for it */ }
+}
+
+/** The guest a grant minted now speaks for. A session that cannot be read
+ *  counts as none, and does not stop the sign-in. */
+async function mintingGuest(): Promise<string | undefined> {
+  const session = await supabase.auth.getSession().then(({ data }) => data.session, () => null);
+  dropOtherGuestsGrant(session);
+  return session?.user.id;
+}
+
+/** Whether the session every tab shares is still `uid`'s. Another tab can
+ *  replace it while this one waits on the network. */
+async function sessionIsStill(uid: string | undefined): Promise<boolean> {
+  const { data: { session } } = await supabase.auth.getSession();
+  return uid !== undefined && session?.user.id === uid;
 }
 
 /**
@@ -739,6 +779,7 @@ function asCount(v: unknown): number {
 async function mintMergeGrant(targetEmail: string | null): Promise<void> {
   if (!SUPABASE_CONFIGURED || typeof window === 'undefined') return;
   try {
+    const uid = await mintingGuest();
     const { data, error } = await supabase.rpc('mint_merge_grant', {
       p_target_email: targetEmail,
     });
@@ -746,12 +787,15 @@ async function mintMergeGrant(targetEmail: string | null): Promise<void> {
       if (error) console.warn('[ofe] merge mint skipped:', error.message);
       return;
     }
+    // The grant speaks for the session the RPC was sent with. If that changed
+    // around it, whose it is cannot be told, and no account may claim by it.
+    if (!await sessionIsStill(uid)) return;
     // minted_at lets identity-owner expire an abandoned stash (W14): a grant
     // older than its deferral window stops suppressing user-scoped clears.
     try {
       localStorage.setItem(
         STORAGE_KEYS.MERGE_GRANT,
-        JSON.stringify({ token: data, minted_at: Date.now() }),
+        JSON.stringify({ token: data, uid, minted_at: Date.now() }),
       );
     } catch { /* private mode */ }
   } catch (e) {
@@ -780,6 +824,7 @@ async function sha256Hex(input: string): Promise<string> {
 async function mintSecretMergeGrant(): Promise<void> {
   if (!SUPABASE_CONFIGURED || typeof window === 'undefined') return;
   try {
+    const uid = await mintingGuest();
     const secret = bytesToHex(crypto.getRandomValues(new Uint8Array(32)));
     const { data, error } = await supabase.rpc('mint_merge_grant', {
       p_target_email: null,
@@ -789,11 +834,12 @@ async function mintSecretMergeGrant(): Promise<void> {
       if (error) console.warn('[ofe] merge mint skipped:', error.message);
       return;
     }
+    if (!await sessionIsStill(uid)) return; // as in mintMergeGrant
     try {
       // minted_at: same abandoned-stash expiry contract as mintMergeGrant.
       localStorage.setItem(
         STORAGE_KEYS.MERGE_GRANT,
-        JSON.stringify({ token: data, secret, minted_at: Date.now() }),
+        JSON.stringify({ token: data, secret, uid, minted_at: Date.now() }),
       );
     } catch { /* private mode */ }
   } catch (e) {
@@ -859,9 +905,11 @@ export function clearMergeGrantSlot(): void {
  * leaves the guest's local data alone. Cleared first, such a tab could take
  * the change of uid for a new person and sweep the data before the claim.
  *
- * The slot holds JSON `{token, minted_at}` (email path), JSON
- * `{token, secret, minted_at}` (OAuth path — the secret proves possession
+ * The slot holds JSON `{token, uid, minted_at}` (email path), JSON
+ * `{token, secret, uid, minted_at}` (OAuth path — the secret proves possession
  * against the hash stored at mint), or a legacy pre-W14 bare token string.
+ * `uid` is the guest who minted it, handed back for the claim: the browser's
+ * local data may by now be somebody else's. A tab on an older build omits it.
  *
  * A throw reading the slot itself (private-mode storage) is reported as
  * `'failed'`, not `'none'` — a genuinely-absent grant and an unreadable one
@@ -877,10 +925,11 @@ export async function redeemPendingMerge(): Promise<MergeRedemptionOutcome> {
 
   let token = stashed;
   let secret: string | null = null;
+  let guestUid: string | undefined;
   if (stashed.startsWith('{')) {
-    let parsed: { token?: unknown; secret?: unknown } | null = null;
+    let parsed: { token?: unknown; secret?: unknown; uid?: unknown } | null = null;
     try {
-      parsed = JSON.parse(stashed) as { token?: unknown; secret?: unknown };
+      parsed = JSON.parse(stashed) as { token?: unknown; secret?: unknown; uid?: unknown };
     } catch { parsed = null; }
     if (
       !parsed
@@ -894,6 +943,7 @@ export async function redeemPendingMerge(): Promise<MergeRedemptionOutcome> {
     }
     token = parsed.token;
     secret = typeof parsed.secret === 'string' ? parsed.secret : null;
+    guestUid = typeof parsed.uid === 'string' ? parsed.uid : undefined;
   }
 
   const args = secret === null ? { p_token: token } : { p_token: token, p_secret: secret };
@@ -933,6 +983,7 @@ export async function redeemPendingMerge(): Promise<MergeRedemptionOutcome> {
     return {
       kind: 'success',
       summary: { merged: false, favorites: 0, interactions: 0, savedSearches: 0, attachmentsNotMoved: 0 },
+      guestUid,
     };
   }
   const s = res.summary ?? {};
@@ -946,6 +997,7 @@ export async function redeemPendingMerge(): Promise<MergeRedemptionOutcome> {
       attachmentsNotMoved: asCount(s.attachments_not_moved),
       profile: typeof s.profile === 'string' ? s.profile : undefined,
     },
+    guestUid,
   };
 }
 
@@ -1032,6 +1084,7 @@ export async function signInWithOAuthProvider(
   }
 
   const { data: { session } } = await supabase.auth.getSession();
+  dropOtherGuestsGrant(session);
   if (session?.user && isAnonymousUser(session)) {
     stashOAuthLinkProvider(provider);
     const { error } = await supabase.auth.linkIdentity({

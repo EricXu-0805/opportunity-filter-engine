@@ -116,7 +116,8 @@ function CallbackInner() {
     // the same human controlled both the anon session and this account.
     // Claim the browser-local data for the new uid instead of clearing it
     // (custom imports live ONLY in localStorage — a clear would destroy
-    // them). No summary → plain sync, which clears on a uid change.
+    // them), provided it is still that guest's. An earlier guest's, like
+    // everything when there is no summary, is cleared on the uid change.
     const accepted = advanceOwnerEpochIfUnchanged(uid, sinceEpoch);
     if (accepted) {
       // syncLocalIdentityOwner's return must not be treated as "safe to
@@ -124,11 +125,16 @@ function CallbackInner() {
       // that. hydrateProfile below writes through the SAME readiness gate,
       // so skipping it when sync isn't confirmed avoids a doomed write, not
       // just a redundant one.
-      const synced = await syncLocalIdentityOwner(uid, { claim: merge !== null }).finally(release);
+      let claimed = false;
+      const synced = await syncLocalIdentityOwner(uid, {
+        claim: merge !== null,
+        guestUid: outcome.kind === 'success' ? outcome.guestUid : undefined,
+        onClaimed: () => { claimed = true; },
+      }).finally(release);
       if (!synced) {
         console.warn('[ofe] local identity sync could not be verified after sign-in');
       }
-      await carryAiSignInDraft(merge !== null && synced);
+      await carryAiSignInDraft(claimed);
       if (merge !== null && synced) {
         // The merge moved rows server-side, and when the TARGET already had
         // a profile the server KEPT that one — so the guest's local mirror,
@@ -141,7 +147,7 @@ function CallbackInner() {
         // first, or the re-read is refused whenever the two counters meet.
         const owner = captureOwnerToken();
         if (merge.merged && merge.profile !== 'adopted' && owner.uid === uid) {
-          await forgetMergedGuestRevision(owner).catch(() => false);
+          if (claimed) await forgetMergedGuestRevision(owner).catch(() => false);
           // The guest's profile was saved in the account's history rather
           // than dropped. Home offers to restore it from there: that row and
           // no other, so its id is read now, straight after the merge that
