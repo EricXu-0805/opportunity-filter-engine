@@ -9,10 +9,12 @@ import re
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
+from contextvars import copy_context
 from datetime import UTC, datetime
+from functools import partial
 from urllib.parse import quote
 
-from fastapi import APIRouter, Header, HTTPException, Request
+from fastapi import APIRouter, Header, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator, model_validator
@@ -74,7 +76,7 @@ from backend.lib.grounding import (
     policy_divergence,
     validate_no_fabrication,
 )
-from backend.lib.llm import chat_completion, is_configured, model_for
+from backend.lib.llm import USAGE_LOG, chat_completion, is_configured, model_for
 from backend.lib.profile_validation import safe_profile_validation_detail, safe_validation_errors
 from backend.lib.prompt_safety import sanitize_field as _sanitize_field
 from backend.lib.public_projection import (
@@ -91,6 +93,7 @@ from backend.lib.request_body import (
 )
 from backend.lib.supabase_auth import authenticated_uid
 from backend.lib.writing_target import WritingTargetSnapshot, prepare_writing_snapshot
+from backend.lib.writing_trial import ACTIVE_ARM, WritingArm, trial_arm
 from backend.schemas import (
     ColdEmailRequest,
     ColdEmailResponse,
@@ -1373,11 +1376,31 @@ _DRAFT_ANGLES: tuple[str, ...] = (
 def _ndraft_count() -> int:
     """Stage-2 parallel draft count (the judge tier). Default 2; clamped to
     1..len(_DRAFT_ANGLES). 1 = single-draft pipeline (no judge)."""
+    arm = ACTIVE_ARM.get()
+    if arm is not None and arm.drafts is not None:
+        return arm.drafts
     try:
         n = int(os.getenv("OFE_COLD_EMAIL_NDRAFT", "2"))
     except ValueError:
         n = 2
     return max(1, min(n, len(_DRAFT_ANGLES)))
+
+
+def _review_model() -> dict:
+    """Routing for the judge and the critique."""
+    routing = model_for("cold_email_review")
+    arm = ACTIVE_ARM.get()
+    if arm is not None and arm.review_model and routing.get("provider_id") == "openrouter":
+        return {**routing, "model": arm.review_model}
+    return routing
+
+
+def _note_review(stage: str, usable: bool) -> None:
+    """Tell a trial whether this review counted: a failed or unreadable one
+    leaves the draft as it was, which the finished email does not show."""
+    log = USAGE_LOG.get()
+    if log is not None:
+        log.append({"stage": stage, "usable": usable})
 
 
 def _draft_email(
@@ -1461,7 +1484,7 @@ def _judge_drafts(
         max_tokens=100,
         temperature=0.0,
         reasoning_effort="low",
-        **model_for("cold_email_review"),
+        **_review_model(),
     )
     if not raw:
         return None
@@ -1657,7 +1680,7 @@ def _llm_critique(draft: str, prof_brief: str, stu_brief: str, style: str | None
         max_tokens=350,
         temperature=0.0,
         reasoning_effort="low",
-        **model_for("cold_email_review"),
+        **_review_model(),
     )
     if not raw:
         return None
@@ -1941,7 +1964,7 @@ def _pipeline_generate(
         with ThreadPoolExecutor(max_workers=n) as pool:
             futures = [
                 pool.submit(
-                    _draft_email,
+                    copy_context().run, _draft_email,
                     prof_brief, stu_brief, is_grad, style, p["lab_type"],
                     _DRAFT_ANGLES[i],
                     has_target_data,
@@ -1966,12 +1989,14 @@ def _pipeline_generate(
         if on_stage:
             on_stage("judging")
         pick = _judge_drafts([d for d, _f in finalists], prof_brief, stu_brief, style)
+        _note_review("judge", pick is not None)
         if pick is not None:
             draft, findings = finalists[pick]
     if _critique_llm_enabled():
         if on_stage:
             on_stage("critiquing")
         llm = _llm_critique(draft, prof_brief, stu_brief, style)
+        _note_review("critique", llm is not None)
         if llm:
             findings["llm"] = llm
 
@@ -2137,8 +2162,10 @@ def _bound_email_response(
 @router.post("/cold-email", response_model=ColdEmailResponse)
 @json_body_bounds(DOCUMENT_BOUNDS)
 async def generate_email(
+    http_response: Response,
     request: ColdEmailRequest = json_body_on_lane(ColdEmailRequest),
     authorization: str | None = Header(default=None),
+    x_writing_trial: str | None = Header(default=None),
 ):
     """Generate a cold email for a specific opportunity with mailto: link.
 
@@ -2157,27 +2184,33 @@ async def generate_email(
     target = _email_target(request)
     opp = target.public
 
-    authed = await authenticated_uid(authorization) is not None
+    uid = await authenticated_uid(authorization)
+    authed = uid is not None
     profile_dict = request.profile.model_dump()
     if request.engine != "ai":
         # The template path contains no provider I/O and should not wait behind
         # a saturated AI pool. Its drafting and claim checks run on the request lane.
         response = await run_request_work(_run_engine, request, opp, profile_dict, authed)
         return _bound_email_response(response, request, target, pipeline_version, authed)
+    arm = trial_arm(x_writing_trial, uid)
+    usage: list[dict] = []
+    engine = _run_engine if arm is None else partial(_run_trial_arm, arm, usage)
     try:
         response = await run_blocking(
-            _run_engine,
+            engine,
             request,
             opp,
             profile_dict,
             authed,
             timeout_seconds=MULTI_LLM_TIMEOUT_SECONDS,
         )
-        return _bound_email_response(response, request, target, pipeline_version, authed)
     except BlockingWorkTimeout:
         logger.warning("cold-email: generation timed out; using template")
         response = await run_request_work(_template_after_timeout, request, opp, profile_dict, authed)
-        return _bound_email_response(response, request, target, pipeline_version, authed)
+    if arm is not None:
+        http_response.headers["X-Writing-Trial-Usage"] = json.dumps(
+            {"arm": x_writing_trial, "calls": usage}, separators=(",", ":"))
+    return _bound_email_response(response, request, target, pipeline_version, authed)
 
 
 # Bumped whenever generation logic changes materially — stamped on every
@@ -2614,6 +2647,16 @@ def _run_engine(
         pipeline_version=COLD_EMAIL_PIPELINE_VERSION,
         source_freshness=_source_freshness(opp),
     )
+
+
+def _run_trial_arm(arm: WritingArm, usage: list[dict], *args) -> ColdEmailResponse:
+    """``_run_engine`` under a trial arm. Runs inside the worker thread's own
+    copied context, so neither value outlives the request."""
+    def run() -> ColdEmailResponse:
+        ACTIVE_ARM.set(arm)
+        USAGE_LOG.set(usage)
+        return _run_engine(*args)
+    return copy_context().run(run)
 
 
 def _template_after_timeout(
