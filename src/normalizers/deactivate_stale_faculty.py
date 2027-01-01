@@ -37,8 +37,10 @@ from urllib.parse import parse_qs
 from src.evidence import (
     DECEASED_REASON,
     RETIRED_TITLE_REASON,
+    STAFF_REASON,
     TRAINEE_REASON,
     is_deceased_listing,
+    is_listed_staff,
     is_retired_title,
     is_trainee_title,
 )
@@ -1530,6 +1532,21 @@ def deactivate_trainee_faculty(opps: list[dict], selected=None,
     return _retire_stated(
         opps, lambda opp, meta: is_trainee_title(meta.get("faculty_title")),
         TRAINEE_REASON, selected, held, today)
+
+
+def deactivate_staff_faculty(opps: list[dict], selected=None,
+                             held: frozenset[str] = frozenset(),
+                             today: date | None = None) -> dict:
+    """Retire, in place, active faculty rows whose stated title is an office,
+    advising or school job, in the units that list their staff
+    (``evidence.is_listed_staff``).
+
+    Runs where ``deactivate_trainee_faculty`` does, for its reason.
+    """
+    return _retire_stated(
+        opps, lambda opp, meta: is_listed_staff(
+            str(opp.get("id")).rpartition("-")[0], meta.get("faculty_title")),
+        STAFF_REASON, selected, held, today)
 
 
 def deactivate_deceased_faculty(opps: list[dict], selected=None,

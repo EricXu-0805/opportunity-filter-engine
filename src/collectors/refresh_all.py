@@ -22,6 +22,7 @@ from src.normalizers.deactivate_stale_faculty import (
     FACULTY_SOURCES,
     deactivate_deceased_faculty,
     deactivate_retired_title_faculty,
+    deactivate_staff_faculty,
     deactivate_stale_faculty,
     deactivate_trainee_faculty,
     finalize_unit_ledger,
@@ -1783,13 +1784,14 @@ def refresh_all(
         deact_counts = deactivate_past(all_opps)
 
         # People a directory lists as having died, then emeritus and retired
-        # titles, then graduate students and postdocs, are retired on every
-        # run, before any unit ledger counts active rows
+        # titles, then graduate students and postdocs, then office jobs, are
+        # retired on every run, before any unit ledger counts active rows
         # (deactivate_deceased_faculty, deactivate_retired_title_faculty,
-        # deactivate_trainee_faculty), in every school the run refreshes. One
-        # exception: UIUC's collector decides which emeritus titles stay
-        # listed, so the retired-title pass counts UIUC's rows and leaves them.
-        # Apply reviewed source titles before the three normal retirement passes so
+        # deactivate_trainee_faculty, deactivate_staff_faculty), in every
+        # school the run refreshes. One exception: UIUC's collector decides
+        # which emeritus titles stay listed, so the retired-title pass counts
+        # UIUC's rows and leaves them.
+        # Apply reviewed source titles before the four normal retirement passes so
         # their per-school reports include the people just classified.
         reviewed_profiles = apply_reviewed_faculty_profiles(all_opps, selected, classify_title=False)
         if reviewed_profiles:
@@ -1798,6 +1800,7 @@ def refresh_all(
         retired_titles = deactivate_retired_title_faculty(
             all_opps, selected, held=frozenset({"uiuc"}))
         trainees = deactivate_trainee_faculty(all_opps, selected)
+        staff = deactivate_staff_faculty(all_opps, selected)
 
         if simplify_ok:
             simplify_stale = deactivate_simplify_stale(all_opps, simplify_active_ids)
@@ -2061,6 +2064,12 @@ def refresh_all(
             logger.info(
                 "trainee_titles: retired %d graduate student/postdoc row(s) %s",
                 trainees["deactivated"], trainees["by_school"],
+            )
+        summary["sources"]["staff_titles"] = {**staff, "status": "ok"}
+        if staff["deactivated"]:
+            logger.info(
+                "staff_titles: retired %d office, advising or school job row(s) %s",
+                staff["deactivated"], staff["by_school"],
             )
         if unsupported["deactivated"]:
             logger.info(
