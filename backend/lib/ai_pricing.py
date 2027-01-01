@@ -68,6 +68,7 @@ RESUME_RUNS = 40
 UNCHARGED_RESUMES_PER_DAY = 10
 
 # A shorter text is not a draft to edit: the "edit" would write a whole email.
-MIN_EDIT_WORDS = 40
+# Low on purpose: "shorter" can leave under 30 words of a real one.
+MIN_EDIT_WORDS = 15
 
 RECENT_ACTIONS_SHOWN = 50

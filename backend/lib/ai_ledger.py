@@ -70,7 +70,7 @@ _HOLD_REFUSALS: dict[str, Callable[[], HTTPException]] = {
     "no_parent": lambda: _refusal(
         402, "AI_EDIT_PARENT_REQUIRED", "This edit does not belong to an AI draft made with your account."),
     "steps_limit": lambda: _refusal(
-        429, "AI_STEPS_LIMIT", "Too many résumé requests without a finished rewrite. Try again tomorrow."),
+        429, "AI_STEPS_LIMIT", "Too many résumé requests without a finished rewrite."),
     "in_progress": lambda: _refusal(
         409, "AI_ACTION_IN_PROGRESS", "This is already being generated.", retryable=True),
     "finished": lambda: _refusal(409, "AI_ACTION_FINISHED", "This draft is finished. Start a new one."),
@@ -277,7 +277,7 @@ def require_draft(text: str) -> None:
     """Refuse, while the ledger is on, an edit of something that is not a draft yet."""
     if enabled() and len(_WORD_RE.findall(text)) < pricing.MIN_EDIT_WORDS:
         raise _refusal(422, "AI_EDIT_NEEDS_DRAFT",
-                       f"An edit needs a draft of at least {pricing.MIN_EDIT_WORDS} words. Generate the email first.")
+                       "This draft is too short for an AI edit.")
 
 
 async def metered(action: Action | None, work: Callable[[], Awaitable[T]], earned: Callable[[T], bool]) -> T:

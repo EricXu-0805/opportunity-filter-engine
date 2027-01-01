@@ -35,16 +35,13 @@ from backend.schemas import (
     TailorResponse,
 )
 from tests.test_cold_email_writing_quality import OPP, payload
-from tests.test_writing_trial import BODY as SHORT_BODY
-from tests.test_writing_trial import EVIDENCE, answers, calls  # noqa: F401 — the fake provider
+from tests.test_writing_trial import BODY, EVIDENCE, answers, calls  # noqa: F401 — the fake provider
 
 ROOT = Path(__file__).resolve().parents[1]
 UID = "00000000-0000-4000-8000-000000000001"
 ACTION = "11111111-1111-4111-8111-111111111111"
 PARENT = "22222222-2222-4222-8222-222222222222"
 HOLD = "33333333-3333-4333-8333-333333333333"
-# Over the 40 words an edit needs; the extra sentence is one the checks let through.
-BODY = SHORT_BODY.replace("Would you", "Thank you for reading this, and for any time you have for it. Would you")
 SIGNED_IN = {"Authorization": "Bearer student"}
 
 
@@ -562,7 +559,7 @@ def test_an_email_edit_names_its_parent_and_counts_only_when_it_changed_somethin
     assert client.post(path, json=sent, headers=SIGNED_IN).json()["ai_usage"]["outcome"] == "released"
 
 
-@pytest.mark.parametrize("current", ["", "Dear Pat Lee,", "- " * 60, " ".join(["word"] * 39)])
+@pytest.mark.parametrize("current", ["", "Dear Pat Lee,", "- " * 60, " ".join(["word"] * 14)])
 @pytest.mark.parametrize("selected", [False, True])
 def test_an_edit_of_something_that_is_not_a_draft_is_refused_only_when_on(client, supabase, calls, monkeypatch,  # noqa: F811
                                                                           current, selected):
@@ -580,8 +577,8 @@ def test_an_edit_of_something_that_is_not_a_draft_is_refused_only_when_on(client
     assert client.post(path, json=sent, headers=SIGNED_IN).status_code == 200
 
 
-@pytest.mark.parametrize("draft", [" ".join(["word"] * 40), "我" * 40, "don't " * 40])
-def test_forty_words_are_a_draft_in_any_script(monkeypatch, draft):
+@pytest.mark.parametrize("draft", [" ".join(["word"] * 15), "我" * 15, "don't " * 15])
+def test_fifteen_words_are_a_draft_in_any_script(monkeypatch, draft):
     monkeypatch.setenv("OFE_AI_LEDGER", "1")
     ai_ledger.require_draft(draft)
     with pytest.raises(HTTPException):

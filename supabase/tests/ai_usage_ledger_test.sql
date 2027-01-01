@@ -206,7 +206,7 @@ DECLARE i bigint:=nextval('pg_temp.reading'); BEGIN RETURN (SELECT at FROM pg_te
 DO $$
 DECLARE o uuid:=pg_temp.u(13); h jsonb; before_midnight timestamptz:='2031-01-31 23:59:59.9+00'; after_midnight timestamptz:='2031-02-01 00:00:00.1+00';
 BEGIN
- PERFORM public.ai_ledger_credit(o,'cash',0,0,NULL,800);
+ PERFORM public.ai_ledger_credit(o,'clock',0,0,NULL,800);
  INSERT INTO pg_temp.readings VALUES(1,before_midnight),(2,after_midnight);
  h:=pg_temp.hold(o,gen_random_uuid());
  PERFORM pg_temp.ok(h->>'source'='gift' AND currval('pg_temp.reading')=1,'one reading and January''s gift, not the balance '||h::text);
@@ -226,7 +226,7 @@ CREATE OR REPLACE FUNCTION private.ai_ledger_now() RETURNS timestamptz LANGUAGE 
 
 -- A merge moves packages and the balance once, and no gift.
 SELECT public.ai_ledger_credit(pg_temp.u(14),'pack',2,1,now()+interval '90 days',0),public.ai_ledger_credit(pg_temp.u(14),'dead',5,5,now()-interval '1 day',0),
-  public.ai_ledger_credit(pg_temp.u(14),'cash',0,0,NULL,200),public.ai_ledger_credit(pg_temp.u(15),'pack',1,0,NULL,30);
+  public.ai_ledger_credit(pg_temp.u(14),'cash',0,0,NULL,200),public.ai_ledger_credit(pg_temp.u(15),'own',1,0,NULL,30);
 SELECT set_config('test.uid',pg_temp.u(14)::text,false),set_config('test.jwt','{"is_anonymous":true}',false);
 CREATE TABLE pg_temp.merge_grant AS SELECT public.mint_merge_grant('ledger-merge@example.invalid')::text AS token;
 DO $$
@@ -254,6 +254,16 @@ BEGIN
  PERFORM pg_temp.ok(public.redeem_merge_grant((SELECT token FROM pg_temp.merge_grant)::uuid)=first,'replayed merge');
  PERFORM pg_temp.ok(before_state=jsonb_build_object('g',(SELECT jsonb_agg(g ORDER BY id) FROM public.ai_grants g),'b',(SELECT jsonb_agg(b ORDER BY id) FROM public.ai_balance_entries b)),
    'a replayed merge moves nothing');
+ -- A payment retried against the account that is left adds nothing, in units or in money.
+ PERFORM pg_temp.ok(public.ai_ledger_credit(t,'cash',0,0,NULL,200)->>'replayed'='true','top-up retried after the merge');
+ PERFORM pg_temp.ok(public.ai_ledger_credit(t,'pack',2,1,(SELECT expires_at FROM public.ai_grants WHERE period='pack'),0)->>'replayed'='true','package retried after the merge');
+ PERFORM pg_temp.ok(pg_temp.summary(t)->>'balance_cents'='150','nothing was added');
+ FOR n IN 1..2 LOOP
+  BEGIN
+   PERFORM public.ai_ledger_credit(pg_temp.u(16),(ARRAY['own','clock'])[n],1,0,NULL,CASE n WHEN 1 THEN 30 ELSE 0 END);
+   RAISE EXCEPTION 'one reference in two live accounts';
+  EXCEPTION WHEN unique_violation THEN PERFORM pg_temp.ok(SQLERRM='ai_credit_conflict','conflict '||SQLERRM); END;
+ END LOOP;
  BEGIN
   PERFORM public.ai_ledger_credit(pg_temp.u(16),'x',1,0,NULL,0);
   INSERT INTO public.merged_devices(source_device_id,target_device_id,summary) VALUES(pg_temp.u(16)::text,pg_temp.u(17)::text,'{}'::jsonb);

@@ -19,6 +19,8 @@ CREATE TABLE public.ai_grants (
   created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   UNIQUE (owner_id,kind,period)
 );
+-- One payment is one reference, whoever holds it after a merge.
+CREATE UNIQUE INDEX ai_grants_reference_idx ON public.ai_grants(period) WHERE kind = 'package';
 
 CREATE TABLE public.ai_actions (
   owner_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
@@ -64,6 +66,8 @@ CREATE TABLE public.ai_balance_entries (
   CHECK ((action_id IS NOT NULL AND reference IS NULL AND cents < 0)
     OR (action_id IS NULL AND reference IS NOT NULL AND cents <> 0))
 );
+CREATE UNIQUE INDEX ai_balance_entries_reference_idx ON public.ai_balance_entries(reference)
+  WHERE reference NOT LIKE 'merged:%';
 
 ALTER TABLE public.ai_grants ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.ai_actions ENABLE ROW LEVEL SECURITY;
@@ -288,6 +292,8 @@ $$;
 
 -- The operator's only way to add units or money. The reference makes a repeat
 -- harmless: the same one with the same amounts adds nothing, with others it is refused.
+-- It is looked up in every account, because a merge leaves the top-up's entry with
+-- the retired one; the same reference in another live account is refused too.
 CREATE FUNCTION private.ai_ledger_credit(
   p_owner uuid,p_reference text,p_emails integer,p_resumes integer,p_expires_at timestamptz,p_cents integer
 ) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
@@ -298,8 +304,13 @@ BEGIN
     RAISE EXCEPTION 'invalid_ai_credit' USING ERRCODE = '22023';
   END IF;
   IF NOT private.ai_ledger_lock(p_owner) THEN RAISE EXCEPTION 'identity_refused' USING ERRCODE = '42501'; END IF;
-  SELECT * INTO had_units FROM public.ai_grants WHERE owner_id=p_owner AND kind='package' AND period=p_reference;
-  SELECT cents INTO had_cents FROM public.ai_balance_entries WHERE owner_id=p_owner AND reference=p_reference;
+  SELECT * INTO had_units FROM public.ai_grants WHERE kind='package' AND period=p_reference;
+  SELECT cents INTO had_cents FROM public.ai_balance_entries WHERE reference=p_reference;
+  IF EXISTS(SELECT 1 FROM (SELECT owner_id FROM public.ai_grants WHERE kind='package' AND period=p_reference
+      UNION ALL SELECT owner_id FROM public.ai_balance_entries WHERE reference=p_reference) had
+    WHERE had.owner_id<>p_owner AND NOT EXISTS(SELECT 1 FROM public.merged_devices WHERE source_device_id=had.owner_id::text)) THEN
+    RAISE EXCEPTION 'ai_credit_conflict' USING ERRCODE = '23505';
+  END IF;
   IF had_units.id IS NOT NULL OR had_cents IS NOT NULL THEN
     IF coalesce(had_units.email_units,0)<>p_emails OR coalesce(had_units.resume_units,0)<>p_resumes
       OR coalesce(had_cents,0)<>p_cents OR (had_units.id IS NOT NULL AND had_units.expires_at IS DISTINCT FROM p_expires_at) THEN
@@ -337,10 +348,8 @@ BEGIN
   moment := private.ai_ledger_now();
   UPDATE public.ai_actions SET expires_at=moment WHERE owner_id=from_id AND state='held';
   PERFORM private.ai_ledger_release(from_id,moment);
-  -- Two accounts can hold the same operator reference; the moved one then takes a longer name.
-  UPDATE public.ai_grants g SET owner_id=to_id,period=CASE WHEN EXISTS(SELECT 1 FROM public.ai_grants t
-      WHERE t.owner_id=to_id AND t.kind='package' AND t.period=g.period) THEN left(g.period,70) || ':merged:' || g.id ELSE g.period END
-    WHERE g.owner_id=from_id AND g.kind='package' AND (g.expires_at IS NULL OR g.expires_at>moment);
+  UPDATE public.ai_grants SET owner_id=to_id
+    WHERE owner_id=from_id AND kind='package' AND (expires_at IS NULL OR expires_at>moment);
   moved := private.ai_ledger_balance(from_id);
   IF moved > 0 THEN
     INSERT INTO public.ai_balance_entries(owner_id,cents,reference)
