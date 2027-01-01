@@ -59,8 +59,15 @@ HOLD_SECONDS = 600
 
 # Requests an action still serves free once it is charged. An email or an edit
 # is re-run once, for an answer that was lost on the way. A résumé's remaining
-# steps and batches share its one action: 24 hours, 40 requests.
-FREE_RUNS: dict[AIClass, int] = {"email": 1, "resume": 40, "edit": 1}
+# steps and batches share its one action: free for 24 hours after the charge,
+# with 40 requests in all, those before the charge included.
+FREE_RUNS: dict[AIClass, int | None] = {"email": 1, "resume": None, "edit": 1}
 RESUME_FREE_HOURS = 24
+RESUME_RUNS = 40
+# Résumé actions an account may open in one UTC day and never be charged for.
+UNCHARGED_RESUMES_PER_DAY = 10
+
+# A shorter text is not a draft to edit: the "edit" would write a whole email.
+MIN_EDIT_WORDS = 40
 
 RECENT_ACTIONS_SHOWN = 50

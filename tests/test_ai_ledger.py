@@ -9,11 +9,12 @@ import asyncio
 import json
 import re
 import threading
+from contextvars import ContextVar
 from pathlib import Path
 
 import httpx
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
@@ -34,13 +35,16 @@ from backend.schemas import (
     TailorResponse,
 )
 from tests.test_cold_email_writing_quality import OPP, payload
-from tests.test_writing_trial import BODY, EVIDENCE, answers, calls  # noqa: F401 — the fake provider
+from tests.test_writing_trial import BODY as SHORT_BODY
+from tests.test_writing_trial import EVIDENCE, answers, calls  # noqa: F401 — the fake provider
 
 ROOT = Path(__file__).resolve().parents[1]
 UID = "00000000-0000-4000-8000-000000000001"
 ACTION = "11111111-1111-4111-8111-111111111111"
 PARENT = "22222222-2222-4222-8222-222222222222"
 HOLD = "33333333-3333-4333-8333-333333333333"
+# Over the 40 words an edit needs; the extra sentence is one the checks let through.
+BODY = SHORT_BODY.replace("Would you", "Thank you for reading this, and for any time you have for it. Would you")
 SIGNED_IN = {"Authorization": "Bearer student"}
 
 
@@ -253,6 +257,7 @@ def test_on_every_counted_route_refuses_before_any_model_call(client, supabase, 
     for hold, expected in (
         ({"result": "exhausted"}, (402, "AI_ALLOWANCE_USED", False)),
         ({"result": "no_parent"}, (402, "AI_EDIT_PARENT_REQUIRED", False)),
+        ({"result": "steps_limit"}, (429, "AI_STEPS_LIMIT", False)),
         ({"result": "in_progress"}, (409, "AI_ACTION_IN_PROGRESS", True)),
         ({"result": "finished"}, (409, "AI_ACTION_FINISHED", False)),
         ({"result": "conflict"}, (409, "AI_ACTION_CONFLICT", False)),
@@ -297,7 +302,8 @@ def test_an_ai_email_is_held_once_charged_once_and_costed(client, supabase, call
     assert [name for name, _ in supabase.rpc] == ["ai_ledger_hold", "ai_ledger_settle"]
     assert supabase.named("ai_ledger_hold") == [{
         "p_owner": UID, "p_action": ACTION, "p_kind": "email", "p_opportunity_id": OPP["id"], "p_price_cents": 80,
-        "p_gift_emails": 3, "p_gift_resumes": 1, "p_hold_seconds": 600, "p_free_runs": 1, "p_free_hours": None}]
+        "p_gift_emails": 3, "p_gift_resumes": 1, "p_hold_seconds": 600, "p_free_runs": 1, "p_free_hours": None,
+        "p_max_runs": None, "p_max_uncharged": None}]
     assert supabase.named("ai_ledger_settle") == [{
         "p_owner": UID, "p_action": ACTION, "p_hold": HOLD, "p_outcome": "charged",
         "p_cost_usd": round(0.01 * len(calls), 6), "p_unpriced": 0}]
@@ -448,6 +454,31 @@ def test_a_worker_thread_reports_to_the_log_its_caller_set():
     assert asyncio.run(scenario(None)) is None
 
 
+def test_a_worker_thread_gets_the_callers_context_only_with_a_log():
+    other: ContextVar[str] = ContextVar("other", default="empty")
+
+    async def scenario(log):
+        other.set("the caller's")
+        llm.USAGE_LOG.set(log)
+        return await blocking.run_blocking(other.get)
+
+    assert asyncio.run(scenario(None)) == "empty"
+    assert asyncio.run(scenario([])) == "the caller's"
+
+
+@pytest.mark.parametrize("cost", [
+    "0.01", float("nan"), float("inf"), -0.01, True, [1], {"usd": 1}, 10**400, 1e308])
+def test_a_cost_that_is_not_one_counts_as_unpriced(client, supabase, monkeypatch, cost):
+    def log(model, _resp, _error=None):
+        llm.USAGE_LOG.get().extend([{"model": model, "cost": cost}, {"model": model, "cost": 0.25}, {"stage": "judge"}])
+
+    monkeypatch.setattr(ce, "_pipeline_generate", lambda *_a, **_k: log("m", None) or f"Subject: Research inquiry\n\n{BODY}")
+    body = client.post("/api/cold-email", json=EMAIL, headers=SIGNED_IN).json()
+    assert body["ai_usage"]["outcome"] == "charged"
+    settled = supabase.named("ai_ledger_settle")[0]
+    assert (settled["p_cost_usd"], settled["p_unpriced"]) == (0.25, 1)
+
+
 # --- résumé ----------------------------------------------------------------
 
 
@@ -461,7 +492,8 @@ def test_reading_a_resume_is_a_released_step_of_the_action(client, supabase, mon
         assert body["ai_usage"] == {"action_id": ACTION, "outcome": "released", "source": "gift", "cents": 0}
     assert supabase.outcomes == ["released", "released"]
     hold = supabase.named("ai_ledger_hold")[0]
-    assert (hold["p_kind"], hold["p_opportunity_id"], hold["p_free_runs"], hold["p_free_hours"]) == ("resume", None, 40, 24)
+    assert (hold["p_kind"], hold["p_opportunity_id"], hold["p_free_runs"], hold["p_free_hours"]) == ("resume", None, None, 24)
+    assert (hold["p_max_runs"], hold["p_max_uncharged"]) == (40, 10)
 
 
 def _tailored(rewritten):
@@ -528,6 +560,43 @@ def test_an_email_edit_names_its_parent_and_counts_only_when_it_changed_somethin
     assert client.post(path, json=sent, headers=SIGNED_IN).json()["ai_usage"]["outcome"] == "released"
     answers["draft"] = TimeoutError()
     assert client.post(path, json=sent, headers=SIGNED_IN).json()["ai_usage"]["outcome"] == "released"
+
+
+@pytest.mark.parametrize("current", ["", "Dear Pat Lee,", "- " * 60, " ".join(["word"] * 39)])
+@pytest.mark.parametrize("selected", [False, True])
+def test_an_edit_of_something_that_is_not_a_draft_is_refused_only_when_on(client, supabase, calls, monkeypatch,  # noqa: F811
+                                                                          current, selected):
+    path = "/api/cold-email/refine"
+    if selected and not current:
+        current = "Write"
+    sent = {**REQUESTS[path], "current_body": current, "parent_action_id": PARENT,
+            **({"selection": {"start_utf16": 0, "end_utf16": 1, "text": current[0]}} if selected else {})}
+    response = client.post(path, json=sent, headers=SIGNED_IN)
+    assert response.status_code == 422
+    detail = response.json()["detail"]
+    assert detail["code"] == "AI_EDIT_NEEDS_DRAFT" and detail["retryable"] is False
+    assert supabase.rpc == [] and supabase.auth_calls == 0 and calls == []
+    monkeypatch.delenv("OFE_AI_LEDGER")
+    assert client.post(path, json=sent, headers=SIGNED_IN).status_code == 200
+
+
+@pytest.mark.parametrize("draft", [" ".join(["word"] * 40), "我" * 40, "don't " * 40])
+def test_forty_words_are_a_draft_in_any_script(monkeypatch, draft):
+    monkeypatch.setenv("OFE_AI_LEDGER", "1")
+    ai_ledger.require_draft(draft)
+    with pytest.raises(HTTPException):
+        ai_ledger.require_draft(draft[:-7])
+
+
+def test_a_selection_in_a_draft_is_still_an_edit(client, supabase, answers):  # noqa: F811
+    path = "/api/cold-email/refine"
+    start = BODY.index("Would you have")
+    answers["draft"] = '{"replacement": "Do you have"}'
+    sent = {**REQUESTS[path], "parent_action_id": PARENT, "selection": {
+        "start_utf16": start, "end_utf16": start + 14, "text": "Would you have"}}
+    body = client.post(path, json=sent, headers=SIGNED_IN).json()
+    assert body["outcome"] == "proposal", body
+    assert body["ai_usage"]["outcome"] == "charged" and supabase.outcomes == ["charged"]
 
 
 @pytest.mark.parametrize("status,changed,outcome", [

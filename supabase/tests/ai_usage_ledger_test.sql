@@ -4,10 +4,11 @@
 SET client_min_messages = warning;
 -- As on Supabase; put back at the end, the stub role does not have it.
 ALTER ROLE service_role BYPASSRLS;
-INSERT INTO auth.users(id,is_anonymous) SELECT ('b7100000-0000-4000-8000-'||lpad(n::text,12,'0'))::uuid,n=9 FROM generate_series(1,10) n;
+INSERT INTO auth.users(id,is_anonymous) SELECT ('b7100000-0000-4000-8000-'||lpad(n::text,12,'0'))::uuid,n=9 FROM generate_series(1,20) n;
 CREATE FUNCTION pg_temp.u(n int) RETURNS uuid LANGUAGE sql AS $$ SELECT ('b7100000-0000-4000-8000-'||lpad(n::text,12,'0'))::uuid $$;
 CREATE FUNCTION pg_temp.hold(o uuid,a uuid,kind text DEFAULT 'email',opp text DEFAULT 'opp') RETURNS jsonb LANGUAGE sql AS
- $$ SELECT public.ai_ledger_hold(o,a,kind,opp,80,3,1,600,CASE kind WHEN 'email' THEN 1 ELSE 2 END,CASE kind WHEN 'resume' THEN 24 END) $$;
+ $$ SELECT public.ai_ledger_hold(o,a,kind,opp,80,3,1,600,CASE kind WHEN 'email' THEN 1 END,CASE kind WHEN 'resume' THEN 24 END,
+   CASE kind WHEN 'resume' THEN 4 END,CASE kind WHEN 'resume' THEN 2 END) $$;
 CREATE FUNCTION pg_temp.edit(o uuid,a uuid,parent uuid,parent_kind text DEFAULT 'email',opp text DEFAULT 'opp') RETURNS jsonb LANGUAGE sql AS
  $$ SELECT public.ai_ledger_hold_edit(o,a,parent,parent_kind,opp,3,10,3,1,600,1) $$;
 CREATE FUNCTION pg_temp.settle(o uuid,a uuid,h jsonb,outcome text,cost numeric DEFAULT NULL) RETURNS jsonb LANGUAGE sql AS
@@ -127,7 +128,7 @@ BEGIN
  PERFORM pg_temp.ok(pg_temp.hold(o,gen_random_uuid(),'resume')->>'result'='exhausted','one résumé a month');
 END $$;
 RESET ROLE;
-UPDATE public.ai_actions SET free_runs=0,settled_at=now()-interval '24 hours 1 second' WHERE owner_id=pg_temp.u(5);
+UPDATE public.ai_actions SET runs=1,settled_at=now()-interval '24 hours 1 second' WHERE owner_id=pg_temp.u(5);
 -- Last month's gift, one unit used, and an abandoned hold on it.
 DO $$
 DECLARE o uuid:=pg_temp.u(6); a uuid:=gen_random_uuid(); h jsonb; b uuid:=gen_random_uuid();
@@ -144,7 +145,128 @@ BEGIN
  RAISE WARNING 'PASS ai ledger résumé steps, expiry sweep, monthly reset';
 END $$;
 
+-- What a settle, a re-hold and a credit may not do.
+SET ROLE service_role;
+DO $$
+DECLARE o uuid:=pg_temp.u(11); p uuid:=gen_random_uuid(); q uuid:=gen_random_uuid(); a uuid:=gen_random_uuid(); h jsonb; x public.ai_actions%ROWTYPE; n int; old_expiry timestamptz;
+BEGIN
+ h:=pg_temp.hold(o,a); SELECT * INTO x FROM public.ai_actions WHERE owner_id=o AND action_id=a; old_expiry:=x.expires_at;
+ PERFORM pg_temp.ok(x.expires_at-x.created_at=interval '600 seconds','a hold lasts as long as asked');
+ BEGIN PERFORM pg_temp.settle(o,a,h,'charged',-0.01); RAISE EXCEPTION 'negative cost accepted'; EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+ BEGIN PERFORM pg_temp.settle(o,a,h,'charged','NaN'); RAISE EXCEPTION 'NaN cost accepted'; EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+ FOR n IN 1..3 LOOP BEGIN
+  PERFORM public.ai_ledger_credit(o,'negative',CASE n WHEN 1 THEN -1 ELSE 2 END,CASE n WHEN 2 THEN -1 ELSE 2 END,NULL,CASE n WHEN 3 THEN -1 ELSE 2 END);
+  RAISE EXCEPTION 'negative credit % accepted',n; EXCEPTION WHEN invalid_parameter_value THEN NULL; END; END LOOP;
+ BEGIN PERFORM public.ai_ledger_credit(o,'merged:x',1,0,NULL,0); RAISE EXCEPTION 'a merge''s reference accepted'; EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+ PERFORM pg_temp.settle(o,a,h,'released');
+ -- Spend the gift on others, then the first id comes back on money worth exactly one email.
+ FOREACH p IN ARRAY ARRAY[p,q,gen_random_uuid()] LOOP PERFORM pg_temp.settle(o,p,pg_temp.hold(o,p),'charged'); END LOOP;
+ PERFORM public.ai_ledger_credit(o,'exact',0,0,NULL,80);
+ h:=public.ai_ledger_hold(o,a,'email','opp',80,3,1,30,1,NULL,NULL,NULL); SELECT * INTO x FROM public.ai_actions WHERE owner_id=o AND action_id=a;
+ PERFORM pg_temp.ok(h->>'result'='held' AND h->>'source'='balance','a balance equal to the price buys one');
+ PERFORM pg_temp.ok(x.source='balance' AND x.cents=80 AND x.grant_id IS NULL AND x.settled_at IS NULL AND x.runs=2 AND x.expires_at<old_expiry,
+   'a second hold replaces everything of the first '||to_jsonb(x)::text);
+ PERFORM pg_temp.settle(o,a,h,'released');
+ PERFORM pg_temp.ok(pg_temp.edit(o,gen_random_uuid(),a)->>'result'='no_parent','a released parent');
+ a:=gen_random_uuid(); PERFORM pg_temp.settle(o,a,pg_temp.edit(o,a,q),'charged');
+ p:=(SELECT action_id FROM public.ai_actions WHERE owner_id=o AND kind='email' AND state='charged' AND action_id<>q LIMIT 1);
+ PERFORM pg_temp.ok(pg_temp.edit(o,a,p)->>'result'='conflict','an edit id under another valid parent');
+ RAISE WARNING 'PASS ai ledger re-hold, parents, exact balance, refused amounts';
+END $$;
+
+-- At most 4 requests per résumé and 2 uncharged résumés a day here (40 and 10 in ai_pricing).
+DO $$
+DECLARE o uuid:=pg_temp.u(12); a uuid:=gen_random_uuid(); b uuid:=gen_random_uuid(); h jsonb; n int;
+BEGIN
+ FOR n IN 1..4 LOOP h:=pg_temp.hold(o,a,'resume'); PERFORM pg_temp.ok(h->>'result'='held','step '||n); PERFORM pg_temp.settle(o,a,h,'released'); END LOOP;
+ PERFORM pg_temp.ok(pg_temp.hold(o,a,'resume')->>'result'='steps_limit','fifth request of one action');
+ h:=pg_temp.hold(o,b,'resume'); PERFORM pg_temp.settle(o,b,h,'released');
+ PERFORM pg_temp.ok(pg_temp.hold(o,gen_random_uuid(),'resume')->>'result'='steps_limit','third uncharged résumé today');
+ PERFORM pg_temp.ok(pg_temp.summary(o)->'gift'->>'resumes'='1' AND pg_temp.hold(o,gen_random_uuid())->>'result'='held','nothing was taken and emails go on');
+ h:=pg_temp.hold(o,b,'resume'); PERFORM pg_temp.ok(h->>'result'='held','an action already open goes on'); PERFORM pg_temp.settle(o,b,h,'charged');
+ PERFORM public.ai_ledger_credit(o,'r',0,1,NULL,0);
+ PERFORM pg_temp.ok(pg_temp.hold(o,gen_random_uuid(),'resume')->>'result'='held','a charged résumé does not count');
+ PERFORM pg_temp.ok(pg_temp.hold(o,b,'resume')->>'result'='free' AND pg_temp.hold(o,b,'resume')->>'result'='free'
+   AND pg_temp.hold(o,b,'resume')->>'result'='finished','requests before the charge count in the total');
+END $$;
+RESET ROLE;
+UPDATE public.ai_actions SET created_at=date_trunc('day',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'-interval '1 second'
+  WHERE owner_id=pg_temp.u(12) AND kind='resume' AND state='released';
+UPDATE public.ai_actions SET state='released',expires_at=now(),settled_at=now() WHERE owner_id=pg_temp.u(12) AND kind='resume' AND state='held';
+UPDATE public.ai_grants SET resume_used=0 WHERE owner_id=pg_temp.u(12);
+DO $$ BEGIN PERFORM pg_temp.ok(pg_temp.hold(pg_temp.u(12),gen_random_uuid(),'resume')->>'result'='held','yesterday''s do not count');
+ RAISE WARNING 'PASS ai ledger résumé request limits'; END $$;
+
+-- A substituted clock. Every reading is later than the one before it, so a
+-- function that read it twice would see both sides of the month.
+CREATE TABLE pg_temp.readings(n int,at timestamptz);
+CREATE SEQUENCE pg_temp.reading;
+CREATE OR REPLACE FUNCTION private.ai_ledger_now() RETURNS timestamptz LANGUAGE plpgsql SET search_path = '' AS $$
+DECLARE i bigint:=nextval('pg_temp.reading'); BEGIN RETURN (SELECT at FROM pg_temp.readings WHERE n=i); END $$;
+DO $$
+DECLARE o uuid:=pg_temp.u(13); h jsonb; before_midnight timestamptz:='2031-01-31 23:59:59.9+00'; after_midnight timestamptz:='2031-02-01 00:00:00.1+00';
+BEGIN
+ PERFORM public.ai_ledger_credit(o,'cash',0,0,NULL,800);
+ INSERT INTO pg_temp.readings VALUES(1,before_midnight),(2,after_midnight);
+ h:=pg_temp.hold(o,gen_random_uuid());
+ PERFORM pg_temp.ok(h->>'source'='gift' AND currval('pg_temp.reading')=1,'one reading and January''s gift, not the balance '||h::text);
+ PERFORM pg_temp.ok((SELECT period FROM public.ai_grants WHERE owner_id=o)='2031-01','January''s gift');
+ h:=pg_temp.hold(o,gen_random_uuid());
+ PERFORM pg_temp.ok(h->>'source'='gift' AND (SELECT max(period) FROM public.ai_grants WHERE owner_id=o)='2031-02','February''s gift on the other side');
+ -- The gift goes first even when a package ends sooner.
+ INSERT INTO pg_temp.readings VALUES(3,after_midnight),(4,after_midnight+interval '10 minutes'),(5,after_midnight+interval '10 minutes');
+ PERFORM public.ai_ledger_credit(o,'short',1,0,after_midnight+interval '1 hour',0);
+ h:=pg_temp.hold(o,gen_random_uuid());
+ PERFORM pg_temp.ok(h->>'source'='gift','gift before a sooner-expiring package');
+ h:=public.ai_ledger_summary(o,3,1,50);
+ PERFORM pg_temp.ok(h->'gift'->>'emails'='3' AND h->'package'->>'emails'='1','the sweep uses the same reading, ten minutes on '||h::text);
+ RAISE WARNING 'PASS ai ledger reads the clock once, across the end of a month';
+END $$;
+CREATE OR REPLACE FUNCTION private.ai_ledger_now() RETURNS timestamptz LANGUAGE sql VOLATILE SET search_path = '' AS $$ SELECT clock_timestamp() $$;
+
+-- A merge moves packages and the balance once, and no gift.
+SELECT public.ai_ledger_credit(pg_temp.u(14),'pack',2,1,now()+interval '90 days',0),public.ai_ledger_credit(pg_temp.u(14),'dead',5,5,now()-interval '1 day',0),
+  public.ai_ledger_credit(pg_temp.u(14),'cash',0,0,NULL,200),public.ai_ledger_credit(pg_temp.u(15),'pack',1,0,NULL,30);
+SELECT set_config('test.uid',pg_temp.u(14)::text,false),set_config('test.jwt','{"is_anonymous":true}',false);
+CREATE TABLE pg_temp.merge_grant AS SELECT public.mint_merge_grant('ledger-merge@example.invalid')::text AS token;
+DO $$
+DECLARE s uuid:=pg_temp.u(14); t uuid:=pg_temp.u(15); a uuid; h jsonb; held uuid[]:='{}'; first jsonb; before_state jsonb; n int;
+BEGIN
+ -- The source spends its gift and 80 cents, and has a package email and 80 more cents held.
+ FOR n IN 1..3 LOOP a:=gen_random_uuid(); PERFORM pg_temp.settle(s,a,pg_temp.hold(s,a),'charged'); END LOOP;
+ UPDATE public.ai_grants SET email_used=email_units WHERE owner_id=s AND period='pack';
+ a:=gen_random_uuid(); PERFORM pg_temp.settle(s,a,pg_temp.hold(s,a),'charged');
+ a:=gen_random_uuid(); PERFORM pg_temp.ok(pg_temp.hold(s,a)->>'source'='balance','held cents'); held:=held||a;
+ UPDATE public.ai_grants SET email_used=0 WHERE owner_id=s AND period='pack';
+ a:=gen_random_uuid(); h:=pg_temp.hold(s,a); PERFORM pg_temp.ok(h->>'source'='package','held package unit'); held:=held||a;
+
+ PERFORM set_config('test.uid',t::text,false),set_config('test.jwt','{"email":"ledger-merge@example.invalid"}',false);
+ first:=public.redeem_merge_grant((SELECT token FROM pg_temp.merge_grant)::uuid);
+ PERFORM pg_temp.ok(first->>'merged'='true','merged '||first::text);
+ PERFORM pg_temp.ok((SELECT bool_and(state='released') FROM public.ai_actions WHERE owner_id=s AND action_id=ANY(held)),'held actions are given back');
+ PERFORM pg_temp.ok(pg_temp.settle(s,a,h,'charged')->>'applied'='false','and their settle does nothing');
+ h:=pg_temp.summary(t);
+ PERFORM pg_temp.ok(h->>'balance_cents'='150' AND h->'package'->>'emails'='3' AND h->'package'->>'resumes'='1'
+   AND h->'gift'->>'emails'='3' AND h->'gift'->>'resumes'='1','30 and 120 cents, both packages, one gift '||h::text);
+ PERFORM pg_temp.ok(private.ai_ledger_balance(s)=0 AND (SELECT array_agg(kind||period ORDER BY kind) FROM public.ai_grants WHERE owner_id=s)
+   =ARRAY['gift'||to_char(now() AT TIME ZONE 'UTC','YYYY-MM'),'packagedead'],'the source keeps its gift and what had expired');
+ SELECT jsonb_build_object('g',(SELECT jsonb_agg(g ORDER BY id) FROM public.ai_grants g),'b',(SELECT jsonb_agg(b ORDER BY id) FROM public.ai_balance_entries b)) INTO before_state;
+ PERFORM pg_temp.ok(public.redeem_merge_grant((SELECT token FROM pg_temp.merge_grant)::uuid)=first,'replayed merge');
+ PERFORM pg_temp.ok(before_state=jsonb_build_object('g',(SELECT jsonb_agg(g ORDER BY id) FROM public.ai_grants g),'b',(SELECT jsonb_agg(b ORDER BY id) FROM public.ai_balance_entries b)),
+   'a replayed merge moves nothing');
+ BEGIN
+  PERFORM public.ai_ledger_credit(pg_temp.u(16),'x',1,0,NULL,0);
+  INSERT INTO public.merged_devices(source_device_id,target_device_id,summary) VALUES(pg_temp.u(16)::text,pg_temp.u(17)::text,'{}'::jsonb);
+  RAISE EXCEPTION 'moved to an account the caller does not hold';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ RAISE WARNING 'PASS ai ledger merge: packages and balance once, holds given back, no gift, exact replay';
+END $$;
+SELECT set_config('test.jwt','',false);
+
 -- Who is refused, and who can read or write what.
+-- u(8) had a full ledger before the merge; the rows that stay are no longer readable.
+SELECT public.ai_ledger_credit(pg_temp.u(8),'topup',0,0,NULL,80),pg_temp.hold(pg_temp.u(8),gen_random_uuid());
+SELECT set_config('test.uid',pg_temp.u(1)::text,false);
 INSERT INTO public.merged_devices(source_device_id,target_device_id,summary) VALUES(pg_temp.u(8)::text,pg_temp.u(1)::text,'{}'::jsonb);
 SET ROLE service_role;
 DO $$
@@ -155,7 +277,7 @@ BEGIN
   BEGIN PERFORM public.ai_ledger_credit(o,'x',1,0,NULL,0); RAISE EXCEPTION 'credited a refused account';
   EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  END LOOP;
- PERFORM pg_temp.ok(NOT EXISTS(SELECT 1 FROM public.ai_grants WHERE owner_id IN (pg_temp.u(8),pg_temp.u(9))),'no gift for a refused account');
+ PERFORM pg_temp.ok(NOT EXISTS(SELECT 1 FROM public.ai_grants WHERE owner_id=pg_temp.u(9)),'no gift for a guest');
  BEGIN UPDATE public.ai_grants SET email_used=0; RAISE EXCEPTION 'service role wrote a table directly';
  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
 END $$;
@@ -172,11 +294,22 @@ BEGIN
    'UPDATE public.ai_grants SET email_used=0','DELETE FROM public.ai_actions',
    'INSERT INTO public.ai_balance_entries(owner_id,cents,reference) VALUES(auth.uid(),100,''x'')',
    'SELECT public.ai_ledger_credit(auth.uid(),''x'',1,0,NULL,0)','SELECT public.ai_ledger_summary(auth.uid(),3,1,50)',
-   'SELECT public.ai_ledger_hold(auth.uid(),gen_random_uuid(),''email'',''o'',80,3,1,600,1,NULL)',
-   'SELECT private.ai_ledger_settle(auth.uid(),gen_random_uuid(),NULL,NULL,0,0)','SELECT private.ai_ledger_release(auth.uid())'] LOOP
+   'SELECT public.ai_ledger_hold(auth.uid(),gen_random_uuid(),''email'',''o'',80,3,1,600,1,NULL,NULL,NULL)',
+   'SELECT private.ai_ledger_settle(auth.uid(),gen_random_uuid(),NULL,NULL,0,0)','SELECT private.ai_ledger_release(auth.uid(),now())','SELECT private.ai_ledger_now()'] LOOP
   BEGIN EXECUTE statement; RAISE EXCEPTION 'a browser could run: %',statement;
   EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  END LOOP;
+END $$;
+RESET ROLE;
+DO $$ BEGIN PERFORM pg_temp.ok((SELECT count(*) FROM public.ai_grants WHERE owner_id=pg_temp.u(8))>0
+   AND (SELECT count(*) FROM public.ai_actions WHERE owner_id=pg_temp.u(8))>0
+   AND (SELECT count(*) FROM public.ai_balance_entries WHERE owner_id=pg_temp.u(8))>0,'the retired account has rows'); END $$;
+SET ROLE authenticated;
+SELECT set_config('test.uid',pg_temp.u(8)::text,false);
+DO $$ BEGIN
+ PERFORM pg_temp.ok((SELECT count(*) FROM public.ai_grants)=0,'a retired session reads no grants');
+ PERFORM pg_temp.ok((SELECT count(action_id) FROM public.ai_actions)=0,'a retired session reads no actions');
+ PERFORM pg_temp.ok((SELECT count(*) FROM public.ai_balance_entries)=0,'a retired session reads no entries');
 END $$;
 RESET ROLE;
 SET ROLE anon;

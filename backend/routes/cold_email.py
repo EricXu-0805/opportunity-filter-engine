@@ -3146,6 +3146,8 @@ async def refine_email(
 ):
     pipeline_version = COLD_EMAIL_PIPELINE_VERSION
     target = _email_target(request)
+    # Selections too: the replacement for one selected word can be a whole email.
+    ai_ledger.require_draft(request.current_body)
     action = await ai_ledger.begin("/api/cold-email/refine", authorization, request.action_id,
                                    opportunity_id=request.opportunity_id, parent_action_id=request.parent_action_id)
 

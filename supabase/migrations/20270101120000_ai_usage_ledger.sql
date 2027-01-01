@@ -32,7 +32,8 @@ CREATE TABLE public.ai_actions (
   cents integer NOT NULL DEFAULT 0 CHECK (cents >= 0),
   -- Renewed by every hold, so a settle can only reach the hold it belongs to.
   hold_id uuid NOT NULL DEFAULT gen_random_uuid(),
-  -- Requests served free under this action after it was charged.
+  -- Requests admitted under this action, and those of them served free after it was charged.
+  runs integer NOT NULL DEFAULT 1,
   free_runs integer NOT NULL DEFAULT 0,
   -- What the provider stated, and how many requests it stated nothing for.
   provider_cost_usd numeric(12,6),
@@ -52,7 +53,8 @@ CREATE TABLE public.ai_balance_entries (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   owner_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   cents integer NOT NULL,
-  -- Exactly one: the action a charge pays for, or the operator's reference for a top-up.
+  -- Exactly one: the action a charge pays for, or a reference: the operator's
+  -- for a top-up, 'merged:<uid>' for a balance moved between accounts.
   action_id uuid,
   reference text CHECK (length(reference) BETWEEN 1 AND 120),
   created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
@@ -60,7 +62,7 @@ CREATE TABLE public.ai_balance_entries (
   UNIQUE (owner_id,reference),
   FOREIGN KEY (owner_id,action_id) REFERENCES public.ai_actions(owner_id,action_id) ON DELETE CASCADE,
   CHECK ((action_id IS NOT NULL AND reference IS NULL AND cents < 0)
-    OR (action_id IS NULL AND reference IS NOT NULL AND cents > 0))
+    OR (action_id IS NULL AND reference IS NOT NULL AND cents <> 0))
 );
 
 ALTER TABLE public.ai_grants ENABLE ROW LEVEL SECURITY;
@@ -80,6 +82,11 @@ CREATE POLICY ai_actions_select_own ON public.ai_actions FOR SELECT TO authentic
 CREATE POLICY ai_balance_entries_select_own ON public.ai_balance_entries FOR SELECT TO authenticated
   USING ((SELECT auth.uid()) = owner_id AND private.target_resume_owner_active(owner_id));
 
+-- Each call below reads the clock once, after the lock: read twice across
+-- midnight on the 1st, last month's gift is expired and this month's missing.
+CREATE FUNCTION private.ai_ledger_now() RETURNS timestamptz
+LANGUAGE sql VOLATILE SET search_path = '' AS $$ SELECT clock_timestamp() $$;
+
 -- Lock order as in append_outcome_note: auth row, then owner advisory. False
 -- for a guest, an unknown uid and one merged into another account.
 CREATE FUNCTION private.ai_ledger_lock(p_owner uuid) RETURNS boolean
@@ -95,14 +102,14 @@ $$;
 -- Gives held units back: the one hold named, or every expired hold. The caller
 -- has the owner lock. A hold on the balance has no entry yet, so it only stops
 -- counting against what is available.
-CREATE FUNCTION private.ai_ledger_release(p_owner uuid,p_action uuid DEFAULT NULL,p_hold uuid DEFAULT NULL)
+CREATE FUNCTION private.ai_ledger_release(p_owner uuid,p_now timestamptz,p_action uuid DEFAULT NULL,p_hold uuid DEFAULT NULL)
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE released integer;
 BEGIN
   WITH gone AS (
-    UPDATE public.ai_actions SET state='released',settled_at=clock_timestamp()
+    UPDATE public.ai_actions SET state='released',settled_at=p_now
     WHERE owner_id=p_owner AND state='held'
-      AND CASE WHEN p_action IS NULL THEN expires_at<=clock_timestamp() ELSE action_id=p_action AND hold_id=p_hold END
+      AND CASE WHEN p_action IS NULL THEN expires_at<=p_now ELSE action_id=p_action AND hold_id=p_hold END
     RETURNING grant_id,kind
   ), units AS (
     SELECT grant_id,count(*) FILTER (WHERE kind='email') AS emails,count(*) FILTER (WHERE kind='resume') AS resumes
@@ -118,18 +125,20 @@ $$;
 
 -- What a hold and a summary both start with: the lock, the sweep and this
 -- month's gift. Last month's unused gift has expired, so nothing adds up.
+-- Returns the moment the caller must use too, or NULL for a refused account.
 CREATE FUNCTION private.ai_ledger_open(p_owner uuid,p_gift_emails integer,p_gift_resumes integer)
-RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-DECLARE utc_month timestamp;
+RETURNS timestamptz LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+DECLARE moment timestamptz; utc_month timestamp;
 BEGIN
-  IF NOT private.ai_ledger_lock(p_owner) THEN RETURN false; END IF;
-  PERFORM private.ai_ledger_release(p_owner);
-  utc_month := date_trunc('month',clock_timestamp() AT TIME ZONE 'UTC');
-  INSERT INTO public.ai_grants(owner_id,kind,period,email_units,resume_units,expires_at)
+  IF NOT private.ai_ledger_lock(p_owner) THEN RETURN NULL; END IF;
+  moment := private.ai_ledger_now();
+  PERFORM private.ai_ledger_release(p_owner,moment);
+  utc_month := date_trunc('month',moment AT TIME ZONE 'UTC');
+  INSERT INTO public.ai_grants(owner_id,kind,period,email_units,resume_units,expires_at,created_at)
     VALUES(p_owner,'gift',to_char(utc_month,'YYYY-MM'),p_gift_emails,p_gift_resumes,
-      (utc_month + interval '1 month') AT TIME ZONE 'UTC')
+      (utc_month + interval '1 month') AT TIME ZONE 'UTC',moment)
     ON CONFLICT (owner_id,kind,period) DO NOTHING;
-  RETURN true;
+  RETURN moment;
 END;
 $$;
 
@@ -141,22 +150,23 @@ $$;
 
 -- result: held | free (already charged, this request costs nothing) |
 -- in_progress | finished (charged, free requests used up or too old) |
--- conflict (the id names another action) | no_parent | exhausted | identity_refused
+-- conflict (the id names another action) | no_parent | exhausted | steps_limit
+-- (too many requests or résumés without a charge) | identity_refused
 CREATE FUNCTION private.ai_ledger_hold(
   p_owner uuid,p_action uuid,p_kind text,p_opportunity_id text,p_parent uuid,p_parent_kind text,p_included integer,
   p_price_cents integer,p_gift_emails integer,p_gift_resumes integer,p_hold_seconds integer,
-  p_free_runs integer,p_free_hours integer
+  p_free_runs integer,p_free_hours integer,p_max_runs integer,p_max_uncharged integer
 ) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE
-  act public.ai_actions%ROWTYPE; pool_id uuid; paid_from text; price integer := 0;
+  act public.ai_actions%ROWTYPE; moment timestamptz; pool_id uuid; paid_from text; price integer := 0;
 BEGIN
   IF p_action IS NULL OR p_kind IS NULL OR p_kind NOT IN ('email','resume','edit')
-    OR coalesce(p_price_cents,0) <= 0 OR coalesce(p_hold_seconds,0) <= 0 OR p_free_runs IS NULL THEN
+    OR coalesce(p_price_cents,0) <= 0 OR coalesce(p_hold_seconds,0) <= 0
+    OR coalesce(p_free_runs,p_max_runs) IS NULL THEN
     RAISE EXCEPTION 'invalid_ai_hold' USING ERRCODE = '22023';
   END IF;
-  IF NOT private.ai_ledger_open(p_owner,p_gift_emails,p_gift_resumes) THEN
-    RETURN jsonb_build_object('result','identity_refused');
-  END IF;
+  moment := private.ai_ledger_open(p_owner,p_gift_emails,p_gift_resumes);
+  IF moment IS NULL THEN RETURN jsonb_build_object('result','identity_refused'); END IF;
   IF p_kind='edit' AND NOT EXISTS(SELECT 1 FROM public.ai_actions WHERE owner_id=p_owner AND action_id=p_parent
       AND kind=p_parent_kind AND state='charged' AND opportunity_id=p_opportunity_id) THEN
     RETURN jsonb_build_object('result','no_parent');
@@ -170,12 +180,17 @@ BEGIN
     END IF;
     IF act.state='held' THEN RETURN jsonb_build_object('result','in_progress'); END IF;
     IF act.state='charged' THEN
-      IF act.free_runs>=p_free_runs OR act.settled_at + make_interval(hours => p_free_hours) <= clock_timestamp() THEN
+      IF act.free_runs>=p_free_runs OR act.runs>=p_max_runs
+        OR act.settled_at + make_interval(hours => p_free_hours) <= moment THEN
         RETURN jsonb_build_object('result','finished');
       END IF;
-      UPDATE public.ai_actions SET free_runs=free_runs+1 WHERE owner_id=p_owner AND action_id=p_action;
+      UPDATE public.ai_actions SET runs=runs+1,free_runs=free_runs+1 WHERE owner_id=p_owner AND action_id=p_action;
       RETURN jsonb_build_object('result','free','source',act.source,'cents',0);
     END IF;
+    IF act.runs>=p_max_runs THEN RETURN jsonb_build_object('result','steps_limit'); END IF;
+  ELSIF p_max_uncharged <= (SELECT count(*) FROM public.ai_actions WHERE owner_id=p_owner AND kind=p_kind
+      AND state<>'charged' AND created_at >= date_trunc('day',moment AT TIME ZONE 'UTC') AT TIME ZONE 'UTC') THEN
+    RETURN jsonb_build_object('result','steps_limit');
   END IF;
 
   IF p_kind='edit' THEN
@@ -187,7 +202,7 @@ BEGIN
     UPDATE public.ai_grants SET email_used=email_used+(p_kind='email')::integer,
         resume_used=resume_used+(p_kind='resume')::integer
       WHERE id=(SELECT id FROM public.ai_grants WHERE owner_id=p_owner
-        AND (expires_at IS NULL OR expires_at>clock_timestamp())
+        AND (expires_at IS NULL OR expires_at>moment)
         AND CASE p_kind WHEN 'email' THEN email_used<email_units ELSE resume_used<resume_units END
         ORDER BY kind='gift' DESC,expires_at NULLS LAST,created_at,id LIMIT 1)
       RETURNING id,kind INTO pool_id,paid_from;
@@ -199,11 +214,12 @@ BEGIN
     paid_from := 'balance'; price := p_price_cents;
   END IF;
 
-  INSERT INTO public.ai_actions AS a(owner_id,action_id,kind,parent_action_id,opportunity_id,state,source,grant_id,cents,expires_at)
+  INSERT INTO public.ai_actions AS a(owner_id,action_id,kind,parent_action_id,opportunity_id,state,source,grant_id,cents,
+      created_at,expires_at)
     VALUES(p_owner,p_action,p_kind,p_parent,p_opportunity_id,'held',paid_from,pool_id,price,
-      clock_timestamp() + make_interval(secs => p_hold_seconds))
+      moment,moment + make_interval(secs => p_hold_seconds))
     ON CONFLICT (owner_id,action_id) DO UPDATE SET state='held',source=EXCLUDED.source,grant_id=EXCLUDED.grant_id,
-      cents=EXCLUDED.cents,expires_at=EXCLUDED.expires_at,hold_id=EXCLUDED.hold_id,settled_at=NULL,
+      cents=EXCLUDED.cents,expires_at=EXCLUDED.expires_at,hold_id=EXCLUDED.hold_id,settled_at=NULL,runs=a.runs+1,
       opportunity_id=coalesce(a.opportunity_id,EXCLUDED.opportunity_id)
     RETURNING * INTO act;
   RETURN jsonb_build_object('result','held','hold_id',act.hold_id,'source',act.source,'cents',act.cents);
@@ -216,17 +232,18 @@ $$;
 CREATE FUNCTION private.ai_ledger_settle(
   p_owner uuid,p_action uuid,p_hold uuid,p_outcome text,p_cost_usd numeric,p_unpriced integer
 ) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-DECLARE act public.ai_actions%ROWTYPE; applied boolean := false;
+DECLARE act public.ai_actions%ROWTYPE; moment timestamptz; applied boolean := false;
 BEGIN
-  IF p_outcome IS NOT NULL AND p_outcome NOT IN ('charged','released') OR p_cost_usd < 0 OR p_unpriced < 0 THEN
+  IF p_outcome IS NOT NULL AND p_outcome NOT IN ('charged','released') OR p_cost_usd < 0 OR p_cost_usd >= 1000000 OR p_unpriced < 0 THEN
     RAISE EXCEPTION 'invalid_ai_settlement' USING ERRCODE = '22023';
   END IF;
   IF NOT private.ai_ledger_lock(p_owner) THEN RETURN jsonb_build_object('applied',false,'state',NULL); END IF;
+  moment := private.ai_ledger_now();
   UPDATE public.ai_actions SET unpriced_requests=unpriced_requests+coalesce(p_unpriced,0),
       provider_cost_usd=CASE WHEN p_cost_usd IS NULL THEN provider_cost_usd ELSE coalesce(provider_cost_usd,0)+p_cost_usd END
     WHERE owner_id=p_owner AND action_id=p_action;
   IF p_outcome='charged' THEN
-    UPDATE public.ai_actions SET state='charged',settled_at=clock_timestamp()
+    UPDATE public.ai_actions SET state='charged',settled_at=moment
       WHERE owner_id=p_owner AND action_id=p_action AND state='held' AND hold_id=p_hold
       RETURNING * INTO act;
     applied := FOUND;
@@ -235,7 +252,7 @@ BEGIN
     END IF;
   ELSIF p_outcome='released' THEN
     -- A missing hold id must not read as "every expired hold" or match anything.
-    applied := p_action IS NOT NULL AND private.ai_ledger_release(p_owner,p_action,p_hold);
+    applied := p_action IS NOT NULL AND private.ai_ledger_release(p_owner,moment,p_action,p_hold);
   END IF;
   RETURN jsonb_build_object('applied',applied,
     'state',(SELECT state FROM public.ai_actions WHERE owner_id=p_owner AND action_id=p_action));
@@ -244,10 +261,10 @@ $$;
 
 CREATE FUNCTION private.ai_ledger_summary(p_owner uuid,p_gift_emails integer,p_gift_resumes integer,p_actions integer)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+DECLARE moment timestamptz;
 BEGIN
-  IF NOT private.ai_ledger_open(p_owner,p_gift_emails,p_gift_resumes) THEN
-    RETURN jsonb_build_object('result','identity_refused');
-  END IF;
+  moment := private.ai_ledger_open(p_owner,p_gift_emails,p_gift_resumes);
+  IF moment IS NULL THEN RETURN jsonb_build_object('result','identity_refused'); END IF;
   RETURN jsonb_build_object('result','ok','balance_cents',private.ai_ledger_balance(p_owner)) || (
     SELECT jsonb_build_object(
       'gift',jsonb_build_object(
@@ -258,7 +275,7 @@ BEGIN
         'emails',coalesce(sum(email_units-email_used) FILTER (WHERE kind='package'),0),
         'resumes',coalesce(sum(resume_units-resume_used) FILTER (WHERE kind='package'),0),
         'next_expires_at',min(expires_at) FILTER (WHERE kind='package' AND (email_used<email_units OR resume_used<resume_units))))
-    FROM public.ai_grants WHERE owner_id=p_owner AND (expires_at IS NULL OR expires_at>clock_timestamp())
+    FROM public.ai_grants WHERE owner_id=p_owner AND (expires_at IS NULL OR expires_at>moment)
   ) || jsonb_build_object('actions',(
     SELECT coalesce(jsonb_agg(to_jsonb(recent) ORDER BY recent.created_at DESC,recent.action_id),'[]'::jsonb) FROM (
       SELECT a.action_id,a.kind,a.parent_action_id,a.opportunity_id,a.state,a.source,a.cents,a.created_at,a.settled_at,
@@ -276,7 +293,7 @@ CREATE FUNCTION private.ai_ledger_credit(
 ) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE had_units public.ai_grants%ROWTYPE; had_cents integer;
 BEGIN
-  IF p_reference IS NULL OR p_reference !~ '\S' OR p_emails IS NULL OR p_resumes IS NULL OR p_cents IS NULL
+  IF p_reference IS NULL OR p_reference !~ '\S' OR p_reference LIKE 'merged:%' OR p_emails IS NULL OR p_resumes IS NULL OR p_cents IS NULL
     OR least(p_emails,p_resumes,p_cents) < 0 OR p_emails+p_resumes+p_cents = 0 THEN
     RAISE EXCEPTION 'invalid_ai_credit' USING ERRCODE = '22023';
   END IF;
@@ -301,19 +318,54 @@ BEGIN
 END;
 $$;
 
+-- Flow B moves what was paid for: unexpired packages and the balance. The
+-- monthly gift stays behind, or a merge would add a second one. A hold of the
+-- source is given back first; its settle then finds a retired account and does nothing.
+CREATE FUNCTION private.merge_ai_ledger()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+DECLARE from_id uuid; to_id uuid; moment timestamptz; moved integer;
+BEGIN
+  IF NOT EXISTS(SELECT 1 FROM public.ai_grants WHERE owner_id::text=NEW.source_device_id AND kind='package')
+    AND NOT EXISTS(SELECT 1 FROM public.ai_balance_entries WHERE owner_id::text=NEW.source_device_id) THEN RETURN NEW; END IF;
+  IF NEW.source_device_id=NEW.target_device_id OR auth.uid()::text IS DISTINCT FROM NEW.target_device_id
+    OR NOT EXISTS(SELECT 1 FROM auth.users WHERE id::text=NEW.target_device_id) THEN
+    RAISE EXCEPTION 'identity_changed' USING ERRCODE = '42501';
+  END IF;
+  from_id := NEW.source_device_id::uuid; to_id := NEW.target_device_id::uuid;
+  PERFORM pg_advisory_xact_lock(hashtext('ofe-profile:' || least(NEW.source_device_id,NEW.target_device_id)));
+  PERFORM pg_advisory_xact_lock(hashtext('ofe-profile:' || greatest(NEW.source_device_id,NEW.target_device_id)));
+  moment := private.ai_ledger_now();
+  UPDATE public.ai_actions SET expires_at=moment WHERE owner_id=from_id AND state='held';
+  PERFORM private.ai_ledger_release(from_id,moment);
+  -- Two accounts can hold the same operator reference; the moved one then takes a longer name.
+  UPDATE public.ai_grants g SET owner_id=to_id,period=CASE WHEN EXISTS(SELECT 1 FROM public.ai_grants t
+      WHERE t.owner_id=to_id AND t.kind='package' AND t.period=g.period) THEN left(g.period,70) || ':merged:' || g.id ELSE g.period END
+    WHERE g.owner_id=from_id AND g.kind='package' AND (g.expires_at IS NULL OR g.expires_at>moment);
+  moved := private.ai_ledger_balance(from_id);
+  IF moved > 0 THEN
+    INSERT INTO public.ai_balance_entries(owner_id,cents,reference)
+      VALUES(from_id,-moved,'merged:' || to_id),(to_id,moved,'merged:' || from_id);
+  END IF;
+  RETURN NEW;
+END;
+$$;
+CREATE TRIGGER merged_devices_ai_ledger AFTER INSERT ON public.merged_devices
+  FOR EACH ROW EXECUTE FUNCTION private.merge_ai_ledger();
+
 CREATE FUNCTION public.ai_ledger_hold(
   p_owner uuid,p_action uuid,p_kind text,p_opportunity_id text,p_price_cents integer,p_gift_emails integer,
-  p_gift_resumes integer,p_hold_seconds integer,p_free_runs integer,p_free_hours integer
+  p_gift_resumes integer,p_hold_seconds integer,p_free_runs integer,p_free_hours integer,p_max_runs integer,
+  p_max_uncharged integer
 ) RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path = '' AS $$
   SELECT private.ai_ledger_hold(p_owner,p_action,p_kind,p_opportunity_id,NULL,NULL,0,p_price_cents,p_gift_emails,
-    p_gift_resumes,p_hold_seconds,p_free_runs,p_free_hours);
+    p_gift_resumes,p_hold_seconds,p_free_runs,p_free_hours,p_max_runs,p_max_uncharged);
 $$;
 CREATE FUNCTION public.ai_ledger_hold_edit(
   p_owner uuid,p_action uuid,p_parent uuid,p_parent_kind text,p_opportunity_id text,p_included integer,
   p_price_cents integer,p_gift_emails integer,p_gift_resumes integer,p_hold_seconds integer,p_free_runs integer
 ) RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path = '' AS $$
   SELECT private.ai_ledger_hold(p_owner,p_action,'edit',p_opportunity_id,p_parent,p_parent_kind,p_included,p_price_cents,
-    p_gift_emails,p_gift_resumes,p_hold_seconds,p_free_runs,NULL);
+    p_gift_emails,p_gift_resumes,p_hold_seconds,p_free_runs,NULL,NULL,NULL);
 $$;
 CREATE FUNCTION public.ai_ledger_settle(
   p_owner uuid,p_action uuid,p_hold uuid,p_outcome text,p_cost_usd numeric,p_unpriced integer
@@ -331,24 +383,25 @@ CREATE FUNCTION public.ai_ledger_credit(
 $$;
 
 -- Supabase grants EXECUTE on new functions to its API roles by default.
-REVOKE ALL ON FUNCTION private.ai_ledger_lock(uuid),private.ai_ledger_release(uuid,uuid,uuid),
+REVOKE ALL ON FUNCTION private.ai_ledger_now(),private.merge_ai_ledger(),
+  private.ai_ledger_lock(uuid),private.ai_ledger_release(uuid,timestamptz,uuid,uuid),
   private.ai_ledger_open(uuid,integer,integer),private.ai_ledger_balance(uuid),
-  private.ai_ledger_hold(uuid,uuid,text,text,uuid,text,integer,integer,integer,integer,integer,integer,integer),
+  private.ai_ledger_hold(uuid,uuid,text,text,uuid,text,integer,integer,integer,integer,integer,integer,integer,integer,integer),
   private.ai_ledger_settle(uuid,uuid,uuid,text,numeric,integer),
   private.ai_ledger_summary(uuid,integer,integer,integer),
   private.ai_ledger_credit(uuid,text,integer,integer,timestamptz,integer),
-  public.ai_ledger_hold(uuid,uuid,text,text,integer,integer,integer,integer,integer,integer),
+  public.ai_ledger_hold(uuid,uuid,text,text,integer,integer,integer,integer,integer,integer,integer,integer),
   public.ai_ledger_hold_edit(uuid,uuid,uuid,text,text,integer,integer,integer,integer,integer,integer),
   public.ai_ledger_settle(uuid,uuid,uuid,text,numeric,integer),
   public.ai_ledger_summary(uuid,integer,integer,integer),
   public.ai_ledger_credit(uuid,text,integer,integer,timestamptz,integer)
   FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION
-  private.ai_ledger_hold(uuid,uuid,text,text,uuid,text,integer,integer,integer,integer,integer,integer,integer),
+  private.ai_ledger_hold(uuid,uuid,text,text,uuid,text,integer,integer,integer,integer,integer,integer,integer,integer,integer),
   private.ai_ledger_settle(uuid,uuid,uuid,text,numeric,integer),
   private.ai_ledger_summary(uuid,integer,integer,integer),
   private.ai_ledger_credit(uuid,text,integer,integer,timestamptz,integer),
-  public.ai_ledger_hold(uuid,uuid,text,text,integer,integer,integer,integer,integer,integer),
+  public.ai_ledger_hold(uuid,uuid,text,text,integer,integer,integer,integer,integer,integer,integer,integer),
   public.ai_ledger_hold_edit(uuid,uuid,uuid,text,text,integer,integer,integer,integer,integer,integer),
   public.ai_ledger_settle(uuid,uuid,uuid,text,numeric,integer),
   public.ai_ledger_summary(uuid,integer,integer,integer),

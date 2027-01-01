@@ -6,8 +6,8 @@ set -euo pipefail
 LEDGER_UID='b7200000-0000-4000-8000-000000000001'
 LEDGER_A='b7200000-0000-4000-8000-00000000000a'
 LEDGER_B='b7200000-0000-4000-8000-00000000000b'
-"${PSQL[@]}" -c "INSERT INTO auth.users(id) VALUES ('$LEDGER_UID')"
-ledger_hold() { printf "SELECT public.ai_ledger_hold('%s','%s','email','opp',80,%s,0,600,1,NULL)" "$LEDGER_UID" "$1" "$2"; }
+"${PSQL[@]}" -c "INSERT INTO auth.users(id) VALUES ('$LEDGER_UID'),('b7200000-0000-4000-8000-000000000002')"
+ledger_hold() { printf "SELECT public.ai_ledger_hold('%s','%s','email','opp',80,%s,0,600,1,NULL,NULL,NULL)" "$LEDGER_UID" "$1" "$2"; }
 ledger_settle() { printf "SELECT public.ai_ledger_settle('%s','%s','%s','%s',0.01,0)" "$LEDGER_UID" "$1" "$2" "$3"; }
 ledger_wait() {
   for _attempt in {1..200}; do
@@ -57,7 +57,8 @@ ledger_expect a '"applied": true'; ledger_expect b '"applied": false'
 printf '%s\n' 'PASS ai ledger concurrent charges of one hold: 80 cents once'
 
 # A merge that retires the account while a hold waits: the hold is refused.
-ledger_race "RESET ROLE; SELECT pg_advisory_xact_lock(hashtext('ofe-profile:$LEDGER_UID')); INSERT INTO public.merged_devices(source_device_id,target_device_id,summary) VALUES('$LEDGER_UID','b7200000-0000-4000-8000-000000000002','{}'::jsonb)" \
+ledger_race "RESET ROLE; SET LOCAL test.uid='b7200000-0000-4000-8000-000000000002'; SELECT pg_advisory_xact_lock(hashtext('ofe-profile:$LEDGER_UID')); INSERT INTO public.merged_devices(source_device_id,target_device_id,summary) VALUES('$LEDGER_UID','b7200000-0000-4000-8000-000000000002','{}'::jsonb)" \
   "$(ledger_hold 'b7200000-0000-4000-8000-00000000000c' 1)"
 ledger_expect b '"result": "identity_refused"'
-printf '%s\n' 'PASS ai ledger hold that waited on a merge: the retired id is refused'
+"${PSQL[@]}" -c "DO \$\$ BEGIN IF (SELECT sum(cents) FROM public.ai_balance_entries WHERE owner_id='b7200000-0000-4000-8000-000000000002') <> 80 OR (SELECT sum(cents) FROM public.ai_balance_entries WHERE owner_id='$LEDGER_UID') <> 0 THEN RAISE EXCEPTION 'balance not moved once'; END IF; END \$\$"
+printf '%s\n' 'PASS ai ledger hold that waited on a merge: the retired id is refused, its balance moved'

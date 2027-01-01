@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import re
 import threading
 import uuid
 from collections.abc import Awaitable, Callable
@@ -35,6 +36,11 @@ T = TypeVar("T")
 logger = logging.getLogger("ofe.ai_ledger")
 
 _TIMEOUT_SECONDS = 5.0
+_MAX_REQUEST_COST_USD = 1000
+
+# Chinese, Japanese and Korean are written without spaces: each character counts as a word.
+_CJK = "\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af"
+_WORD_RE = re.compile(rf"[{_CJK}]|[^\W{_CJK}]+(?:['’][^\W{_CJK}]+)*")
 
 
 class LedgerUnavailable(Exception):
@@ -63,6 +69,8 @@ _HOLD_REFUSALS: dict[str, Callable[[], HTTPException]] = {
     "exhausted": lambda: _refusal(402, "AI_ALLOWANCE_USED", "Your AI allowance is used up."),
     "no_parent": lambda: _refusal(
         402, "AI_EDIT_PARENT_REQUIRED", "This edit does not belong to an AI draft made with your account."),
+    "steps_limit": lambda: _refusal(
+        429, "AI_STEPS_LIMIT", "Too many résumé requests without a finished rewrite. Try again tomorrow."),
     "in_progress": lambda: _refusal(
         409, "AI_ACTION_IN_PROGRESS", "This is already being generated.", retryable=True),
     "finished": lambda: _refusal(409, "AI_ACTION_FINISHED", "This draft is finished. Start a new one."),
@@ -140,10 +148,15 @@ class _Usage(list):
             return _cost(self)
 
 
+def _is_charge(value: object) -> bool:
+    """The provider writes this field. NaN, infinity and anything no single request costs are not a charge."""
+    return type(value) in (int, float) and 0 <= value <= _MAX_REQUEST_COST_USD
+
+
 def _cost(entries: list[dict]) -> dict:
     """The stated charges, and how many requests stated none: an unknown cost is not a zero."""
     requests = [entry for entry in entries if "model" in entry]
-    stated = [entry["cost"] for entry in requests if entry.get("cost") is not None]
+    stated = [entry["cost"] for entry in requests if _is_charge(entry.get("cost"))]
     return {"p_cost_usd": round(sum(stated), 6) if stated else None, "p_unpriced": len(requests) - len(stated)}
 
 
@@ -247,7 +260,10 @@ async def begin(
                 "p_parent_kind": pricing.EDIT_PARENTS[route], "p_included": pricing.INCLUDED_EDITS})
         else:
             hold = await _rpc("ai_ledger_hold", {
-                **arguments, "p_kind": kind, "p_free_hours": pricing.RESUME_FREE_HOURS if kind == "resume" else None})
+                **arguments, "p_kind": kind,
+                "p_free_hours": pricing.RESUME_FREE_HOURS if kind == "resume" else None,
+                "p_max_runs": pricing.RESUME_RUNS if kind == "resume" else None,
+                "p_max_uncharged": pricing.UNCHARGED_RESUMES_PER_DAY if kind == "resume" else None})
     except LedgerUnavailable as exc:
         logger.error("ai ledger: hold failed (%s)", exc)
         raise _unavailable() from exc
@@ -255,6 +271,13 @@ async def begin(
         return Action(identity.uid, action, hold)
     refusal = _HOLD_REFUSALS.get(hold.get("result"))
     raise refusal() if refusal else _unavailable()
+
+
+def require_draft(text: str) -> None:
+    """Refuse, while the ledger is on, an edit of something that is not a draft yet."""
+    if enabled() and len(_WORD_RE.findall(text)) < pricing.MIN_EDIT_WORDS:
+        raise _refusal(422, "AI_EDIT_NEEDS_DRAFT",
+                       f"An edit needs a draft of at least {pricing.MIN_EDIT_WORDS} words. Generate the email first.")
 
 
 async def metered(action: Action | None, work: Callable[[], Awaitable[T]], earned: Callable[[T], bool]) -> T:
