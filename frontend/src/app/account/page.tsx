@@ -20,6 +20,7 @@ import {
   Sparkles,
   UserRound,
 } from 'lucide-react';
+import AiUsageCard from '@/components/AiUsageCard';
 import Card from '@/components/Card';
 import TrackerAttachmentExport from '@/components/TrackerAttachmentExport';
 import { useT } from '@/i18n/client';
@@ -335,6 +336,7 @@ export default function AccountPage() {
           <Card>
             <h2 className="text-lg font-bold text-gray-900 mb-5">{t('account.planTitle')}</h2>
             <PlanRow />
+            <AiUsageCard />
             {RELEASE_SCOPE.payments && (
               <Link
                 href="/order"

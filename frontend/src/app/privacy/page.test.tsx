@@ -42,10 +42,21 @@ describe('Privacy page', () => {
     expect(text).not.toContain('store the résumé line');
   });
 
+  it('says what the AI usage history holds, who can read it and when it goes', () => {
+    const { container } = render(<PrivacyPage />);
+    const text = container.textContent ?? '';
+    expect(text).toContain('AI usage history (signed-in accounts only)');
+    expect(text).toContain('when it was, which of the three, which opportunity it was for, whether it finished, what it used');
+    expect(text).toContain('No email text, résumé text, edit request or profile field is in an entry.');
+    expect(text).toContain('Only you can see your entries in the app');
+    expect(text).toContain('The operator can read them');
+    expect(text).toContain('all of them are removed when your account is deleted (§7)');
+  });
+
   // With the course list switched off, nothing deletes a course the résumé
   // found or stores a status here, so the policy says what it said before
-  // the course list (review p2-b, M1), dated with the browser's error reports,
-  // which do not depend on the switch.
+  // the course list (review p2-b, M1), dated with the AI usage history,
+  // which does not depend on the switch.
   it('says what it said before the course list while the switch is off', async () => {
     release.courseStatus = false;
     vi.resetModules();
@@ -53,7 +64,7 @@ describe('Privacy page', () => {
       const { default: OffPage } = await import('./page');
       const { container } = render(<OffPage />);
       const text = container.textContent ?? '';
-      expect(text).toContain('Effective date: December 25, 2026');
+      expect(text).toContain('Effective date: January 1, 2027');
       expect(text).toContain('research interests, skills and proficiency levels, coursework, experience level.');
       expect(text).toContain('to pre-fill skills, coursework, and interests.');
       expect(text).toContain(`characters of extracted résumé text as part of your profile. The original PDF file is not stored on our servers. Removing the résumé from your profile clears that text and the coursework it extracted from your current profile, and future matching and generation stop using them. It does not change copies saved elsewhere`);
