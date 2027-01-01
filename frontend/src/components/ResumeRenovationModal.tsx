@@ -27,6 +27,9 @@ import { writingTargetVersion } from '@/lib/writing-target-version';
 import ProfileRefreshBanner, { profileRefreshReady } from './ProfileRefreshBanner';
 import { structureResume, renovateResume, optimizeBullet } from '@/lib/api';
 import ResumeProcessingNotice from './ResumeProcessingNotice';
+import { useSignInOpen } from '@/lib/use-sign-in-open';
+import { useAiWriting, type AiCall } from '@/lib/use-ai-usage';
+import AiUsageLine from './AiUsageLine';
 import RewriteWhy, { keptExplanation } from './RewriteWhy';
 import { isReviewedRules, isReviewedVariant, reviewedRenovation, reviewedSections, reviewedStep, shownText } from '@/lib/renovation-review';
 import { saveRenovation, loadRenovation, type RenovationPayload, type StoredRenovation } from '@/lib/supabase';
@@ -338,6 +341,8 @@ export default function ResumeRenovationModal({
   const [userEditRevision, setUserEditRevision] = useState(0);
   const userEditRef = useRef(0);
   const [actionChanged, setActionChanged] = useState(false);
+  const ai = useAiWriting({ active: isOpen, kind: 'resume', opportunityId, locale });
+  const signInOpen = useSignInOpen();
   const markUserEdit = () => {
     userEditRef.current += 1;
     setUserEditRevision(userEditRef.current);
@@ -556,6 +561,7 @@ export default function ResumeRenovationModal({
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     function onKeyDown(e: KeyboardEvent) {
+      if (signInOpen.current) return;
       if (e.key === 'Escape') {
         e.preventDefault();
         requestLeave('close');
@@ -582,7 +588,7 @@ export default function ResumeRenovationModal({
       document.body.style.overflow = prevOverflow;
       previouslyFocusedRef.current?.focus();
     };
-  }, [isOpen, requestLeave]);
+  }, [isOpen, requestLeave, signInOpen]);
 
   const persist = useCallback(
     (nextDoc: RenovationDoc, _sections: ResumeSectionInput[], scope: RenovationScope, workRevision = scope.workRevision) => {
@@ -662,6 +668,7 @@ export default function ResumeRenovationModal({
     setWorkingStep('structuring');
     setStructureResult(null);
     setError(null);
+    let call: AiCall | null = null;
     try {
       const [signature, targetSignature] = await Promise.all([
         profileSignature(profileFingerprint),
@@ -673,9 +680,15 @@ export default function ResumeRenovationModal({
         setPhase(originalDoc ? 'doc' : 'idle');
         return;
       }
-      const structured = await structureResume(profileSnapshot.resume_text, { locale });
+      const starting = ai.begin();
+      call = starting instanceof Promise ? await starting : starting;
+      if (!current()) return;
+      if (!call) { setPhase(originalDoc ? 'doc' : 'idle'); return; }
+      const counted = call.usage ? { usage: call.usage } : {};
+      const structured = await structureResume(profileSnapshot.resume_text, { locale, ...counted });
       if (!current()) return;
       if (structured.sections.length === 0) {
+        call.done();
         setError(t('renovate.noSections'));
         if (originalDoc) setStructureResult(null);
         setPhase(originalDoc ? 'doc' : 'idle');
@@ -683,9 +696,10 @@ export default function ResumeRenovationModal({
       }
       setWorkingStep('renovating');
       const renovated = await renovateResume(profileSnapshot, opportunityId, structured.sections, {
-        locale, expectedTargetVersion,
+        locale, expectedTargetVersion, ...counted,
       });
       if (!current()) return;
+      call.done();
       if (renovated?.opportunity_id !== opportunityId || renovated.target_version !== expectedTargetVersion) {
         setTargetVersionIssue('unavailable');
         setPhase(originalDoc ? 'doc' : 'idle');
@@ -713,8 +727,10 @@ export default function ResumeRenovationModal({
       void persist(nextDoc, structured.sections, scope, workRevision);
     } catch (err) {
       if (!current()) return;
+      const refused = call ? await call.failed(err) : null;
+      if (!current()) return;
       if (err && typeof err === 'object' && 'status' in err && err.status === 409 && 'code' in err && err.code === 'WRITING_TARGET_CHANGED') setTargetVersionIssue('changed');
-      else setError(profileInputMessage(err, t) ?? (err instanceof Error ? err.message : t('renovate.failed')));
+      else if (!refused) setError(profileInputMessage(err, t) ?? (err instanceof Error ? err.message : t('renovate.failed')));
       if (originalDoc) setStructureResult(null);
       setPhase(originalDoc ? 'doc' : 'idle');
     }
@@ -799,16 +815,22 @@ export default function ResumeRenovationModal({
     const text = bulletCurrentText(b);
     if (characterCount(text) > REWRITE_MAX_BULLET_CHARACTERS) return;
     setOptimizingId(b.id);
-    setBulletNotices((prev) => ({ ...prev, [b.id]: '' }));
+    const notify = (text: string) => setBulletNotices((prev) => ({ ...prev, [b.id]: text }));
+    notify('');
+    let call: AiCall | null = null;
     try {
+      const starting = ai.begin({ edit: JSON.stringify([b.id, text]), onRefused: (reason) => { if (current()) notify(reason); } });
+      call = starting instanceof Promise ? await starting : starting;
+      if (!current() || !call) return;
       const resp = await optimizeBullet(
         profileSnapshot,
         opportunityId,
         text,
         b.base_text,
-        { locale, expectedTargetVersion },
+        { locale, expectedTargetVersion, ...(call.usage ? { usage: call.usage } : {}) },
       );
       if (!current() || !isSameBullet()) return;
+      call.done();
       if (resp?.opportunity_id !== opportunityId || resp.target_version !== expectedTargetVersion) {
         setTargetVersionIssue('unavailable');
         return;
@@ -831,6 +853,9 @@ export default function ResumeRenovationModal({
       }
     } catch (err) {
       if (!current() || !isSameBullet()) return;
+      const refused = call ? await call.failed(err) : null;
+      if (!current() || !isSameBullet()) return;
+      if (refused) { notify(refused); return; }
       const refusedLimit = refusedOptimizeLimit(err);
       if (err && typeof err === 'object' && 'status' in err && err.status === 409 && 'code' in err && err.code === 'WRITING_TARGET_CHANGED') setTargetVersionIssue('changed');
       else if (refusedLimit !== null) {
@@ -875,9 +900,9 @@ export default function ResumeRenovationModal({
       if (bullet) void handleReoptimize(bullet);
     },
   });
-  const requestGeneration = () => { setActionChanged(false); profileAction.request({ kind: 'generate' }); };
+  const requestGeneration = () => { if (ai.signInFirst()) return; setActionChanged(false); profileAction.request({ kind: 'generate' }); };
   const requestOptimization = (bullet: RenovatedBullet) => {
-    if (!docSourceCurrent) return;
+    if (!docSourceCurrent || ai.signInFirst()) return;
     setActionChanged(false);
     profileAction.request({ kind: 'optimize', bulletId: bullet.id, profileFingerprint, sourceRevision: profileRevisionRef.current });
   };
@@ -1095,6 +1120,7 @@ export default function ResumeRenovationModal({
                     type="button"
                     disabled={!sourceReady || targetBindingUnavailable || profileAction.busy}
                     onClick={requestGeneration}
+              aria-describedby={ai.enabled ? 'renovate-ai-usage' : undefined}
                     className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-indigo-600 rounded-xl hover:bg-indigo-700 shadow-sm transition-all"
                   >
                     <Wand2 className="w-4 h-4" aria-hidden="true" />
@@ -1136,6 +1162,7 @@ export default function ResumeRenovationModal({
                 </div>
               )}
               <p className="text-[11.5px] text-gray-500">{t('renovate.reviewHint')}</p>
+              <AiUsageLine id="renovate-edit-usage" enabled={ai.enabled} text={optimizingId ? '' : ai.editLine} />
 
               {doc.sections.map((section: RenovatedSection) => (
                 <section key={section.id}>
@@ -1219,6 +1246,7 @@ export default function ResumeRenovationModal({
                                   disabled={!sourceReady || !docSourceCurrent || profileAction.busy || isOptimizing || optimizingId !== null || overLimit}
                                   className="inline-flex items-center gap-1 text-[10.5px] font-medium px-1.5 py-0.5 rounded-md text-fuchsia-500 hover:text-fuchsia-700 hover:bg-fuchsia-50 disabled:opacity-40 transition-colors"
                                   aria-label={t('renovate.reoptimizeAria')}
+                                  aria-describedby={ai.enabled ? 'renovate-edit-usage' : undefined}
                                 >
                                   {isOptimizing ? (
                                     <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
@@ -1310,6 +1338,8 @@ export default function ResumeRenovationModal({
           )}
         </div>
 
+        {phase !== 'restoring' && phase !== 'restore-error' && (hasResume || doc) && <AiUsageLine id="renovate-ai-usage" className="shrink-0 border-t border-gray-100 px-6 pt-3 pb-2"
+          enabled={ai.enabled} text={phase === 'working' ? '' : ai.draftLine()} />}
         {/* Footer */}
         {phase === 'doc' && doc && (
           <div className="px-6 py-3 border-t border-gray-100 bg-gray-50/50 shrink-0 space-y-2">
@@ -1323,6 +1353,7 @@ export default function ResumeRenovationModal({
               type="button"
               disabled={!sourceReady || targetBindingUnavailable || profileAction.busy}
               onClick={requestGeneration}
+              aria-describedby={ai.enabled ? 'renovate-ai-usage' : undefined}
               className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-indigo-700 bg-indigo-50 border border-indigo-100 rounded-xl hover:bg-indigo-100 transition-colors mr-auto"
             >
               <RefreshCw className="w-4 h-4" aria-hidden="true" />

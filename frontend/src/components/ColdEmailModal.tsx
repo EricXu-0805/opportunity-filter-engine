@@ -64,6 +64,9 @@ import {
 } from '@/lib/supabase';
 import type { InteractionRecord, InteractionType } from '@/lib/supabase';
 import { useAuthModal } from '@/lib/auth-modal-context';
+import { useSignInOpen } from '@/lib/use-sign-in-open';
+import { useAiWriting, type AiCall } from '@/lib/use-ai-usage';
+import AiUsageLine from './AiUsageLine';
 import { isActiveExperience, sourceDigest, validateExperienceEntries } from '@/lib/experience-evidence';
 import { linkedGitHubPull } from '@/lib/github-contribution';
 import type { Opportunity, ProfileData, EmailVariant, LabType, EmailStyle, ColdEmailFallbackReason, ColdEmailResponse, ContactEmailStatus, ExperienceUsage } from '@/lib/types';
@@ -428,6 +431,7 @@ export default function ColdEmailModal({
   const sourceReadyRef = useRef(sourceReady);
   useLayoutEffect(() => { sourceReadyRef.current = sourceReady; }, [sourceReady]);
   const { openModal } = useAuthModal();
+  const signInOpen = useSignInOpen();
   // Bind requests and cache lifetime to all factual inputs, including entry
   // status/revision/source changes and an in-place profile update by a caller.
   const profileFingerprint = JSON.stringify(profile);
@@ -535,6 +539,8 @@ export default function ColdEmailModal({
   // is replaced. An AI draft, a restored version or a reopened draft brings its
   // own, kept while the body is unchanged, so a subject edit keeps it; an edited
   // body has none, like a template.
+  const ai = useAiWriting({ active: isOpen && !privateMode, kind: 'email', opportunityId, locale, slot: selectedStyle });
+  const { begin: beginAi, reused: aiReused } = ai;
   const [draftTone, setDraftTone] = useState<{ style: EmailStyle; body: string } | null>(null);
   const toneOf = (text: string) => draftTone && draftTone.body === text ? draftTone.style : null;
 
@@ -1526,6 +1532,7 @@ export default function ColdEmailModal({
     document.body.style.overflow = 'hidden';
 
     function onKeyDown(e: KeyboardEvent) {
+      if (signInOpen.current) return;
       if (e.key === 'Escape') {
         e.preventDefault();
         closeDraft();
@@ -1553,7 +1560,7 @@ export default function ColdEmailModal({
       document.body.style.overflow = prevOverflow;
       previouslyFocusedRef.current?.focus();
     };
-  }, [isOpen, retired, closeDraft]);
+  }, [isOpen, retired, closeDraft, signInOpen]);
 
   useEffect(() => {
     if (isOpen && !retired) document.body.style.overflow = 'hidden';
@@ -1704,20 +1711,26 @@ export default function ColdEmailModal({
         // overwritten by a reveal cached before logout/token expiry.
         if (!await applyResponse(cached.response, true, false)) return;
         setChatMessages((prev) => [...prev, { role: 'assistant', content: t('coldEmail.aiGenerated') }]);
+        aiReused();
         return;
       }
     }
 
     aiInFlightRef.current = true;
     setAiLoading(true);
-    setChatMessages((prev) => [
-      ...prev,
-      { role: 'assistant', content: t('coldEmail.tone.generating', { style: t(`coldEmail.tone.${style}`) }) },
-    ]);
+    const progress: ChatMessage = { role: 'assistant', content: t('coldEmail.tone.generating', { style: t(`coldEmail.tone.${style}`) }) };
+    setChatMessages((prev) => [...prev, progress]);
+    // Refused before any writing: the line by the button says why.
+    const notStarted = () => setChatMessages((prev) => prev.filter((message) => message !== progress));
+    let call: AiCall | null = null;
     try {
+      const starting = beginAi();
+      call = starting instanceof Promise ? await starting : starting;
+      if (!current()) return;
+      if (!call) { notStarted(); return; }
       // Confirmed entries travel in the API's evidence envelope. The modal
       // never extracts raw strings or confirms an imported experience itself.
-      const opts = { engine: 'ai' as const, style, expectedTargetVersion, contactContext: requestContactContext };
+      const opts = { engine: 'ai' as const, style, expectedTargetVersion, contactContext: requestContactContext, ...(call.usage ? { usage: call.usage } : {}) };
       let resp;
       try {
         // A definite old backend may use the blocking compatibility route.
@@ -1749,6 +1762,7 @@ export default function ColdEmailModal({
         });
         if (resp.corpus_version) corpusVersionRef.current = resp.corpus_version;
       }
+      call.done();
       if (!await applyResponse(resp, draftRevisionRef.current === revision)) return;
       setChatMessages((prev) => [
         ...prev,
@@ -1759,7 +1773,9 @@ export default function ColdEmailModal({
       ]);
     } catch (error) {
       const failure = targetVersionFailure(error);
-      if (current() && profileInputMessage(error, t)) {
+      const refused = current() && call ? await call.failed(error) : null;
+      if (current() && refused) notStarted();
+      else if (current() && profileInputMessage(error, t)) {
         setChatMessages(messages => [...messages, { role: 'assistant', content: profileInputMessage(error, t)! }]);
       } else if (current() && isEmailInputTooLarge(error)) {
         setChatMessages(messages => [...messages, { role: 'assistant', content: emailInputTooLargeMessage(locale) }]);
@@ -1778,7 +1794,7 @@ export default function ColdEmailModal({
         setAiStage(null);
       }
     }
-  }, [locale, contactPolicyBlock, paperReadingCurrent, profileChanged, profileRegenerating, missingStudentName, variants.length, requestProfile, requestContactContext, contactFingerprint, opportunityId, expectedTargetVersion, targetVersionError, labType, t, captureDraftSession, reportTargetVersionFailure, reportReadingChange, clearEmailRevisions]);
+  }, [locale, contactPolicyBlock, paperReadingCurrent, profileChanged, profileRegenerating, missingStudentName, variants.length, requestProfile, requestContactContext, contactFingerprint, opportunityId, expectedTargetVersion, targetVersionError, labType, t, captureDraftSession, reportTargetVersionFailure, reportReadingChange, clearEmailRevisions, beginAi, aiReused]);
 
   // The pill switches to an AI draft that already exists in the chosen tone;
   // otherwise it is the Generate control.
@@ -1786,6 +1802,7 @@ export default function ColdEmailModal({
 
   function handleAiPillClick() {
     if (metadataRefreshingRef.current || versionBusyRef.current || aiLoading || action.busy) return;
+    if (!aiDraftForTone && ai.signInFirst()) return;
     action.request({ kind: 'ai', style: selectedStyle });
   }
 
@@ -1827,11 +1844,17 @@ export default function ColdEmailModal({
     const reply = (content: string) => setChatMessages((prev) => prev.map((msg) =>
       msg.requestId === requestId ? { ...msg, content } : msg));
     setChatMessages((prev) => [...prev, { requestId, role: 'assistant', content: t('coldEmail.editing') }]);
+    let call: AiCall | null = null;
     try {
+      const starting = ai.begin({ edit: JSON.stringify([instruction, edit.selection, edit.base.subject, edit.base.body]), onRefused: (text) => { if (current()) reply(text); } });
+      call = starting instanceof Promise ? await starting : starting;
+      if (!current() || !call) return;
       const result = await refineEmail(edit.base.body, instruction, requestProfile, opportunityId, {
         expectedTargetVersion, contactContext: requestContactContext,
         subject: edit.base.subject, ...(edit.selection ? { selection: edit.selection } : {}),
+        ...(call.usage ? { usage: call.usage } : {}),
       });
+      if (current()) call.done();
       if (!current()) return;
       if (!editBaseCurrent(edit.base)) { reply(t('coldEmail.editSuperseded')); return; }
       requireTargetReceipt(result, opportunityId, expectedTargetVersion);
@@ -1894,7 +1917,10 @@ export default function ColdEmailModal({
     } catch (error) {
       if (current()) {
         const failure = targetVersionFailure(error);
-        if (profileInputMessage(error, t)) reply(profileInputMessage(error, t)!);
+        const refused = call ? await call.failed(error) : null;
+        if (!current()) return;
+        if (refused) reply(refused);
+        else if (profileInputMessage(error, t)) reply(profileInputMessage(error, t)!);
         else if (isEmailInputTooLarge(error)) reply(emailInputTooLargeMessage(locale));
         else if (readingChanged(error)) { reportReadingChange(); reply(locale === 'zh' ? '原稿已保留。请在“联系目的与背景”中核对或跳过论文阅读。' : 'Your draft is kept. Review or skip paper reading in Contact purpose and background.'); }
         else if (failure) { reportTargetVersionFailure(failure); reply(t('coldEmail.editFailed')); }
@@ -1960,11 +1986,13 @@ export default function ColdEmailModal({
       if (selection?.body === body) return;
       action.request({ kind: 'coursework', edit: currentEdit() }); return;
     }
+    if (ai.signInFirst()) return;
     action.request({ kind: 'refine', instruction: QUICK_ACTION_INSTRUCTIONS[key], label: t(`coldEmail.quickActions.${key}`), edit: currentEdit() });
   }
   function handleChatSubmit() {
     const msg = chatInput.trim();
     if (invalidSelection || scopeNeedsChoice || versionBusyRef.current || metadataRefreshingRef.current || !sourceReadyRef.current || action.busy || !msg || profileChanged || profileRegenerating || refineInFlightRef.current !== null || aiInFlightRef.current) return;
+    if (ai.signInFirst()) return;
     // Keep the request through provider failure, rejection and close/reopen.
     action.request({ kind: 'refine', instruction: msg, typed: true, edit: currentEdit() });
   }
@@ -2492,6 +2520,7 @@ export default function ColdEmailModal({
                     onClick={handleAiPillClick}
                     disabled={metadataRefreshing || versionBusy || !sourceReady || !paperReadingCurrent || !!contactPolicyBlock || action.busy || profileChanged || profileRegenerating || aiLoading || refining}
                     title={t('coldEmail.aiVariantTitle')}
+                    aria-describedby={ai.enabled ? 'cold-email-ai-usage' : undefined}
                     className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-[12px] font-medium transition-all duration-200 disabled:opacity-60 disabled:cursor-wait ${
                       !aiDraftForTone
                         ? 'bg-white text-indigo-700 ring-1 ring-inset ring-indigo-600 shadow-sm hover:bg-indigo-50'
@@ -2548,6 +2577,8 @@ export default function ColdEmailModal({
                   })}
                   <span id="cold-email-tone-hint" className="text-[11px] text-gray-500">{t('coldEmail.tone.hint')}</span>
                 </div>}
+                {!privateMode && <AiUsageLine id="cold-email-ai-usage" className="px-5 pb-2 shrink-0" enabled={ai.enabled}
+                  text={aiLoading ? '' : ai.draftLine(aiDraftForTone)} />}
 
                 <div className={`${styles.editorFields} px-5 pb-4 space-y-4`} data-testid="cold-email-editor-fields">
                   {!privateMode && <EmailContactContextPanel initialDraft={pendingPanel} onDraftSnapshotChange={panelSnapshotChanged} opportunity={target} targetKey={expectedTargetVersion ?? targetFingerprint}
@@ -2863,6 +2894,7 @@ export default function ColdEmailModal({
 
                 {/* Chat input */}
                 <div className="px-4 pb-4 pt-2 shrink-0">
+                  <AiUsageLine id="cold-email-edit-usage" className="pb-2" enabled={ai.enabled} text={refining ? '' : ai.editLine} />
                   <form
                     onSubmit={(e) => { e.preventDefault(); handleChatSubmit(); }}
                     className="flex items-center gap-2"
@@ -2873,6 +2905,7 @@ export default function ColdEmailModal({
                       onChange={(e) => { noteUserEdit(); setChatInput(e.target.value); }}
                       placeholder={t('coldEmail.refinePlaceholder')}
                       aria-label={t('coldEmail.requestLabel')}
+                      aria-describedby={ai.enabled ? 'cold-email-edit-usage' : undefined}
                       className="min-w-0 flex-1 px-3 py-2 border border-gray-200 rounded-xl text-sm bg-white placeholder:text-gray-400 focus:ring-2 focus:ring-indigo-500/20 outline-none transition-all"
                     />
                     <button

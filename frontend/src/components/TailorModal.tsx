@@ -23,7 +23,10 @@ import { useProfileAction } from '@/lib/use-profile-action';
 import type { ProfileRefreshState } from '@/lib/use-profile-refresh';
 import type { WritingTargetState } from '@/lib/use-writing-target';
 import { captureOwnerToken, isOwnerTokenValid, onLocalOwnerStateChange, readUserScopedEntry, writeUserScopedRaw, type OwnerToken } from '@/lib/identity-owner';
-import { createBinding, createDraft, draftLineSources, editDraft as editTailorDraft, reviewDraft, compareDraft, decodeDraft, encodeDraft, type TailorDraft, type TailorDraftBinding } from '@/lib/tailor-draft';
+import { createBinding, createDraft, draftLineSources, editDraft as editTailorDraft, reviewDraft, compareDraft, decodeDraft, encodeDraft, tailorDraftKey, type TailorDraft, type TailorDraftBinding } from '@/lib/tailor-draft';
+import { useSignInOpen } from '@/lib/use-sign-in-open';
+import { useAiWriting, type AiCall } from '@/lib/use-ai-usage';
+import AiUsageLine from './AiUsageLine';
 import RewriteWhy, { keptExplanation } from './RewriteWhy';
 
 function subscribeOwner(changed: () => void): () => void {
@@ -43,15 +46,10 @@ import type { Opportunity, ProfileData, TailorResponse, TailoredBullet } from '@
 import { useT } from '@/i18n/client';
 import { diffWords, isWhitespace } from '@/lib/word-diff';
 
-// Only UID-scoped old drafts may be read for compatibility. Ownerless drafts
-// cannot establish ownership and are never read, migrated, or deleted here.
-function draftStorageKey(owner: string, opportunity: string): string {
-  return `${STORAGE_KEYS.TAILOR_DRAFT_PREFIX}${owner}:${opportunity}`;
-}
 function loadSavedDraft(owner: OwnerToken, ownerId: string | null, opportunity: string):
   { status: 'found'; draft: TailorDraft } | { status: 'absent' | 'unavailable' | 'invalid' } {
   if (!ownerId || owner.uid !== ownerId || !isOwnerTokenValid(owner, ownerId)) return { status: 'unavailable' };
-  const key = draftStorageKey(ownerId, opportunity);
+  const key = tailorDraftKey(ownerId, opportunity);
   const entry = readUserScopedEntry(key);
   if (entry.status === 'unavailable') return { status: 'unavailable' };
   let raw = entry.status === 'present' ? entry.value : null;
@@ -507,15 +505,17 @@ export default function TailorModal({
       : canRequest && (targetChecking || profileRefresh?.status === 'checking') ? 'waiting' : 'blocked',
     execute: (intent) => { if (intent === 'extract') void handleExtractFromResume(); else if (intent === 'review') void handleReviewDraft(); else void handleGenerate(); },
   });
+  const ai = useAiWriting({ active: isOpen && !retired, kind: 'resume', opportunityId, locale });
+  const signInOpen = useSignInOpen();
   const { request: requestAction, cancel: cancelAction } = action;
   const markUserEdit = () => {
     cancelAction(); setUserEditRevision((value) => value + 1);
     generateAttemptRef.current += 1; extractAttemptRef.current += 1;
     setLoading(false); setExtracting(false); setReviewing(false);
   };
-  const requestGeneration = () => { if (canRequest && !loading && !extracting && !reviewing) requestAction('generate'); };
+  const requestGeneration = () => { if (canRequest && !loading && !extracting && !reviewing && !ai.signInFirst()) requestAction('generate'); };
   const requestReview = () => { if (canRequest && !loading && !extracting && !reviewing) requestAction('review'); };
-  const requestExtraction = () => { if (canRequest && !loading && !extracting && !reviewing) requestAction('extract'); };
+  const requestExtraction = () => { if (canRequest && !loading && !extracting && !reviewing && !ai.signInFirst()) requestAction('extract'); };
 
   // Every close path (the X button, the backdrop click, Escape) routes
   // through here instead of calling the `onClose` prop directly.
@@ -568,7 +568,7 @@ export default function TailorModal({
     const owner = draftOwnerRef.current;
     if (!isOpen || !isOpenRef.current || retired || !profileAvailable || storageRead !== 'ready' || !owner
       || value.owner_id !== ownerScopeKey || value.opportunity_id !== opportunityId || owner.uid !== ownerScopeKey) return;
-    setSaveFailed(!writeUserScopedRaw(draftStorageKey(value.owner_id, value.opportunity_id), encodeDraft(value), owner));
+    setSaveFailed(!writeUserScopedRaw(tailorDraftKey(value.owner_id, value.opportunity_id), encodeDraft(value), owner));
   }, [isOpen, retired, profileAvailable, storageRead, ownerScopeKey, opportunityId, setSaveFailed]);
   useEffect(() => {
     if (skipPersistRef.current) { skipPersistRef.current = false; return; }
@@ -686,6 +686,7 @@ export default function TailorModal({
     document.body.style.overflow = 'hidden';
 
     function onKeyDown(e: KeyboardEvent) {
+      if (signInOpen.current) return;
       if (e.key === 'Escape') {
         e.preventDefault();
         invalidateAndClose();
@@ -713,7 +714,7 @@ export default function TailorModal({
       document.body.style.overflow = prevOverflow;
       previouslyFocusedRef.current?.focus();
     };
-  }, [isOpen, invalidateAndClose]);
+  }, [isOpen, invalidateAndClose, signInOpen]);
 
   // R71-G: LLM-extract bullets from the saved resume text and load them
   // into the draft. Backend degrades to the glyph heuristic on any LLM
@@ -749,11 +750,17 @@ export default function TailorModal({
     setExtracting(true);
     setExtractionResult(null);
     setExtractionError(false);
+    let call: AiCall | null = null;
     try {
       const binding = await checkedBinding(stillCurrent);
       if (!binding) return;
-      const data = await extractResumeBullets(profile.resume_text, { expectedPipelineVersion: binding.pipeline_version });
+      const starting = ai.begin({ quiet: true });
+      call = starting instanceof Promise ? await starting : starting;
+      if (!stillCurrent() || !call) return;
+      const data = await extractResumeBullets(profile.resume_text, { expectedPipelineVersion: binding.pipeline_version,
+        ...(call.usage ? { usage: call.usage } : {}) });
       if (!stillCurrent()) return; // closed/unmounted/switched/superseded — drop silently, no write
+      call.done();
       if (!hasReceipt(data, binding)) throw new Error('Invalid extraction receipt');
       setExtractionResult(data);
       if (data.bullets.length > 0) {
@@ -764,7 +771,8 @@ export default function TailorModal({
       }
     } catch (error) {
       // Failed or mismatched extraction never replaces the user's text.
-      if (stillCurrent()) { setExtractionError(true); handleRuleFailure(error); }
+      const refused = stillCurrent() && call ? await call.failed(error) : null;
+      if (stillCurrent() && !refused) { setExtractionError(true); handleRuleFailure(error); }
     } finally {
       // An old, superseded attempt's finally must never clear a NEWER
       // attempt's `extracting` spinner.
@@ -808,6 +816,7 @@ export default function TailorModal({
     setError(null);
     setCopied(false);
     // Keep the previous reviewed output until a new result actually succeeds.
+    let call: AiCall | null = null;
     try {
       const binding = await checkedBinding(stillCurrent);
       if (!binding || !record) return;
@@ -819,13 +828,17 @@ export default function TailorModal({
       if (status !== 'current' || rulesNeedReview) return;
       // A promoted line's evidence is still the student's own bullet it came from.
       const sources = draftLineSources(bound, bullets);
+      const starting = ai.begin();
+      call = starting instanceof Promise ? await starting : starting;
+      if (!stillCurrent() || !call) return;
       const data = await tailorResume(profile, ctx.opportunityId, bullets, { locale, expectedPipelineVersion: binding.pipeline_version, expectedTargetVersion,
-        ...(sources.some((source, i) => source !== bullets[i]) ? { sourceBullets: sources } : {}) });
+        ...(sources.some((source, i) => source !== bullets[i]) ? { sourceBullets: sources } : {}), ...(call.usage ? { usage: call.usage } : {}) });
       if (!stillCurrent()) return; // superseded — N1's result must never appear as N2's
       // W13: a response the backend stamped for a DIFFERENT target than the
       // one this call was made for is dropped outright.
       if (data.opportunity_id !== ctx.opportunityId || !hasReceipt(data, binding)) throw new Error(t('tailor.rulesUnavailable'));
       if (data.target_version !== expectedTargetVersion) throw new Error(t('tailor.targetVersionUnavailable'));
+      call.done();
       outputBindingRef.current = binding;
       setSubmittedBullets(bullets);
       setRejected(new Set()); setEdits({}); setPlain(new Set()); setEditingIdx(null);
@@ -833,6 +846,8 @@ export default function TailorModal({
       setResp(reviewedBullets(data, bullets));
     } catch (err) {
       if (!stillCurrent()) return;
+      const refused = call ? await call.failed(err) : null;
+      if (!stillCurrent() || refused) return;
       if (err && typeof err === 'object' && 'code' in err && err.code === 'WRITING_TARGET_CHANGED') {
         setError(t('tailor.targetVersionChanged'));
       } else {
@@ -1482,6 +1497,7 @@ export default function TailorModal({
 
         {/* Footer */}
         <div className="flex flex-wrap items-center justify-end gap-3 px-4 sm:px-6 py-3 border-t border-gray-100 bg-gray-50/50 shrink-0">
+          <AiUsageLine id="tailor-ai-usage" className="w-full sm:w-auto sm:flex-1" enabled={ai.enabled} text={loading ? '' : ai.draftLine()} />
           {resp?.method === 'ai' && hasResults && (
             <button
               type="button"
@@ -1516,6 +1532,7 @@ export default function TailorModal({
           <button
             type="button"
             onClick={requestGeneration}
+            aria-describedby={ai.enabled ? 'tailor-ai-usage' : undefined}
             disabled={loading || extracting || reviewing || action.busy || draft.trim().length === 0 || limitIssue !== null || !canRequest}
             className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-indigo-600 rounded-xl hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed shadow-sm transition-all"
           >

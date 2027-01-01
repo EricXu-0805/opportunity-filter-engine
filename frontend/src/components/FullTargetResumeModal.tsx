@@ -23,6 +23,7 @@ import ResumeExperienceAssignmentPanel from './ResumeExperienceAssignmentPanel';
 import TargetResumeSupportPanel from './TargetResumeSupportPanel';
 import type { TargetResumeSupportGroup } from '@/lib/target-resume-support';
 import { markResumeSupplementDraft, readResumeSupplementDraft, resumeSupplementEditorGone, resumeSupplementEditorLock, writeResumeSupplementDraft, type ResumeSupplementDraftSnapshot } from '@/lib/resume-supplement-draft';
+import { useSignInOpen } from '@/lib/use-sign-in-open';
 import TargetResumeAiPanel from './TargetResumeAiPanel';
 import TargetResumePlanPanel from './TargetResumePlanPanel';
 import TargetResumeCriteria from './TargetResumeCriteria';
@@ -323,6 +324,7 @@ export default function FullTargetResumeModal({ isOpen, onClose, profile, opport
   const discardSupplement = () => {
     if (activeSession && current(activeSession.scope)) writeResumeSupplementDraft(activeSession.scope.owner, activeSession.scope.targetId, editorId(), null);
   };
+  const signInOpen = useSignInOpen();
   const leaveRef = useRef(askLeave);
   useLayoutEffect(() => { leaveRef.current = askLeave; }, [askLeave]);
   useLayoutEffect(() => {
@@ -337,6 +339,7 @@ export default function FullTargetResumeModal({ isOpen, onClose, profile, opport
     document.body.style.overflow = 'hidden';
     panelRef.current?.querySelector<HTMLButtonElement>('button')?.focus();
     const keydown = (event: KeyboardEvent) => {
+      if (signInOpen.current) return;
       if (event.key === 'Escape') { event.preventDefault(); leaveRef.current('close'); return; }
       if (event.key !== 'Tab') return;
       const items = Array.from(panelRef.current?.querySelectorAll<HTMLElement>('button:not([disabled]), a[href], input:not([disabled]), textarea:not([disabled]), select:not([disabled]), summary') ?? [])
@@ -347,7 +350,7 @@ export default function FullTargetResumeModal({ isOpen, onClose, profile, opport
     };
     document.addEventListener('keydown', keydown);
     return () => { document.body.style.overflow = previousOverflow; document.removeEventListener('keydown', keydown); previousFocus?.focus(); };
-  }, [isOpen]);
+  }, [isOpen, signInOpen]);
 
   const edit = (change: (draft: TargetResumeV1) => void, kind: 'manual' | 'target_order' = 'manual') => {
     if (!activeSession || !canEdit) return;
