@@ -3770,19 +3770,25 @@ def _open_reu_sites(rows):
 
 def test_a_whole_read_of_nsfs_list_retires_what_it_leaves_out_and_touches_no_other_source(monkeypatch, tmp_path):
     awards = _reu_awards(120)
-    left_out = [{**awards[0], "id": ident, "title": f"REU Site: {ident}"} for ident in ("ended", "withdrawn")]
+    gone = [{**awards[0], "id": "over", "title": "REU Site: Over", "expDate": f"05/31/{_REU_SUMMER}"},
+            {**awards[0], "id": "missing", "title": "REU Site: Missing"}]
     others = [_national_row("uiuc_sro", "sro-one"), _national_row("manual", "manual-one")]
-    summary, before, after, health = _national_day_with_nsfs_list(
-        monkeypatch, tmp_path, [*_stored_reu_sites([*awards[:110], *left_out]), *others], awards)
+    stored = _stored_reu_sites([*awards[:110], *gone])
+    # NSF lists it still, and it is one we do not show.
+    awards[5] = {**awards[5], "abstractText": "Ten community college students work with a mentor."}
+    summary, before, after, health = _national_day_with_nsfs_list(monkeypatch, tmp_path, [*stored, *others], awards)
 
     info = summary["sources"]["nsf_reu"]
-    assert (info["status"], info["fetched"], info["new"], info["updated"]) == ("ok", 120, 10, 110)
-    assert info["deactivated_unlisted"] == 2
-    assert {row["id"] for row in after.values() if not row["metadata"]["is_active"]} == {
-        "nsf-reu-ended", "nsf-reu-withdrawn"}
+    assert (info["status"], info["fetched"], info["new"], info["updated"]) == ("ok", 119, 10, 109)
+    assert info["deactivated_unlisted"] == 2 and "left_out" not in info
+    assert {row["id"] for row in after.values() if not row["metadata"]["is_active"]} == {"nsf-reu-over", "nsf-reu-005"}
     for row in others:
         assert after[row["id"]] == before[row["id"]]
     assert health["last_success_at"] == health["last_attempt_at"]
+
+    _, _, after, _ = _national_day_with_nsfs_list(
+        monkeypatch, tmp_path, list(after.values()), awards, day=date.today() + timedelta(days=7))
+    assert not after["nsf-reu-missing"]["metadata"]["is_active"]
 
 
 _LIST_ERROR = {"list_errors"}
@@ -3790,10 +3796,12 @@ _LIST_ERROR = {"list_errors"}
 
 @pytest.mark.parametrize("odd, awards, reasons", [
     # One page of the first pass is wrong; the next pass reads the list whole.
+    (lambda asked, page, total: ([], 0) if asked == 1 else (page, total), _reu_awards(), set()),
     (lambda asked, page, total: ([], 0) if asked == 2 else (page, total), _reu_awards(), set()),
     (lambda asked, page, total: ([], 0) if asked == 4 else (page, total), _reu_awards(), set()),
     (lambda asked, page, total: (page, 250) if asked == 3 else (page, total), _reu_awards(), set()),
     # The list is short, and says it is whole.
+    (lambda asked, page, total: (page, total), _reu_awards()[30:], set()),
     (lambda asked, page, total: (page, total), _reu_awards()[:40], _LIST_ERROR),
     (lambda asked, page, total: (page, total), _reu_awards()[::2], _LIST_ERROR),
     # Half of the awards come without their end date.
@@ -3801,7 +3809,7 @@ _LIST_ERROR = {"list_errors"}
      [{**award, "expDate": award["expDate"] if n % 2 else ""} for n, award in enumerate(_reu_awards())], _LIST_ERROR),
     # Every pass misses the same award.
     (lambda asked, page, total: ([award for award in page if award["id"] != "222"], total), _reu_awards(), _LIST_ERROR),
-], ids=["page 2 empty", "page 4 empty", "a lower total on page 3", "40 awards", "half the awards",
+], ids=["page 1 empty", "page 2 empty", "page 4 empty", "a lower total on page 3", "30 awards short", "40 awards", "half the awards",
         "half without an end date", "one award skipped"])
 def test_a_wrong_answer_from_nsf_retires_no_site_and_is_not_a_success(monkeypatch, tmp_path, odd, awards, reasons):
     stored = _stored_reu_sites(_reu_awards())

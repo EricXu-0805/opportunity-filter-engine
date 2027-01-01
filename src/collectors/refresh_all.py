@@ -816,11 +816,13 @@ def refresh_all(
     # 3. NSF REU database (national)
     reu_read_ids: set[str] = set()
     reu_listed_ids: set[str] = set()
+    reu_left_out: list[str] = []
     if selected(None):
         logger.info("=" * 50)
         logger.info("Collecting from NSF REU Awards API...")
         try:
             reu_opps, reu_evidence = fetch_reu_with_evidence()
+            reu_left_out = reu_evidence.pop("left_out", [])
             reu_complete = reu_evidence.get("list_complete") is True
             added, updated = merge_reu(reu_opps, complete=reu_complete)
             reu_read_ids = {o["id"] for o in reu_opps}
@@ -1809,7 +1811,7 @@ def refresh_all(
                         sro_unlisted["deactivated"], sro_unlisted["kept"], sro_unlisted["control"])
 
         if reu_listed_ids:
-            reu_unlisted, reu_held = deactivate_reu_unlisted(all_opps, reu_listed_ids)
+            reu_unlisted, reu_held = deactivate_reu_unlisted(all_opps, reu_listed_ids, reu_left_out)
             summary["sources"]["nsf_reu"]["deactivated_unlisted"] = reu_unlisted
             logger.info("NSF REU: %d sites no longer listed deactivated", reu_unlisted)
             if reu_held:

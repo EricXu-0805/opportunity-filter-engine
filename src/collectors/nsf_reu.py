@@ -3,6 +3,7 @@ import json
 import logging
 import re
 from collections import Counter
+from collections.abc import Collection
 from datetime import UTC, date, datetime
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -256,26 +257,26 @@ def fetch_reu_awards(today: date) -> tuple[list[dict], str | None]:
     and the 500 newest of them held 140 of the 458 running Sites (2027-01-01).
     """
     awards: dict[str, dict] = {}
-    total = None
+    total = 0
     failure = ""
     for _ in range(READ_PASSES):
         offset = 0
         try:
-            while total is None or offset < total:
+            while offset == 0 or offset < total:
                 resp = requests.get(NSF_API, timeout=60, params={
                     "ProgRefCode": _REU_SITE_CODE, "expDateStart": f"07/31/{_upcoming_summer(today)}",
                     "printFields": FIELDS, "offset": offset, "rpp": PAGE_SIZE})
                 resp.raise_for_status()
                 page = resp.json()["response"]
                 # The largest total of the read: a page with no awards says 0.
-                total = max(total or 0, page["metadata"]["totalCount"])
+                total = max(total, page["metadata"]["totalCount"])
                 awards.update((award["id"], award) for award in page["award"])
                 offset += PAGE_SIZE
         except Exception as e:
             failure = f"; a page at offset {offset} failed: {e}"
             logger.error(f"NSF API error after {len(awards)} of {total} REU Site awards: {e}")
             continue
-        if len(awards) >= total:
+        if total and len(awards) >= total:
             break
     logger.info(f"Read {len(awards)} of {total} awards NSF files as REU Sites")
     if total and len(awards) >= total:
@@ -313,9 +314,9 @@ def _runs_in_summer(award: dict) -> bool:
     return bool(_SUMMER.search(text)) or not _ALL_YEAR.search(text)
 
 
-# A Site that takes community college students, or the students of one region.
-# No audience value names either, and "open" reads "Open to all". A Site that
-# only looks for such students first ("with a special focus on") is open.
+# A Site that takes, or mainly takes, community college students or those of
+# one region. No audience value names either, and "open" reads "Open to all".
+# A Site that looks for such students first ("with a special focus on") is open.
 _COUNT = r"(?:\d+|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty)"
 _COMMUNITY_COLLEGE_TITLE = re.compile(r"\bfor community college (?:students|undergraduates)\b", re.IGNORECASE)
 _COMMUNITY_COLLEGE_GROUP = re.compile(
@@ -323,7 +324,7 @@ _COMMUNITY_COLLEGE_GROUP = re.compile(
     rf"|\b{_COUNT} students,? (?:recruited|selected) from (?:two-year )?community colleges\b"
     r"|\b(?:principally be recruited|primarily) from community colleges\b", re.IGNORECASE)
 _ONE_REGION = re.compile(
-    r"\b(?:[Ss]tudents|[Pp]articipants|undergraduates)\b.*\b(?:nearby institutions"
+    r"\b(?:[Ss]tudents|[Pp]articipants|undergraduates)\b.*\b(?:nearby institutions|the local area"
     r"|(?:institutions|colleges|universities)(?: \(\w+\))?(?: with [\w ]+?)?"
     r" in (?:the )?(?:state of )?(?!United\b)[A-Z][a-z]+)")
 _LOOKED_FOR_FIRST = re.compile(r"\b(?:special|particular|a) focus|encourag|exclusively|national|especially", re.IGNORECASE)
@@ -417,6 +418,26 @@ def _stated_years(abstract: str) -> list[str]:
     return list(_CLASS_YEARS[min(named):max(named) + 1]) if named else []
 
 
+# Where the students work, by award number, when the abstract names another
+# place than the town NSF has on file, which is nearly always the grant
+# holder's. Read by hand for every Site listed on 2027-01-02.
+_HELD_AT = {
+    "2244212": "Greenland and Athens, WV",
+    "2244285": "St. Petersburg, FL",
+    "2244453": "Riviera Maya, Mexico",
+    "2349023": "La Serena, Chile",
+    "2349110": "Socorro, NM; Green Bank, WV; Charlottesville, VA",
+    "2349136": "Anacortes, WA",
+    "2349462": "Pembroke, VA",
+    "2431725": "Indianapolis, IN",
+    "2447443": "Front Royal, VA",
+    "2546381": "Friday Harbor, WA",
+    "2547056": "Paris, France",
+    "2547893": "Hickory Corners, MI",
+    "2547923": "Nakuru, Kenya",
+}
+
+
 def _own_page(abstract: str) -> str | None:
     """The last address the abstract gives: the first can be that of past projects."""
     pages = [address.rstrip(".,;:") for address in _ADDRESS.findall(abstract) if not _NSF_PORTAL.search(address)]
@@ -433,7 +454,7 @@ def normalize_award(award: dict, today: date | None = None) -> dict:
     pi_email = award.get("piEmail", "")
     abstract = award.get("abstractText", "")
     school = award.get("awardeeName", "")
-    # Where the students work, which is not always where the grant is kept.
+    # The place of performance, which is not always where the grant is kept.
     place = "perf" if award.get("perfCity") else "awardee"
     city, state = award.get(f"{place}City", ""), award.get(f"{place}StateCode", "")
     program = award.get("fundProgramName", "")
@@ -442,7 +463,8 @@ def normalize_award(award: dict, today: date | None = None) -> dict:
     nsf_id = award.get("id", "")
 
     # NSF writes some cities with their state ("WASHINGTON DC").
-    location = f"{city.removesuffix(f' {state}')}, {state}" if city and state else state or ""
+    location = _HELD_AT.get(nsf_id) or (
+        f"{city.removesuffix(f' {state}')}, {state}" if city and state else state or "")
     url = f"https://www.nsf.gov/awardsearch/showAward?AWD_ID={nsf_id}" if nsf_id else ""
 
     opp_id = f"nsf-reu-{nsf_id}" if nsf_id else f"nsf-reu-{hashlib.md5(title.encode()).hexdigest()[:8]}"
@@ -477,7 +499,7 @@ def normalize_award(award: dict, today: date | None = None) -> dict:
         "contact_email": pi_email or None,
         "url": url,
         "location": location,
-        "on_campus": not online,
+        "on_campus": not online if nsf_id not in _HELD_AT else None,
         "remote_option": "remote" if online else "no",
         "opportunity_type": "summer_program",
         "paid": "yes",
@@ -573,7 +595,8 @@ def _dedup_collaborative(opps: list[dict]) -> list[dict]:
 
 
 def fetch_and_normalize_with_evidence(today: date | None = None) -> tuple[list[dict], dict]:
-    """The running Sites, and whether NSF's list of them was read whole."""
+    """The running Sites, whether NSF's list of them was read whole, and the
+    ids of the awards it holds that are not shown."""
     today = today or date.today()
     raw, missing = fetch_reu_awards(today)
     list_errors = [missing] if missing else []
@@ -600,30 +623,40 @@ def fetch_and_normalize_with_evidence(today: date | None = None) -> tuple[list[d
     if before != len(normalized):
         logger.info(f"Deduped collaborative entries: {before} → {len(normalized)}")
 
-    return normalized, {"awards_read": len(raw), "list_complete": not list_errors, "list_errors": list_errors}
+    shown = {row["id"] for row in normalized}
+    left_out = sorted(ident for ident in (f"nsf-reu-{a['id']}" for a in raw) if ident not in shown)
+    return normalized, {"awards_read": len(raw), "list_complete": not list_errors, "list_errors": list_errors,
+                        "left_out": left_out}
 
 
-def deactivate_unlisted(all_opps: list[dict], listed_ids: set[str], today: date | None = None) -> tuple[int, int]:
+def deactivate_unlisted(all_opps: list[dict], listed_ids: set[str], left_out: Collection[str] = (),
+                        today: date | None = None) -> tuple[int, int]:
     """Retire the stored rows a complete read no longer lists: the award has
     paid for its last summer or was ended early, another award now stands for
     the program, or it is no summer Site open to students everywhere.
 
-    Returns how many were retired and how many were held. When more than a few
-    of those missing still have the coming summer paid for, it is the list
-    that is wrong, and nothing is retired on it.
+    Returns how many were retired and how many were held. An answer can be
+    short and say it is whole. So an award that the read does not hold at all
+    while it still pays for the coming summer stays until a read on a later
+    day lacks it too, and when more than a few are missing nothing is retired.
     """
     today = today or date.today()
     active = [opp for opp in all_opps if opp.get("source") == "nsf_reu"
               and (opp.get("metadata") or {}).get("is_active") is not False]
     gone = [opp for opp in active if opp["id"] not in listed_ids]
     last_day = date(_upcoming_summer(today), 7, 31)
-    paid_for = sum((_award_date(opp["metadata"].get("nsf_end_date")) or date.min) >= last_day for opp in gone)
-    if paid_for > max(5, len(active) // 10):
+    missing = [opp for opp in gone if opp["id"] not in left_out
+               and (_award_date(opp["metadata"].get("nsf_end_date")) or date.min) >= last_day]
+    if len(missing) > max(5, len(active) // 10):
         return 0, len(gone)
+    # A row that is read again loses the mark (merge_into_processed).
+    waiting = {opp["id"] for opp in missing
+               if opp["metadata"].setdefault("missing_since", today.isoformat()) == today.isoformat()}
     for opp in gone:
-        opp["metadata"].update(is_active=False, deactivated_at=today.isoformat(),
-                               deactivation_reason="no_longer_listed")
-    return len(gone), 0
+        if opp["id"] not in waiting:
+            opp["metadata"].update(is_active=False, deactivated_at=today.isoformat(),
+                                   deactivation_reason="no_longer_listed")
+    return len(gone) - len(waiting), 0
 
 
 # UIUC's list of outside programs and the rows typed in by hand hold some of

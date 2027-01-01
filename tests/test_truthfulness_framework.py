@@ -553,7 +553,7 @@ class TestTheReuListIsReadWhole:
         ids, evidence, asked = self._read(monkeypatch, lambda attempt, offset, size: (
             awards[offset:offset + size], 230))
         assert ids == {str(n) for n in range(230)}
-        assert evidence == {"awards_read": 230, "list_complete": True, "list_errors": []}
+        assert evidence == {"awards_read": 230, "list_complete": True, "list_errors": [], "left_out": []}
         assert [(p["offset"], p["ProgRefCode"], p["expDateStart"]) for p in asked] == [
             (0, "9250", "07/31/2027"), (100, "9250", "07/31/2027"), (200, "9250", "07/31/2027")]
 
@@ -641,6 +641,7 @@ class TestTheReuListIsReadWhole:
         ("Chemistry", "This award supports the training of 9 students, recruited from community colleges in the "
          "region.", False),
         ("Stars", "Students will principally be recruited from community colleges.", False),
+        ("Numbers", "The Site focuses on students from the local area, the Inland Valley.", False),
         # The students of one region.
         ("Rivers", "Participants will be recruited from colleges and universities in Ohio.", False),
         ("Rivers", "Ten students from institutions in the state of Ohio take part.", False),
@@ -906,6 +907,10 @@ class TestAReuSitesTermsAreTheOnesItsAbstractStates:
         assert _reu_row(**kept)["location"] == "Springfield, IL"
         assert _reu_row(**kept, perfCity="WASHINGTON DC", perfStateCode="DC")["location"] == "WASHINGTON, DC"
 
+    def test_a_site_whose_abstract_names_another_place_is_shown_there_and_not_on_campus(self):
+        away = _reu_row(number=2547056, perfCity="ANN ARBOR", perfStateCode="MI")
+        assert (away["location"], away["on_campus"]) == ("Paris, France", None)
+
 
 def _stored_reu(ident, source="nsf_reu", **metadata):
     return {"id": ident, "source": source, "metadata": {"is_active": True, **metadata}}
@@ -918,31 +923,62 @@ def test_a_site_nsf_no_longer_lists_is_retired_and_no_other_row():
 
     rows = [_stored_reu("nsf-reu-1"), _stored_reu("nsf-reu-2"), _stored_reu("sro-1", "uiuc_sro"),
             _stored_reu("nsf-reu-3", is_active=False, deactivated_at="2026-07-26", deactivation_reason="deadline_passed")]
-    assert deactivate_unlisted(rows, {"nsf-reu-1"}, date(2027, 1, 3)) == (1, 0)
+    assert deactivate_unlisted(rows, {"nsf-reu-1"}, today=date(2027, 1, 3)) == (1, 0)
     assert [r["metadata"]["is_active"] for r in rows] == [True, False, True, False]
     assert rows[1]["metadata"] == {"is_active": False, "deactivated_at": "2027-01-03",
                                    "deactivation_reason": "no_longer_listed"}
     assert rows[3]["metadata"]["deactivated_at"] == "2026-07-26"
 
 
-@pytest.mark.parametrize("held, leaves_out, today, retired", [
-    (100, 10, "2027-01-03", 10),
-    (100, 11, "2027-01-03", 0),
-    (20, 5, "2027-01-03", 5),
-    (20, 6, "2027-01-03", 0),
+@pytest.mark.parametrize("held, leaves_out, today, this_read, a_week_later", [
+    (100, 10, "2027-01-03", (0, 0), (10, 0)),
+    (100, 11, "2027-01-03", (0, 11), (0, 11)),
+    (20, 5, "2027-01-03", (0, 0), (5, 0)),
+    (20, 6, "2027-01-03", (0, 6), (0, 6)),
     # On June 1 the summer these awards end in is over, and all of them go.
-    (100, 100, "2027-05-31", 0),
-    (100, 100, "2027-06-01", 100),
+    (100, 100, "2027-05-24", (0, 100), (0, 100)),
+    (100, 100, "2027-06-01", (100, 0), (0, 0)),
 ])
-def test_a_list_without_many_sites_the_coming_summer_is_paid_for_retires_none(held, leaves_out, today, retired):
-    from datetime import date
+def test_a_list_without_many_sites_the_coming_summer_is_paid_for_retires_none(
+        held, leaves_out, today, this_read, a_week_later):
+    from datetime import date, timedelta
 
     from src.collectors.nsf_reu import deactivate_unlisted
 
     rows = [_stored_reu(f"nsf-reu-{n}", nsf_end_date="08/31/2027") for n in range(held)]
-    listed = {row["id"] for row in rows[leaves_out:]}
-    assert deactivate_unlisted(rows, listed, date.fromisoformat(today)) == (retired, leaves_out - retired)
-    assert sum(not row["metadata"]["is_active"] for row in rows) == retired
+    listed, day = {row["id"] for row in rows[leaves_out:]}, date.fromisoformat(today)
+    assert deactivate_unlisted(rows, listed, today=day) == this_read
+    assert deactivate_unlisted(rows, listed, today=day + timedelta(days=7)) == a_week_later
+    assert sum(not row["metadata"]["is_active"] for row in rows) == this_read[0] + a_week_later[0]
+
+
+@pytest.mark.parametrize("left_out, ends, retired_on", [
+    ([], "08/31/2027", "2027-01-10"),
+    # NSF lists it, and it is no Site we show.
+    (["nsf-reu-2"], "08/31/2027", "2027-01-03"),
+    # Its last summer is over.
+    ([], "05/31/2027", "2027-01-03"),
+])
+def test_an_award_that_still_pays_is_gone_when_a_read_on_a_second_day_lacks_it_too(left_out, ends, retired_on):
+    from datetime import date
+
+    from src.collectors.nsf_reu import deactivate_unlisted
+
+    rows = [_stored_reu("nsf-reu-1"), _stored_reu("nsf-reu-2", nsf_end_date=ends)]
+    for day in ("2027-01-03", "2027-01-03", "2027-01-10"):
+        deactivate_unlisted(rows, {"nsf-reu-1"}, left_out, today=date.fromisoformat(day))
+    assert rows[1]["metadata"]["deactivated_at"] == retired_on
+
+
+def test_an_award_read_again_is_not_half_gone(tmp_path):
+    from src.collectors.nsf_reu import merge_into_processed
+
+    held = _reu_row()
+    held["metadata"]["missing_since"] = "2027-01-03"
+    path = tmp_path / "opportunities.json"
+    path.write_text(json.dumps([held]), encoding="utf-8")
+    merge_into_processed([_reu_row()], str(path))
+    assert "missing_since" not in json.loads(path.read_text(encoding="utf-8"))[0]["metadata"]
 
 
 @pytest.mark.parametrize("stored, complete, rows_after", [
