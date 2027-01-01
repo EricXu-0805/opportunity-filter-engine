@@ -25,6 +25,7 @@ const confirmedSchool = (page: Page) => page.evaluate((key) => Object.entries(lo
 for (const locale of ['en', 'zh'] as const) {
   const t = dictionaries[locale];
   test(`${locale}: a first visit sets college, major, year and two topics, and sees matches with nothing in the way`, async ({ page, context, baseURL }) => {
+    test.setTimeout(120_000); // one real ranking and four page loads
     const errors: string[] = []; page.on('pageerror', (error) => errors.push(error.message));
     await context.addCookies([{ name: STORAGE_KEYS.LOCALE, value: locale, url: baseURL! }]);
     await page.goto('/');
