@@ -14,7 +14,7 @@ from itertools import combinations, permutations
 import pytest
 
 from src import evidence as evidence_module
-from src.matcher import ranker
+from src.matcher import embeddings, ranker
 from src.matcher.config import MATCHER_VERSION
 
 RELEASE_CONTRACT_TESTS = True
@@ -57,17 +57,31 @@ def _result(ident, score, evidence=1):
     )
 
 
+def dealt(rows):
+    """The order one label lists its rows in, dealt by hand: three research
+    rows, then one row of each other type, round after round; a type that runs
+    out is skipped. Each type's own rows keep _stream_key order. Programs and
+    offices' pages about something else are not dealt, and come last. All are
+    of different people."""
+    hands, last = {}, []
+    for row in sorted(rows, key=ranker._stream_key):
+        undealt = row.on_topic is False and not row.professor
+        (last if undealt else hands.setdefault(row.opportunity_type, [])).append(row)
+    research, order = hands.pop("research", []), []
+    while research or any(hands.values()):
+        order += [research.pop(0) for _ in range(3) if research]
+        order += sorted((hand.pop(0) for hand in hands.values() if hand), key=ranker._stream_key)
+    return order + last
+
+
 def expected_selection_labels(single, selection):
     """What a selection must serve, derived from its single-type views alone:
     every row they show, under the label they show it with — except that the
     selection keeps one twenty-place High Priority shortlist, the first twenty
-    of those rows in canonical order. Single-type High Priority rows past it
-    are Good Matches."""
+    of those rows when the types take turns. Single-type High Priority rows
+    past it are Good Matches."""
     rows = [row for kind in selection for row in single[kind] if row.bucket != "low_fit"]
-    shortlist = sorted(
-        (row for row in rows if row.bucket == "high_priority"), key=ranker.canonical_sort_key
-    )[:20]
-    kept = {row.opportunity_id for row in shortlist}
+    kept = {row.opportunity_id for row in dealt(row for row in rows if row.bucket == "high_priority")[:20]}
     return {
         row.opportunity_id: (
             "good_match"
@@ -87,6 +101,7 @@ def pin_scores(monkeypatch):
     def pinned(profile, opportunity, *args, **kwargs):
         result = score(profile, opportunity, *args, **kwargs)
         result.final_score, result.evidence_rank = table[result.opportunity_id]
+        result.bucket = next(label for floor, label in ranker.BUCKET_THRESHOLDS if result.final_score >= floor)
         return result
 
     monkeypatch.setattr(ranker, "_rank_opportunity_unlocked", pinned)
@@ -98,9 +113,18 @@ def pinned_scores(monkeypatch):
     return pin_scores(monkeypatch)
 
 
+# A listing about nothing the CS profile studies, for another major.
+OFF_TOPIC = {
+    "title": "Renaissance painting workshop", "keywords": ["art history"],
+    "eligibility": {"preferred_year": ["sophomore"], "majors": ["Art History"],
+                    "skills_required": [], "international_friendly": "yes"},
+}
+
+
 def _generated_corpus(seed, scores):
     """Three types with independent sizes and score distributions, ties on a
-    half-point grid, and the type sometimes spelled the way a form sends it."""
+    half-point grid, the type sometimes spelled the way a form sends it, and
+    about a third of the rows about something else."""
     rng = random.Random(seed)
     corpus = []
     for kind in SERVED_TYPES:
@@ -108,7 +132,8 @@ def _generated_corpus(seed, scores):
         for index in range(rng.choice([0, 4, 9, 10, 14, 21, 35, 60])):
             ident = f"{kind}-{index:03}"
             spelling = rng.choice([kind, kind.replace("_", " ").title()])
-            corpus.append(_opp(ident, opportunity_type=spelling, deadline=rng.choice([None, "2099-02-01"])))
+            corpus.append(_opp(ident, opportunity_type=spelling, deadline=rng.choice([None, "2099-02-01"]),
+                               **rng.choice([{}, {}, OFF_TOPIC])))
             score = min(100.0, max(0.0, round(rng.gauss(centre, spread) * 2) / 2))
             scores[ident] = (score, rng.choice([0, 1, 2]))
     rng.shuffle(corpus)
@@ -351,26 +376,637 @@ class TestASummerProgramWithoutAStatedDeadlineIsNotHighPriority:
         assert rows[31].final_score > 70 and rows[31].bucket == "reach"
 
 
+def _professor(ident, keywords, major="Computer Science", **overrides):
+    return {
+        "id": ident, "title": f"Professor {ident}", "opportunity_type": "research",
+        "source": "uiuc_faculty", "source_type": "faculty_research", "school": "uiuc",
+        "department": f"Department of {major}", "keywords": list(keywords), "pi_name": f"Professor {ident}",
+        "description_raw": "Leads a research group at the university.",
+        "eligibility": {"majors": [major]}, "application": {"contact_method": "email"},
+        "metadata": {"is_active": True}, **overrides,
+    }
+
+
+def _places(ranked, label="high_priority"):
+    return [row.opportunity_id for row in ranked if row.bucket == label]
+
+
+class TestHighPriorityIsAboutTheStudentsTopic:
+    """Owner's decision, 2027-01-01: a program that is not about the student's
+    topic takes no High Priority place, programs take at most one place in
+    four, and professors qualify from the Good floor. Before it half of a
+    student's first 20 rows were programs, many of them about something else."""
+
+    STATED = {"major": "Computer Science", "research_interests_text": "computer vision", "desired_fields": ["computer vision"]}
+
+    def _program(self, ident, **overrides):
+        return _opp(ident, opportunity_type="summer_program", deadline="2099-02-01", **overrides)
+
+    def test_professors_in_the_sixties_lead_programs_in_the_nineties_three_to_one(self, pinned_scores):
+        corpus = [_professor(f"prof-{i:02}", ["computer vision"]) for i in range(30)]
+        corpus += [self._program(f"program-{i:02}") for i in range(30)]
+        pinned_scores.update({row["id"]: (63.0 if row["id"].startswith("prof") else 95.0, 1) for row in corpus})
+        places = [ident for turn in range(5)
+                  for ident in (*(f"prof-{i:02}" for i in range(turn * 3, turn * 3 + 3)), f"program-{turn:02}")]
+        # An explorer's places go to the same rows; rank_all then mixes fields.
+        explorer = _profile(**self.STATED, exploring=True)
+        assert sorted(_places(ranker.rank_all(explorer, corpus))) == sorted(places)
+        for profile in (_profile(**self.STATED), _profile(major="Computer Science")):
+            ranked = ranker.rank_all(profile, corpus)
+            assert _places(ranked) == places
+            assert [asdict(row) for row in ranker.rank_visible_universe(profile, corpus).visible] == [
+                asdict(row) for row in ranked if row.bucket != "low_fit"]
+
+    def test_a_type_that_runs_out_leaves_its_turns_to_the_rest(self, pinned_scores):
+        corpus = [_professor(f"prof-{i:02}", ["computer vision"]) for i in range(4)]
+        corpus += [self._program(f"program-{i:02}") for i in range(30)]
+        pinned_scores.update({row["id"]: (80.0, 1) for row in corpus})
+        assert _places(ranker.rank_all(_profile(**self.STATED), corpus)) == [
+            "prof-00", "prof-01", "prof-02", "program-00", "prof-03", *(f"program-{i:02}" for i in range(1, 16))]
+
+    def test_a_program_about_something_else_is_a_reach_row_at_any_score(self, pinned_scores):
+        corpus = [self._program("about-it"), self._program("about-art", **OFF_TOPIC)]
+        pinned_scores.update({"about-it": (71.0, 1), "about-art": (99.0, 1)})
+        for profile in (_profile(**self.STATED), _profile(major="Computer Science")):
+            assert {r.opportunity_id: r.bucket for r in ranker.rank_all(profile, corpus)} == {
+                "about-it": "high_priority", "about-art": "reach"}
+        # An explorer asked for breadth.
+        assert set(_places(ranker.rank_all(_profile(**self.STATED, exploring=True), corpus))) == {"about-it", "about-art"}
+
+    def test_what_is_about_something_else_follows_every_row_that_is_not(self, pinned_scores):
+        """Down to the last Reach row, so the first 20 hold one only when
+        there is nothing else. An office's page is read as a program is."""
+        corpus = [_professor(f"prof-{i:02}", ["computer vision"]) for i in range(4)]
+        corpus += [self._program("vision"), self._program("art", **OFF_TOPIC), _opp("office", **OFF_TOPIC)]
+        corpus += [_professor(f"far-{i:02}", [], "Physics") for i in range(14)]
+        pinned_scores.update({row["id"]: (63.0, 1) for row in corpus})
+        pinned_scores.update({row["id"]: (45.0, 1) for row in corpus if row["id"].startswith("far")})
+        pinned_scores.update({"art": (99.0, 2), "office": (98.0, 2)})
+        ranked = ranker.rank_all(_profile(**self.STATED), corpus)
+        assert _places(ranked) == [f"prof-{i:02}" for i in range(4)]
+        assert _places(ranked, "good_match") == ["vision"]
+        assert _places(ranked, "reach") == [*(f"far-{i:02}" for i in range(14)), "art", "office"]
+
+    def test_a_posting_is_read_by_its_text(self, pinned_scores):
+        """Most carry one keyword, which names no topic."""
+        corpus = [_opp(ident, title=title, keywords=["undergraduate research"], eligibility={"preferred_year": ["sophomore"]})
+                  for ident, title in (("gauges", "Computer vision for river gauges"), ("letters", "Letters of a painter"))]
+        pinned_scores.update({"gauges": (72.0, 1), "letters": (99.0, 1)})
+        ranked = ranker.rank_all(_profile(**self.STATED), corpus)
+        assert [(r.opportunity_id, r.bucket, r.on_topic) for r in ranked] == [
+            ("gauges", "high_priority", True), ("letters", "reach", False)]
+
+    def test_a_professor_two_departments_list_takes_one_place(self, pinned_scores):
+        corpus = [_professor(f"prof-{i:02}", ["computer vision"]) for i in range(22)]
+        corpus.append(_professor("prof-00-b", ["computer vision"], "Statistics", pi_name="Professor prof-00"))
+        # Without a name nothing says that two rows are one person.
+        corpus += [_professor(f"unnamed-{i}", ["computer vision"], pi_name=None) for i in range(2)]
+        pinned_scores.update({row["id"]: (63.0, 1) for row in corpus})
+        ranked = ranker.rank_all(_profile(**self.STATED), corpus)
+        assert _places(ranked) == [f"prof-{i:02}" for i in range(20)]
+        assert _places(ranked, "good_match") == ["prof-20", "prof-21", "unnamed-0", "unnamed-1", "prof-00-b"]
+
+    def test_a_major_without_topics_gets_the_programs_open_to_every_major(self, pinned_scores):
+        """Nothing here knows what a program is not about for a student of
+        theatre; a list of other majors on its page says so."""
+        corpus = [self._program(ident, eligibility={"majors": majors, "preferred_year": ["sophomore"]}) for ident, majors in (
+            ("everyone", ["all"]), ("space", ["engineering", "physics", "all"]), ("unsaid", []), ("computing", ["Computer Science"]))]
+        corpus.append(self._program("theatre", title="Theatre institute", keywords=["theatre"]))
+        pinned_scores.update({row["id"]: (80.0, 1) for row in corpus})
+        assert set(_places(ranker.rank_all(_profile(major="Theatre"), corpus))) == {"everyone", "theatre"}
+
+    def test_a_program_about_the_topic_is_not_cut_by_the_other_programs_scores(self, pinned_scores):
+        # A hundred others from 99 down put their own cutoffs above 72 and 65.
+        corpus = [self._program(f"art-{i:03}", **OFF_TOPIC) for i in range(100)]
+        corpus += [self._program(f"vision-{score}") for score in (72, 65, 45, 41)]
+        pinned_scores.update({f"art-{i:03}": (99.0 - i * 0.5, 1) for i in range(100)})
+        pinned_scores.update({f"vision-{score}": (float(score), 1) for score in (72, 65, 45, 41)})
+        ranked = ranker.rank_all(_profile(**self.STATED), corpus)
+        scores = sorted((row.final_score for row in ranked), reverse=True)
+        _, good, reach = ranker._bucket_thresholds(len(scores), scores.__getitem__)
+        assert good > 72 and reach > 65
+        assert {row.opportunity_id: row.bucket for row in ranked if row.opportunity_id.startswith("vision")} == {
+            "vision-72": "high_priority", "vision-65": "good_match", "vision-45": "reach", "vision-41": "low_fit"}
+
+    def test_programs_are_listed_closest_to_the_topic_first(self, pinned_scores):
+        corpus = [
+            self._program("mostly", title="Summer institute", keywords=["computer vision", "marine biology", "economics",
+                                                                        "chemistry", "civil engineering"]),
+            self._program("exactly", title="Computer vision", keywords=["computer vision"]),
+        ]
+        pinned_scores.update({"mostly": (95.0, 2), "exactly": (72.0, 1)})
+        ranked = ranker.rank_all(_profile(**self.STATED), corpus)
+        assert _places(ranked) == ["exactly", "mostly"]
+        assert ranked[0].topic_sim > ranked[1].topic_sim > 0
+
+    def test_a_professor_of_something_else_takes_no_place(self, pinned_scores, monkeypatch):
+        corpus = [_professor("sees", ["computer vision"]), _professor("routes", ["computer networks"])]
+        pinned_scores.update({"sees": (64.0, 1), "routes": (90.0, 2)})
+        # The topic is asked of a professor whose score clears the Good floor.
+        monkeypatch.setattr(ranker, "BUCKET_THRESHOLDS", ((70, "high_priority"), (20, "good_match"), (10, "reach"), (0, "low_fit")))
+        ranked = ranker.rank_all(_profile(**self.STATED), corpus)
+        assert [(r.opportunity_id, r.bucket) for r in ranked] == [("sees", "high_priority"), ("routes", "good_match")]
+
+    @pytest.fixture
+    def judge(self, monkeypatch):
+        """on_topic of a professor read as one below the High floor, and as one from it up."""
+        def judged(row, text, chips=(), major="Computer Science", **fields):
+            profile = _profile(major=major, research_interests_text=text, desired_fields=list(chips), **fields)
+            answers = []
+            for high in (101, 1):
+                monkeypatch.setattr(
+                    ranker, "BUCKET_THRESHOLDS", ((high, "high_priority"), (1, "good_match"), (0, "reach"), (0, "low_fit")))
+                answers.append(ranker.rank_opportunity(profile, row).on_topic)
+            return answers
+        return judged
+
+    @pytest.mark.parametrize("keywords, areas, text, chips, about", [
+        # A chosen field by another of its names, with no text to align.
+        (["deep learning"], "", "", ["neural networks"], [True, True]),
+        # One word in common, where no whole phrase of either is in the other.
+        (["circuit neuroscience"], "", "neural circuits in memory", ["neural circuits in memory"], [False, True]),
+        (["forest biology"], "", "reproductive biology", ["reproductive biology"], [False, True]),
+        # Both words of one thing the student listed, or its only word.
+        (["biology of reproductive aging"], "", "reproductive biology", ["reproductive biology"], [True, True]),
+        # One word of each of two things is not one of them.
+        (["forest biology"], "", "reproductive biology and forest ecology", [], [False, True]),
+        (["forest biology"], "", "reproductive biology\uff0cforest ecology", [], [False, True]),
+        (["quantum memory"], "", "memory", ["memory"], [True, True]),
+        # Two words of a longer thing.
+        (["marine mammal ecology"], "", "marine mammal acoustics", [], [True, True]),
+        # Two words that name a field only together.
+        (["social theory"], "", "critical social theory of music", [], [True, True]),
+        # The area list on the page, where the keywords name something else.
+        (["flickr30k"], "Robotics; Motion planning", "robotics", ["robotics"], [True, True]),
+        # Two topics named and no keyword meets either: marked as another area.
+        (["flickr30k"], "Robotics; Motion planning", "robotics, motion planning", ["robotics", "motion planning"], [False, False]),
+    ])
+    def test_what_makes_a_professor_on_topic(self, judge, keywords, areas, text, chips, about):
+        row = _professor("p", keywords, metadata={"is_active": True, "research_areas_raw": areas})
+        assert judge(row, text, chips) == about
+
+    def test_the_department_is_one_of_a_professors_areas(self, judge):
+        row = _professor("p", ["string theory"], "Physics")
+        assert judge(row, "physics", ["physics"], major="Mathematics") == [True, True]
+        assert judge(row, "chemistry", ["chemistry"], major="Mathematics") == [False, False]
+
+    def test_a_penalty_of_nothing_marks_no_one_as_another_area(self, judge, monkeypatch):
+        """OFE_TOPIC_MISMATCH_PEN=1."""
+        monkeypatch.setattr(ranker, "TOPIC_MISMATCH_PENALTY", 1.0)
+        assert judge(_professor("p", ["computer vision"]), "computer vision, robotics") == [True, True]
+
+    @pytest.mark.parametrize("keywords, department, about", [
+        (["distributed systems"], "Computer Science", True), (["computer vision"], "Computer Science", False),
+        (["ergonomics"], "Industrial and Enterprise Systems Engineering", False),
+    ])
+    def test_one_broad_word_is_looked_for_as_typed(self, judge, keywords, department, about):
+        assert judge(_professor("p", keywords, department), "systems", ["systems"]) == [about, about]
+        # Two of them are still nothing to have missed.
+        typed = ranker._ProfileInterests(_profile(major="Computer Science", research_interests_text="systems, data"))
+        assert ranker._topic_alignment_penalty({}, _professor("p", keywords), typed) == 1.0
+
+    def test_one_broad_word_is_read_beside_the_major_for_programs(self):
+        """"Systems" alone met systems biology and aquaculture programs."""
+        for major, topic in (("Computer Science", "machine learning"), ("Biology", "genomics")):
+            read = ranker._ProfileInterests(_profile(major=major, research_interests_text="systems", desired_fields=["systems"]))
+            assert read.stated and read.program_text.startswith("systems, ") and topic in read.program_text
+            assert read.query_text == "systems"
+
+    @pytest.mark.parametrize("text, compared", [
+        ("stress and coping in college students", "stress and coping in"),
+        ("I want to build prosthetic limbs with my hands", "i to prosthetic limbs with my"),
+        ("design", "design"), ("AI", "ai artificial intelligence"),
+    ])
+    def test_a_program_is_not_met_on_the_words_every_program_prints(self, text, compared):
+        read = ranker._ProfileInterests(_profile(major="Psychology", research_interests_text=text))
+        assert " ".join(read.program_text.split()).startswith(compared)
+        assert "college" not in read.program_text and "hands" not in read.program_text
+
+    def test_programs_are_compared_with_the_chosen_fields_where_the_box_is_empty(self):
+        read = ranker._ProfileInterests(_profile(major="Computer Science", desired_fields=["Robotics", "Computer vision"]))
+        assert (read.program_text, read.query_text) == ("computer vision, robotics", "")
+
+    @pytest.mark.parametrize("similarity, stated, blank", [(0.04, False, False), (0.07, False, True), (0.10, True, True)])
+    def test_how_close_a_program_has_to_be(self, monkeypatch, similarity, stated, blank):
+        monkeypatch.setattr(ranker, "_text_similarity", lambda *_: similarity)
+        row = self._program("p")
+        assert ranker.rank_opportunity(_profile(**self.STATED), row).on_topic is stated
+        assert ranker.rank_opportunity(_profile(major="Computer Science"), row).on_topic is blank
+
+    def test_a_reranked_list_still_takes_turns(self, monkeypatch):
+        corpus = [_professor(f"prof-{i}", ["computer vision"]) for i in range(4)] + [self._program(f"program-{i}") for i in range(4)]
+        profile = _profile(**self.STATED)
+        monkeypatch.setattr(embeddings, "_has_embedding_provider", lambda: True)
+        monkeypatch.setattr(embeddings, "semantic_similarity_batch", lambda _query, texts, **_: [0.75] * len(texts))
+        ranked = ranker.semantic_rerank(
+            profile, ranker.rank_all(profile, corpus), {row["id"]: row for row in corpus}, top_k=8, semantic_weight=1.0)
+        assert [row.opportunity_type == "research" for row in ranked] == [True, True, True, False, True, False, False, False]
+
+    def test_professors_the_view_leaves_out_come_last_among_professors(self, pinned_scores):
+        corpus = [_professor(f"routes-{i:02}", ["computer networks"], "Physics") for i in range(5)]
+        corpus += [_professor("sees", ["computer vision"], "Bioengineering", title="Retinal prostheses")]
+        pinned_scores.update({row["id"]: (60.0, 1) for row in corpus})
+        pinned_scores["sees"] = (50.0, 1)
+        ranked = ranker.rank_all(_profile(**self.STATED), corpus)
+        assert [r.off_topic for r in ranked] == [False] + [True] * 5
+        assert ranked[0].opportunity_id == "sees"
+
+    def test_the_switch_restores_one_score_order_without_the_topic_question(self, pinned_scores, monkeypatch):
+        """OFE_RESEARCH_ROWS_PER_OTHER=0."""
+        monkeypatch.setattr(ranker, "RESEARCH_ROWS_PER_OTHER", 0)
+        corpus = [_professor(f"prof-{i:02}", ["computer vision"]) for i in range(5)]
+        corpus += [self._program(f"art-{i:02}", **OFF_TOPIC) for i in range(5)]
+        corpus += [self._program(f"vision-{i:02}") for i in range(5)]
+        for start, kind in ((69.0, "prof"), (95.0, "art"), (85.0, "vision")):
+            pinned_scores.update({f"{kind}-{i:02}": (start - i, 1) for i in range(5)})
+        ranked = ranker.rank_all(_profile(**self.STATED), corpus)
+        assert [r.opportunity_id for r in ranked] == [f"{kind}-{i:02}" for kind in ("art", "vision", "prof") for i in range(5)]
+        assert _places(ranked) == [f"{kind}-{i:02}" for kind in ("art", "vision") for i in range(5)]
+        assert {r.on_topic for r in ranked} == {None}
+
+    def test_the_switch_restores_the_order_of_equal_scores(self, pinned_scores, monkeypatch):
+        """By id, as before. With the turns on, a page that names a topic
+        comes before one that names only its field."""
+        corpus = [_professor("a", []), _professor("b", ["computer vision"])]
+        pinned_scores.update({"a": (63.0, 1), "b": (63.0, 1)})
+        profile = _profile(major="Computer Science")
+        assert [r.opportunity_id for r in ranker.rank_all(profile, corpus)] == ["b", "a"]
+        monkeypatch.setattr(ranker, "RESEARCH_ROWS_PER_OTHER", 0)
+        assert [r.opportunity_id for r in ranker.rank_all(profile, corpus)] == ["a", "b"]
+
+    def test_one_record_by_itself_is_scored_and_judged_as_in_the_list(self):
+        corpus = [_professor("sees", ["computer vision"]), _professor("routes", ["computer networks"], "Physics"),
+                  self._program("about-it"), self._program("about-art", **OFF_TOPIC)]
+        for profile in (
+            _profile(**self.STATED), _profile(major="Computer Science"), _profile(**self.STATED, exploring=True),
+            # Programs are compared without "college students", professors with it.
+            _profile(major="Computer Science", research_interests_text="computer vision for college students"),
+        ):
+            for row in ranker.rank_all(profile, corpus):
+                alone = ranker.rank_opportunity(profile, next(o for o in corpus if o["id"] == row.opportunity_id))
+                assert (alone.final_score, alone.on_topic, alone.topic_sim, alone.off_topic) == (
+                    row.final_score, row.on_topic, row.topic_sim, row.off_topic)
+
+
+class TestWhenFewProfessorsMatchWhatWasTyped:
+    """The student's own department follows those who do. Programs and offices
+    about other things had those places (2027-01-02)."""
+
+    TYPED = {"major": "Computer Science", "research_interests_text": "medieval poetry", "desired_fields": ["medieval poetry"]}
+
+    @staticmethod
+    def _corpus(pinned_scores, met):
+        corpus = [_professor(f"met-{i:02}", ["medieval poetry"], "English") for i in range(met)]
+        corpus += [
+            _professor("group", ["survey methods"], "Statistics & Computer Science"),
+            _professor("label", ["stochastic processes"], "Mathematics", eligibility={"majors": ["Computer Science"]}),
+            _professor("own-untold", []), _professor("own-2", ["computer networks"]), _professor("own-1", ["compilers"]),
+            _professor("elsewhere", ["compilers"], school="mit"), _professor("other", ["dark matter"], "Physics"),
+            _opp("painting", opportunity_type="summer_program", deadline="2099-02-01", **OFF_TOPIC),
+        ]
+        # Under the Reach floor, where the list is made without them, or a
+        # Reach row that the view leaves out.
+        pinned_scores.update({row["id"]: (30.0, 1) for row in corpus})
+        pinned_scores.update({row["id"]: (63.0, 1) for row in corpus if row["id"].startswith("met")})
+        pinned_scores.update({"own-2": (50.0, 1), "painting": (90.0, 1)})
+        return corpus
+
+    @pytest.mark.parametrize("met, own", [
+        # The closest department first, then who names a topic, then the score.
+        (0, [("own-2", 3), ("own-1", 3), ("own-untold", 3), ("label", 2), ("group", 1)]),
+        (14, [("own-2", 3), ("own-1", 3), ("own-untold", 3), ("label", 2), ("group", 1)]),
+        # Three research rows in four of the first 20 are about what was typed.
+        (15, []),
+    ])
+    def test_the_own_department_first_then_who_names_the_major_then_its_group(self, pinned_scores, met, own):
+        corpus, profile = self._corpus(pinned_scores, met), _profile(**self.TYPED)
+        ranked = ranker.rank_all(profile, corpus)
+        assert _places(ranked) == [f"met-{i:02}" for i in range(met)]
+        assert _places(ranked, "good_match") == [ident for ident, _ in own]
+        assert [(r.opportunity_id, r.own_major) for r in ranked if r.own_major] == own
+        # Listed for the major, so the view does not leave them out.
+        assert not any(r.off_topic for r in ranked if r.own_major)
+        assert _places(ranked, "reach") == (["painting"] if own else ["own-2", "painting"])
+        universe = ranker.rank_visible_universe(profile, corpus)
+        assert [asdict(row) for row in universe.visible] == [asdict(row) for row in ranked if row.bucket != "low_fit"]
+        assert universe.buckets == {label: len(_places(ranked, label)) for label in universe.buckets}
+
+    @pytest.mark.parametrize("change", [
+        {"exploring": True}, {"seeking_type": ["summer_program"]}, {"major": "Theatre"},
+        {"research_interests_text": "", "desired_fields": []},
+    ])
+    def test_not_for_every_student(self, pinned_scores, change):
+        ranked = ranker.rank_all(_profile(**{**self.TYPED, **change}), self._corpus(pinned_scores, 0))
+        assert not any(row.own_major for row in ranked)
+
+    def test_the_switch_turns_it_off(self, pinned_scores, monkeypatch):
+        monkeypatch.setattr(ranker, "RESEARCH_ROWS_PER_OTHER", 0)
+        ranked = ranker.rank_all(_profile(**self.TYPED), self._corpus(pinned_scores, 0))
+        assert not any(row.own_major for row in ranked)
+
+
+class TestWhatTheStudentTypedIsRead:
+    """2027-01-01. Professors' pages write the words; students type letters."""
+
+    CORPUS = [
+        _professor("ml", ["machine learning"]), _professor("nlp", ["natural language processing"]),
+        _professor("cv", ["computer vision"]), _professor("hci", ["human-computer interaction"]),
+        _professor("rl", ["reinforcement learning"]), _professor("vr", ["virtual reality"]),
+        _professor("gis", ["geographic information systems"], "Geography"), _professor("os", ["operating systems"]),
+    ]
+
+    def _list(self, text, **overrides):
+        profile = _profile(major="Computer Science", research_interests_text=text,
+                           desired_fields=[text] if text else [], **overrides)
+        return ranker.rank_all(profile, self.CORPUS)
+
+    @pytest.mark.parametrize("typed, meant", [
+        ("ML", "ml"), ("NLP", "nlp"), ("CV", "cv"), ("HCI", "hci"), ("RL", "rl"), ("VR", "vr"), ("GIS", "gis"),
+        ("AR/VR", "vr"), ("VR/AR", "vr"), ("AR and VR", "vr"),
+    ])
+    def test_an_initialism_finds_the_professor_whose_page_writes_it_out(self, typed, meant):
+        ranked = self._list(typed)
+        assert ranked[0].opportunity_id == meant and ranked[0].on_topic is not False
+        assert ranked[0].field_relevant and not ranked[1].field_relevant
+
+    @pytest.mark.parametrize("letters, words", [
+        ("ml", "machine learning"), ("dl", "deep learning"), ("rl", "reinforcement learning"),
+        ("nlp", "natural language processing"), ("llm", "large language models"), ("llms", "large language models"),
+        ("cv", "computer vision"), ("hci", "human-computer interaction"), ("vr", "virtual reality"),
+        ("xr", "extended reality"), ("iot", "internet of things"), ("hpc", "high performance computing"),
+        ("bci", "brain-computer interfaces"), ("gis", "geographic information systems"), ("cs", "computer science"),
+        ("cfd", "computational fluid dynamics"), ("uav", "unmanned aerial vehicles"), ("uavs", "unmanned aerial vehicles"),
+        ("gnc", "guidance, navigation, control systems"), ("ptsd", "posttraumatic stress disorder, trauma"),
+        ("adhd", "attention deficit hyperactivity disorder"),
+    ])
+    def test_the_letters_count_as_the_words_and_no_more(self, letters, words):
+        """A professor of something else scores the same either way: the letters
+        beside their words are not a second topic to have missed."""
+        assert ranker._spell_out(letters) == words
+        rows = [_professor("other", ["medieval poetry"], "English"), _professor("same", [words])]
+        typed, written = (
+            {row.opportunity_id: (row.final_score, row.off_topic, row.on_topic) for row in ranker.rank_all(
+                _profile(major="Statistics", research_interests_text=text, desired_fields=[text]), rows)}
+            for text in (letters, words)
+        )
+        assert typed["other"] == written["other"]
+        assert typed["same"][1:] == written["same"][1:]
+
+    @pytest.mark.parametrize("major, text", [
+        ("Public Health", "cv disease, health disparities"), ("Chemistry", "cv and impedance of battery electrodes"),
+        ("Biomedical Engineering", "cv devices, tissue engineering"), ("Psychology", "cs and us pairing"),
+        ("Pharmaceutical Sciences", "xr tablets"), ("Neuroscience", "hpc place cells"), ("Animal Science", "dl-methionine"),
+        ("Electrical Engineering", "rl circuits, filters"), ("Industrial Engineering", "nonlinear programming (nlp)"),
+        ("Computer Science", "cs-137 decay"), ("Computer Science", "i can send my cv"),
+        ("Computer Science", "ar signaling in prostate cancer"), ("Computer Science", "html, mlops, docs"),
+    ])
+    def test_letters_that_mean_something_else_are_left_alone(self, major, text):
+        read = ranker._ProfileInterests(_profile(major=major, research_interests_text=text, desired_fields=[text]))
+        assert (read.research_text, read.desired) == (text, {text})
+
+    @pytest.mark.parametrize("major, text, adds", [
+        # A computing, mathematics or machine-building major, or a second field.
+        ("Mechanical Engineering", "cv", ["computer vision"]), ("Robotics", "rl", ["reinforcement learning"]),
+        ("Computational Biology", "dl", ["deep learning"]), ("Software Engineering", "cv", ["computer vision"]),
+        ("Industrial and Systems Engineering", "rl", ["reinforcement learning"]),
+        # Another computing word beside the letters.
+        ("Biology", "cv, machine learning", ["computer vision"]), ("Biology", "cv and rl", ["computer vision", "reinforcement learning"]),
+        # Letters with one meaning, in any major.
+        ("Linguistics", "nlp", ["natural language processing"]), ("Psychology", "vr, ar", ["virtual reality", "augmented reality"]),
+        # Typed without spaces around them, as in Chinese.
+        ("Computer Science", "想做ml和nlp方向", ["machine learning", "natural language processing"]),
+        # Said already, or said many times.
+        ("Computer Science", "computer vision (cv)", []), ("Computer Science", "hci/" * 50 + "hci", ["human-computer interaction"]),
+    ])
+    def test_each_meaning_is_added_to_the_text_once(self, major, text, adds):
+        read = ranker._ProfileInterests(_profile(major=major, research_interests_text=text))
+        assert read.research_text == ", ".join([text, *adds])
+
+    def test_a_second_field_can_be_the_computing_one(self):
+        fields = {"major": "Biology", "secondary_interests": ["Computer Science"], "research_interests_text": "cv"}
+        assert ranker._ProfileInterests(_profile(**fields)).research_text == "cv, computer vision"
+
+    @pytest.mark.parametrize("typed, keyword, meets", [
+        ("lasers", "laser physics", True), ("compiler", "compilers", True), ("soft robots", "soft robot design", True),
+        ("galaxies", "galaxy formation", True), ("viral disease", "viral diseases", True), ("stem cell", "stem cells", True),
+        # Two subjects, unless another word says which.
+        ("language", "programming languages", False), ("securities", "food security", False), ("films", "thin film growth", False),
+        # Another word, or one that names no topic by itself.
+        ("news", "new materials", False), ("genetics", "genetic counseling", False), ("systems", "system identification", False),
+    ])
+    def test_one_of_a_thing_is_many_of_it(self, typed, keyword, meets):
+        chips = ranker._ChipMatch({typed}, ranker._word_re)
+        assert chips.overlap([keyword]) == ({typed} if meets else set())
+
+    def test_ai_meets_the_word_and_not_the_words_it_begins(self):
+        profile = _profile(research_interests_text="AI")
+        rows = [_professor(ident, [keyword]) for ident, keyword in (
+            ("ai", "trustworthy ai"), ("aircraft", "aircraft structures"), ("aid", "foreign aid"))]
+        assert [ranker._interest_bonus(profile, row) > 0 for row in rows] == [True, False, False]
+
+    @pytest.mark.parametrize("text, query, is_ai", [
+        ("AI", "ai artificial intelligence", True), ("robotics (AI, ML)", "robotics (ai artificial intelligence, ml), machine learning", True),
+        ("\u5bf9AI\u82af\u7247\u611f\u5174\u8da3", "\u5bf9ai artificial intelligence\u82af\u7247\u611f\u5174\u8da3", True),
+        ("machine learning (AI)", "machine learning (ai artificial intelligence)", True),
+        # Written out already, so not twice.
+        ("artificial intelligence (AI)", "artificial intelligence (ai)", True),
+        ("artificial insemination (AI) in dairy cattle", "artificial insemination in dairy cattle", False),
+        ("airway biology", "airway biology", False),
+    ])
+    def test_which_ai_is_artificial_intelligence(self, text, query, is_ai):
+        read = ranker._ProfileInterests(_profile(major="Animal Sciences", research_interests_text=text))
+        assert (read.query_text, "ai" in read.topic_stems) == (query, is_ai)
+
+    @pytest.mark.parametrize("text", [
+        "not sure yet", "Undecided", "N/A", "idk", "I don't know", "open to anything", "still exploring", "???",
+        "I haven't decided", "no preference", "just looking", "whatever fits", "looking for research", "to be determined",
+        "no clue", "I want research experience", "nothing specific", "anything in my major", "help me find a lab",
+        "first year, want to learn", "计算机视觉", "I am not sure yet", "just looking around", "no idea, maybe something in science",
+    ])
+    def test_a_text_that_names_no_topic_ranks_as_a_blank_one(self, text):
+        assert [asdict(row) for row in self._list(text)] == [asdict(row) for row in self._list("")]
+
+    @pytest.mark.parametrize("major, text", [
+        ("Physics", "Physics"), ("Mechanical Engineering", "mechanical engineering"), ("Mathematics", "math"),
+        ("Applied Mathematics", "applied maths"), ("Computer Science", "CS"), ("Art History", "art history"),
+        ("Physics", "I want to learn more about physics"), ("Artificial Intelligence", "Artificial Intelligence"),
+        ("Civil and Environmental Engineering", "civil and environmental engineering"),
+    ])
+    def test_the_majors_own_name_is_a_topic_beside_the_major(self, major, text):
+        read = ranker._ProfileInterests(_profile(major=major, research_interests_text=text, desired_fields=[text]))
+        assert (read.stated, read.only_major) == (True, True)
+
+    def test_who_types_their_majors_name_gets_those_who_print_it_then_the_department(self, pinned_scores):
+        """Artificial intelligence is a major at Carnegie Mellon and no
+        department; most physicists list narrower areas than physics."""
+        corpus = [_professor("prints-it", ["artificial intelligence"], "Computer Science"),
+                  _professor("narrower", ["planning"], "Artificial Intelligence"), _professor("elsewhere", ["painting"], "Art")]
+        typed = _profile(major="Artificial Intelligence", research_interests_text="Artificial Intelligence", desired_fields=[])
+        pinned_scores.update({row["id"]: (60.0, 1) for row in corpus})
+        ranked = ranker.rank_all(typed, corpus)
+        assert {row.opportunity_id for row in ranked if row.on_topic} == {"prints-it", "narrower"}
+        assert not any(row.off_topic for row in ranked)
+
+    @pytest.mark.parametrize("major, half", [
+        ("Computer Science + Education", "education"), ("Mathematics & Computer Science", "computer science"),
+        ("Business + Data Science", "business"), ("Electrical Engineering and Computer Science", "electrical engineering"),
+    ])
+    def test_one_half_of_a_joint_major_is_a_topic_like_any_other(self, major, half):
+        read = ranker._ProfileInterests(_profile(major=major, research_interests_text=half, desired_fields=[half]))
+        assert (read.stated, read.only_major) == (True, False)
+
+    @pytest.mark.parametrize("word", [
+        "sure", "unsure", "yet", "still", "maybe", "know", "idea", "ideas", "idk", "don't", "undecided", "undeclared",
+        "exploring", "exploratory", "open", "any", "anything", "everything", "nothing", "something", "whatever", "none",
+        "NA", "TBD", "C++",
+    ])
+    def test_a_word_that_names_no_topic(self, word):
+        assert not ranker._names_a_topic(_profile(major="Computer Science", research_interests_text=word, desired_fields=[word]))
+
+    @pytest.mark.parametrize("major, text", [
+        ("Statistics", "Computer Science"), ("Computer Science", "AI"), ("Computer Science", "data science"),
+        ("Computer Engineering", "Computer Science"), ("Computer Science", "not sure, maybe robotics"),
+        ("Neuroscience", "psychology"), ("Civil and Environmental Engineering", "environmental engineering"),
+        ("Computer Science + Music", "music"), ("Educational Sciences", "learning sciences"), ("Biology", "engineering"),
+        ("Computer Science", "systems"), ("Undeclared / Exploring", "data"), ("Architecture", "AR"),
+        # A field inside the major, which holds the major's own name.
+        ("Political Science", "political theory"), ("Psychology", "social psychology"), ("Biology", "computational biology"),
+        ("Economics", "development economics"), ("Mathematics", "applied math"), ("History", "history of science"),
+        ("Mechanical Engineering", "mechanical design"), ("Computer Science", "cs theory"),
+    ])
+    def test_a_text_that_names_one_is_stated(self, major, text):
+        assert ranker._ProfileInterests(_profile(major=major, research_interests_text=text)).stated
+
+
+class TestAStudentWhoTypedNothingSeesTheirOwnDepartment:
+    def test_own_major_then_its_group_then_no_one_else(self, monkeypatch):
+        corpus = [_professor("a-econ", ["labor markets"], "Economics"), _professor("b-finance", ["asset pricing"], "Finance"),
+                  _professor("c-physics", ["dark matter"], "Physics"),
+                  _opp("d-anyone", title="Visiting student program", keywords=["visiting students"],
+                       eligibility={"majors": ["all"], "preferred_year": ["sophomore"], "international_friendly": "yes"})]
+        ranked = ranker.rank_all(_profile(major="Finance"), corpus)
+        bonus = {row["id"]: ranker._empty_interest_major_bonus(_profile(major="Finance"), row) for row in corpus}
+        assert bonus == {"b-finance": 8.0, "a-econ": 6.0, "c-physics": 0.0, "d-anyone": 0.0}
+        order = [r.opportunity_id for r in ranked]
+        assert order.index("b-finance") < order.index("a-econ") < order.index("c-physics")
+        # Judged at any score, only professors of the major's group may take a place.
+        monkeypatch.setattr(ranker, "BUCKET_THRESHOLDS", ((70, "high_priority"), (0, "good_match"), (0, "reach"), (0, "low_fit")))
+        judged = {r.opportunity_id: r.on_topic for r in ranker.rank_all(_profile(major="Finance"), corpus)}
+        assert judged == {"b-finance": True, "a-econ": True, "c-physics": False, "d-anyone": False}
+
+    def test_a_page_that_names_only_the_field_gains_nothing_by_it(self):
+        """The department's label has said it already."""
+        score = {words: ranker.rank_opportunity(_profile(major="Economics"), _professor("p", words, "Economics")).final_score
+                 for words in ((), ("economics",), ("economics", "labor economics"))}
+        assert score[()] == score[("economics",)] < score[("economics", "labor economics")]
+
+    def test_the_department_is_enough_where_the_labels_name_another_field(self):
+        row = _professor("p", ["asset pricing"], "Finance", eligibility={"majors": ["Statistics"]})
+        assert ranker._empty_interest_major_bonus(_profile(major="Finance"), row) == 8.0
+
+    def test_another_department_that_lists_the_major_comes_second(self):
+        row = _professor("p", ["galaxies"], "Astronomy", eligibility={"majors": ["Astronomy", "Physics"]})
+        assert ranker._empty_interest_major_bonus(_profile(major="Physics"), row) == 7.0
+
+    @pytest.mark.parametrize("major, department", [
+        ("Earth, Atmospheric, and Planetary Sciences", "Department of Earth, Atmospheric & Planetary Sciences"),
+        ("Aeronautics and Astronautics", "Department of Aeronautics & Astronautics"), ("Nursing", "College of Nursing"),
+        ("Theater, Dance and Performance Studies", "Program in Theater, Dance & Performance Studies"),
+    ])
+    def test_a_department_is_known_by_its_name_alone(self, major, department):
+        """These majors are not in the table, and 62 of them had no professor
+        of their own department in the first 20 rows."""
+        row = _professor("p", ["x"], department=department, eligibility={"majors": ["Something Else"]})
+        assert ranker._empty_interest_major_bonus(_profile(major=major), row) == 8.0
+
+    def test_the_own_department_is_in_the_students_college(self):
+        """The word list of Purdue's College of Science has no computing."""
+        student = _profile(major="Computer Science", college="College of Science", home_school="purdue")
+        lift = {field: ranker._college_affinity(student, _professor("p", ["x"], field)) for field in ("Computer Science", "Biology", "History")}
+        assert lift == {"Computer Science": ranker.COLLEGE_AFFINITY_MAX, "Biology": ranker.COLLEGE_AFFINITY_MAX, "History": 0.0}
+
+    def test_a_professor_elsewhere_who_lists_a_topic_of_the_major_may_take_a_place(self, monkeypatch):
+        monkeypatch.setattr(ranker, "BUCKET_THRESHOLDS", ((70, "high_priority"), (1, "good_match"), (0, "reach"), (0, "low_fit")))
+        judged = [ranker.rank_opportunity(_profile(major="Computer Science"), _professor("p", [topic], field)).on_topic
+                  for topic, field in (("machine learning", "Statistics"), ("baroque music", "Music"))]
+        assert judged == [True, False]
+
+    def test_programs_are_compared_with_the_topics_of_every_field_the_student_has(self):
+        row = _opp("p", opportunity_type="summer_program", deadline="2099-02-01")
+        art = _opp("p", opportunity_type="summer_program", deadline="2099-02-01", **OFF_TOPIC)
+        judged = [ranker.rank_opportunity(_profile(**fields), program).on_topic for fields, program in (
+            ({"major": "History"}, row), ({"major": "History", "secondary_interests": ["Computer Science"]}, row),
+            ({"major": "History and Computer Science"}, row), ({"major": "History and Computer Science"}, art))]
+        assert judged == [False, True, True, False]
+
+    def test_a_major_without_topics_lists_programs_that_print_its_name_first(self):
+        rows = [_opp(ident, opportunity_type="summer_program", deadline="2099-02-01", title=title, keywords=[topic])
+                for ident, title, topic in (("a-far", "Marine station", "marine biology"), ("z-near", "Theatre institute", "theatre"))]
+        ranked = ranker.rank_all(_profile(major="Theatre"), rows)
+        assert [row.opportunity_id for row in ranked] == ["z-near", "a-far"]
+        assert ranked[0].topic_sim > ranked[1].topic_sim == 0
+
+    @pytest.mark.parametrize("text, finance, economics", [
+        ("", 8.0, 6.0), ("asset pricing", 0.0, 0.0),
+        # The major's name is a topic, and a neighbouring department is not about it.
+        ("finance", 8.0, 0.0),
+    ])
+    def test_typing_an_interest_ends_it(self, text, finance, economics):
+        student = _profile(major="Finance", research_interests_text=text)
+        rows = _professor("b-finance", ["asset pricing"], "Finance"), _professor("a-econ", ["labor markets"], "Economics")
+        assert [ranker._empty_interest_major_bonus(student, row) for row in rows] == [finance, economics]
+
+    def test_a_page_that_names_only_the_field_gives_way_to_one_that_names_a_topic(self):
+        corpus = [_professor("a-field", ["computer science"]), _professor("b-topic", ["program synthesis"])]
+        ranked = ranker.rank_all(_profile(major="Computer Science"), corpus)
+        assert [(r.opportunity_id, r.names_topic) for r in ranked] == [("b-topic", True), ("a-field", False)]
+        assert ranked[0].final_score == ranked[1].final_score
+
+    @pytest.mark.parametrize("major, fields", [
+        ("Electrical Engineering and Computer Sciences", {"ECE", "CS"}), ("Computer Science and Engineering", {"CS"}),
+        ("Business: Finance, Investment, and Banking", {"ECON"}), ("Mathematics\u2014Computer Science", {"MATH", "CS"}),
+        ("Philosophy-Neuroscience-Psychology", {"PHIL", "BIO", "PSYCH"}), ("Computer Science: Computer Game Design", {"CS"}),
+        ("Statistics and Machine Learning", {"STAT"}), ("Computer Science and Economics", {"CS", "ECON"}),
+        ("Mathematics/Economics", {"MATH", "ECON"}), ("Physics with Specialization in Astrophysics", {"PHYS"}),
+        ("Computer Science (CS)", {"CS"}), ("Philosophy, Politics, and Economics", {"PHIL", "ECON"}),
+        ("Food Science & Human Nutrition", set()), ("Arts and Sciences", set()),
+    ])
+    def test_a_joint_major_counts_as_each_field_it_joins(self, major, fields):
+        assert set(ranker._major_fields(major)) == {major.upper(), *fields}
+        for field in fields:
+            assert ranker._major_match_score([major], [field]) == 100.0
+        assert ranker._major_match_score([major], [major]) == 100.0
+
+    @pytest.mark.parametrize("major, fields", [
+        ("Computer Science + Economics", ("CS",)), ("Accountancy + Data Science", ("ACCY",)),
+        ("Statistics & Computer Science", ("CS",)), ("Materials Science and Engineering", ("MSE",)), ("CS", ("CS",)),
+    ])
+    def test_a_major_the_table_has_counts_as_its_group_alone(self, major, fields):
+        assert ranker._major_fields(major) == fields
+
+
 class TestEachTypeIsBandedOnItsOwnScores:
     """F2 (2026-09-30): the Reach cut was the 40th percentile of every ticked
     type at once, so a record's visibility and label moved with the other
     types in the selection while its own score stood still. Each type is now
     cut on its own distribution. A selection serves exactly the union of its
     single-type views, and the one thing the types share is the twenty-place
-    High Priority shortlist."""
+    High Priority shortlist, where they take turns (2027-01-01)."""
 
     def test_ticking_another_type_neither_reveals_nor_hides_a_summer_program(self, pinned_scores):
         # The production finding in miniature: thirty summer programs scoring
         # 69..40 are cut at their own p40, 51. Research rows all below 42 used
         # to drag the shared p40 down to the 42 floor and reveal nine of them;
         # internships scoring 95..76 used to push it up to 59 and hide eight.
+        # The programs are about something else: one about the student's topic
+        # answers to the absolute floors, not to the other programs' scores.
         corpus = []
         for kind, top, count in (
             ("summer_program", 69.0, 30), ("research", 39.0, 40), ("internship", 95.0, 20),
         ):
             for index in range(count):
                 ident = f"{kind}-{index:02}"
-                corpus.append(_opp(ident, opportunity_type=kind))
+                corpus.append(_opp(ident, opportunity_type=kind, **OFF_TOPIC))
                 pinned_scores[ident] = (top - index, 1)
 
         def summer_rows(selection):
@@ -415,20 +1051,23 @@ class TestEachTypeIsBandedOnItsOwnScores:
 
     def test_the_shortlist_is_the_first_twenty_nominees_across_the_selection(self, pinned_scores):
         # Alone, each type shortlists every one of its rows. Together the 42
-        # nominees compete for twenty places: the twelve research rows at 90,
-        # then eight of the thirty tied 80s — strongest evidence first, then
-        # id, whichever type they come from. The other 22 are Good Matches.
+        # nominees take turns for twenty places: three of the twelve professors,
+        # then a program and an internship, four times over, each type in its
+        # own order — strongest evidence first, then id. The professors score
+        # lowest and still lead. The other 22 are Good Matches.
         corpus = []
         for kind, score, count in (
-            ("research", 90.0, 12), ("summer_program", 80.0, 15), ("internship", 80.0, 15),
+            ("research", 64.0, 12), ("summer_program", 80.0, 15), ("internship", 90.0, 15),
         ):
             for index in range(count):
                 ident = f"{kind}-{index:02}"
                 corpus.append(_opp(ident, opportunity_type=kind, deadline="2099-02-01"))
                 pinned_scores[ident] = (score, index % 3)
-        shortlist = [f"research-{i:02}" for i in (2, 5, 8, 11, 1, 4, 7, 10, 0, 3, 6, 9)]
-        shortlist += [f"internship-{i:02}" for i in (2, 5, 8, 11, 14)]
-        shortlist += [f"summer_program-{i:02}" for i in (2, 5, 8)]
+        shortlist = [
+            f"{kind}-{i:02}"
+            for professors, other in (((2, 5, 8), 2), ((11, 1, 4), 5), ((7, 10, 0), 8), ((3, 6, 9), 11))
+            for kind, i in (*(("research", i) for i in professors), ("summer_program", other), ("internship", other))
+        ]
 
         for order in (corpus, corpus[::-1]):
             for kind in SERVED_TYPES:
@@ -468,6 +1107,11 @@ class TestWhatTheAuditOfTheCandidateFound:
 
         assert over.final_score == pytest.approx(base.final_score * 0.7, abs=0.1)
         assert any("start date has passed" in gap for gap in over.reasons_gap)
+        # An NSF row's start_date is the day its award began; the award pays
+        # for several summers, and next summer's students apply now.
+        award = ranker.rank_opportunity(_profile(), {**started, "source": "nsf_reu"}, today=today)
+        assert award.final_score == base.final_score
+        assert not any("start date has passed" in gap for gap in award.reasons_gap)
         # The estimate itself still claims nothing: no urgency, no "apply before".
         assert ahead.final_score == base.final_score
         assert not any(step.startswith("Apply before deadline:") for step in ahead.next_steps)
@@ -497,9 +1141,8 @@ class TestAMixedSelectionListsItsLabelsInOrder:
     """F2 follow-up, the owner's choice (2026-09-30): labels are cut per type
     and the types score on different scales, so a score-ordered mixed list put
     an internship Reach above a research Good Match. A selection now lists
-    High Priority, then Good Match, then Reach, each in canonical order. A
-    single type's labels already follow its scores, except a summer program
-    kept out of the shortlist for want of a confirmed deadline."""
+    High Priority, then Good Match, then Reach. Inside a label the types take
+    turns (2027-01-01); rows under the cutoff keep canonical order."""
 
     @pytest.mark.parametrize("seed", range(40))
     def test_labels_never_step_back_and_follow_the_scores_within_one_type(self, seed, pinned_scores):
@@ -510,18 +1153,25 @@ class TestAMixedSelectionListsItsLabelsInOrder:
             for rows in (ranker.rank_all(profile, corpus), ranker.rank_visible_universe(profile, corpus).visible):
                 assert [rank[row.bucket] for row in rows] == sorted(rank[row.bucket] for row in rows)
                 for label in BUCKETS:
-                    group = [row.opportunity_id for row in rows if row.bucket == label]
-                    in_canonical = sorted((row for row in rows if row.bucket == label), key=ranker.canonical_sort_key)
-                    assert group == [row.opportunity_id for row in in_canonical]
+                    group = [row for row in rows if row.bucket == label]
+                    in_order = sorted(group, key=ranker.canonical_sort_key) if label == "low_fit" else dealt(group)
+                    assert [row.opportunity_id for row in group] == [row.opportunity_id for row in in_order]
+                # One type alone goes by score across its labels too, but for a
+                # row no place is for and one the view may leave out.
                 if len(selection) == 1:
-                    kept = [row for row in rows if ranker._shortlistable(row)]
+                    kept = [row for row in rows if ranker._shortlistable(row) and not row.off_topic]
                     assert kept == sorted(kept, key=ranker.canonical_sort_key)
+
+    def test_rows_under_the_cutoff_go_by_score(self):
+        rows = [_result("a", 10.0), _result("b", 30.0), _result("c", 20.0)]
+        assert [row.opportunity_id for row in ranker.served_order(rows)] == ["b", "c", "a"]
 
     def test_a_research_good_match_comes_before_a_higher_scoring_internship_reach(self, pinned_scores):
         # Internships score higher across the board: their Reach band (71-82.5)
-        # sits above research's Good Match band (62-68).
+        # sits above research's Good Match band (65.6-66.5), the rows that the
+        # shortlist has no place left for.
         corpus = []
-        for kind, top, step, count in (("research", 68.0, 1.0, 40), ("internship", 95.0, 0.5, 80)):
+        for kind, top, step, count in (("research", 68.0, 0.1, 80), ("internship", 95.0, 0.5, 80)):
             for index in range(count):
                 ident = f"{kind}-{index:02}"
                 corpus.append(_opp(ident, opportunity_type=kind))

@@ -260,14 +260,22 @@ class TestRankerSanity:
             assert 0 <= r.readiness_score <= 100
             assert 0 <= r.upside_score <= 100
 
-    def test_results_sorted_by_label_then_score(self, sanity_ranked_results):
+    def test_results_sorted_by_label_then_professors_by_score(self, sanity_ranked_results):
         # Labels are cut per opportunity type (F2), so a mixed selection lists
-        # High Priority, Good Match, Reach, then low fit, each by score.
+        # High Priority, Good Match, Reach, then low fit. Inside a label the
+        # types take turns (2027-01-01); professors go by score, those the
+        # results view may leave out last. One listed from two departments
+        # takes one turn, and the second row stands after everyone's.
         order = ("high_priority", "good_match", "reach", "low_fit")
-        for current, following in zip(sanity_ranked_results, sanity_ranked_results[1:], strict=False):
-            assert order.index(current.bucket) <= order.index(following.bucket)
-            if current.bucket == following.bucket:
-                assert current.final_score >= following.final_score
+        labels = [order.index(row.bucket) for row in sanity_ranked_results]
+        assert labels == sorted(labels)
+        first_rows = {row.professor: row for row in reversed(sanity_ranked_results) if row.professor}
+        for label in order[:3]:
+            professors = [
+                (row.off_topic, -row.final_score) for row in sanity_ranked_results
+                if row.bucket == label and first_rows.get(row.professor) is row
+            ]
+            assert professors == sorted(professors)
 
     def test_good_match_scores_high(self, sample_profile, sample_opportunity):
         result = rank_opportunity(sample_profile, sample_opportunity)

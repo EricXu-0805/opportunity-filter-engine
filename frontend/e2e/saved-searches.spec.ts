@@ -61,26 +61,25 @@ test.describe('Saved searches end-to-end', () => {
   });
 
   test('highlight ring renders on /results when ?highlight=<id> is set', async ({ page }) => {
+    test.slow(); // three results pages
     await goToResults(page);
+    // "New match" is for a listing that can be applied to now. The list starts
+    // with professors, whose cards carry only the ring, so look at programs.
+    const programs = '/results?tab=all&type=summer_program';
+    const cards = page.locator('[id^="match-card-"]');
+    await page.goto(programs);
+    await expect(cards.first()).toBeVisible({ timeout: 30_000 });
 
-    const allIds = await page
-      .locator('[id^="match-card-"]')
-      .evaluateAll((els) => els.map((el) => el.id));
-    expect(allIds.length).toBeGreaterThan(0);
+    const ids = await cards.evaluateAll((els) => els.map((el) => el.id));
+    expect(ids.length).toBeGreaterThan(1);
+    const highlighted = ids.slice(0, -1);
+    const highlight = highlighted.map((id) => encodeURIComponent(id.slice('match-card-'.length)));
+    await page.goto(`${programs}&highlight=${highlight.join(',')}`);
 
-    const targetWrapperId = allIds[0];
-    const oppId = targetWrapperId.slice('match-card-'.length);
-    const otherWrapperId = allIds.find((id) => id !== targetWrapperId);
-
-    await page.goto(`/results?highlight=${encodeURIComponent(oppId)}`);
-
-    const wrapper = page.locator(`[id="${targetWrapperId}"]`);
+    const wrapper = page.locator(`[id="${highlighted[0]}"]`);
     await expect(wrapper).toBeVisible({ timeout: 30_000 });
     await expect(wrapper).toHaveClass(/ring-amber-400/);
-    await expect(wrapper.getByText(/New match/i)).toBeVisible();
-
-    if (otherWrapperId) {
-      await expect(page.locator(`[id="${otherWrapperId}"]`)).not.toHaveClass(/ring-amber-400/);
-    }
+    await expect(cards.getByText(/New match/i).first()).toBeVisible();
+    await expect(page.locator(`[id="${ids[ids.length - 1]}"]`)).not.toHaveClass(/ring-amber-400/);
   });
 });

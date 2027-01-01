@@ -134,10 +134,12 @@ def test_a_keyword_that_contains_a_constant_still_matches():
     _uiuc("nsf_reu", ["announcement", "undergraduate research"]),
 ], ids=["configured tag", "no source type"])
 def test_the_same_words_elsewhere_are_still_a_match(row):
-    _, fit, _ = score_upside(_profile("undergraduate research"), row, precomputed_sim=0.0)
+    # A topic beside them: "undergraduate research" alone counts as nothing typed.
+    profile = _profile("undergraduate research", "machine learning")
+    _, fit, _ = score_upside(profile, row, precomputed_sim=0.0)
     lines = _interest_lines(fit)
     assert len(lines) == 1 and "undergraduate research" in lines[0]
-    assert rank_opportunity(_profile("undergraduate research"), row, precomputed_sim=0.0).field_relevant
+    assert rank_opportunity(profile, row, precomputed_sim=0.0).field_relevant
 
 
 @pytest.mark.parametrize(("row", "constants"), [

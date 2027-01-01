@@ -624,7 +624,12 @@ describe('MatchList — tier legend: shown only when the visible list mixes oppo
     expect(screen.getByTestId('results-tier-legend')).toHaveTextContent('results.tierLegend');
   });
 
-  it('omits the legend when every row has the same type', () => {
+  it('renders it on summer programs alone, whose labels depend on the topic too', () => {
+    renderWithTypes(['summer_program', 'summer_program']);
+    expect(screen.getAllByTestId('results-tier-legend')).toHaveLength(1);
+  });
+
+  it('omits the legend when every row is research', () => {
     renderWithTypes(['Research', 'research', 'Research']);
     expect(screen.queryByTestId('results-tier-legend')).toBeNull();
   });
