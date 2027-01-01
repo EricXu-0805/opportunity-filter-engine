@@ -105,6 +105,7 @@ from ..evidence import (
     is_directory_discipline,
     is_inferred,
     is_known_unit_mailbox,
+    is_listed_staff,
     is_professor_rank,
     is_research_clause_fragment,
     is_retired_title,
@@ -793,17 +794,19 @@ def _normalize(school: dict, dept: dict, person: dict) -> dict | None:
     if _RETIRED_TITLE_RE.search(title):
         return None
     if (is_trainee_title(title)
+            or is_listed_staff(f"faculty-{school['id_prefix']}-{dept['short'].lower()}", title)
             or is_retired_title(title)
             # The name as the card writes it: the cleanup above strips a
             # trailing "(deceased)".
             or is_deceased_listing(html.unescape(person.get("name") or ""), title)):
-        # A graduate student or postdoc, not a professor to ask, an emeritus
-        # title in a spelling the line above does not read ("Professor
+        # A graduate student, postdoc or office job, not a professor to ask, an
+        # emeritus title in a spelling the line above does not read ("Professor
         # Emerit"), or someone the card says has died. The stored row is
-        # retired by deactivate_trainee_faculty, deactivate_retired_title_faculty
-        # or deactivate_deceased_faculty before the unit ledgers count; a row
-        # stored under another title is reported missed and holds its unit, as
-        # a card that turns emeritus does.
+        # retired by deactivate_trainee_faculty, deactivate_staff_faculty,
+        # deactivate_retired_title_faculty or deactivate_deceased_faculty
+        # before the unit ledgers count; a row stored under another title is
+        # reported missed and holds its unit, as a card that turns emeritus
+        # does.
         return None
 
     short = dept["short"]
