@@ -93,15 +93,15 @@
     },
     "cincinnati": {
       "listing_count": 2,
-      "faculty_contact_count": 1050,
+      "faculty_contact_count": 1049,
       "unreviewed_count": 0,
-      "total_count": 1052
+      "total_count": 1051
     },
     "clemson": {
       "listing_count": 2,
-      "faculty_contact_count": 906,
+      "faculty_contact_count": 905,
       "unreviewed_count": 0,
-      "total_count": 908
+      "total_count": 907
     },
     "cmc": {
       "listing_count": 9,
@@ -111,9 +111,9 @@
     },
     "cmu": {
       "listing_count": 44,
-      "faculty_contact_count": 846,
+      "faculty_contact_count": 843,
       "unreviewed_count": 0,
-      "total_count": 890
+      "total_count": 887
     },
     "colby": {
       "listing_count": 4,
@@ -453,9 +453,9 @@
     },
     "ucf": {
       "listing_count": 1,
-      "faculty_contact_count": 803,
+      "faculty_contact_count": 802,
       "unreviewed_count": 0,
-      "total_count": 804
+      "total_count": 803
     },
     "uchicago": {
       "listing_count": 10,
@@ -501,9 +501,9 @@
     },
     "ucsd": {
       "listing_count": 30,
-      "faculty_contact_count": 1439,
+      "faculty_contact_count": 1437,
       "unreviewed_count": 0,
-      "total_count": 1469
+      "total_count": 1467
     },
     "udel": {
       "listing_count": 3,
@@ -513,9 +513,9 @@
     },
     "uf": {
       "listing_count": 5,
-      "faculty_contact_count": 2127,
+      "faculty_contact_count": 2125,
       "unreviewed_count": 0,
-      "total_count": 2132
+      "total_count": 2130
     },
     "uga": {
       "listing_count": 5,
@@ -692,5 +692,5 @@
       "total_count": 1239
     }
   },
-  "national_count": 6334
+  "national_count": 6293
 }
