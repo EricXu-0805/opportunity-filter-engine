@@ -50,20 +50,20 @@ class LedgerUnavailable(Exception):
     """The ledger did not give an answer that can be acted on."""
 
 
-def _claimed_uid(authorization: str | None) -> str:
-    """Who a token says it is for, unchecked: enough to ask more of a request, never to allow one."""
+def _claims_trial_account(authorization: str | None) -> bool:
+    """What the token says, unchecked: enough to ask more of a request, never to allow one."""
     try:
         payload = (authorization or "").split(".")[1]
         claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
-        return str(claims["sub"])
-    except (IndexError, KeyError, TypeError, ValueError):
-        return ""
+        return is_trial_account(str(claims["sub"]))
+    except (IndexError, KeyError, TypeError, ValueError, RecursionError):
+        return False
 
 
 def enabled(authorization: str | None) -> bool:
     """On for this caller. ``trial`` is on for the trial account alone, to walk it before everyone has it."""
     setting = os.environ.get("OFE_AI_LEDGER", "").strip().lower()
-    return setting in {"1", "true"} or (setting == "trial" and is_trial_account(_claimed_uid(authorization)))
+    return setting in {"1", "true"} or (setting == "trial" and _claims_trial_account(authorization))
 
 
 def _refusal(status_code: int, code: str, message: str, *, retryable: bool = False) -> HTTPException:

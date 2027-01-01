@@ -237,7 +237,8 @@ def _token(uid) -> dict:
 def test_trial_is_on_for_the_trial_account_alone(client, supabase, target, monkeypatch):
     monkeypatch.setenv("OFE_AI_LEDGER", "trial")
     monkeypatch.setattr(writing_trial, "_TRIAL_UID_SHA256", hashlib.sha256(UID.encode()).hexdigest())
-    others = [{}, SIGNED_IN, _token("00000000-0000-4000-8000-000000000002"), _token(None), _token([]),
+    others = [{}, SIGNED_IN, _token("00000000-0000-4000-8000-000000000002"), _token(None), _token([]), _token("\ud800"),
+              {"Authorization": "Bearer a." + base64.urlsafe_b64encode(b"[" * 60_000).decode() + ".c"},
               {"Authorization": "Bearer a.bm90IGpzb24.c"}, {"Authorization": "Bearer a.é.c".encode()}, {"Authorization": "Bearer a.W10.c"}]
     for headers in others:
         assert client.get("/api/ai-usage", headers=headers).json() == {"enabled": False}
