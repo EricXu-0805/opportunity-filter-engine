@@ -197,38 +197,85 @@ describe.each(['email', 'OAuth'] as const)('signing in to an existing account (%
   });
 });
 
-describe('a grant left by an earlier guest', () => {
-  /** Guest 1 went to the provider and never came back; guest 2 is here now. */
-  async function secondGuest() {
-    await existingSignIn.OAuth(await firstGuest());
-    const second = await openTab('second');
-    await second.becomes(guest('guest-2'));
-    return second;
+const linkAddress = (tab: Tab) => tab.auth.signInOrLinkEmail('guest-2@example.edu', REDIRECT);
+const starts: [string, (tab: Tab) => Promise<unknown>][] = [
+  ['an address', linkAddress],
+  ['a provider', (tab) => tab.auth.signInWithOAuthProvider('google', REDIRECT)],
+  ['an existing account\'s email', (tab) => existingSignIn.email(tab, 'account-p')],
+  ['an existing account\'s provider', existingSignIn.OAuth],
+];
+
+/** Guest 1 started a sign-in and never came back; guest 2 is here now. */
+async function secondGuest(path: keyof typeof existingSignIn) {
+  await existingSignIn[path](await firstGuest(), 'account-p');
+  const second = await openTab('second');
+  await second.becomes(guest('guest-2'));
+  return second;
+}
+
+describe('a provider grant left by an earlier guest', () => {
+  async function landsWithNothing(id: string) {
+    const callback = await openTab('callback');
+    browser.session = account(id);
+    await callback.land();
+    expect(callback.owner()).toEqual({ uid: id, status: 'ready' });
+    expect(callback.imports()).toBeNull();
+    expect(browser.grants.get('grant-1')?.redeemedBy).toBeNull();
   }
 
   it.each(['email', 'OAuth'] as const)('is not redeemed by a later sign-in whose own mint failed (%s)', async (path) => {
-    const second = await secondGuest();
+    const second = await secondGuest('OAuth');
     browser.refuse = 'mint_merge_grant';
     await existingSignIn[path](second, 'account-q');
+    await landsWithNothing('account-q');
+  });
+
+  it.each(starts.slice(0, 2))('is not redeemed by a later guest who links %s instead', async (_what, link) => {
+    await link(await secondGuest('OAuth'));
+    await landsWithNothing('guest-2');
+  });
+
+  it.each(starts)('is not redeemed by a later sign-in with %s that began before there was a guest session', async (_what, start) => {
+    await existingSignIn.OAuth(await firstGuest());
+    browser.session = null;
+    await start(await openTab('second'));
+    await landsWithNothing('account-q');
+  });
+});
+
+describe('an email grant left by an earlier guest', () => {
+  it.each(starts)('is still there for its account after a later guest tries %s', async (_what, start) => {
+    const second = await secondGuest('email');
+    browser.refuse = 'mint_merge_grant';
+    await start(second);
+    await second.hears();
     const callback = await openTab('callback');
-    browser.session = account('account-q');
+    browser.session = account('account-p');
     await callback.land();
-    expect(callback.owner()).toEqual({ uid: 'account-q', status: 'ready' });
+    expect(callback.imports()).toBe('GUEST 1');
+    expect(browser.grants.get('grant-1')?.redeemedBy).toBe('account-p');
+  });
+
+  it('is refused to any other account, which claims nothing', async () => {
+    await linkAddress(await secondGuest('email'));
+    const callback = await openTab('callback');
+    browser.session = account('guest-2');
+    await callback.hears();
+    await callback.land('mergeFailedTitle');
+    expect(callback.owner()).toEqual({ uid: 'guest-2', status: 'blocked' });
     expect(callback.imports()).toBeNull();
     expect(browser.grants.get('grant-1')?.redeemedBy).toBeNull();
   });
 
-  it.each([
-    ['an address', (tab: Tab) => tab.auth.signInOrLinkEmail('guest-2@example.edu', REDIRECT)],
-    ['a provider', (tab: Tab) => tab.auth.signInWithOAuthProvider('google', REDIRECT)],
-  ])('is not redeemed by a later guest who links %s instead', async (_what, link) => {
-    const second = await secondGuest();
-    await link(second);
+  it('keeps a later guest from storing what its account would then claim', async () => {
+    const second = await secondGuest('email');
+    await linkAddress(second);
+    await second.hears();
+    expect(second.keepImports('GUEST 2')).toBe(false);
+    await existingSignIn.OAuth(second);
     const callback = await openTab('callback');
-    browser.session = account('guest-2');
+    browser.session = account('account-p');
     await callback.land();
-    expect(callback.owner()).toEqual({ uid: 'guest-2', status: 'ready' });
     expect(callback.imports()).toBeNull();
-    expect(browser.grants.get('grant-1')?.redeemedBy).toBeNull();
   });
 });

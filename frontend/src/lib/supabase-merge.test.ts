@@ -194,9 +194,10 @@ describe.each([
   });
 
   it.each([
-    ['the same guest', { token: 'older', uid: 'guest-uid', minted_at: 1 }, true],
-    ['an older build, which does not say whose it is', { token: 'older', minted_at: 1 }, true],
-    ['another guest', { token: 'older', uid: 'earlier-guest', minted_at: 1 }, false],
+    ['the same guest', { token: 'older', secret: 's', uid: 'guest-uid', minted_at: 1 }, true],
+    ['an older build, which does not say whose it is', { token: 'older', secret: 's', minted_at: 1 }, true],
+    ['another guest, bound to an email', { token: 'older', uid: 'earlier-guest', minted_at: 1 }, true],
+    ['another guest, bound to this browser', { token: 'older', secret: 's', uid: 'earlier-guest', minted_at: 1 }, false],
   ])('after a failed mint, a grant left by %s', async (_whose, slot, kept) => {
     const raw = JSON.stringify(slot);
     localStorage.setItem(STORAGE_KEYS.MERGE_GRANT, raw);
@@ -204,6 +205,18 @@ describe.each([
 
     expect((await signIn()).ok).toBe(true);
     expect(localStorage.getItem(STORAGE_KEYS.MERGE_GRANT)).toBe(kept ? raw : null);
+  });
+
+  it.each([
+    ['there is no session', () => mockGetSession.mockResolvedValue({ data: { session: null } })],
+    ['the session cannot be read', () => mockGetSession.mockRejectedValue(new Error('lock was stolen'))],
+  ])('drops a grant bound to this browser when %s: it may be another guest\'s', async (_when, given) => {
+    localStorage.setItem(STORAGE_KEYS.MERGE_GRANT, JSON.stringify({ token: 'older', secret: 's', uid: 'guest-uid', minted_at: 1 }));
+    given();
+    mockRpc.mockResolvedValueOnce({ data: null, error: { message: 'mint_merge_grant: no authenticated session' } });
+
+    expect((await signIn()).ok).toBe(true);
+    expect(localStorage.getItem(STORAGE_KEYS.MERGE_GRANT)).toBeNull();
   });
 });
 

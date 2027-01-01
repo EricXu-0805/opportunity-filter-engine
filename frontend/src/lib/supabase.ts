@@ -726,20 +726,34 @@ function asCount(v: unknown): number {
 }
 
 /**
- * Called where a guest starts a sign-in. A grant left by an earlier guest would
- * be redeemed by whichever sign-in ends next, and one that mints nothing of its
- * own (a link to the current guest, a failed mint) does not replace it. Only a
- * guest may drop it: with an account signed in, it is that account's merge, in
+ * Called where a sign-in starts. Any account can redeem a grant bound to this
+ * browser's secret, so the sign-in that ends next would take one an earlier
+ * guest left, and one that mints nothing of its own (a link to the current
+ * guest, a failed mint, no session to mint from) does not replace it. The
+ * sign-in it was minted for cannot finish here any more: the one starting now
+ * overwrites its PKCE verifier. A grant bound to an email stays. Only that
+ * account can redeem it, and its link may yet be opened.
+ *
+ * With no session there is no telling who is here, so the grant counts as
+ * another guest's. With an account signed in, it is that account's merge, in
  * another tab or waiting for a retry.
  */
 function dropOtherGuestsGrant(session: Session | null): void {
-  if (!session || !isAnonymousUser(session)) return;
+  if (session && !isAnonymousUser(session)) return;
   try {
     const stashed = localStorage.getItem(STORAGE_KEYS.MERGE_GRANT);
     if (!stashed?.startsWith('{')) return;
-    const { uid } = JSON.parse(stashed) as { uid?: unknown };
-    if (typeof uid === 'string' && uid !== session.user.id) clearMergeGrantSlot();
+    const { uid, secret } = JSON.parse(stashed) as { uid?: unknown; secret?: unknown };
+    if (typeof secret === 'string' && typeof uid === 'string' && uid !== session?.user.id) clearMergeGrantSlot();
   } catch { /* unreadable: redeemPendingMerge answers for it */ }
+}
+
+/** The guest a grant minted now speaks for. A session that cannot be read
+ *  counts as none, and does not stop the sign-in. */
+async function mintingGuest(): Promise<string | undefined> {
+  const session = await supabase.auth.getSession().then(({ data }) => data.session, () => null);
+  dropOtherGuestsGrant(session);
+  return session?.user.id;
 }
 
 /** Whether the session every tab shares is still `uid`'s. Another tab can
@@ -765,9 +779,7 @@ async function sessionIsStill(uid: string | undefined): Promise<boolean> {
 async function mintMergeGrant(targetEmail: string | null): Promise<void> {
   if (!SUPABASE_CONFIGURED || typeof window === 'undefined') return;
   try {
-    const { data: { session } } = await supabase.auth.getSession();
-    dropOtherGuestsGrant(session);
-    const uid = session?.user.id;
+    const uid = await mintingGuest();
     const { data, error } = await supabase.rpc('mint_merge_grant', {
       p_target_email: targetEmail,
     });
@@ -812,9 +824,7 @@ async function sha256Hex(input: string): Promise<string> {
 async function mintSecretMergeGrant(): Promise<void> {
   if (!SUPABASE_CONFIGURED || typeof window === 'undefined') return;
   try {
-    const { data: { session } } = await supabase.auth.getSession();
-    dropOtherGuestsGrant(session);
-    const uid = session?.user.id;
+    const uid = await mintingGuest();
     const secret = bytesToHex(crypto.getRandomValues(new Uint8Array(32)));
     const { data, error } = await supabase.rpc('mint_merge_grant', {
       p_target_email: null,
