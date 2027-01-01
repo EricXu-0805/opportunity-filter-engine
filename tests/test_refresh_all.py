@@ -24,6 +24,7 @@ import pytest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 import src.collectors.refresh_all as refresh_all
+from src import evidence
 from src.collectors import ucsb_urca_projects
 from src.collectors.refresh_contract import expected_sources
 from src.normalizers.deactivate_stale_faculty import (
@@ -1460,6 +1461,47 @@ def test_the_refresh_retires_trainee_rows_before_the_unit_ledgers_count(
     assert summary["sources"]["trainee_titles"]["by_school"] == {
         "umich": 1, **dict.fromkeys(_BUILT_BY_ANOTHER_MAINTAINER, 1)}
     assert summary["sources"]["trainee_titles"]["held"] == {}
+
+
+def test_the_refresh_retires_office_jobs_where_a_unit_lists_its_staff(monkeypatch, tmp_path):
+    """On every run, in this run's schools only, and before finalize_unit_ledger
+    counts a unit's active rows, as a graduate student's row is."""
+    def row(unit, title, name="0000aaaa"):
+        school = unit.split("-")[0]
+        seeded = _seed_faculty(f"{school}_faculty", f"faculty-{unit}-{name}", 0)
+        seeded.update(school=school, department="Earth Sciences")
+        seeded["metadata"]["faculty_title"] = title
+        return seeded
+
+    monkeypatch.setattr(evidence, "_STAFF_LISTING_UNITS", frozenset({"faculty-umich-earth", "faculty-osu-earth"}))
+    advisor = row("umich-earth", "Academic Advisor")
+    professor = row("umich-earth", "Professor and Academic Advisor", "0000bbbb")
+    other_unit, other_school = row("umich-dance", "Academic Advisor"), row("osu-earth", "Academic Advisor")
+    processed = _stub_with_processed_file(
+        monkeypatch, tmp_path, [advisor, professor, other_unit, other_school])
+    active_at_ledger = []
+    finalize = refresh_all.finalize_unit_ledger
+
+    def recording_finalize(ledger, opps, name):
+        active_at_ledger.extend(o["metadata"]["is_active"] for o in opps if o["id"] == advisor["id"])
+        return finalize(ledger, opps, name)
+
+    def fetch(unit_ledger):
+        unit_ledger["earth"] = {"unit_id": "earth", "observed_entity_ids": [professor["id"]],
+                                "observed_identities": [["url", "testu.edu/people/prof"]],
+                                "unit_url": "https://earth.testu.edu/people/"}
+        return [dict(professor)]
+
+    monkeypatch.setattr(refresh_all, "finalize_unit_ledger", recording_finalize)
+    monkeypatch.setattr(refresh_all, "fetch_umich_faculty", fetch)
+    summary = refresh_all.refresh_all(deep=True, schools={"umich"})
+
+    saved = {r["id"]: r["metadata"] for r in json.loads(processed.read_text(encoding="utf-8"))}
+    assert saved[advisor["id"]]["is_active"] is False
+    assert saved[advisor["id"]]["deactivation_reason"] == "staff_title"
+    assert all(saved[kept["id"]]["is_active"] is True for kept in (professor, other_unit, other_school))
+    assert active_at_ledger == [False]
+    assert summary["sources"]["staff_titles"]["by_school"] == {"umich": 1}
 
 
 def test_the_refresh_retires_rows_that_say_the_person_has_died_before_the_unit_ledgers_count(
