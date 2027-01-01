@@ -678,12 +678,15 @@ function ResultsContent() {
     setPage(1);
     setActiveTab(next);
   }, []);
-  // High Priority can be empty for a student who gave no interests. The first
-  // list then opens on Good Match, once, and only if nobody named a tab: the
-  // address did not, and no filter or search is what emptied it.
+  // High Priority can be empty for a student who gave no interests, and Good
+  // Match too where the school has no one in their field. The first list then
+  // opens on the next label that has rows, once, and only if nobody named a
+  // tab: the address did not, and no filter or search is what emptied it.
   if (chosenTab === null && openingTab === null && data !== null && !loading) {
-    const empty = counts.high_priority === 0 && counts.good_match > 0 && !debouncedQuery && activeFilterCount === 0;
-    setOpeningTab(empty ? 'good_match' : 'high_priority');
+    const first = debouncedQuery || activeFilterCount > 0
+      ? undefined
+      : (['high_priority', 'good_match', 'reach'] as const).find((label) => counts[label] > 0);
+    setOpeningTab(first ?? 'high_priority');
   }
   const handleSearchQueryChange = useCallback((next: string) => {
     setPage(1);

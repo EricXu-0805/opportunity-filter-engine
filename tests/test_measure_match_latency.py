@@ -48,9 +48,11 @@ def test_every_scenario_runs_and_every_wrapper_reports(tmp_path):
     # The results page opens on High Priority, and these synthetic records all
     # score under its 70-point floor: without this every first page is empty
     # and the per-row response wrapper is never reached. A High Priority row
-    # clears the Good floor too, so both go.
+    # clears the Good floor too, so both go, and so does the question whether
+    # the row is about the persona's topic: none of these is.
     env["OFE_BUCKET_HIGH"] = "0"
     env["OFE_BUCKET_GOOD"] = "0"
+    env["OFE_RESEARCH_ROWS_PER_OTHER"] = "0"
 
     result = subprocess.run(
         [

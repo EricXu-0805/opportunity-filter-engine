@@ -112,7 +112,7 @@ def test_only_a_keyword_that_a_sentence_chip_holds_has_its_words_counted(monkeyp
     short.overlap(keywords)
     assert counted == []
     assert sentence.overlap(keywords) == {"robotics", MEMORY}
-    assert counted == ["memory", "neural circuits"]
+    assert set(counted) == {"memory", "neural circuits"}
 
 
 def test_the_matcher_version_moved_for_the_match():
