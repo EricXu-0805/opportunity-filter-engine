@@ -42,6 +42,14 @@ describe('Privacy page', () => {
     expect(text).not.toContain('store the résumé line');
   });
 
+  it('says what needs an account, and that an import goes to an AI provider too', () => {
+    const { container } = render(<PrivacyPage />);
+    const text = container.textContent ?? '';
+    expect(text).toContain("Some features need an account, such as seeing a recipient's email address. AI-assisted drafts and edits may need one too");
+    expect(text).toContain('When you import an opportunity, the text you paste, or the link you enter and the text of its page, is sent to them as well, without your profile.');
+    expect(text).toContain('do not use the résumé-tailoring, cold-email or import features');
+  });
+
   it('says what the AI usage history holds, who can read it and when it goes', () => {
     const { container } = render(<PrivacyPage />);
     const text = container.textContent ?? '';

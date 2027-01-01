@@ -281,7 +281,7 @@ describe('whole draft content planning', () => {
     const p = props(); render(<TargetResumePlanPanel {...p} />); await generate(); await reviewReady(); select('publication-one');
     mocked.generate.mockRejectedValueOnce(new ApiError(status, code, 'PRIVATE PROVIDER MESSAGE', false));
     fireEvent.click(screen.getByRole('button', { name: 'Generate content plan' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent(code === 'budget_exhausted' ? 'allowance is used up' : 'did not finish in time');
+    expect(await screen.findByRole('alert')).toHaveTextContent(code === 'budget_exhausted' ? 'cannot take more requests right now' : 'did not finish in time');
     expect(screen.getByRole('checkbox', { name: 'Use content choice: publication-one' })).toBeChecked(); expect(p.onAuthorityRefusal).not.toHaveBeenCalled();
     expect(screen.queryByText('PRIVATE PROVIDER MESSAGE')).toBeNull(); expect(p.onApply).not.toHaveBeenCalled(); expect(mocked.generate).toHaveBeenCalledTimes(2);
   });
