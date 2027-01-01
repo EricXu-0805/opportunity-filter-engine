@@ -95,8 +95,8 @@ describe('the one main button', () => {
 describe('what the card says about it', () => {
   it.each([
     ['en', 'You edit the draft and send it from your own mailbox. JoinALab does not send it.',
-      'You can open and edit the template version without signing in. The recipient’s address appears after you sign in.'],
-    ['zh', '草稿由你修改，再用你自己的邮箱发出。JoinALab 不会代发。', '不登录也能打开模板版本并自己修改。收件人地址登录后显示。'],
+      'The draft starts from a template you can edit by hand without signing in. The recipient’s address appears after you sign in.'],
+    ['zh', '草稿由你修改，再用你自己的邮箱发出。JoinALab 不会代发。', '草稿先用模板写好，不登录也能自己修改。收件人地址登录后显示。'],
   ] as const)('tells a signed-out visitor the template needs no sign-in and when the address appears (%s)', (locale, sends, free) => {
     const { unmount } = show(professor(), { signedOut: true, locale });
     expect(screen.getByText(sends)).toBeInTheDocument();

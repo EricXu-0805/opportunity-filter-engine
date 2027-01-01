@@ -60,7 +60,7 @@ function sourceContextLabel(evidence: TargetResumeAiEvidence, locale: string): s
 export default function TargetResumePlanPanel({ supportGroups, draft, profile, profileAvailable = true, profileRefresh, target, targetRefresh, readiness, owner, contextKey, currentContext, enabled, onApply, onDirtyChange, onAuthorityRefusal }: TargetResumePlanPanelProps) {
   const locale = useLocale();
   const copy = (en: string, zh: string) => locale === 'zh' ? zh : en;
-  const ai = useAiWriting({ active: true, kind: 'resume', opportunityId: draft.opportunity_id, locale });
+  const ai = useAiWriting({ active: true, kind: 'resume', opportunityId: draft.opportunity_id, locale, guestLine: 'guestSave' });
   const [pages, setPages] = useState<1 | 2>(1);
   const draftKey = useMemo(() => JSON.stringify(draft), [draft]);
   const binding = `${owner.uid}:${owner.epoch}:${owner.generation}\n${contextKey}\n${draftKey}\n${pages}\n${JSON.stringify(supportGroups ?? null)}`;

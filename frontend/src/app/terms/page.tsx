@@ -46,7 +46,7 @@ You agree not to: misuse or attempt to break the service; access other users' da
 
 ## 6. Accounts
 
-Most of JoinALab works without an account. Some features need one, such as seeing a recipient's email address. AI-assisted drafts and edits may need an account with a confirmed email address, and may be limited to a number each month. If you create an account by email or, when offered, a linked Google account, you are responsible for activity under your account. Authentication is handled by our provider (Supabase).
+Most of JoinALab works without an account. Some features need one, such as seeing a recipient's email address. AI-assisted drafts and edits may need an account with a confirmed email address, and may be limited to a set number each month. If you create an account by email or, when offered, a linked Google account, you are responsible for activity under your account. Authentication is handled by our provider (Supabase).
 
 ## 7. Payment, paid features, and refunds
 

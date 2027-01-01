@@ -301,6 +301,12 @@ describe('a guest', () => {
     act(() => mocks.auth!({ user: { id: 'u' }, isAnonymous: false }));
     await waitFor(() => expect(view.ai().draftLine()).toContain('Uses 1 of your 3'));
   });
+  it('is told to save first where a sign-in brings along only what was saved', async () => {
+    mocks.read.mockRejectedValue(refusal('SIGN_IN_REQUIRED', 401));
+    const view = renderHook(() => useAiWriting({ active: true, kind: 'resume', opportunityId: 'opp-save', locale: 'en', guestLine: 'guestSave' }));
+    await act(async () => {});
+    expect(view.result.current.draftLine()).toBe('Sign in to use AI writing. Save this draft first so it comes with you.');
+  });
 });
 
 describe('the draft a sign-in from the AI button may carry', () => {

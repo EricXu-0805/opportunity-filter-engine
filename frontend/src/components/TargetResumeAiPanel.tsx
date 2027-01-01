@@ -51,7 +51,7 @@ const successful = (receipt: TargetResumeAiReceipt) => receipt.status !== 'skipp
 export default function TargetResumeAiPanel({ supportGroups, draft, profile, profileAvailable = true, profileRefresh, target, targetRefresh, readiness, owner, contextKey, currentContext, enabled, onApply, onDirtyChange, onAuthorityRefusal }: TargetResumeAiPanelProps) {
   const locale = useLocale();
   const copy = (en: string, zh: string) => locale === 'zh' ? zh : en;
-  const ai = useAiWriting({ active: true, kind: 'resume', opportunityId: draft.opportunity_id, locale });
+  const ai = useAiWriting({ active: true, kind: 'resume', opportunityId: draft.opportunity_id, locale, guestLine: 'guestSave' });
   const callRef = useRef<AiCall | null>(null);
   const draftKey = useMemo(() => JSON.stringify(draft), [draft]);
   const binding = `${owner.uid}:${owner.epoch}:${owner.generation}\n${contextKey}\n${draftKey}\n${JSON.stringify(supportGroups ?? null)}`;
