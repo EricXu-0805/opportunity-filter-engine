@@ -623,6 +623,16 @@ describe('OpportunityHeader — a target we cannot vouch for states no terms', (
     expect(document.querySelector('.bg-indigo-600')).toBeNull();
   });
 
+  it.each([1, 20])('counts no days to a deadline we estimated (%i days ahead)', (days) => {
+    renderHeader({
+      opp: {
+        ...OPP, ...OFFER_POISON, deadline: localDateIn(days), deadline_is_estimate: true,
+        target_truth: { ...ACTIONABLE_TRUTH },
+      } as unknown as Opportunity,
+    });
+    expect(screen.queryByText(/^deadline\./)).toBeNull();
+  });
+
   it('keeps every one of those terms while the listing IS current', () => {
     // The control. Hiding all of it unconditionally passes every case above.
     renderHeader({
