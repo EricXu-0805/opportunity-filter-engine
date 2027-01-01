@@ -55,14 +55,18 @@ logger = logging.getLogger("ofe.llm")
 _PRIVATE_PROVIDER_LOGGING = ContextVar("ofe_private_provider_logging", default=False)
 
 # A caller that wants to know what its completions used sets this to a list and
-# gets one entry per answered request: model, token counts, and the charge in
-# dollars when the provider states one (OpenRouter does).
+# gets one entry per issued request: model, token counts, and the charge in
+# dollars when the provider states one (OpenRouter does). A request that raised
+# has an error type and no numbers, though the provider may still bill it.
 USAGE_LOG: ContextVar[Optional[list]] = ContextVar("ofe_llm_usage_log", default=None)
 
 
-def _log_usage(model: str, resp: object) -> None:
+def _log_usage(model: str, resp: object, error: Optional[Exception] = None) -> None:
     log = USAGE_LOG.get()
     if log is None:
+        return
+    if error is not None:
+        log.append({"model": model, "error": type(error).__name__})
         return
     usage = getattr(resp, "usage", None)
     log.append({
@@ -417,6 +421,7 @@ def chat_completion(
                 return text or None
         except Exception as exc:
             last_error = exc
+            _log_usage(effective_model, None, exc)
             if attempt < _MAX_ATTEMPTS:
                 time.sleep(_RETRY_BASE_DELAY_SECONDS * attempt)
 

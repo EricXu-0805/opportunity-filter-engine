@@ -23,7 +23,13 @@ REVIEW, WRITER, LIGHT = "anthropic/claude-opus-5.6", "anthropic/claude-sonnet-5.
 
 
 @pytest.fixture
-def calls(monkeypatch):
+def answers():
+    """What a stage answers instead of its usual reply; an exception is raised."""
+    return {}
+
+
+@pytest.fixture
+def calls(monkeypatch, answers):
     made = []
 
     class Completions:
@@ -37,12 +43,16 @@ def calls(monkeypatch):
                 stage = "revise" if "You are revising" in system else "draft"
                 text = f"Subject: Research inquiry\n\n{BODY}"
             made.append((stage, kwargs["model"]))
+            text = answers.get(stage, text)
+            if isinstance(text, Exception):
+                raise text
             return SimpleNamespace(
                 choices=[SimpleNamespace(message=SimpleNamespace(content=text), finish_reason="stop")],
                 usage=SimpleNamespace(prompt_tokens=10, completion_tokens=5, cost=0.01))
 
     fake = SimpleNamespace(OpenAI=lambda **_k: SimpleNamespace(chat=SimpleNamespace(completions=Completions())))
     monkeypatch.setitem(sys.modules, "openai", fake)
+    monkeypatch.setattr(llm.time, "sleep", lambda _s: None)
     return made
 
 
@@ -87,8 +97,32 @@ def test_each_arm_changes_only_its_own_setting_and_reports_every_call(client, ca
     assert sorted(calls) == expected
     usage = json.loads(response.headers["x-writing-trial-usage"])
     assert usage["arm"] == arm
-    assert sorted(c["model"] for c in usage["calls"]) == sorted(model for _stage, model in expected)
-    assert all(c["cost"] == 0.01 and c["prompt_tokens"] == 10 for c in usage["calls"])
+    billed = [c for c in usage["calls"] if "model" in c]
+    assert sorted(c["model"] for c in billed) == sorted(model for _stage, model in expected)
+    assert all(c["cost"] == 0.01 and c["prompt_tokens"] == 10 for c in billed)
+    reviews = [c for c in usage["calls"] if "stage" in c]
+    assert reviews == [{"stage": stage, "usable": True} for stage in ("judge", "critique")
+                       if stage in {s for s, _model in expected}]
+
+
+@pytest.mark.parametrize("stage", ["judge", "critique"])
+@pytest.mark.parametrize("answer,errors", [(TimeoutError(), 2), ("Sure! here", 0)])
+def test_a_review_that_failed_or_cannot_be_read_is_named(client, answers, stage, answer, errors):
+    # The email still comes back as AI-written, so without this an unreviewed
+    # draft would be compared as a reviewed one.
+    answers[stage] = answer
+    response = ask(client, "light_review")
+    assert response.json()["method"] == "ai"
+    entries = json.loads(response.headers["x-writing-trial-usage"])["calls"]
+    assert {c["stage"]: c["usable"] for c in entries if "stage" in c} == {
+        "judge": stage != "judge", "critique": stage != "critique"}
+    assert [c for c in entries if "error" in c] == [{"model": LIGHT, "error": "TimeoutError"}] * errors
+
+
+def test_the_light_reviewer_never_rewrites_the_email(client, calls, answers):
+    answers["critique"] = '{"verdict":"revise","revision_notes":"Tighten."}'
+    ask(client, "light_review")
+    assert ("revise", WRITER) in calls and ("critique", LIGHT) in calls
 
 
 @pytest.mark.parametrize("arm,token", [

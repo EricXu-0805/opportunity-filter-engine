@@ -1395,6 +1395,14 @@ def _review_model() -> dict:
     return routing
 
 
+def _note_review(stage: str, usable: bool) -> None:
+    """Tell a trial whether this review counted: a failed or unreadable one
+    leaves the draft as it was, which the finished email does not show."""
+    log = USAGE_LOG.get()
+    if log is not None:
+        log.append({"stage": stage, "usable": usable})
+
+
 def _draft_email(
     prof_brief: str,
     stu_brief: str,
@@ -1981,12 +1989,14 @@ def _pipeline_generate(
         if on_stage:
             on_stage("judging")
         pick = _judge_drafts([d for d, _f in finalists], prof_brief, stu_brief, style)
+        _note_review("judge", pick is not None)
         if pick is not None:
             draft, findings = finalists[pick]
     if _critique_llm_enabled():
         if on_stage:
             on_stage("critiquing")
         llm = _llm_critique(draft, prof_brief, stu_brief, style)
+        _note_review("critique", llm is not None)
         if llm:
             findings["llm"] = llm
 
