@@ -7,6 +7,12 @@
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
+  /* Keyboard focus and in-page links stop above a page's bottom bar. */
+  @media (max-width: 1023px) {
+    html:has([data-bottom-bar]) {
+      scroll-padding-bottom: 5.5rem;
+    }
+  }
   body {
     background-color: #f5f5f7;
     @apply text-gray-900;

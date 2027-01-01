@@ -24,8 +24,10 @@ from backend.lib.opportunity_detail import (
     DETAIL_FIELDS_VERSION,
     FIELD_FACETS,
     build_detail_fields,
+    research_text_is_generic,
     unknown_facets,
 )
+from backend.lib.public_opportunity_detail import writing_target_version
 from backend.main import app
 from backend.routes import opportunities as opportunities_module
 from backend.routes.opportunities import _redact
@@ -57,6 +59,7 @@ from src.evidence import (
     stamp_collector_templates,
     stamp_inferred,
 )
+from src.matcher import ranker
 from src.matcher.config import MATCHER_VERSION
 from src.matcher.ranker import _reason_priority, rank_opportunity, score_eligibility, score_upside
 from src.normalizers.normalizer import normalize
@@ -391,7 +394,7 @@ class TestNoCollapse:
 
     def test_estimated_deadline_is_inferred(self):
         fields = _fields(_CASES["nsf_reu_policy"])
-        assert fields["timing"]["inferred"]["deadline"] == {"value": "2027-02-15", "basis": "estimate"}
+        assert fields["timing"]["inferred"]["deadline"] == {"value": "2027-02-01", "basis": "estimate"}
         unstamped = _listing(deadline="2027-03-01", deadline_is_estimate=True)
         assert _where(_fields(unstamped)["timing"], "deadline") == "inferred"
 
@@ -768,6 +771,73 @@ class TestApiAndFrontendAgree:
         elig = fields["eligibility"]
         assert (elig["inferred"].get("majors") or {}).get("basis") == majors
         assert ("majors" in elig["explicit"]) is (majors is None)
+
+
+class TestResearchTextIsGeneric:
+    """A professor's page that states only a field names no topic to write about.
+
+    The detail payload says so, so the page can tell the student to read the
+    profile first. Ranking reads the same two word lists and is not touched.
+    """
+
+    def _faculty(self, stated, **overrides) -> dict:
+        record = {
+            "id": "faculty-broad-1", "source": "example_faculty", "source_type": "faculty_research",
+            "source_url": "https://example.edu/people/one", "url": "https://example.edu/people/one",
+            "title": "Robin Example", "pi_name": "Robin Example", "organization": "Example University",
+            "department": "Computing", "keywords": [], "eligibility": {}, "application": {},
+            "metadata": {"is_active": True, "last_verified": "2026-12-28T00:00:00",
+                         "research_areas_raw": stated},
+        }
+        record.update(overrides)
+        return record
+
+    def _flag(self, record: dict) -> bool:
+        return research_text_is_generic(*_served(record))
+
+    @pytest.mark.parametrize("stated", [
+        "Artificial Intelligence", "mathematics", "Statistics and machine learning",
+        "Materials science; mechanical engineering", "  Economics,  Statistics. ",
+    ])
+    def test_only_broad_fields(self, stated):
+        assert self._flag(self._faculty(stated)) is True
+
+    @pytest.mark.parametrize("stated", [
+        "Computer vision", "Artificial Intelligence, scene understanding",
+        "Mathematics of soft matter", None, "", " , ",
+        # A heading the scrape kept. It names no field at all.
+        "Research", " research. ",
+    ])
+    def test_a_named_topic_or_no_text_is_not_broad(self, stated):
+        assert self._flag(self._faculty(stated)) is False
+
+    def test_the_lists_are_the_rankers_own(self, monkeypatch):
+        monkeypatch.setattr(ranker, "_BROAD_FIELDS", frozenset({"scene understanding"}))
+        assert self._flag(self._faculty("Scene understanding")) is True
+
+    def test_a_program_listing_is_never_flagged(self):
+        record = self._faculty("Mathematics", source_type="summer_program", source="uiuc_sro")
+        assert self._flag(record) is False
+
+    def test_inferred_topics_do_not_answer_for_the_page(self):
+        record = self._faculty("Artificial Intelligence", keywords=["image region"])
+        record["metadata"]["inferred_fields"] = {"keywords": "derived:openalex_topics"}
+        assert self._flag(record) is True
+        record["metadata"]["research_areas_raw"] = None
+        assert self._flag(record) is False
+
+    def test_the_detail_endpoint_serves_the_flag(self, monkeypatch):
+        for stated, expected in (("Artificial Intelligence", True), ("Computer vision", False)):
+            record = self._faculty(stated)
+            monkeypatch.setattr(opportunities_module, "load_opportunities_by_id", lambda r=record: {r["id"]: r})
+            monkeypatch.setattr(opportunities_module, "release_visible_opportunity_by_id",
+                                lambda by_id, oid: by_id.get(oid))
+            response = _CLIENT.get(f"/api/opportunities/{record['id']}")
+            assert response.status_code == 200, response.text
+            body = response.json()
+            assert body["research_text_is_generic"] is expected
+            # A display hint: it may not move the version the writing tools bind to.
+            assert body["writing_target_version"] == writing_target_version(body)
 
 
 class TestLastSeenListed:

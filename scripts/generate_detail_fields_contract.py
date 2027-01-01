@@ -179,7 +179,7 @@ CASES: list[tuple[str, dict]] = [
     ),
     (
         # NSF REU: program-policy pay, intl and citizenship; an estimated
-        # deadline; the award start date; the awardee's city.
+        # deadline; a length its abstract states; the award's place of work.
         "nsf_reu_policy",
         {
             "id": "contract-nsf-1",
@@ -195,14 +195,14 @@ CASES: list[tuple[str, dict]] = [
             "location": "Springfield, IL",
             "remote_option": "no",
             "paid": "yes",
-            "compensation_details": "NSF-funded stipend (typically $6,000-$7,000 for 10 weeks)",
-            "deadline": "2027-02-15",
+            "compensation_details": "NSF-funded stipend",
+            "deadline": "2027-02-01",
             "deadline_is_estimate": True,
-            "start_date": "2026-06-01",
-            "duration": "Summer (8-10 weeks)",
+            "start_date": None,
+            "duration": "10 weeks",
             "keywords": ["materials science"],
             "eligibility": {
-                "preferred_year": ["freshman", "sophomore", "junior"],
+                "preferred_year": [],
                 "majors": ["Physics"],
                 "skills_required": [],
                 "skills_preferred": [],
@@ -211,7 +211,7 @@ CASES: list[tuple[str, dict]] = [
             },
             "application": {
                 "contact_method": "online",
-                "requires_resume": "yes",
+                "requires_resume": "unknown",
                 "application_effort": "medium",
                 "application_url": "https://example.edu/reu/apply",
             },
@@ -220,7 +220,8 @@ CASES: list[tuple[str, dict]] = [
                 "last_verified": _SEEN,
                 "inferred_fields": {
                     "paid": "policy:nsf_reu_solicitation",
-                    "deadline": "estimate:award_start_date",
+                    "deadline": "estimate:typical_reu_deadline",
+                    "duration": "rule:stated_weeks",
                     "eligibility.international_friendly": "policy:nsf_reu_solicitation",
                     "eligibility.citizenship_required": "policy:nsf_reu_solicitation",
                 },

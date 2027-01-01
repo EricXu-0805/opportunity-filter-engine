@@ -102,8 +102,8 @@ def _is_past_deadline_leak(opp: dict, as_of: date) -> bool:
 
       * ``is_rolling`` — an always-open posting whose deadline field is a
         cycle date, not a closing date;
-      * ``deadline_is_estimate`` — W11 truthfulness: an nsf_reu deadline
-        derived from the award start date is a labeled guess, so a passed
+      * ``deadline_is_estimate`` — W11 truthfulness: an nsf_reu deadline,
+        the typical day of REU programs, is a labeled guess, so a passed
         estimate must not hard-flip is_active (the UI likewise renders past
         estimates as carrying no urgency rather than as 'passed').
 
@@ -864,8 +864,8 @@ class TestDeactivatePastLogic:
         assert opp["metadata"]["deactivated_at"] == "2025-12-01"
 
     def test_estimated_deadline_is_skipped(self):
-        """W11 truthfulness: an nsf_reu deadline derived from the award start
-        date is a labeled guess, so a passed estimate must not hard-flip
+        """W11 truthfulness: an nsf_reu deadline, the typical day of REU
+        programs, is a labeled guess, so a passed estimate must not hard-flip
         is_active — the UI already renders past estimates as carrying no
         urgency rather than as 'passed'."""
         opp = {"id": "x", "deadline": "2026-01-01", "deadline_is_estimate": True}
@@ -880,7 +880,7 @@ class TestDeactivatePastLogic:
         deadlines, but the snapshot gate above kept the pre-W11 rule at zero
         tolerance — so the moment an estimate's projected date passes, a gate
         the normalizer provably cannot satisfy kills the whole refresh run
-        (2026-08-02, 139 nsf_reu records; three more come due 2027-02-15).
+        (2026-08-02, 139 nsf_reu records).
         """
         past, future = "2026-01-01", "2026-12-31"
         shapes = [
@@ -1398,13 +1398,13 @@ def test_normalize_compensation_collapses_range_and_drops_absurd_hourly():
 class TestNsfReuSiteFilter:
     """Only genuine REU Sites may ship the REU-solicitation claims.
 
-    Every award below is real, fetched from api.nsf.gov on 2026-09-02. The
-    four that are not Sites were being served as paid summer positions with an
-    Apply now button — a $20,000 workshop grant among them, ranked #7 for a
-    UIUC freshman — because the old predicate admitted any title NSF had
-    prefixed "REU:". The three that ARE Sites carry no Sites program element;
-    they are funded by physics, astronomy and chemistry directly, and the
-    only thing that says what they are is the title.
+    Every award below is real, fetched from api.nsf.gov on 2026-09-02 or
+    2027-01-01. Awards that are not Sites were being served as paid summer
+    positions with an Apply now button — a $20,000 workshop grant among them,
+    ranked #7 for a UIUC freshman — because the old predicate admitted any
+    title NSF had prefixed "REU:". Many that ARE Sites carry no Sites program
+    element; they are funded by physics, astronomy and chemistry directly, and
+    the title says what they are.
     """
 
     def test_a_conference_a_supplement_and_a_fellowship_are_not_sites(self):
@@ -1414,14 +1414,19 @@ class TestNsfReuSiteFilter:
             ("Conference: Workshop on Breakthrough Research in Intracortical Dynamics and "
              "Galvanizing Exploration of Sensorimotor Technology",
              "Engineering of Biomed Systems, Cross-Directorate  Activities"),
-            ("REU: Research Experience in Multiscale Modeling of Matter Embracing Disciplines "
-             "in Engineering", "XC-Crosscutting Activities Pro"),
             ("MCA: Genomic Tools for Detecting Short-Term Evolutionary Change in Long-Term "
              "Ecological Research", "Cross-BIO Activities"),
             ("NSFDEB-NERC: MIcrobial Nitrogen cycling in the Tropics (MINT)",
              "Org Interaction & Ecology"),
             ("Collaborative Research: Cooperative Processes at Surfaces: Ligand Binding at "
              "the Single Molecule Level", "CSD-Chem Strcture and Dynamics"),
+            # The Sites program pays a share of these, or paid for the meeting.
+            ("RET Site: Research Experience for Teachers in Interdisciplinary AI",
+             "RSCH EXPER FOR UNDERGRAD SITES, CSforAll-Computer Sci for All"),
+            ("RCN: Diversity in Ecology, Evolution, Marine Science and Disease (DEEMD)",
+             "Population & Community Ecology, RSCH EXPER FOR UNDERGRAD SITES"),
+            ("Conference: 2026 BIO-REU Principal Investigator Virtual Meeting",
+             "RSCH EXPER FOR UNDERGRAD SITES"),
         ]
         for title, program in not_sites:
             assert not _is_reu_site({"title": title, "fundProgramName": program}), title
@@ -1436,6 +1441,16 @@ class TestNsfReuSiteFilter:
              "SPECIAL PROGRAMS IN ASTRONOMY"),
             ("REU Site: Experimental and Computational Spectroscopy: Fundamental Processes",
              "UNDERGRADUATE PROGRAMS IN CHEM"),
+            ("REU-Site: URI Plastic Initiative at the University of Rhode Island",
+             "EWFD-Eng Workforce Development"),
+            ("REU  Site: Climate, Air Quality, and Urban Systems Research at The Pennsylvania "
+             "State University", "Atmospheric Chemistry"),
+            ("REU/RET Site: Preparing the Workforce of the Future through Interdisciplinary "
+             "Astrophysics Research", "Integrative Activities in Phys"),
+            ("UPENN-LRSM Research Experience for Undergraduates (REU) - Site",
+             "XC-Crosscutting Activities Pro"),
+            ("College of Idaho Stats Regional Statistics and Applied Mathematics Consulting Hub "
+             "(Hub-REU)", "RSCH EXPER FOR UNDERGRAD SITES, OFFICE OF MULTIDISCIPLINARY AC"),
         ]
         for title, program in by_title:
             assert _is_reu_site({"title": title, "fundProgramName": program}), title
@@ -1444,6 +1459,25 @@ class TestNsfReuSiteFilter:
                              "fundProgramName": "RSCH EXPER FOR UNDERGRAD SITES"})
         # a missing program is not a match; the title has to carry it
         assert not _is_reu_site({"title": "Undergraduate Research in Coastal Ecology"})
+
+    def test_nsfs_reu_site_code_alone_makes_no_award_a_site(self):
+        """NSF files these five as "REU SITE", and two of them are one."""
+        from src.collectors.nsf_reu import _is_reu_site
+
+        code = "REU SITE-Res Exp for Ugrd Site"
+        for title, element, codes, site in (
+            ("REU: Research Experience in Multiscale Modeling of Matter Embracing Disciplines in "
+             "Engineering and Sciences", "XC-Crosscutting Activities Pro", f"UNDERGRADUATE EDUCATION, {code}", True),
+            ("NRAO/GBO Research Experience for Undergraduates", "SPECIAL PROGRAMS IN ASTRONOMY",
+             f"OBSERVATIONAL ASTRONOMY, UNDERGRADUATE EDUCATION, {code}", True),
+            ("Collaborative Research: REU: Calibrating the Water Isotope Thermometer in Antarctica",
+             "ANT Glaciology", f"ANTARCTIC GLACIOLOGY, USGCRP, {code}", False),
+            ("Princeton Center for Complex Materials", "MATERIALS RSCH SCI & ENG CENT",
+             f"MATERIALS EDUCATION AND RESEARCH, UNDERGRADUATE EDUCATION, {code}", False),
+            ("National High Magnetic Field Laboratory Renewal 2023-2027", "CHEMISTRY NHMFL, NHMFL",
+             f"Nanomaterials, {code}", False),
+        ):
+            assert _is_reu_site({"title": title, "fundProgramName": element, "program": codes}) is site, title
 
 
 class TestTwoWaysACitationGoesWrong:

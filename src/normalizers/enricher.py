@@ -495,10 +495,8 @@ def enrich_opportunity(opp: dict) -> dict:
 def _normalize_date_fields(opp: dict) -> None:
     """Coerce the single date fields to ISO ``YYYY-MM-DD`` so sort ('newest') and
     the deadline-urgency badge work uniformly across sources, and so every date
-    the frontend renders is consistent. Known drifts: nsf_reu ships
-    ``posted_date`` AND ``start_date`` as ``MM/DD/YYYY`` (both set from the award
-    startDate; sorts lexically wrong / renders inconsistently) and handshake
-    ships ``deadline`` as a full ISO *timestamp* (the badge parser wants a date).
+    the frontend renders is consistent. Known drift: handshake ships ``deadline``
+    as a full ISO *timestamp* (the badge parser wants a date).
     Sentinels ('Rolling', 'Open until filled') and unparseable values are left
     untouched."""
     from .deadlines import parse_to_date

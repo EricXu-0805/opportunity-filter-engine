@@ -7,14 +7,16 @@
  * other half: for every case, every facet the server put in `explicit`
  * renders "Source says" (with the page's sentence when the API sent one), every
  * facet it put in `inferred` renders "System inference" with its basis, and
- * every facet it left unknown renders "Not provided" — nothing more, nothing
- * less.
+ * every facet it left unknown is in the list of what we did not find — nothing
+ * more, nothing less. The school and department are the exception: the page
+ * header says them, so a stated one has no second row here.
  */
 import { describe, expect, it } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import contract from './detail-fields.contract.json';
 import { DETAIL_FIELD_NAMES, DETAIL_FIELDS_VERSION, FIELD_FACETS, readDetailFields } from './detail-fields';
-import { basisKey, DetailFactsSection } from '@/app/opportunities/[id]/DetailFactsSection';
+import { DetailFactsSection } from '@/app/opportunities/[id]/DetailFactsSection';
+import { basisKey } from '@/app/opportunities/[id]/FacetRow';
 
 const t = (key: string) => key;
 
@@ -29,6 +31,8 @@ interface ContractCase {
   name: string;
   detail_fields: { version: string; fields: Record<string, ContractField> };
 }
+
+const IN_HEADER = new Set(['institution', 'department']);
 
 const cases = contract.cases as unknown as ContractCase[];
 
@@ -47,17 +51,21 @@ describe('detail-fields contract', () => {
     render(<DetailFactsSection fields={fields!} isFaculty={false} t={t} />);
 
     for (const [name, apiField] of Object.entries(c.detail_fields.fields)) {
-      const group = screen.getByTestId(`fact-field-${name}`);
-      expect(group.getAttribute('data-state')).toBe(apiField.state);
       for (const facet of FIELD_FACETS[name as keyof typeof FIELD_FACETS]) {
-        const rows = within(group).queryAllByTestId(`fact-${name}-${facet}`);
+        const rows = screen.queryAllByTestId(`fact-${name}-${facet}`);
         const rendered = rows.map((r) => r.getAttribute('data-state')).sort();
         const expected = [
-          ...(facet in apiField.explicit ? ['source'] : []),
+          ...(facet in apiField.explicit && !IN_HEADER.has(facet) ? ['source'] : []),
           ...(facet in apiField.inferred ? ['inferred'] : []),
           ...(apiField.unknown.includes(facet) ? ['unknown'] : []),
         ].sort();
         expect(rendered, `${c.name} ${name}.${facet}`).toEqual(expected);
+
+        // Looked for and not found: behind the counted line, never in a block.
+        for (const unknownRow of rows.filter((r) => r.getAttribute('data-state') === 'unknown')) {
+          expect(screen.getByTestId('facts-missing-list').contains(unknownRow), `${c.name} ${name}.${facet}`)
+            .toBe(facet !== 'deadline' || !('application_window' in apiField.explicit));
+        }
 
         const inferredRow = rows.find((r) => r.getAttribute('data-state') === 'inferred');
         if (facet in apiField.inferred) {
@@ -72,7 +80,7 @@ describe('detail-fields contract', () => {
           expect(within(sourceRow).getByText('detail.facts.state.source')).toBeInTheDocument();
         }
         // The page's own words appear exactly where the API sent them.
-        const quote = within(group).queryByTestId(`fact-${name}-${facet}-quote`);
+        const quote = screen.queryByTestId(`fact-${name}-${facet}-quote`);
         if (facet in apiField.quotes) {
           expect(sourceRow, `${c.name} ${name}.${facet}`).toBeDefined();
           expect(within(sourceRow!).getByTestId(`fact-${name}-${facet}-quote`).textContent)

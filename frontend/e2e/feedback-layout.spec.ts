@@ -132,7 +132,11 @@ async function entireClickArea(locator: Locator, alignBottom = false) {
   // viewport, depending on the page's sub-pixel layout above the footer. The
   // check below measures the border box: bring exactly that into view.
   await locator.evaluate(element => element.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' }));
-  if (alignBottom) await locator.evaluate(element => { const r = element.getBoundingClientRect(); window.scrollTo({ top: scrollY + r.bottom - innerHeight + 12, behavior: 'instant' }); });
+  // A page with its own bottom bar ends, for the reader, where the bar begins.
+  if (alignBottom) await locator.evaluate(element => {
+    const bar = document.querySelector<HTMLElement>('[data-bottom-bar]')?.offsetHeight ?? 0;
+    const r = element.getBoundingClientRect(); window.scrollTo({ top: scrollY + r.bottom - (innerHeight - bar) + 12, behavior: 'instant' });
+  });
   await expect(locator).toBeVisible();
   const configured = locator.page().viewportSize(); expect(configured).not.toBeNull();
   const result = await locator.evaluate((element, viewport) => {

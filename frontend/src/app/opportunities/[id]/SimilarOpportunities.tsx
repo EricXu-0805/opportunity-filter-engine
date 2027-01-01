@@ -9,6 +9,13 @@ import { DetailBadge } from './DetailBadge';
 import { typeLabel } from '@/app/results/types';
 import type { TFunc } from './types';
 
+/** What the professor's own page says they work on. Topics we inferred are not sent here. */
+function researchAreas(summary: unknown): string | null {
+  const areas = typeof summary === 'object' && summary !== null
+    ? (summary as { research_areas?: unknown }).research_areas : null;
+  return typeof areas === 'string' && areas.trim() ? areas.trim() : null;
+}
+
 export function SimilarOpportunities({
   similar,
   t,
@@ -36,6 +43,7 @@ export function SimilarOpportunities({
           // own unchecked type claim.
           const kind = opportunityRecordKind(s as Parameters<typeof opportunityRecordKind>[0]);
           const isListing = kind === 'listing';
+          const areas = kind === 'faculty_contact' ? researchAreas(s.faculty_profile_summary) : null;
           return <li key={s.id}>
             <Link
               href={`/opportunities/${encodeURIComponent(s.id)}`}
@@ -65,6 +73,7 @@ export function SimilarOpportunities({
               <h3 className="text-[14px] font-semibold text-gray-900 leading-snug line-clamp-2 group-hover:text-indigo-600 transition-colors">
                 {s.title}
               </h3>
+              {areas && <p className="mt-1 truncate text-[12px] text-gray-600">{areas}</p>}
               {s.organization && (
                 <p className="text-[12px] text-gray-500 mt-1.5 truncate">
                   <Building2 className="w-3 h-3 inline mr-1" aria-hidden="true" />

@@ -681,23 +681,25 @@ def test_capture_names_what_is_wrong_with_the_storage_catalogue_and_a_database_c
 
 
 def test_the_committed_record_holds_no_row_counts_and_the_full_record_stays_private(tmp_path, monkeypatch, capsys):
-    counts = dict.fromkeys(drill._REQUIRED_TABLES, 1) | {"profiles": 4177, "orders": 3894, "waitlist": 6151}
+    # Ten digits: a shorter count turns up in one of the record's sha256 digests by chance.
+    counts = dict.fromkeys(drill._REQUIRED_TABLES, 1) | {
+        "profiles": 4177000417, "orders": 3894000389, "waitlist": 6151000615}
     code, record, gate, _ = _database_only_drill(
         tmp_path, monkeypatch, extra=["--attachments-out-of-scope"], counts=counts,
-        scratch=counts | {"orders": 1262}, ready_body={"ready": True, "marker": "readiness-body-marker"})
+        scratch=counts | {"orders": 1262000126}, ready_body={"ready": True, "marker": "readiness-body-marker"})
     public = (tmp_path / "records" / "synthetic.json").read_text()
     assert code == 1 and record["data_validation"] == "FAIL"
-    for private_value in ("4177", "6151", "3894", "1262", "readiness-body-marker", "row_counts"):
+    for private_value in ("4177000417", "6151000615", "3894000389", "1262000126", "readiness-body-marker", "row_counts"):
         assert private_value not in public, private_value
     assert record["evidence"]["data"]["different_tables"] == ["orders"]
     assert record["evidence"]["data"]["tables_compared"] == len(drill._REQUIRED_TABLES)
     assert any(issue.startswith("data: orders") for issue in record["issues_found"])
     # The operator still reads the numbers, on the terminal and in the private record.
-    assert "restored 1262 rows; the source capture counted 3894" in capsys.readouterr().out
+    assert "restored 1262000126 rows; the source capture counted 3894000389" in capsys.readouterr().out
     private = tmp_path / "synthetic.private.json"
     full = json.loads(private.read_text())
     assert private.stat().st_mode & 0o077 == 0
-    assert full["source_row_counts"]["profiles"] == 4177 and full["restored_row_counts"]["orders"] == 1262
+    assert full["source_row_counts"]["profiles"] == 4177000417 and full["restored_row_counts"]["orders"] == 1262000126
     assert "readiness-body-marker" in full["api_ready_body"]
     assert gate["status"] == "FAIL"
 
@@ -705,12 +707,12 @@ def test_the_committed_record_holds_no_row_counts_and_the_full_record_stays_priv
 def test_a_table_an_anonymous_caller_can_read_is_named_in_the_committed_record_and_counted_only_in_the_private_one(
         tmp_path, monkeypatch, capsys):
     code, record, _, _ = _database_only_drill(tmp_path, monkeypatch, extra=["--attachments-out-of-scope"],
-                                              anon_rows={"profiles": 4177}, typed=_TYPED)
+                                              anon_rows={"profiles": 4177000417}, typed=_TYPED)
     assert code == 1 and record["rls_validation"] == "FAIL"
     assert record["evidence"]["rls"]["anon_readable"] == [{"table": "profiles", "status": 200}]
-    assert "4177" not in (tmp_path / "records" / "synthetic.json").read_text()
-    assert "profiles: an anonymous caller could read 4177 rows" in capsys.readouterr().out
-    assert json.loads((tmp_path / "synthetic.private.json").read_text())["anon_visible_rows"] == {"profiles": 4177}
+    assert "4177000417" not in (tmp_path / "records" / "synthetic.json").read_text()
+    assert "profiles: an anonymous caller could read 4177000417 rows" in capsys.readouterr().out
+    assert json.loads((tmp_path / "synthetic.private.json").read_text())["anon_visible_rows"] == {"profiles": 4177000417}
 
 
 def test_the_gate_accepts_a_count_free_record_only_when_it_is_bound_to_the_pinned_row_evidence(tmp_path, monkeypatch):

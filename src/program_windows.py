@@ -233,7 +233,6 @@ NCSA_DIRECTORY = (
     "future-discovery-training-students-build-and-apply-open-source-machine-learning-models"
 )
 WISCONSIN_DIRECTORY = "https://researchops.web.illinois.edu/opportunity/cellular-and-molecular-biology-stress-summer-research-program"
-_UND_AWARD = "https://www.nsf.gov/awardsearch/showAward?AWD_ID=2447669"
 _CRISP_DIRECTORY = "https://researchops.web.illinois.edu/opportunity/cancer-research-internship-summer-program-crisp"
 _CRISP_HOST = "https://cancer.iu.edu/education/summer/acs-cancer-research-internship.html"
 _CRISP_DATES = "Applications open Nov. 15, 2026 and close Jan. 31, 2027."
@@ -306,7 +305,7 @@ _AGGREGATOR_WINDOWS = {
         date(2026, 11, 15), _CRISP_DATES, "America/Indiana/Indianapolis", "Nov. 15, 2026",
     )),
     ("uiuc_sro", "sro-44f176cd"): ("2027-02-15", replace(SMU_WINDOW, url=SMU_DIRECTORY)),
-    ("nsf_reu", "nsf-reu-2447670"): ("2026-02-15", SMU_WINDOW),
+    ("nsf_reu", "nsf-reu-2447670"): ("2027-02-01", SMU_WINDOW),
     ("uiuc_sro", "sro-1532726e"): (
         "2027-03-15", replace(WINDOWS[("manual", "ext-uiuc-ncsa-reu")], url=NCSA_DIRECTORY),
     ),
@@ -316,10 +315,6 @@ _AGGREGATOR_WINDOWS = {
     ("uiuc_sro", "sro-3c378261"): (
         "2027-02-15", replace(_WISCONSIN_WINDOW, url=WISCONSIN_DIRECTORY),
     ),
-    ("nsf_reu", "nsf-reu-2447669"): ("2026-02-15", ProgramWindow(
-        _UND_AWARD, "https://med.und.edu/education-training/biomedical-sciences/reu/index.html",
-        date(2026, 11, 26), date(2026, 3, 15), "Applications will be accepted through March 15, 2026.",
-    )),
     ("uiuc_sro", "sro-2dc0f649"): ("2027-01-09", replace(
         WINDOWS[("caltech", "wave_fellows")], url=_WAVE_DIRECTORY, reviewed_on=_DIRECTORY_READ,
     )),
@@ -583,13 +578,8 @@ def apply_program_window(record: dict) -> None:
         if record.get("source") in ("nsf_reu", "uiuc_sro"):
             metadata = record["metadata"]
             if window is SMU_WINDOW:
-                # The grant starts in 2025. ETAP names June 2027 for this cohort,
-                # without a day. Keep the award's date out of the program display.
-                if record.get("start_date") in ("2025-12-01", "12/01/2025"):
-                    metadata["nsf_award_start_date"] = record["start_date"]
-                    record["start_date"] = None
                 metadata["superseded_award_deadline_estimate"] = {
-                    "date": "2026-02-15", "source_url": window.url,
+                    "date": _AGGREGATOR_WINDOWS[(record["source"], record["id"])][0], "source_url": window.url,
                 }
                 application = record.get("application")
                 if isinstance(application, dict) and application.get("application_url") == window.url:

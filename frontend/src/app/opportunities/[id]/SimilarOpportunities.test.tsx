@@ -139,3 +139,24 @@ describe('pay we inferred is hedged on the similar rail as on the header', () =>
     expect(screen.getByText('badges.stipend')).toBeInTheDocument();
   });
 });
+
+describe('what a similar professor works on', () => {
+  const professor = (summary: unknown) => similar({
+    source_type: 'faculty_research', record_kind: 'faculty_contact', title: 'Ada Example', faculty_profile_summary: summary,
+    target_truth: { ...ACTIONABLE_TRUTH, listing_state: 'unknown', accepting_state: 'unknown' },
+  });
+
+  it('says it in one line under the name', () => {
+    render(<SimilarOpportunities similar={[professor({ research_areas: ' Computer vision, robotics ' })]} t={t} />);
+    expect(screen.getByText('Computer vision, robotics')).toHaveClass('truncate');
+  });
+
+  it('adds nothing when the page states none', () => {
+    for (const summary of [undefined, null, 'text', { research_areas: null }, { research_areas: '  ' }]) {
+      const { container, unmount } = render(<SimilarOpportunities similar={[professor(summary)]} t={t} />);
+      expect(screen.getByText('Ada Example')).toBeInTheDocument();
+      expect(container.querySelector('p.truncate.text-gray-600')).toBeNull();
+      unmount();
+    }
+  });
+});

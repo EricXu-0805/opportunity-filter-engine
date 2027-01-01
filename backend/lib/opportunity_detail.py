@@ -192,9 +192,8 @@ _LOCATION_CAMPUS_FALLBACK = {
     "ucb_urap_projects": "Berkeley, CA",
     "uiuc_our_rss": "Champaign, IL",
 }
-# NSF REU records carry the awardee institution's city. REU Sites do run at the
-# awardee, so this is a reasonable reading, but it is a reading of the award
-# record, not a statement on a posting.
+# NSF REU records carry the city the award record names as the place of the
+# work. That is a reading of the award record, not a statement on a posting.
 _LOCATION_FROM_AWARD = frozenset({"nsf_reu"})
 # Remote/on-site status parsed from the posting.
 _REMOTE_FROM_POSTING = frozenset({"simplify_internships", "handshake", "manual"})
@@ -203,7 +202,8 @@ _REMOTE_FROM_POSTING = frozenset({"simplify_internships", "handshake", "manual"}
 # program collector writes when the page names no year ("open to
 # undergraduates" is not a class-year restriction, and it is not a statement
 # that all four are welcome either). The three-year lists are the Simplify /
-# Handshake / UCB-campus template and the NSF REU template.
+# Handshake / UCB-campus template and the one NSF REU rows were written with
+# until 2027-01; those rows now name only the years the abstract does.
 _TEMPLATE_CLASS_YEARS = frozenset({
     ("freshman", "junior", "senior", "sophomore"),
     ("junior", "senior", "sophomore"),
@@ -221,13 +221,14 @@ _PAID_TEMPLATES = {
 }
 # Compensation prose a collector writes as a constant.
 _COMPENSATION_TEMPLATES = {
-    "nsf_reu": BASIS_PROGRAM_POLICY,  # "NSF-funded stipend (typically $6,000-$7,000 …)"
+    "nsf_reu": BASIS_PROGRAM_POLICY,  # "NSF-funded stipend"
 }
-# Timing constants. NSF records carry the AWARD start date (not the program's
-# start) and a fixed "Summer (8-10 weeks)" duration.
+# Timing constants. "Summer" on an NSF record is the solicitation's; a number of
+# weeks is the abstract's and carries its stamp. Rows NSF stopped listing before
+# 2027-01 still hold the AWARD start date and a fixed "Summer (8-10 weeks)".
 _START_DATE_TEMPLATES = {"nsf_reu": BASIS_ESTIMATE}
 _DURATION_TEMPLATES = {"nsf_reu": BASIS_PROGRAM_POLICY}
-_REMOTE_TEMPLATES = {"nsf_reu": BASIS_PROGRAM_POLICY}  # "no": REU Sites are residential
+_REMOTE_TEMPLATES = {"nsf_reu": BASIS_PROGRAM_POLICY}  # "no": an REU Site is in person unless its abstract says online
 
 # International-student answers restated from a different source fact.
 # Simplify states a SPONSORSHIP status; "Does Not Offer Sponsorship" became
@@ -287,7 +288,8 @@ _CATEGORY_MAP_SOURCES = frozenset({"simplify_internships"})
 _CURATED_SOURCES = frozenset({"manual"})
 
 # Application requirement flags are only ever typed by a person for manual
-# rows. Simplify and NSF write requires_resume="yes" on every record.
+# rows. Simplify writes requires_resume="yes" on every record; an NSF record
+# says "yes" only where the abstract asks for the paper.
 _REQUIREMENT_EXPLICIT_SOURCES = frozenset({"manual"})
 _REQUIREMENT_FIELDS = (
     ("requires_resume", "resume"),
@@ -672,13 +674,38 @@ def skills_basis(canonical: dict, path: str) -> str | None:
     return stamped
 
 
-def _research_content(payload: dict, canonical: dict) -> _Field:
-    field = _Field("research_content")
-    metadata = _dict(payload.get("metadata"))
-    stated = _text(metadata.get("research_areas_raw"))
+def _stated_research_text(payload: dict) -> str | None:
+    stated = _text(_dict(payload.get("metadata")).get("research_areas_raw"))
     if stated is None:
         areas = payload.get("research_areas")
         stated = _text(areas) if isinstance(areas, str) else (", ".join(_str_list(areas)) or None)
+    return stated
+
+
+_RESEARCH_TEXT_PARTS = re.compile(r"[,;/|&\n•·]|\band\b", re.IGNORECASE)
+
+
+def research_text_is_generic(payload: dict, canonical: dict) -> bool:
+    """Whether a professor's page states only broad fields ("Mathematics").
+
+    True only when every part of the page's own research text is on one of the
+    ranker's broad-word lists. Topics we inferred do not count either way.
+    """
+    if canonical.get("source_type") != "faculty_research":
+        return False
+    # Imported here: the ranker imports this module at load time.
+    from src.matcher.ranker import _BROAD_FIELDS, _GENERIC_KEYWORDS
+
+    parts = [" ".join(part.split()).strip(" .:").casefold()
+             for part in _RESEARCH_TEXT_PARTS.split(_stated_research_text(payload) or "")]
+    # "Research" by itself is a heading the scrape kept, not a field.
+    parts = [part for part in parts if part and part != "research"]
+    return bool(parts) and all(part in _BROAD_FIELDS or part in _GENERIC_KEYWORDS for part in parts)
+
+
+def _research_content(payload: dict, canonical: dict) -> _Field:
+    field = _Field("research_content")
+    stated = _stated_research_text(payload)
     constants = campus_constant_keywords(canonical)
     keywords = [k for k in _str_list(payload.get("keywords")) if k.casefold() not in constants]
     keyword_basis = keywords_basis(canonical)
@@ -853,7 +880,8 @@ def _timing(payload: dict, canonical: dict, source: str) -> _Field:
     duration = _text(payload.get("duration"))
     if duration:
         quote = host_program_terms.quote(canonical, "duration")
-        field.put("duration", duration, None if quote else _DURATION_TEMPLATES.get(source), quote)
+        basis = None if quote else _basis_for(canonical, "duration") or _DURATION_TEMPLATES.get(source)
+        field.put("duration", duration, basis, quote)
     field.source("posted_date", _date(payload.get("posted_date")))
     return field
 
@@ -936,7 +964,7 @@ def _location(payload: dict, canonical: dict, source: str) -> _Field:
         if quote or source in _REMOTE_FROM_POSTING:
             field.source("remote_option", remote, quote)
         elif source in _REMOTE_TEMPLATES:
-            field.infer("remote_option", remote, _REMOTE_TEMPLATES[source])
+            field.infer("remote_option", remote, _basis_for(canonical, "remote_option") or _REMOTE_TEMPLATES[source])
     return field
 
 

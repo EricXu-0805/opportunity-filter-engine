@@ -6,11 +6,11 @@
 // OTHER child is stubbed so this stays a narrow, fast test of the wiring,
 // with the REAL TrackerPanel doing the actual mount/unmount work.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Opportunity, ProfileData } from '@/lib/types';
 import type { ProfileHydration } from '@/lib/profile-sync';
 import type { ProfileRefreshState } from '@/lib/use-profile-refresh';
-import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import axe from 'axe-core';
 
 // Echoing only the key made every interpolated value invisible: "Source:
@@ -78,6 +78,10 @@ vi.mock('./ConciergeRequestSection', () => ({
 // would have noticed. Each sentinel is the section's real name, so a gate
 // that stops gating shows up as an element that should not be on the page.
 vi.mock('./DetailSections', () => ({
+  // The contact block's own card, where no facts section carries it.
+  Section: (props: { title: string; children: ReactNode }) => <div data-testid="section-contact">{props.children}</div>,
+  FoldedDescription: (props: { description: string }) => <div data-testid="folded-description">{props.description}</div>,
+  recentWorks: () => null,
   DescriptionSection: (props: { description: string }) => (
     <div data-testid="section-description" data-description={props.description} />
   ),
@@ -88,31 +92,48 @@ vi.mock('./DetailSections', () => ({
   KeywordsSection: () => <div data-testid="section-keywords" />,
 }));
 vi.mock('./DetailFactsSection', () => ({
-  DetailFactsSection: (props: { isFaculty: boolean; noSponsorship?: boolean; opening?: { quote: string } | null }) => (
+  DetailFactsSection: (props: {
+    isFaculty: boolean; noSponsorship?: boolean; opening?: { quote: string } | null;
+    broadFieldOnly?: boolean; description?: ReactNode; contact: ReactNode;
+    current: { value: ReactNode }[];
+  }) => (
     <div
       data-testid="section-facts"
       data-faculty={String(props.isFaculty)}
       data-no-sponsorship={String(Boolean(props.noSponsorship))}
       data-opening={props.opening?.quote ?? ''}
-    />
-  ),
-}));
-vi.mock('./OpportunityHeader', () => ({
-  OpportunityHeader: (props: {
-    onOpenEmailModal?: () => void;
-    onOpenTailorModal?: () => void;
-    onOpenRenovationModal?: () => void;
-  }) => (
-    <div>
-      {/* Withholding the opener is how the control leaves the tree entirely.
-          Tailor and Renovate were reported here; Cold Email was not, so
-          nothing checked that the parent stops handing it over. */}
-      <span data-testid="header-email-handler">{String(Boolean(props.onOpenEmailModal))}</span>
-      <span data-testid="header-tailor-handler">{String(Boolean(props.onOpenTailorModal))}</span>
-      <span data-testid="header-renovate-handler">{String(Boolean(props.onOpenRenovationModal))}</span>
+      data-broad-field={String(Boolean(props.broadFieldOnly))}
+    >
+      {props.description}
+      {props.current.map(({ value }, index) => <p key={index}>{value}</p>)}
+      {props.contact}
     </div>
   ),
 }));
+vi.mock('./OpportunityHeader', () => ({
+  OpportunityHeader: () => <div data-testid="header" />,
+  StarButton: () => <button type="button" data-testid="bar-star">star</button>,
+}));
+// The openers moved from the header to the next-step panel. mainAction and its
+// button stay real: what the phone bar offers is decided by this page.
+vi.mock('./NextStepPanel', async (importOriginal) => ({
+  ...await importOriginal<typeof import('./NextStepPanel')>(),
+  NextStepPanel: (props: { actions: NextStepActions; signedOut: boolean | null; children: ReactNode }) => (
+    <div data-signed-out={String(props.signedOut)} data-testid="next-step">
+      {/* Withholding the opener is how the control leaves the tree entirely.
+          Tailor and Renovate were reported here; Cold Email was not, so
+          nothing checked that the parent stops handing it over. */}
+      <span data-testid="email-handler">{String(Boolean(props.actions.onOpenEmailModal))}</span>
+      <span data-testid="tailor-handler">{String(Boolean(props.actions.onOpenTailorModal))}</span>
+      <span data-testid="renovate-handler">{String(Boolean(props.actions.onOpenRenovationModal))}</span>
+      {props.children}
+    </div>
+  ),
+  SignInToRecord: () => <button type="button" data-testid="record-sign-in">sign in</button>,
+}));
+const signedOut = vi.hoisted(() => ({ current: false as boolean | null }));
+vi.mock('@/lib/use-signed-out', () => ({ useSignedOut: () => signedOut.current }));
+beforeEach(() => { signedOut.current = false; });
 vi.mock('./SimilarOpportunities', () => ({ SimilarOpportunities: () => null }));
 // A sentinel, not null: the student's own status pills must survive every
 // posture, and "they are present" is only an assertion if a missing one
@@ -207,6 +228,7 @@ import OpportunityDetail from './OpportunityDetail';
 import { STORAGE_KEYS } from '@/lib/storage-keys';
 import { advanceOwnerEpoch, captureOwnerToken, enterLocalOnlyMode } from '@/lib/identity-owner';
 import { DETAIL_FIELDS_VERSION } from '@/lib/detail-fields';
+import type { NextStepActions } from './NextStepPanel';
 
 // Hook state below says ownerReady=true; establish its matching readable local
 // realm before mounting, rather than depending on an attachment child's effect.
@@ -282,8 +304,8 @@ describe('OpportunityDetail — MVP capability surface', () => {
 
     render(<OpportunityDetail opp={opp} />);
 
-    expect(screen.getByTestId('header-tailor-handler')).toHaveTextContent('true');
-    expect(screen.getByTestId('header-renovate-handler')).toHaveTextContent('true');
+    expect(screen.getByTestId('tailor-handler')).toHaveTextContent('true');
+    expect(screen.getByTestId('renovate-handler')).toHaveTextContent('true');
     expect(await screen.findByTestId('mock-tailor-modal')).toBeInTheDocument();
     expect(await screen.findByTestId('renovation-modal')).toBeInTheDocument();
     expect(screen.queryByTestId('opportunity-chatbot')).not.toBeInTheDocument();
@@ -492,13 +514,13 @@ describe('OpportunityDetail target-truth postures', () => {
     expect(screen.queryByTestId('chat-drawer')).toBeNull();
   });
 
-  it.each(POSTURES)('passes no modal openers to the header for a %s target', (_label, truth) => {
+  it.each(POSTURES)('passes no modal openers to the next step for a %s target', (_label, truth) => {
     render(<OpportunityDetail opp={targetWith(truth)} />);
-    // Undefined openers, not disabled buttons: the header renders each control
+    // Undefined openers, not disabled buttons: the panel renders each control
     // only when it has one, so an absent opener is what removes the action
     // from the accessibility tree and the tab order.
-    expect(screen.getByTestId('header-tailor-handler').textContent).toBe('false');
-    expect(screen.getByTestId('header-renovate-handler').textContent).toBe('false');
+    expect(screen.getByTestId('tailor-handler').textContent).toBe('false');
+    expect(screen.getByTestId('renovate-handler').textContent).toBe('false');
   });
 
   it.each(POSTURES)('does not mount the contact reveal for a %s target', (_label, truth) => {
@@ -524,7 +546,7 @@ describe('OpportunityDetail target-truth postures', () => {
       expires_at: null,
     })} />);
     expect(screen.getByTestId('mock-tailor-modal')).toBeInTheDocument();
-    expect(screen.getByTestId('header-tailor-handler').textContent).toBe('true');
+    expect(screen.getByTestId('tailor-handler').textContent).toBe('true');
     // Both contact-reveal branches are reachable again, and the component
     // actually mounted — so the absence assertions above mean something.
     expect(contactRevealMounts).toEqual(['opp-1']);
@@ -538,7 +560,7 @@ describe('OpportunityDetail target-truth postures', () => {
   it('keeps the application record entry on a closed listing while offering no email entry', () => {
     const { rerender } = render(<OpportunityDetail opp={targetWith(HISTORICAL)} />);
     expect(screen.getByRole('button', { name: 'applicationRecord.open' })).toBeInTheDocument();
-    expect(screen.getByTestId('header-email-handler').textContent).toBe('false');
+    expect(screen.getByTestId('email-handler').textContent).toBe('false');
     expect(screen.queryByTestId('cold-email-modal')).toBeNull();
 
     rerender(<OpportunityDetail opp={targetWith({
@@ -546,7 +568,7 @@ describe('OpportunityDetail target-truth postures', () => {
       accepting_state: 'accepting', reason_code: null, verified_at: null, expires_at: null,
     })} />);
     expect(screen.getByRole('button', { name: 'applicationRecord.open' })).toBeInTheDocument();
-    expect(screen.getByTestId('header-email-handler').textContent).toBe('true');
+    expect(screen.getByTestId('email-handler').textContent).toBe('true');
   });
 
   // -------------------------------------------------------------------
@@ -634,17 +656,17 @@ describe('OpportunityDetail target-truth postures', () => {
         expect(props?.targetReady).toBe(false);
       }
       for (const id of ['opportunity-chatbot', 'chat-drawer']) expect(screen.queryByTestId(id), id).toBeNull();
-      // And the openers the header would have rendered controls for.
-      expect(screen.getByTestId('header-email-handler')).toHaveTextContent('false');
-      expect(screen.getByTestId('header-tailor-handler')).toHaveTextContent('false');
-      expect(screen.getByTestId('header-renovate-handler')).toHaveTextContent('false');
+      // And the openers the next step would have rendered controls for.
+      expect(screen.getByTestId('email-handler')).toHaveTextContent('false');
+      expect(screen.getByTestId('tailor-handler')).toHaveTextContent('false');
+      expect(screen.getByTestId('renovate-handler')).toHaveTextContent('false');
     });
 
     it('mounts all of them for a current listing', async () => {
       render(<OpportunityDetail opp={targetWith(ACTIONABLE_TRUTH)} />);
-      expect(screen.getByTestId('header-email-handler')).toHaveTextContent('true');
-      expect(screen.getByTestId('header-tailor-handler')).toHaveTextContent('true');
-      expect(screen.getByTestId('header-renovate-handler')).toHaveTextContent('true');
+      expect(screen.getByTestId('email-handler')).toHaveTextContent('true');
+      expect(screen.getByTestId('tailor-handler')).toHaveTextContent('true');
+      expect(screen.getByTestId('renovate-handler')).toHaveTextContent('true');
       // These four arrive through next/dynamic, so they resolve a tick late.
       for (const id of DYNAMIC) {
         expect(await screen.findByTestId(id), id).toBeInTheDocument();
@@ -877,7 +899,7 @@ describe('OpportunityDetail whole-profile deletion while writing', () => {
       source: 'cloud-absent', hasPending: false, conflictKeys: [], conflicts: [], quarantineFailed: false }));
     expect(screen.getByRole('textbox', { name: 'Email buffer' })).toBe(editor);
     expect(writingProps.email?.profileAvailable).toBe(false);
-    expect(screen.getByTestId('header-email-handler')).toHaveTextContent('false');
+    expect(screen.getByTestId('email-handler')).toHaveTextContent('false');
   });
   it('keeps already-open drafts when the target closes, without opening a new historical-target editor', async () => {
     localStorage.setItem(STORAGE_KEYS.PROFILE, JSON.stringify({ institution: 'UIUC', major: 'CS', skills: [] }));
@@ -918,8 +940,8 @@ describe('OpportunityDetail whole-profile deletion while writing', () => {
     expect(email).toHaveValue('Keep unsaved email'); expect(resume).toHaveValue('Keep unsaved résumé');
     expect(writingProps.email?.profileAvailable).toBe(false); expect(writingProps.resume?.profileAvailable).toBe(false);
     expect(writingProps.email?.targetReady).toBe(true); expect(writingProps.resume?.targetReady).toBe(true);
-    expect(screen.getByTestId('header-email-handler')).toHaveTextContent('false');
-    expect(screen.getByTestId('header-renovate-handler')).toHaveTextContent('false');
+    expect(screen.getByTestId('email-handler')).toHaveTextContent('false');
+    expect(screen.getByTestId('renovate-handler')).toHaveTextContent('false');
     expect(localStorage.getItem(STORAGE_KEYS.PROFILE)).toBeNull();
     mockHookState.current = baseHookResult(); rerender(<OpportunityDetail opp={opp} />);
     expect(screen.queryByTestId('cold-email-modal')).not.toBeInTheDocument();
@@ -1107,5 +1129,88 @@ describe('OpportunityDetail — footer date (M177)', () => {
     const unreadable = { ...program, target_truth: { ...ACTIONABLE_TRUTH, verified_at: 'recently' } };
     render(<OpportunityDetail opp={unreadable as never} />);
     expect(screen.queryByText(/detail\.lastVerified/)).toBeNull();
+  });
+});
+
+// Owner's decision, 2027-01-01: a visitor without an account was told "your
+// account is not ready", which reads as a fault of theirs.
+describe('OpportunityDetail — record controls without an account', () => {
+  const NOT_READY = 'applicationRecord.ownerUnavailable';
+  const open = () => {
+    render(<OpportunityDetail opp={opp} />);
+    fireEvent.click(screen.getByRole('button', { name: 'applicationRecord.open' }));
+  };
+  beforeEach(() => { mockHookState.current = baseHookResult({ ownerReady: false }); });
+
+  it('asks a signed-out visitor to sign in and never says their account is not ready', () => {
+    signedOut.current = true;
+    open();
+    expect(screen.getByTestId('record-sign-in')).toBeInTheDocument();
+    expect(screen.queryByText(NOT_READY)).toBeNull();
+  });
+
+  it('keeps the not-ready message for a signed-in account that did not load', () => {
+    open();
+    expect(screen.queryByTestId('record-sign-in')).toBeNull();
+    expect(screen.getByText(NOT_READY)).toBeInTheDocument();
+  });
+
+  it('says neither while the session is still being read', () => {
+    signedOut.current = null;
+    open();
+    expect(screen.queryByTestId('record-sign-in')).toBeNull();
+    expect(screen.queryByText(NOT_READY)).toBeNull();
+  });
+});
+
+describe('OpportunityDetail — the phone bar', () => {
+  const faculty = {
+    id: 'faculty-1', title: 'Ada Rivera', source_type: 'faculty_research', record_kind: 'faculty_contact',
+    faculty_availability_status: 'unknown', contact_email_status: 'sign_in_required',
+    url: 'https://example.edu/rivera', faculty_page: { kind: 'profile', url: 'https://example.edu/rivera' },
+    target_truth: { ...ACTIONABLE_TRUTH, listing_state: 'unknown', accepting_state: 'unknown' },
+  };
+  const bar = () => document.querySelector('[data-bottom-bar]') as HTMLElement;
+  beforeEach(() => {
+    window.localStorage.setItem(STORAGE_KEYS.PROFILE, JSON.stringify({ institution: 'UIUC', major: 'CS', skills: [] }));
+  });
+
+  it('opens the email window from its one main button, beside the star', () => {
+    const setEmailModalOpen = vi.fn();
+    mockHookState.current = baseHookResult({ setEmailModalOpen });
+    render(<OpportunityDetail opp={faculty as never} />);
+    fireEvent.click(within(bar()).getByRole('button', { name: 'detail.draftEmail' }));
+    expect(setEmailModalOpen).toHaveBeenCalledWith(true);
+    expect(within(bar()).getByTestId('bar-star')).toBeInTheDocument();
+    expect(within(bar()).getAllByRole('button')).toHaveLength(2);
+  });
+
+  it('sends a professor with no address on file to their page', () => {
+    mockHookState.current = baseHookResult();
+    render(<OpportunityDetail opp={{ ...faculty, contact_email_status: 'unavailable' } as never} />);
+    expect(within(bar()).getByRole('link', { name: 'detail.nextStep.openFacultyPage' }))
+      .toHaveAttribute('href', 'https://example.edu/rivera');
+    expect(within(bar()).queryByRole('button', { name: 'detail.draftEmail' })).toBeNull();
+  });
+});
+
+describe('OpportunityDetail — what the facts section is given', () => {
+  const withFacts = { ...(opp as unknown as Record<string, unknown>), detail_fields: { version: DETAIL_FIELDS_VERSION, fields: {} } };
+  beforeEach(() => { mockHookState.current = baseHookResult(); });
+
+  it('says a page names only a broad field exactly when the server says so', () => {
+    const { rerender } = render(<OpportunityDetail opp={{ ...withFacts, research_text_is_generic: true } as never} />);
+    expect(screen.getByTestId('section-facts')).toHaveAttribute('data-broad-field', 'true');
+    for (const value of [false, undefined, null, 'yes']) {
+      rerender(<OpportunityDetail opp={{ ...withFacts, research_text_is_generic: value } as never} />);
+      expect(screen.getByTestId('section-facts')).toHaveAttribute('data-broad-field', 'false');
+    }
+  });
+
+  it('puts the contact block inside it, once', () => {
+    render(<OpportunityDetail opp={withFacts as never} />);
+    expect(within(screen.getByTestId('section-facts')).getByTestId('contact-reveal')).toBeInTheDocument();
+    expect(screen.getAllByTestId('contact-reveal')).toHaveLength(1);
+    expect(screen.queryByTestId('section-contact')).toBeNull();
   });
 });
