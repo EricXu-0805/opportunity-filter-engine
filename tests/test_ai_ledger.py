@@ -6,6 +6,8 @@ them is tested in supabase/tests/ai_usage_ledger_test.sql.
 from __future__ import annotations
 
 import asyncio
+import base64
+import hashlib
 import json
 import re
 import threading
@@ -20,7 +22,7 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from backend import main
-from backend.lib import ai_ledger, ai_pricing, blocking, llm
+from backend.lib import ai_ledger, ai_pricing, blocking, llm, writing_trial
 from backend.lib.target_resume_ai_schema import FullTargetRequest
 from backend.lib.target_resume_plan_schema import FullTargetPlanRequest
 from backend.routes import ai_usage, tailor, target_resume_ai
@@ -225,6 +227,32 @@ def test_off_reads_no_ledger_and_answers_as_before(client, supabase, target, mon
     assert supabase.auth_calls == 4
     assert client.get("/api/ai-usage").json() == {"enabled": False}
     assert supabase.auth_calls == 4
+
+
+def _token(uid) -> dict:
+    claims = base64.urlsafe_b64encode(json.dumps({"sub": uid}).encode()).decode().rstrip("=")
+    return {"Authorization": f"Bearer header.{claims}.signature"}
+
+
+def test_trial_is_on_for_the_trial_account_alone(client, supabase, target, monkeypatch):
+    monkeypatch.setenv("OFE_AI_LEDGER", "trial")
+    monkeypatch.setattr(writing_trial, "_TRIAL_UID_SHA256", hashlib.sha256(UID.encode()).hexdigest())
+    others = [{}, SIGNED_IN, _token("00000000-0000-4000-8000-000000000002"), _token(None), _token([]),
+              {"Authorization": "Bearer a.bm90IGpzb24.c"}, {"Authorization": "Bearer a.é.c".encode()}, {"Authorization": "Bearer a.W10.c"}]
+    for headers in others:
+        assert client.get("/api/ai-usage", headers=headers).json() == {"enabled": False}
+    for path in COUNTED:
+        for headers in others[:3]:
+            answer = client.post(path, json=REQUESTS[path], headers=headers)
+            assert answer.status_code == 200 and "ai_usage" not in answer.text
+    assert supabase.rpc == []
+    for path in COUNTED:
+        assert "ai_usage" in client.post(path, json=REQUESTS[path], headers=_token(UID)).text, path
+    # The name in the token only turns the ledger on; GoTrue still says who it is.
+    supabase.hold = {"result": "ok"}
+    assert client.get("/api/ai-usage", headers=_token(UID)).json()["enabled"] is True
+    supabase.auth_status = 401
+    assert client.get("/api/ai-usage", headers=_token(UID)).status_code == 401
 
 
 def test_off_gives_worker_threads_no_context(client, monkeypatch):
@@ -590,9 +618,9 @@ def test_an_edit_of_something_that_is_not_a_draft_is_refused_only_when_on(client
 @pytest.mark.parametrize("draft", [" ".join(["word"] * 15), "我" * 15, "don't " * 15])
 def test_fifteen_words_are_a_draft_in_any_script(monkeypatch, draft):
     monkeypatch.setenv("OFE_AI_LEDGER", "1")
-    ai_ledger.require_draft(draft)
+    ai_ledger.require_draft(draft, None)
     with pytest.raises(HTTPException):
-        ai_ledger.require_draft(draft[:-7])
+        ai_ledger.require_draft(draft[:-7], None)
 
 
 def test_a_selection_in_a_draft_is_still_an_edit(client, supabase, answers):  # noqa: F811

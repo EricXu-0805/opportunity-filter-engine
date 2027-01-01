@@ -1,6 +1,6 @@
 """One account's AI allowance: hold before the provider is called, settle once after.
 
-Off unless ``OFE_AI_LEDGER`` is set, and then ``begin`` returns ``None`` and
+Off unless ``OFE_AI_LEDGER`` is set (``trial``: for one account), and then ``begin`` returns ``None`` and
 ``metered`` only awaits the work. The state lives in Postgres
 (20270101120000_ai_usage_ledger.sql); this module decides who may start, what
 counts as success, and what the caller is told.
@@ -13,6 +13,8 @@ so an outage never costs a student a finished draft.
 from __future__ import annotations
 
 import asyncio
+import base64
+import json
 import logging
 import os
 import re
@@ -30,6 +32,7 @@ from backend.lib import ai_pricing as pricing
 from backend.lib.llm import USAGE_LOG
 from backend.lib.supabase_auth import IdentityUnavailable, SessionIdentity, authenticated_identity
 from backend.lib.target_actionability import prework_refusal
+from backend.lib.writing_trial import is_trial_account
 
 T = TypeVar("T")
 
@@ -47,8 +50,20 @@ class LedgerUnavailable(Exception):
     """The ledger did not give an answer that can be acted on."""
 
 
-def enabled() -> bool:
-    return os.environ.get("OFE_AI_LEDGER", "").strip().lower() in {"1", "true"}
+def _claimed_uid(authorization: str | None) -> str:
+    """Who a token says it is for, unchecked: enough to ask more of a request, never to allow one."""
+    try:
+        payload = (authorization or "").split(".")[1]
+        claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+        return str(claims["sub"])
+    except (IndexError, KeyError, TypeError, ValueError):
+        return ""
+
+
+def enabled(authorization: str | None) -> bool:
+    """On for this caller. ``trial`` is on for the trial account alone, to walk it before everyone has it."""
+    setting = os.environ.get("OFE_AI_LEDGER", "").strip().lower()
+    return setting in {"1", "true"} or (setting == "trial" and is_trial_account(_claimed_uid(authorization)))
 
 
 def _refusal(status_code: int, code: str, message: str, *, retryable: bool = False) -> HTTPException:
@@ -242,7 +257,7 @@ async def begin(
     Call it after the request and its target are validated and before any
     provider work, and hand the result to ``metered``.
     """
-    if not enabled():
+    if not enabled(authorization):
         return None
     identity = await signed_in(authorization)
     if action_id is None:
@@ -277,9 +292,9 @@ async def begin(
     raise refusal() if refusal else _unavailable()
 
 
-def require_draft(text: str) -> None:
+def require_draft(text: str, authorization: str | None) -> None:
     """Refuse, while the ledger is on, an edit of something that is not a draft yet."""
-    if enabled() and len(_WORD_RE.findall(text)) < pricing.MIN_EDIT_WORDS:
+    if enabled(authorization) and len(_WORD_RE.findall(text)) < pricing.MIN_EDIT_WORDS:
         raise _refusal(422, "AI_EDIT_NEEDS_DRAFT",
                        "This draft is too short for an AI edit.")
 
@@ -299,7 +314,7 @@ def with_receipt(payload, action: Action | None, headers: dict | None = None):
 
 
 async def summary(authorization: str | None) -> dict:
-    if not enabled():
+    if not enabled(authorization):
         return {"enabled": False}
     identity = await signed_in(authorization)
     try:

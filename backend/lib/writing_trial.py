@@ -3,7 +3,8 @@
 A request that names an arm in ``X-Writing-Trial`` gets it only when GoTrue
 says the caller is the trial account; for everyone else the header is ignored
 and the answer is the ordinary one. The account is named by the SHA-256 of its
-uid, a random UUID. Remove this module once the comparison is settled.
+uid, a random UUID. ``OFE_AI_LEDGER=trial`` uses the same account; once the
+comparison is settled the arms go and ``is_trial_account`` stays for that.
 """
 
 from __future__ import annotations
@@ -32,10 +33,9 @@ WRITING_ARMS: dict[str, WritingArm] = {
 ACTIVE_ARM: ContextVar[WritingArm | None] = ContextVar("ofe_writing_arm", default=None)
 
 
+def is_trial_account(uid: str) -> bool:
+    return hmac.compare_digest(hashlib.sha256(uid.encode()).hexdigest(), _TRIAL_UID_SHA256)
+
+
 def trial_arm(name: str | None, uid: str | None) -> WritingArm | None:
-    if not name or not uid:
-        return None
-    digest = hashlib.sha256(uid.encode()).hexdigest()
-    if not hmac.compare_digest(digest, _TRIAL_UID_SHA256):
-        return None
-    return WRITING_ARMS.get(name)
+    return WRITING_ARMS.get(name) if name and uid and is_trial_account(uid) else None
