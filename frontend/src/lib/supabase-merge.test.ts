@@ -23,11 +23,12 @@
 import { createHash } from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { mockRpc, mockSignInWithOtp, mockSignInWithOAuth } = vi.hoisted(() => {
+const { mockRpc, mockGetSession, mockSignInWithOtp, mockSignInWithOAuth } = vi.hoisted(() => {
   process.env.NEXT_PUBLIC_SUPABASE_URL = 'https://test.supabase.co';
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = 'test-anon-key';
   return {
     mockRpc: vi.fn(),
+    mockGetSession: vi.fn(),
     mockSignInWithOtp: vi.fn(),
     mockSignInWithOAuth: vi.fn(),
   };
@@ -36,7 +37,7 @@ const { mockRpc, mockSignInWithOtp, mockSignInWithOAuth } = vi.hoisted(() => {
 vi.mock('@supabase/supabase-js', () => ({
   createClient: () => ({
     auth: {
-      getSession: vi.fn().mockResolvedValue({ data: { session: null } }),
+      getSession: mockGetSession,
       signInWithOtp: mockSignInWithOtp,
       signInWithOAuth: mockSignInWithOAuth,
       signInAnonymously: vi.fn().mockResolvedValue({
@@ -62,9 +63,12 @@ import { STORAGE_KEYS } from './storage-keys';
 
 const REDIRECT = 'https://app.test/auth/callback';
 const GRANT = 'a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d';
+const guestSession = (id: string) => ({ data: { session: { user: { id, is_anonymous: true } } } });
 
 beforeEach(() => {
   mockRpc.mockReset();
+  mockGetSession.mockReset();
+  mockGetSession.mockResolvedValue(guestSession('guest-uid'));
   mockSignInWithOtp.mockReset();
   mockSignInWithOAuth.mockReset();
   mockSignInWithOtp.mockResolvedValue({ data: {}, error: null });
@@ -73,7 +77,7 @@ beforeEach(() => {
 });
 
 describe('mint (via signInExistingEmail)', () => {
-  it('mints a grant bound to the target email and stashes {token, minted_at}', async () => {
+  it('mints a grant bound to the target email and stashes {token, uid, minted_at}', async () => {
     mockRpc.mockResolvedValueOnce({ data: GRANT, error: null });
     const before = Date.now();
 
@@ -86,8 +90,9 @@ describe('mint (via signInExistingEmail)', () => {
     // W14: the stash is JSON with a minted_at stamp so identity-owner can
     // expire an abandoned hand-off instead of deferring clears forever.
     const raw = localStorage.getItem(STORAGE_KEYS.MERGE_GRANT);
-    const stash = JSON.parse(raw!) as { token: string; minted_at: number };
+    const stash = JSON.parse(raw!) as { token: string; uid: string; minted_at: number };
     expect(stash.token).toBe(GRANT);
+    expect(stash.uid).toBe('guest-uid');
     expect(stash.minted_at).toBeGreaterThanOrEqual(before);
     expect(stash.minted_at).toBeLessThanOrEqual(Date.now());
     // mint happens BEFORE the redirect
@@ -126,7 +131,7 @@ describe('mint (via signInExistingOAuth) — device-secret binding', () => {
     expect(localStorage.getItem(STORAGE_KEYS.MERGE_GRANT)).toBeNull();
   });
 
-  it('mints a secret-bound grant (null email + SHA-256 hash) and stashes {token, secret, minted_at}', async () => {
+  it('mints a secret-bound grant (null email + SHA-256 hash) and stashes {token, secret, uid, minted_at}', async () => {
     mockRpc.mockResolvedValueOnce({ data: GRANT, error: null });
     const before = Date.now();
 
@@ -140,8 +145,9 @@ describe('mint (via signInExistingOAuth) — device-secret binding', () => {
     expect(args.p_secret_hash).toMatch(/^[0-9a-f]{64}$/);
 
     const raw = localStorage.getItem(STORAGE_KEYS.MERGE_GRANT);
-    const stash = JSON.parse(raw!) as { token: string; secret: string; minted_at: number };
+    const stash = JSON.parse(raw!) as { token: string; secret: string; uid: string; minted_at: number };
     expect(stash.token).toBe(GRANT);
+    expect(stash.uid).toBe('guest-uid');
     expect(stash.secret).toMatch(/^[0-9a-f]{64}$/);
     expect(stash.minted_at).toBeGreaterThanOrEqual(before);
     expect(stash.minted_at).toBeLessThanOrEqual(Date.now());
@@ -171,6 +177,45 @@ describe('mint (via signInExistingOAuth) — device-secret binding', () => {
     expect(localStorage.getItem(STORAGE_KEYS.MERGE_GRANT)).toBeNull();
     expect(mockSignInWithOAuth).toHaveBeenCalled();
   });
+});
+
+describe.each([
+  ['signInExistingEmail', () => signInExistingEmail('eric@illinois.edu', REDIRECT)],
+  ['signInExistingOAuth', () => signInExistingOAuth('google', REDIRECT)],
+])('whose grant the slot holds (%s)', (_name, signIn) => {
+  it('stashes nothing when the session changed while the grant was being minted', async () => {
+    mockRpc.mockImplementationOnce(async () => {
+      mockGetSession.mockResolvedValue(guestSession('next-guest'));
+      return { data: GRANT, error: null };
+    });
+
+    expect((await signIn()).ok).toBe(true);
+    expect(localStorage.getItem(STORAGE_KEYS.MERGE_GRANT)).toBeNull();
+  });
+
+  it.each([
+    ['the same guest', { token: 'older', uid: 'guest-uid', minted_at: 1 }, true],
+    ['an older build, which does not say whose it is', { token: 'older', minted_at: 1 }, true],
+    ['another guest', { token: 'older', uid: 'earlier-guest', minted_at: 1 }, false],
+  ])('after a failed mint, a grant left by %s', async (_whose, slot, kept) => {
+    const raw = JSON.stringify(slot);
+    localStorage.setItem(STORAGE_KEYS.MERGE_GRANT, raw);
+    mockRpc.mockResolvedValueOnce({ data: null, error: { message: 'boom' } });
+
+    expect((await signIn()).ok).toBe(true);
+    expect(localStorage.getItem(STORAGE_KEYS.MERGE_GRANT)).toBe(kept ? raw : null);
+  });
+});
+
+it('leaves the grant alone when an account has signed in from another tab: it is that account\'s merge', async () => {
+  const raw = JSON.stringify({ token: GRANT, uid: 'guest-uid', minted_at: Date.now() });
+  localStorage.setItem(STORAGE_KEYS.MERGE_GRANT, raw);
+  mockGetSession.mockResolvedValue({ data: { session: { user: { id: 'account-uid', is_anonymous: false } } } });
+  mockRpc.mockResolvedValueOnce({ data: null, error: { message: 'mint_merge_grant: only an anonymous session may mint a merge grant' } });
+
+  await signInExistingEmail('eric@illinois.edu', REDIRECT);
+
+  expect(localStorage.getItem(STORAGE_KEYS.MERGE_GRANT)).toBe(raw);
 });
 
 describe('redeemPendingMerge', () => {
@@ -254,6 +299,20 @@ describe('redeemPendingMerge', () => {
     expect(res.kind).toBe('success');
     expect(res.kind === 'success' && res.summary.merged).toBe(true);
     expect(localStorage.getItem(STORAGE_KEYS.MERGE_GRANT)).not.toBeNull();
+  });
+
+  it.each([
+    ['merged rows', { merged: true, summary: {} }],
+    ['found nothing to move', { merged: false, reason: 'same_device' }],
+  ])('says which guest minted the grant when the redemption %s', async (_what, data) => {
+    localStorage.setItem(
+      STORAGE_KEYS.MERGE_GRANT,
+      JSON.stringify({ token: GRANT, uid: 'guest-uid', minted_at: Date.now() }),
+    );
+    mockRpc.mockResolvedValueOnce({ data, error: null });
+
+    expect(await redeemPendingMerge()).toMatchObject({ kind: 'success', guestUid: 'guest-uid' });
+    expect(mockRpc).toHaveBeenCalledWith('redeem_merge_grant', { p_token: GRANT });
   });
 
   // The four dead-grant RAISE strings from the redeem_merge_grant bodies

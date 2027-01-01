@@ -25,6 +25,7 @@ const mockForgetMergedGuestRevision = vi.fn();
 const mockFindLatestProfileArchive = vi.fn();
 const mockSynchronizePushOwner = vi.fn();
 const mockClearGrant = vi.fn();
+const mockCarryDraft = vi.fn();
 const replaceSpy = vi.fn();
 const searchRef = { current: '?code=stub-code' };
 
@@ -49,6 +50,8 @@ vi.mock('@/lib/supabase', () => ({
 // called; every other test's default resolved value keeps prior assertions
 // about the claim/clear decision (which is syncLocalIdentityOwner's job,
 // not hydrateProfile's) unaffected.
+vi.mock('@/lib/ai-sign-in-draft', () => ({ carryAiSignInDraft: (claimed: boolean) => mockCarryDraft(claimed) }));
+
 vi.mock('@/lib/push', () => ({ synchronizePushOwner: () => mockSynchronizePushOwner() }));
 
 vi.mock('@/lib/profile-sync', () => ({
@@ -426,6 +429,31 @@ describe('CallbackPage — R68 idempotency guard', () => {
       });
       expect(readMergedGuestProfile()).toBeNull();
       expect(mockHydrateProfile).toHaveBeenCalled();
+    });
+
+    // What belongs to the claim follows the claim; what belongs to the merge
+    // (the guest's archived profile is in the account's history) does not.
+    it.each([
+      ['the guest who signed in', 'anon-uid', true],
+      ['an earlier guest', 'earlier-guest', false],
+    ])('carries the draft and forgets the revision only if the browser\'s data was of %s', async (_whose, owner, claimed) => {
+      localStorage.setItem(STORAGE_KEYS.LOCAL_IDENTITY_OWNER, owner);
+      localStorage.setItem(STORAGE_KEYS.CUSTOM_IMPORTS, '[{"id":"custom-1"}]');
+      mockGetAuthState.mockResolvedValue(signedIn);
+      mockRedeemMerge.mockResolvedValue({ ...merged('kept_target_saved_other_as_version'), guestUid: 'anon-uid' });
+      mockFindLatestProfileArchive.mockResolvedValue(ARCHIVE);
+
+      render(<CallbackPage />);
+
+      await waitFor(() => {
+        expect(screen.getByText('auth.callback.successTitle')).toBeInTheDocument();
+      });
+      expect(getLocalOwnerState()).toEqual({ uid: 'p', status: 'ready' });
+      expect(localStorage.getItem(STORAGE_KEYS.CUSTOM_IMPORTS)).toBe(claimed ? '[{"id":"custom-1"}]' : null);
+      expect(mockCarryDraft.mock.calls).toEqual([[claimed]]);
+      expect(mockForgetMergedGuestRevision).toHaveBeenCalledTimes(claimed ? 1 : 0);
+      expect(readMergedGuestProfile()).toBe(ARCHIVE);
+      expect(screen.getByTestId('callback-merge-line')).toBeInTheDocument();
     });
 
     it('keeps the revision when the account adopted this browser\'s row', async () => {
