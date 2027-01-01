@@ -1180,7 +1180,7 @@ def test_bounded_parse_skips_bs4s_walk_up_through_open_tags(monkeypatch):
 
 # Crawlers hand the parser a page's bytes, as they handed them to bs4, which
 # reads a byte-order mark, then the encoding the page declares, then one it
-# detects. The parser decodes them the same way and builds the same tree.
+# detects. Where bs4 gets a page right the parser builds the same tree.
 @pytest.mark.parametrize(('html', 'encoding'), [
     pytest.param('<head><meta charset="iso-8859-1"></head><p>Björn Müller</p>', 'iso-8859-1', id='meta-charset'),
     pytest.param('<head><meta http-equiv="Content-Type" content="text/html; charset=windows-1252"></head>'
@@ -1200,6 +1200,18 @@ def test_bounded_parse_skips_bs4s_walk_up_through_open_tags(monkeypatch):
 def test_bounded_parse_decodes_bytes_as_bs4_does(html, encoding):
     data = html.encode(encoding)
     assert _tree(parse_import_html(data)) == _tree(BeautifulSoup(data, 'html.parser'))
+
+
+# Two kinds of UTF-8 page leave bs4 to its detector, which took their
+# apostrophes and zero-width spaces for letters: one that names no charset in
+# its markup, and one that does but holds a stray byte of windows-1252.
+@pytest.mark.parametrize('data', [
+    pytest.param('<p>\u200bAvery Muñoz’s lab</p>'.encode(), id='undeclared'),
+    pytest.param(b'<head><meta charset="utf-8"><style>/* don\x92t */</style></head>'
+                 + '<p>\u200bAvery Muñoz’s lab</p>'.encode(), id='stray-byte'),
+])
+def test_a_utf_8_page_is_not_left_to_bs4s_detector(data):
+    assert parse_import_html(data).p.get_text() == '\u200bAvery Muñoz’s lab'
 
 
 _DECLARATION_PIECES = [b'<meta', b'< meta', b'<META', b'<\tmeta', b'meta', b'charset', b'CHARSET', b'=', b' = ', b' ',

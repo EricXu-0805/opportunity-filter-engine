@@ -124,6 +124,21 @@ def _eng(short: str, name: str, majors: list[str], school_class: str) -> dict:
                        "ladder_filter": _UGA_LADDER}}
 
 
+def _sections(title: str, body: str, throttle: float = 10.0) -> dict:
+    """The profile pass for a page that keeps each subject in a section under
+    its own heading. "Education" is the first on every page: read as the
+    research areas, it made 2006 and "Athens GA" topics. "Areas of Expertise"
+    is a list, "Research Interests" a list or prose. The robots.txt of the
+    public affairs and public health sites asks for ten seconds between
+    requests (read 2027-01-02)."""
+    research = f"{title}:-soup-contains('Research Interests') + {body}"
+    expertise = f"{title}:-soup-contains('Areas of Expertise') + {body}"
+    return {"research_items_selector": f"{research} li, {expertise} li",
+            "research_topics_selector": expertise,
+            "research_selector": f"{research}, body:not(:has({title}:-soup-contains('Research Interests'))) {expertise}",
+            "throttle": throttle}
+
+
 def _spia(short: str, name: str, majors: list[str], dept_class: str) -> dict:
     return {"short": short, "name": name, "majors": majors,
             "directory_url": "https://spia.uga.edu/directory/faculty/",
@@ -134,11 +149,7 @@ def _spia(short: str, name: str, majors: list[str], dept_class: str) -> dict:
                                      "title": "span.title",
                                      "email": "p.email_address a"},
                        "ladder_filter": _UGA_LADDER,
-                       # Profile keeps "Areas of Expertise"/"Research
-                       # Interests" accordions (div.expList → div.exp_content).
-                       "profile_enrich": {
-                           "research_selector": "div.expList div.exp_content",
-                           "throttle": 0.2}}}
+                       "profile_enrich": _sections(".expList_title", ".exp_content")}}
 
 
 def _cph(short: str, name: str, majors: list[str], dept_class: str) -> dict:
@@ -151,9 +162,7 @@ def _cph(short: str, name: str, majors: list[str], dept_class: str) -> dict:
                                      "title": "span.title",
                                      "email": "span.email-address a"},
                        "ladder_filter": _UGA_LADDER,
-                       "profile_enrich": {
-                           "research_selector": "div.exp-content",
-                           "throttle": 0.2}}}
+                       "profile_enrich": _sections(".expList-title", ".exp-content")}}
 
 
 def _vet(short: str, name: str, majors: list[str], dept_class: str) -> dict:
@@ -419,9 +428,8 @@ SCHOOL: dict = {
                     "name": ".bio-info h5 a", "link": ".bio-info h5 a",
                     "title": "span.title", "email": "span.email-address a"},
                 "ladder_filter": _UGA_LADDER,
-                "profile_enrich": {
-                    "research_selector": "div.exp-content",
-                    "throttle": 0.2},
+                "profile_enrich": {**_sections(".expList-title", ".exp-content", throttle=0.2),
+                                   "identity_selector": "h2.single-title"},
             },
         },
         # ---- School of Public and International Affairs ----------------------

@@ -62,7 +62,7 @@ from ..evidence import (
     is_trainee_title,
 )
 from .atomic_json import atomic_write_json
-from .import_document import ImportDocumentError, parse_import_html
+from .import_document import ImportDocumentError, decode_page, parse_import_html
 
 logger = logging.getLogger(__name__)
 
@@ -1134,8 +1134,9 @@ def fetch_soup(url: str, ua: str | None = None, insecure: bool = False,
             _consecutive_429.pop(host, None)
             # Parse bytes, not resp.text: the EECS server omits a charset
             # header, so requests falls back to ISO-8859-1 and mangles UTF-8
-            # names ("Björn" -> "BjÃ¶rn"). BeautifulSoup detects the encoding.
-            soup = parse_import_html(resp.content) if bounded else BeautifulSoup(resp.content, "html.parser")
+            # names ("Björn" -> "BjÃ¶rn").
+            soup = (parse_import_html(resp.content) if bounded
+                    else BeautifulSoup(decode_page(resp.content), "html.parser"))
             # Trusted contact evidence must cite the response that was actually
             # parsed, not the pre-redirect request URL. Keep this fetch-scoped
             # observation off the normalized record; reviewed parsers consume it

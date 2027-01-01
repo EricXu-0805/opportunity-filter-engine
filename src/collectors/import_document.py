@@ -5,6 +5,7 @@ The caller owns fetch limits and the complete downstream model-input budget.
 """
 from __future__ import annotations
 
+import codecs
 import re
 from itertools import islice
 
@@ -308,15 +309,35 @@ def _declared_encoding(markup: bytes) -> str | None:
     return value.decode('ascii', 'replace').lower() if value else None
 
 
-def _decode(markup: bytes) -> str:
-    """The text bs4 decodes from a page's bytes, trying the same encodings in the same order.
+def _windows_1252(error: UnicodeError) -> tuple[str, int]:
+    return error.object[error.start:error.end].decode('windows-1252', 'replace'), error.end
 
-    bs4 tries a byte-order mark, then the declared encoding, then a detected
-    one, then utf-8 and windows-1252. The declared encoding is found here and
-    handed to bs4 to try in its place; told the page is not HTML, bs4's own
-    detector reads only the XML declaration, not the <meta> charset again.
+
+codecs.register_error('windows-1252', _windows_1252)
+
+
+def decode_page(markup: bytes) -> str:
+    """The text of a page's bytes.
+
+    bs4 tries a byte-order mark, then the declared encoding, then what its
+    detector guesses, and it came to a guess for two kinds of UTF-8 page: one
+    that names its charset in the HTTP header only, and one that names it but
+    holds a stray byte of windows-1252 (a comment in the stylesheet of every
+    page at Georgia's public health school). Each apostrophe then read as three
+    letters. Both are read as UTF-8 here, the stray byte as windows-1252. For
+    any other page the declared encoding is found here and handed to bs4 to try
+    in its place; told the page is not HTML, bs4's own detector reads only the
+    XML declaration, not the <meta> charset again.
     """
-    declared = _declared_encoding(EncodingDetector.strip_byte_order_mark(markup)[0])
+    body, marked = EncodingDetector.strip_byte_order_mark(markup)
+    declared = _declared_encoding(body)
+    if (marked or declared) in ('utf-8', 'utf8'):
+        return body.decode('utf-8', 'windows-1252')
+    if not marked and not declared:
+        try:
+            return body.decode('utf-8')
+        except UnicodeDecodeError:
+            pass
     text = UnicodeDammit(markup, user_encodings=[declared] if declared else None, is_html=False).unicode_markup
     if text is None:
         raise ImportDocumentError('invalid_html')
@@ -326,10 +347,10 @@ def _decode(markup: bytes) -> str:
 def parse_import_html(html: str | bytes) -> BeautifulSoup:
     """Parse a page the way html.parser does, refusing one past the limits as too_large.
 
-    Bytes are decoded as bs4 decodes them, for crawlers that read a page's own
+    Bytes are decoded by ``decode_page``, for crawlers that read a page's own
     charset declaration.
     """
-    return _Soup(_decode(html) if isinstance(html, bytes) else html, builder=_TreeBuilder())
+    return _Soup(decode_page(html) if isinstance(html, bytes) else html, builder=_TreeBuilder())
 
 
 def _hidden(tag: Tag) -> bool:

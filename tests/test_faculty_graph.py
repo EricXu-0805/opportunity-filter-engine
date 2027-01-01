@@ -1815,6 +1815,37 @@ class TestRejectedCertificateHost:
         assert all("_verification_scope" not in person for person in enriched)
 
 
+class TestResearchBlockText:
+    """A block of topics keeps its lines apart: run together, "Ecology Disease
+    Ecology Conservation" names nothing. Prose stays prose."""
+
+    PROSE = "We study how the water that moves through old wells carries microbes from farm soil to town."
+
+    @pytest.mark.parametrize("html,text", [
+        ("<ul><li>Ecology</li><li> Disease\n Ecology. </li></ul>", "Ecology; Disease Ecology."),
+        ("Ecology<br>Disease ecology<br/>Conservation", "Ecology; Disease ecology; Conservation"),
+        ("<p>• Ecology</p><p>• Conservation</p>", "Ecology; Conservation"),
+        ("<p><span>•</span> Ecology</p><p><span>•</span> Wells</p>", "Ecology; Wells"),
+        (f"<p>• {PROSE}<br>• {PROSE}</p>", f"{PROSE.rstrip('.')}; {PROSE}"),
+        ("<p>Ecology of <em>Vibrio</em> species</p><p>Wells</p>", "Ecology of Vibrio species; Wells"),
+        (f"<p>{PROSE}</p><p>{PROSE}</p>", f"{PROSE} {PROSE}"),
+        (f"<p>{PROSE}</p><ul><li>Ecology</li><li>Wells</li></ul>", f"{PROSE.rstrip('.')}; Ecology; Wells"),
+        ("<p>Topics:</p><ul><li>Ecology</li><li>Wells</li></ul>", "Topics: Ecology; Wells"),
+        ("<p>Ecology, wells</p>", "Ecology, wells"),
+        ("<!-- note --><p> </p>", ""),
+    ])
+    def test_lines_and_bullets_are_kept_apart(self, html, text):
+        from bs4 import BeautifulSoup
+        assert fg._block_text(BeautifulSoup(f"<div>{html}</div>", "html.parser").div) == text
+
+    def test_of_a_research_and_teaching_block_only_the_research_is_read(self):
+        person = {"research_areas": "Research: Courts; Elections; Teaching: American government, statistics"}
+        assert fg._research_text(person) == "Courts; Elections"
+        assert fg._clean_keywords(person) == ["Courts", "Elections"]
+        whole = {"research_areas": "The teaching of history; research methods"}
+        assert fg._research_text(whole) == "The teaching of history; research methods"
+
+
 class TestCuratedKeywordHygiene:
     """Curated/taxonomy keyword lists get the same hygiene the derived branch
     already applies (regression: the 6 multi-school configs shipped trailing
