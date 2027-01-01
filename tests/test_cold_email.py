@@ -15,6 +15,8 @@ from __future__ import annotations
 
 import re
 
+import pytest
+
 from src.evidence import stamp_inferred
 from src.recommender.cold_email import (
     _build_concise,
@@ -1615,7 +1617,11 @@ class TestColdEmailPipeline:
 
 class TestNDraftJudgeTier:
     """Stage-2 judge tier: N parallel angled drafts, deterministic checks pick
-    a winner for free, the LLM judge breaks ties only."""
+    a winner for free, the LLM judge breaks ties only. Off by default."""
+
+    @pytest.fixture(autouse=True)
+    def _two_drafts(self, monkeypatch):
+        monkeypatch.setenv("OFE_COLD_EMAIL_NDRAFT", "2")
 
     _profile = TestColdEmailPipeline._profile
     _opp = TestColdEmailPipeline._opp
@@ -1746,13 +1752,13 @@ class TestNDraftJudgeTier:
     def test_ndraft_count_clamps(self, monkeypatch):
         import backend.routes.cold_email as ce
         monkeypatch.delenv("OFE_COLD_EMAIL_NDRAFT", raising=False)
-        assert ce._ndraft_count() == 2  # default: judge tier on
+        assert ce._ndraft_count() == 1  # default: one draft, no judge
         monkeypatch.setenv("OFE_COLD_EMAIL_NDRAFT", "99")
         assert ce._ndraft_count() == len(ce._DRAFT_ANGLES)
         monkeypatch.setenv("OFE_COLD_EMAIL_NDRAFT", "0")
         assert ce._ndraft_count() == 1
         monkeypatch.setenv("OFE_COLD_EMAIL_NDRAFT", "garbage")
-        assert ce._ndraft_count() == 2
+        assert ce._ndraft_count() == 1
 
 
 class TestEmailModesRegistry:

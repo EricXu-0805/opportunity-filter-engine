@@ -93,7 +93,7 @@ describe('pricing page', () => {
     render(await PricingPage());
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Matching is free.');
     expect(screen.getByText('$0')).toBeInTheDocument();
-    expect(screen.getByText(/plus AI-assisted drafts you edit yourself/)).toBeInTheDocument();
+    expect(screen.getByText(/With an account, also some AI drafts each month that you edit yourself\./)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Find matches' })).toHaveAttribute('href', '/');
     expect(screen.getByText(/You send it from your own address\./)).toBeInTheDocument();
   });

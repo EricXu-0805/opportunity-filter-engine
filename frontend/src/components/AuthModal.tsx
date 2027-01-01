@@ -306,8 +306,8 @@ export default function AuthModal() {
   // OAuth mirror of the email-taken fallback: when linkIdentity reports
   // that the Google/Microsoft identity already belongs to ANOTHER
   // account (`identity-taken`), the only way forward is a plain sign-in
-  // to that account. The anon session's data stays under its own
-  // auth.uid() on this device's guest session — same caveat as email.
+  // to that account. The anon session's rows follow through the merge
+  // grant the helper mints first, same as email.
   const submitOAuthExisting = useCallback(async () => {
     if (submitting || !lastProvider) return;
     setSubmitting(true);
@@ -432,7 +432,7 @@ export default function AuthModal() {
                 </span>
               </h2>
               <p className="mt-2 text-[13px] text-gray-500 leading-relaxed">
-                {t('auth.modal.signin.subline')}
+                {t(reason === 'ai-writing' ? 'auth.modal.signin.sublineAi' : 'auth.modal.signin.subline')}
               </p>
             </div>
 
@@ -565,7 +565,9 @@ export default function AuthModal() {
                   <p>
                     {outcome.reason === 'identity-taken'
                       ? t('auth.modal.signin.identityTakenMsg')
-                      : outcome.message}
+                      : outcome.reason === 'email-taken'
+                        ? t('auth.modal.signin.emailTakenMsg')
+                        : outcome.message}
                   </p>
                   {filesNoticeInOutcome && <p>{t('auth.modal.signin.guestFilesStay')}</p>}
                   {outcome.reason === 'email-taken' && (

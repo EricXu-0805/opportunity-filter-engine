@@ -273,7 +273,7 @@ describe('signInExistingEmail — forced sign-in-to-existing path', () => {
     expect(mockSignInWithOtp).not.toHaveBeenCalled();
   });
 
-  it('always calls signInWithOtp with shouldCreateUser:false (does NOT read session)', async () => {
+  it('always calls signInWithOtp with shouldCreateUser:false (whatever the session says, or fails to)', async () => {
     mockSignInWithOtp.mockResolvedValueOnce({ data: {}, error: null });
 
     const result = await signInExistingEmail('eric@illinois.edu', REDIRECT);
@@ -285,8 +285,8 @@ describe('signInExistingEmail — forced sign-in-to-existing path', () => {
       options: { emailRedirectTo: REDIRECT, shouldCreateUser: false },
     });
     // Crucially, we do NOT branch on session state — that's the bug we
-    // were working around in signInOrLinkEmail.
-    expect(mockGetSession).not.toHaveBeenCalled();
+    // were working around in signInOrLinkEmail. Only the merge grant reads it,
+    // and here that read fails.
     expect(mockUpdateUser).not.toHaveBeenCalled();
   });
 
@@ -471,8 +471,8 @@ describe('signInWithOAuthProvider', () => {
 
 // OAuth twin of signInExistingEmail: after an identity_already_exists
 // conflict, the recovery action must be a PLAIN signInWithOAuth — never
-// another linkIdentity attempt (which would just conflict again), and
-// never a session read (the anon session must not re-route us).
+// another linkIdentity attempt (which would just conflict again), and the
+// anon session must not re-route us (only the merge grant reads it).
 describe('signInExistingOAuth — forced sign-in-to-existing path', () => {
   beforeEach(() => {
     mockGetSession.mockReset();
@@ -480,7 +480,7 @@ describe('signInExistingOAuth — forced sign-in-to-existing path', () => {
     mockLinkIdentity.mockReset();
   });
 
-  it('always calls signInWithOAuth — never linkIdentity, never reads session', async () => {
+  it('always calls signInWithOAuth — never linkIdentity, whatever the session says, or fails to', async () => {
     mockSignInWithOAuth.mockResolvedValueOnce({ data: {}, error: null });
 
     const result = await signInExistingOAuth('google', REDIRECT);
@@ -491,7 +491,6 @@ describe('signInExistingOAuth — forced sign-in-to-existing path', () => {
       provider: 'google',
       options: { redirectTo: REDIRECT, scopes: undefined },
     });
-    expect(mockGetSession).not.toHaveBeenCalled();
     expect(mockLinkIdentity).not.toHaveBeenCalled();
   });
 

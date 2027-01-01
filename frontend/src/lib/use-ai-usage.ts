@@ -150,8 +150,10 @@ interface BeginOptions {
  * One writing window's side of the ledger: what the next click uses, and the
  * action id each request carries. `slot` tells apart drafts that count apart.
  */
-export function useAiWriting({ active, kind, opportunityId, locale, slot = '' }: {
+export function useAiWriting({ active, kind, opportunityId, locale, slot = '', guestLine = 'guest' }: {
   active: boolean; kind: AiKind; opportunityId: string; locale: Locale; slot?: string;
+  /** 'guestSave' where a sign-in brings along only what was saved. */
+  guestLine?: 'guest' | 'guestSave';
 }) {
   const value = useAiUsage(active);
   const { openModal, open: signInOpen, phase: signInPhase } = useAuthModal();
@@ -198,15 +200,17 @@ export function useAiWriting({ active, kind, opportunityId, locale, slot = '' }:
     if (quote.from === 'counted') return quote.until === null ? t(`${kind}.counted`) : t('resume.countedUntil', { time: formatMoment(quote.until, locale) });
     return t(`${kind}.usedUp`, { date: resets(usage) });
   };
+  // An AI draft made before counting began has no edits either: the line asks for a new one, while one can be had.
+  const noDraftText = (usage: AiUsage): string => draftQuote(usage).from === 'none' ? draftText(usage) : t('edit.noDraft');
   const editText = (usage: AiUsage, quote = quoteEdit(usage, kind, opportunityId)): string => {
     const total = usage.includedEdits;
     if (quote.from === 'included') return t('edit.left', { n: quote.left, total });
     if (quote.from === 'balance') return t('edit.price', { total, price: formatCents(quote.cents), balance: formatCents(usage.balanceCents) });
-    if (quote.from === 'no-draft') return t('edit.noDraft');
+    if (quote.from === 'no-draft') return noDraftText(usage);
     return quoteDraft(usage, kind).from === 'none' ? t('edit.usedUp', { total, date: resets(usage) }) : t('edit.usedNewDraft', { total });
   };
   const stateText = (now: AiUsageState): string | null =>
-    now.status === 'guest' ? t('guest') : now.status === 'unavailable' ? t('unavailable') : null;
+    now.status === 'guest' ? t(guestLine) : now.status === 'unavailable' ? t('unavailable') : null;
 
   /** True when a guest was sent to sign in; nothing is asked for before that. */
   const signInFirst = (): boolean => {
@@ -231,7 +235,7 @@ export function useAiWriting({ active, kind, opportunityId, locale, slot = '' }:
       if (!aiRefusal(error)) return null;
       // It is on after all, and the server ran nothing for a page that showed no price.
       await readAgain();
-      if (activeRef.current && signInFirst()) return t('guest');
+      if (activeRef.current && signInFirst()) return t(guestLine);
       if (current().status === 'off') set({ status: 'unavailable' });
       const now = current();
       const setNotice = edit === undefined ? setDraftNotice : setEditNotice;
@@ -370,10 +374,10 @@ export function useAiWriting({ active, kind, opportunityId, locale, slot = '' }:
         const after = current();
         if (refusal === 'SIGN_IN_REQUIRED') {
           if (after.status === 'guest' && activeRef.current) signInFirst();
-          return after.status === 'guest' ? t('guest') : say(t('again'));
+          return after.status === 'guest' ? t(guestLine) : say(t('again'));
         }
         if (after.status !== 'on') return say(t('unavailable'), true);
-        if (refusal === 'AI_EDIT_PARENT_REQUIRED') return say(t('edit.noDraft'), true);
+        if (refusal === 'AI_EDIT_PARENT_REQUIRED') return say(noDraftText(after.usage), true);
         return edit === undefined ? draftText(after.usage) : editText(after.usage);
       },
     };

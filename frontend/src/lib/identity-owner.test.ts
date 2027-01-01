@@ -311,6 +311,45 @@ describe('merge-claim path ({ claim: true })', () => {
     expect(ownerOf(localStorage.getItem(MARKER))).toBe('account-uid');
     expect(localStorage.getItem(STORAGE_KEYS.CUSTOM_IMPORTS)).toBe('[]');
   });
+
+  // The redeemed grant is still in its slot for all of these, as it is on
+  // /auth/callback: it must not defer the transition it was redeemed for.
+  async function claimFor(markerUid: string, guestUid: string | undefined) {
+    const seeded = seedUserScopedValues();
+    localStorage.setItem(MARKER, markerUid);
+    localStorage.setItem(STORAGE_KEYS.MERGE_GRANT, JSON.stringify({ token: 'grant-token', minted_at: Date.now() }));
+    advanceOwnerEpoch('account-uid');
+    const onClaimed = vi.fn();
+    expect(await syncLocalIdentityOwner('account-uid', { claim: true, guestUid, onClaimed })).toBe(true);
+    return { onClaimed, seeded };
+  }
+
+  it.each([
+    ['the guest who minted the grant', 'guest-uid', 'guest-uid'],
+    ['the account already', 'account-uid', 'guest-uid'],
+    ['anyone, for a grant that does not say who minted it', 'another-guest', undefined],
+  ])('claims, and says so, when the browser\'s data belongs to %s', async (_whose, markerUid, guestUid) => {
+    const { onClaimed, seeded } = await claimFor(markerUid, guestUid);
+
+    expect(onClaimed).toHaveBeenCalledOnce();
+    expect(ownerOf(localStorage.getItem(MARKER))).toBe('account-uid');
+    expect(generationOf(localStorage.getItem(MARKER))).toBe(0);
+    for (const [key, value] of Object.entries(seeded)) {
+      expect(localStorage.getItem(key)).toBe(value);
+    }
+  });
+
+  it('starts the account afresh when the browser\'s data belongs to a different guest', async () => {
+    const { onClaimed, seeded } = await claimFor('another-guest', 'guest-uid');
+
+    expect(onClaimed).not.toHaveBeenCalled();
+    expect(isLocalOwnerReady('account-uid')).toBe(true);
+    expect(ownerOf(localStorage.getItem(MARKER))).toBe('account-uid');
+    expect(generationOf(localStorage.getItem(MARKER))).toBe(1);
+    for (const key of Object.keys(seeded)) {
+      expect(localStorage.getItem(key)).toBeNull();
+    }
+  });
 });
 
 describe('private mode (throwing storage)', () => {
