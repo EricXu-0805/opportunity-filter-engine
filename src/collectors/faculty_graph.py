@@ -494,9 +494,9 @@ def is_publication_heading(keyword: str) -> bool:
 # trails a real area ("Labor Economics Curriculum Vitae" at Utah, "Public
 # Finance Personal Homepage Email" at NYU) only the label goes.
 _PROFILE_LINK_TAIL_RE = re.compile(
-    r"(?:^|\s+)(?:curriculum vitae|personal homepage email|personal (?:home ?page|web ?site|web ?page))$"
-    r"|\s*\(see [^()]*web ?(?:site|page)\)$"
-    r"|\.\s+(?:for more (?:information|details?)|[^.]*\blab(?:oratory)? web ?(?:site|page))$",
+    r"(?<!\S)(?:curriculum vitae|personal homepage email|personal (?:home ?page|web ?site|web ?page))$"
+    r"|\(see [^()]*web ?(?:site|page)\)$"
+    r"|\.\s(?:for more (?:information|details?)|[^.]*\blab(?:oratory)? web ?(?:site|page))$",
     re.IGNORECASE,
 )
 _PROFILE_LINK_RE = re.compile(
@@ -510,19 +510,29 @@ _PROFILE_CONTACT_RE = re.compile(
     re.IGNORECASE,
 )
 _YEAR = r"(?:19|20)\d\d"
+# A span starts in a working life, so "1900-1945" stays a period of history.
+_CAREER_YEAR = r"(?:19[6-9]|20\d)\d"
 _PROFILE_DATE_RE = re.compile(
-    rf"^{_YEAR}(?:\s*[-–]\s*(?:{_YEAR}|\d\d|present))?(?:\s*\([Ee]xpected\))?$"
-    rf"|^{_YEAR}(?:\s*[-–]\s*(?:{_YEAR}|[Pp]resent))?:\s"
-    rf"|^{_YEAR}(?:\s*[-–]\s*{_YEAR})?\s+(?:[A-Z]{{2,4}}|[A-Z](?:\.[A-Z])+\.?|BEc|MPhil|MMgt)$"
-    rf"|^{_YEAR}(?:\s*[-–]\s*{_YEAR})?\s+(?i:(?:bachelor|master|doctor|graduate certificate)\b.*|M[AS] in .*)$"
+    rf"^{_YEAR}(?:\s*\([Ee]xpected\))?$"
+    rf"|^{_CAREER_YEAR}\s*[-–]\s*(?:{_YEAR}|\d\d|[Pp]resent)$"
+    rf"|^{_CAREER_YEAR}(?:\s*[-–]\s*(?:{_YEAR}|[Pp]resent))?:\s"
+    rf"|^{_YEAR}\s+(?:A\.?B|B\.?[AS]|M\.?[AS]|LL\.?[BM]|BL|J\.?D|BEc|MPhil|MMgt|MALD|MBA|MFA|MGS|MSS|MSW|MEd|ACC"
+    rf"|M\.?P\.?[AHP]|Master)\.?$"
+    rf"|^{_YEAR}(?:\s*[-–]\s*{_YEAR})?\s+(?i:(?:bachelor|master|doctor)(?:[’']?s)? (?:of|degree)\b.*"
+    rf"|graduate certificate|m[as] in .*)$"
 )
-_PROFILE_AWARD_RE = re.compile(r"\b(?:award|fellowship)s?$", re.IGNORECASE)
+# One named award or fellowship. "Literary awards" is a topic.
+_PROFILE_AWARD_RE = re.compile(
+    r"\b[Aa]ward$|\bFellowships?$|^(?i:honors and awards)$|^received\b.*\bawards$")
 
 
 def without_profile_residue(keyword: str) -> str | None:
     """The keyword without a trailing link label, or ``None`` when nothing but a
     link label, a contact line, an education date or an award is left."""
-    kept = _PROFILE_LINK_TAIL_RE.sub("", keyword.strip()).strip()
+    kept = keyword.strip()
+    topic = _PROFILE_LINK_TAIL_RE.sub("", kept)
+    if topic != kept:
+        kept = topic.strip(" .,;:-–—•*/|")
     if not kept or any(pattern.search(kept) for pattern in (
             _PROFILE_LINK_RE, _PROFILE_CONTACT_RE, _PROFILE_DATE_RE, _PROFILE_AWARD_RE)):
         return None

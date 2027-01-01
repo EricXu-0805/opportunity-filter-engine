@@ -24,6 +24,8 @@ def test_profile_residue_is_dropped(keyword):
     ("Neuromorphic materials (see research website)", "Neuromorphic materials"),
     ("invasive species. Barrows Lab website", "invasive species"),
     ("synthetic biology. For more information", "synthetic biology"),
+    ("Labor Economics, Curriculum Vitae", "Labor Economics"),
+    ("Labor Economics - Personal Website", "Labor Economics"),
 ])
 def test_only_the_label_is_taken_off_a_real_area(keyword, topic):
     assert without_profile_residue(keyword) == topic
@@ -35,6 +37,8 @@ def test_only_the_label_is_taken_off_a_real_area(keyword, topic):
     "Website Design", "Website design and management", "web sites", "email security", "phone numbers",
     "1950s", "1918-19 Influenza Pandemic", "2D materials", "3D printing", "20th century art",
     "office work and automation", "scholarly communication", "AI", "ML", "award-winning fiction",
+    "literary awards", "investment arbitration awards", "1900-1945", "1945-present: American foreign policy",
+    "1947 GATT", "1990 ADA",
 ])
 def test_real_areas_are_kept_word_for_word(keyword):
     assert without_profile_residue(keyword) == keyword
