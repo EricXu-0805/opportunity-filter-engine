@@ -156,7 +156,7 @@ describe('currentFacts', () => {
       text: [
         'On the department page: Last seen listed: 2026-12-28',
         'Newest paper on file: 2026',
-        'Taking undergraduates?: The page does not say. Ask in your email.',
+        'Taking undergraduates?: We did not find this on the page. Ask in your email.',
       ],
       note: 'A listing date means the school still named this person on that day. It does not confirm they are on campus or have openings.',
     });
@@ -178,7 +178,7 @@ describe('currentFacts', () => {
   });
 
   it('suggests asking by email only where there is an address to write to', () => {
-    const asks = 'Taking undergraduates?: The page does not say.';
+    const asks = 'Taking undergraduates?: We did not find this on the page.';
     expect(read(professor({ contact_email_status: 'unavailable' })).text).toContain(asks);
     expect(read(professor(), null, false).text).toContain(asks);
     expect(read(professor({ faculty_availability_status: 'accepting_undergraduates' })).text.join()).not.toContain('undergraduates');

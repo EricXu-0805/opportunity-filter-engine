@@ -115,7 +115,7 @@ describe('what the card says about it', () => {
     expect(screen.getByRole('button', { name: 'Draft email' })).toBeInTheDocument();
   });
 
-  it('asks about undergraduates only where the page does not say', () => {
+  it('asks about undergraduates only where we found nothing on the page', () => {
     const { unmount } = show(professor());
     expect(screen.getByText(/Write to ask whether they take undergraduates/)).toBeInTheDocument();
     unmount();
