@@ -3707,3 +3707,149 @@ def test_a_complete_sro_listing_retires_only_unlisted_programs_whose_page_is_gon
             assert info["unlisted"] == {"deactivated": 0, "kept": 2, "control": "gone"}
         else:
             assert "unlisted" not in info
+
+
+_REU_SUMMER = date.today().year + (date.today().month >= 6)
+
+
+def _reu_awards(count=350):
+    """Sites that pay for the coming summer, on four pages; for every other one it is the last."""
+    return [{"id": f"{n:03d}", "title": f"REU Site: Program {n}", "abstractText": "Ten students work with a mentor.",
+             "startDate": f"06/01/{_REU_SUMMER - 2}", "expDate": f"08/31/{_REU_SUMMER + 2 * (n % 2)}",
+             "fundProgramName": "Example Program", "awardeeName": "Example State University"} for n in range(count)]
+
+
+def _national_day_with_nsfs_list(monkeypatch, tmp_path, stored, awards, odd=lambda asked, page, total: (page, total),
+                                 day=None):
+    """A national refresh with the real NSF collector, on ``day`` when given.
+    ``awards`` is NSF's list and ``odd`` changes one answer of it: the awards on
+    a page and the total it states. Returns the summary, the corpus rows by id
+    before and after, and what the ledger says of the source."""
+    from types import SimpleNamespace
+
+    from src.collectors import nsf_reu, source_health
+
+    path = _stub_with_processed_file(monkeypatch, tmp_path, stored)
+    refresh_all.refresh_all(deep=False, national=True)  # the global passes reach their fixed point first
+    before = {row["id"]: row for row in json.loads(path.read_text(encoding="utf-8"))}
+    asked = []
+
+    def get(url, *, params, timeout):
+        asked.append(params["offset"])
+        since = nsf_reu._award_date(params["expDateStart"])
+        listed = [award for award in awards if not award["expDate"] or nsf_reu._award_date(award["expDate"]) >= since]
+        page, total = odd(len(asked), listed[params["offset"]:params["offset"] + params["rpp"]], len(listed))
+        return SimpleNamespace(raise_for_status=lambda: None,
+                               json=lambda: {"response": {"award": page, "metadata": {"totalCount": total}}})
+
+    if day:
+        class Day(date):
+            @classmethod
+            def today(cls):
+                return day
+
+        monkeypatch.setattr(nsf_reu, "date", Day)
+    monkeypatch.setattr(nsf_reu.requests, "get", get)
+    monkeypatch.setattr(refresh_all, "fetch_reu_with_evidence", nsf_reu.fetch_and_normalize_with_evidence)
+    monkeypatch.setattr(refresh_all, "merge_reu", lambda opps, **kwargs: nsf_reu.merge_into_processed(
+        opps, str(path), **kwargs))
+    summary = refresh_all.refresh_all(deep=False, national=True)
+    after = {row["id"]: row for row in json.loads(path.read_text(encoding="utf-8"))}
+    return summary, before, after, source_health.load_ledger(tmp_path / "source_health.json")["sources"]["nsf_reu"]
+
+
+def _stored_reu_sites(awards):
+    from src.collectors.nsf_reu import normalize_award
+
+    return [normalize_award(award) for award in awards]
+
+
+def _open_reu_sites(rows):
+    return {ident for ident, row in rows.items() if row["source"] == "nsf_reu" and row["metadata"]["is_active"]}
+
+
+def test_a_whole_read_of_nsfs_list_retires_what_it_leaves_out_and_touches_no_other_source(monkeypatch, tmp_path):
+    awards = _reu_awards(120)
+    left_out = [{**awards[0], "id": ident, "title": f"REU Site: {ident}"} for ident in ("ended", "withdrawn")]
+    others = [_national_row("uiuc_sro", "sro-one"), _national_row("manual", "manual-one")]
+    summary, before, after, health = _national_day_with_nsfs_list(
+        monkeypatch, tmp_path, [*_stored_reu_sites([*awards[:110], *left_out]), *others], awards)
+
+    info = summary["sources"]["nsf_reu"]
+    assert (info["status"], info["fetched"], info["new"], info["updated"]) == ("ok", 120, 10, 110)
+    assert info["deactivated_unlisted"] == 2
+    assert {row["id"] for row in after.values() if not row["metadata"]["is_active"]} == {
+        "nsf-reu-ended", "nsf-reu-withdrawn"}
+    for row in others:
+        assert after[row["id"]] == before[row["id"]]
+    assert health["last_success_at"] == health["last_attempt_at"]
+
+
+_LIST_ERROR = {"list_errors"}
+
+
+@pytest.mark.parametrize("odd, awards, reasons", [
+    # One page of the first pass is wrong; the next pass reads the list whole.
+    (lambda asked, page, total: ([], 0) if asked == 2 else (page, total), _reu_awards(), set()),
+    (lambda asked, page, total: ([], 0) if asked == 4 else (page, total), _reu_awards(), set()),
+    (lambda asked, page, total: (page, 250) if asked == 3 else (page, total), _reu_awards(), set()),
+    # The list is short, and says it is whole.
+    (lambda asked, page, total: (page, total), _reu_awards()[:40], _LIST_ERROR),
+    (lambda asked, page, total: (page, total), _reu_awards()[::2], _LIST_ERROR),
+    # Half of the awards come without their end date.
+    (lambda asked, page, total: (page, total),
+     [{**award, "expDate": award["expDate"] if n % 2 else ""} for n, award in enumerate(_reu_awards())], _LIST_ERROR),
+    # Every pass misses the same award.
+    (lambda asked, page, total: ([award for award in page if award["id"] != "222"], total), _reu_awards(), _LIST_ERROR),
+], ids=["page 2 empty", "page 4 empty", "a lower total on page 3", "40 awards", "half the awards",
+        "half without an end date", "one award skipped"])
+def test_a_wrong_answer_from_nsf_retires_no_site_and_is_not_a_success(monkeypatch, tmp_path, odd, awards, reasons):
+    stored = _stored_reu_sites(_reu_awards())
+    summary, before, after, health = _national_day_with_nsfs_list(monkeypatch, tmp_path, stored, awards, odd)
+
+    assert _open_reu_sites(after) == _open_reu_sites(before) == {row["id"] for row in stored}
+    info = summary["sources"]["nsf_reu"]
+    assert (info["status"], set(info.get("incomplete_reasons", []))) == ("partial_failure" if reasons else "ok", reasons)
+    assert len(info["list_errors"]) == len(reasons)
+    assert ("last_success_at" in health) is not bool(reasons)
+    # It is reported, and holds back no other national row.
+    assert summary["release"]["publishable"] == ["national"]
+    assert any(note["source"] == "nsf_reu" for note in summary["release"]["degradations"]) is bool(reasons)
+
+
+def test_the_first_refresh_after_june_1_retires_the_sites_whose_last_summer_it_was(monkeypatch, tmp_path):
+    awards = _reu_awards()
+    summary, _, after, _ = _national_day_with_nsfs_list(
+        monkeypatch, tmp_path, _stored_reu_sites(awards), awards, day=date(_REU_SUMMER, 6, 6))
+
+    assert _open_reu_sites(after) == {f"nsf-reu-{n:03d}" for n in range(1, 350, 2)}
+    assert (summary["sources"]["nsf_reu"]["status"], summary["sources"]["nsf_reu"]["deactivated_unlisted"]) == ("ok", 175)
+
+
+def test_a_site_another_source_gives_the_day_of_is_shown_once_after_the_refresh(monkeypatch, tmp_path):
+    listed = {**_national_row("uiuc_sro", "sro-one"), "title": "Program 7 in Tidal Marshes",
+              "url": "https://researchops.web.illinois.edu/opportunity/tidal-marshes",
+              "application": {"application_url": "https://www.example.edu/marshes"}, "deadline": f"{_REU_SUMMER}-05-31",
+              "deadline_is_estimate": False}
+    awards = _reu_awards(20)
+    awards[7] = {**awards[7], "title": "REU Site: Tidal Marshes", "piEmail": "pat@example.edu"}
+    summary, before, after, _ = _national_day_with_nsfs_list(monkeypatch, tmp_path, [listed], awards)
+
+    assert _open_reu_sites(after) == {f"nsf-reu-{n:03d}" for n in range(20) if n != 7}
+    assert after["nsf-reu-007"]["metadata"]["duplicate_of"] == "sro-one" and after["sro-one"] == before["sro-one"]
+    assert summary["sources"]["nsf_reu"]["listed_elsewhere"] == 1
+
+
+def test_a_read_cut_short_lists_no_program_twice_and_no_second_award(monkeypatch, tmp_path):
+    awards = _reu_awards(120)
+    partner = {**awards[0], "id": "partner", "title": "Collaborative Research: REU Site: Program 119"}
+
+    def odd(asked, page, total):
+        if len(page) < 100:
+            raise OSError("timed out")
+        return [partner, *page[1:]], total
+
+    _, before, after, health = _national_day_with_nsfs_list(
+        monkeypatch, tmp_path, _stored_reu_sites(awards), awards, odd)
+    assert _open_reu_sites(after) == _open_reu_sites(before)
+    assert "last_success_at" not in health

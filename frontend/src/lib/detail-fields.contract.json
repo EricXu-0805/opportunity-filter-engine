@@ -680,7 +680,7 @@
             "inferred": {
               "compensation": {
                 "basis": "program_policy",
-                "value": "NSF-funded stipend (typically $6,000-$7,000 for 10 weeks)"
+                "value": "NSF-funded stipend"
               },
               "paid": {
                 "basis": "program_policy",
@@ -782,15 +782,11 @@
             "inferred": {
               "deadline": {
                 "basis": "estimate",
-                "value": "2027-02-15"
+                "value": "2027-02-01"
               },
               "duration": {
-                "basis": "program_policy",
-                "value": "Summer (8-10 weeks)"
-              },
-              "start_date": {
-                "basis": "estimate",
-                "value": "2026-06-01"
+                "basis": "text_scan",
+                "value": "10 weeks"
               }
             },
             "provenance": {
@@ -802,6 +798,7 @@
             "unknown": [
               "rolling",
               "application_window",
+              "start_date",
               "posted_date"
             ]
           }

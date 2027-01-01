@@ -36,6 +36,8 @@ MERIT = (
     "evaluation using the Foundation's intellectual merit and broader impacts review criteria."
 )
 TEMPLATE = "The training students will receive is aligned with NSF priorities in Artificial Intelligence and Biotechnology."
+# A major needs two sentences that name it, so a test of one sentence adds this.
+AGAIN = "Each project ends with an artificial intelligence model of the colony."
 
 
 def _award(*sentences, title="REU Site: Microbes at the Host Interface"):
@@ -65,11 +67,10 @@ def test_a_topic_named_only_as_an_nsf_priority_is_no_tag(sentence, tag):
 
 
 def test_an_nsf_priority_gives_no_major():
-    """A major needs its words twice; the priority sentence is not one of them."""
-    once = "Students use artificial intelligence to count colonies."
-    row = _award(SITE, once, TEMPLATE, MERIT)
+    """The priority sentence is not one of the two a major needs."""
+    row = _award(SITE, AGAIN, TEMPLATE, MERIT)
     assert _majors(row) == ["Biology"]
-    assert _majors(_award(SITE, once, once, MERIT)) == ["Biology", "CS"]
+    assert _majors(_award(SITE, AGAIN, "Students use artificial intelligence to count colonies.", MERIT)) == ["Biology", "CS"]
     assert row["metadata"]["inferred_fields"]["eligibility.majors"] == "rule:keyword_bank"
 
 
@@ -83,9 +84,8 @@ def test_the_majors_the_site_states_stay_without_the_priority_ones():
     "ARTIFICIAL INTELLIGENCE methods are used to segment the images.",
 ], ids=["a sentence of the site", "another case"])
 def test_a_topic_the_abstract_states_elsewhere_is_still_tagged(elsewhere):
-    row = _award(SITE, elsewhere, elsewhere, TEMPLATE, MERIT)
-    assert row["keywords"] == ["artificial intelligence"]
-    assert _majors(row) == ["Biology", "CS"]
+    assert _award(SITE, elsewhere, TEMPLATE, MERIT)["keywords"] == ["artificial intelligence"]
+    assert _majors(_award(SITE, elsewhere, AGAIN, TEMPLATE, MERIT)) == ["Biology", "CS"]
 
 
 def test_a_topic_in_the_title_is_still_tagged():
@@ -103,9 +103,8 @@ def test_a_topic_in_the_title_is_still_tagged():
     "The NSF-funded institute prioritizes artificial intelligence projects.",
 ], ids=["national priorities", "prioritizes", "NSF without priorities", "NSF and prioritizes"])
 def test_other_sentences_are_read_as_before(sentence):
-    row = _award(SITE, sentence, sentence, MERIT)
-    assert row["keywords"] == ["artificial intelligence"]
-    assert _majors(row) == ["Biology", "CS"]
+    assert _award(SITE, sentence, MERIT)["keywords"] == ["artificial intelligence"]
+    assert _majors(_award(SITE, sentence, AGAIN, MERIT)) == ["Biology", "CS"]
 
 
 def test_the_sentences_around_it_are_read_as_before():

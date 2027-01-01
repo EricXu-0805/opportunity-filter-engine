@@ -240,9 +240,9 @@ def _render_digest_email(
         )
         org = described["organization"]
         deadline = described["deadline"] or ""
-        # "due" is a claim. An NSF REU date is derived from the award start and
-        # stamped an estimate; the app renders it "· estimated" and refuses to
-        # call it passed, so the digest must not upgrade it to a due date.
+        # "due" is a claim. An NSF REU date is the day such programs most often
+        # name, stamped an estimate; the app renders it "· estimated" and refuses
+        # to call it passed, so the digest must not upgrade it to a due date.
         dl_str = (
             f" · estimated {deadline}"
             if deadline and described.get("deadline_is_estimate")

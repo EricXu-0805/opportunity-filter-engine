@@ -17,7 +17,7 @@ aggregate: `data/audits/truthfulness_report.json` (regenerate with
   - `metadata.inferred_fields` — `{dotted.field: producer}` stamps written at
     every inference site (`rule:llm_tagger`, `llm:llm_tagger`,
     `llm:bio_extraction`, `derived:openalex_topics`,
-    `policy:nsf_reu_solicitation`, `estimate:award_start_date`,
+    `policy:nsf_reu_solicitation`, `estimate:typical_reu_deadline`,
     `rule:lab_title_surname`). Stated-vs-inferred is now distinguishable at
     rest for every NEW write; legacy values stay unstamped (= unknown
     provenance), matching the W7a additive contract.

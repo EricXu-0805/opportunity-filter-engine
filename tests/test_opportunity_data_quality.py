@@ -102,8 +102,8 @@ def _is_past_deadline_leak(opp: dict, as_of: date) -> bool:
 
       * ``is_rolling`` — an always-open posting whose deadline field is a
         cycle date, not a closing date;
-      * ``deadline_is_estimate`` — W11 truthfulness: an nsf_reu deadline
-        derived from the award start date is a labeled guess, so a passed
+      * ``deadline_is_estimate`` — W11 truthfulness: an nsf_reu deadline,
+        the typical day of REU programs, is a labeled guess, so a passed
         estimate must not hard-flip is_active (the UI likewise renders past
         estimates as carrying no urgency rather than as 'passed').
 
@@ -864,8 +864,8 @@ class TestDeactivatePastLogic:
         assert opp["metadata"]["deactivated_at"] == "2025-12-01"
 
     def test_estimated_deadline_is_skipped(self):
-        """W11 truthfulness: an nsf_reu deadline derived from the award start
-        date is a labeled guess, so a passed estimate must not hard-flip
+        """W11 truthfulness: an nsf_reu deadline, the typical day of REU
+        programs, is a labeled guess, so a passed estimate must not hard-flip
         is_active — the UI already renders past estimates as carrying no
         urgency rather than as 'passed'."""
         opp = {"id": "x", "deadline": "2026-01-01", "deadline_is_estimate": True}
@@ -880,7 +880,7 @@ class TestDeactivatePastLogic:
         deadlines, but the snapshot gate above kept the pre-W11 rule at zero
         tolerance — so the moment an estimate's projected date passes, a gate
         the normalizer provably cannot satisfy kills the whole refresh run
-        (2026-08-02, 139 nsf_reu records; three more come due 2027-02-15).
+        (2026-08-02, 139 nsf_reu records).
         """
         past, future = "2026-01-01", "2026-12-31"
         shapes = [

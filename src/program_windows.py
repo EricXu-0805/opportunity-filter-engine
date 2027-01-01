@@ -233,7 +233,6 @@ NCSA_DIRECTORY = (
     "future-discovery-training-students-build-and-apply-open-source-machine-learning-models"
 )
 WISCONSIN_DIRECTORY = "https://researchops.web.illinois.edu/opportunity/cellular-and-molecular-biology-stress-summer-research-program"
-_UND_AWARD = "https://www.nsf.gov/awardsearch/showAward?AWD_ID=2447669"
 _CRISP_DIRECTORY = "https://researchops.web.illinois.edu/opportunity/cancer-research-internship-summer-program-crisp"
 _CRISP_HOST = "https://cancer.iu.edu/education/summer/acs-cancer-research-internship.html"
 _CRISP_DATES = "Applications open Nov. 15, 2026 and close Jan. 31, 2027."
@@ -316,10 +315,6 @@ _AGGREGATOR_WINDOWS = {
     ("uiuc_sro", "sro-3c378261"): (
         "2027-02-15", replace(_WISCONSIN_WINDOW, url=WISCONSIN_DIRECTORY),
     ),
-    ("nsf_reu", "nsf-reu-2447669"): ("2026-02-01", ProgramWindow(
-        _UND_AWARD, "https://med.und.edu/education-training/biomedical-sciences/reu/index.html",
-        date(2026, 11, 26), date(2026, 3, 15), "Applications will be accepted through March 15, 2026.",
-    )),
     ("uiuc_sro", "sro-2dc0f649"): ("2027-01-09", replace(
         WINDOWS[("caltech", "wave_fellows")], url=_WAVE_DIRECTORY, reviewed_on=_DIRECTORY_READ,
     )),

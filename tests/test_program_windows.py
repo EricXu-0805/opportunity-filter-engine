@@ -334,38 +334,29 @@ def test_berkeley_lab_suli_keeps_its_id_and_uses_the_doe_application():
     assert row["eligibility"]["preferred_year"] == []
 
 
-def test_two_aggregated_estimates_use_the_reviewed_host_date_only_for_the_same_cohort():
+def test_an_aggregated_estimate_uses_the_reviewed_host_date_only_for_the_same_cohort():
     from src.collectors.base import RawOpportunity
-    from src.collectors.nsf_reu import normalize_award
     from src.collectors.uiuc_sro import raw_to_normalized
 
-    award = {"id": "2447669", "title": "REU Site: Genes & the Environment",
-             "startDate": "11/01/2025", "expDate": "10/31/2028"}
     directory = "https://researchops.web.illinois.edu/opportunity/cellular-and-molecular-biology-stress-summer-research-program"
+    host = "https://wiscience.wisc.edu/research/summer_research_program/"
     raw = RawOpportunity("uiuc_sro", "https://researchops.web.illinois.edu/?page=9", "Stress", "", directory,
                          extra_fields={"deadline_raw": "Anticipated 2/15/27"})
-    funded = normalize_award(award, date(2026, 1, 5))
-    listed = raw_to_normalized(raw)
-    for row, date_text, host in (
-        (funded, "2026-03-15", "https://med.und.edu/education-training/biomedical-sciences/reu/index.html"),
-        (listed, "2027-02-10", "https://wiscience.wisc.edu/research/summer_research_program/"),
-    ):
-        assert (row["deadline"], row["is_rolling"], row["deadline_is_estimate"]) == (date_text, False, False)
-        timing = build_detail_fields(copy.deepcopy(row), row)["fields"]["timing"]
-        assert timing["explicit"]["deadline"] == date_text
-        assert timing["quotes"]["deadline"]["source_url"] == host
-        assert "deadline" not in row["metadata"].get("inferred_fields", {})
-        assert not row["metadata"].get("deadline_note")
-        for change in ({"id": "different"}, {"url": host}, {"source_url": host},
-                       {"deadline": "2028-02-15", "deadline_is_estimate": True}):
-            moved = {**row, **change}
-            assert reviewed_window(moved) is None
-            before = copy.deepcopy(moved)
-            apply_program_window(moved)
-            assert moved == before
+    row = raw_to_normalized(raw)
+    assert (row["deadline"], row["is_rolling"], row["deadline_is_estimate"]) == ("2027-02-10", False, False)
+    timing = build_detail_fields(copy.deepcopy(row), row)["fields"]["timing"]
+    assert timing["explicit"]["deadline"] == "2027-02-10"
+    assert timing["quotes"]["deadline"]["source_url"] == host
+    assert "deadline" not in row["metadata"].get("inferred_fields", {})
+    assert not row["metadata"].get("deadline_note")
+    for change in ({"id": "different"}, {"url": host}, {"source_url": host},
+                   {"deadline": "2028-02-15", "deadline_is_estimate": True}):
+        moved = {**row, **change}
+        assert reviewed_window(moved) is None
+        before = copy.deepcopy(moved)
+        apply_program_window(moved)
+        assert moved == before
 
-    assert normalize_award({**award, "id": "2447670"}, date(2026, 1, 5))["deadline"] == "2026-02-01"
-    assert normalize_award(award, date(2027, 1, 5))["deadline"] == "2027-02-01"
     raw.extra_fields = {"deadline_raw": "2/15/27", "deadline_anticipated": "No"}
     assert raw_to_normalized(raw)["deadline"] == "2027-02-15"
     raw.extra_fields = {"deadline_raw": "Anticipated 2/15/27", "program_url": "https://other.example.edu/"}

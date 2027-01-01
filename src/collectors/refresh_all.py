@@ -68,6 +68,7 @@ from .faculty_condition_refresh import refresh_faculty_condition_sources
 from .nsf_reu import deactivate_unlisted as deactivate_reu_unlisted
 from .nsf_reu import fetch_and_normalize_with_evidence as fetch_reu_with_evidence
 from .nsf_reu import merge_into_processed as merge_reu
+from .nsf_reu import yield_to_stated_dates as yield_reu_to_stated_dates
 from .pi_enricher import enrich_opportunities as enrich_pi
 from .refresh_contract import (
     CONFIRMED_EMPTY_SOURCES,
@@ -813,15 +814,18 @@ def refresh_all(
             summary["sources"]["uiuc_sro"] = {"status": "error", "error": str(e)}
 
     # 3. NSF REU database (national)
+    reu_read_ids: set[str] = set()
     reu_listed_ids: set[str] = set()
     if selected(None):
         logger.info("=" * 50)
         logger.info("Collecting from NSF REU Awards API...")
         try:
             reu_opps, reu_evidence = fetch_reu_with_evidence()
-            added, updated = merge_reu(reu_opps)
-            if reu_evidence.get("list_complete") is True:
-                reu_listed_ids = {o["id"] for o in reu_opps}
+            reu_complete = reu_evidence.get("list_complete") is True
+            added, updated = merge_reu(reu_opps, complete=reu_complete)
+            reu_read_ids = {o["id"] for o in reu_opps}
+            if reu_complete:
+                reu_listed_ids = reu_read_ids
             summary["sources"]["nsf_reu"] = {
                 **reu_evidence,
                 "fetched": len(reu_opps),
@@ -1805,9 +1809,21 @@ def refresh_all(
                         sro_unlisted["deactivated"], sro_unlisted["kept"], sro_unlisted["control"])
 
         if reu_listed_ids:
-            reu_unlisted = deactivate_reu_unlisted(all_opps, reu_listed_ids)
+            reu_unlisted, reu_held = deactivate_reu_unlisted(all_opps, reu_listed_ids)
             summary["sources"]["nsf_reu"]["deactivated_unlisted"] = reu_unlisted
             logger.info("NSF REU: %d sites no longer listed deactivated", reu_unlisted)
+            if reu_held:
+                # Reported like any list not read whole, before the ledger below.
+                left_out = (f"the list leaves out {reu_held} open sites, too many of them still "
+                            "funded for the coming summer; nothing was retired on this read")
+                summary["sources"]["nsf_reu"].update(
+                    status="partial_failure", list_errors=[left_out], incomplete_reasons=["list_errors"],
+                    error=f"Source check incomplete: {left_out}")
+
+        if "nsf_reu" in summary["sources"]:
+            reu_elsewhere = yield_reu_to_stated_dates(all_opps, reu_read_ids)
+            summary["sources"]["nsf_reu"]["listed_elsewhere"] = reu_elsewhere
+            logger.info("NSF REU: %d sites shown under another source's stated date", reu_elsewhere)
 
         if "uiuc_our_rss" in summary["sources"]:
             rss_delisted = delist_rss_old_posts(all_opps)

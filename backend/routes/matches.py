@@ -2027,8 +2027,8 @@ def _apply_match_view_rows(
         # pay value to the paid filter, and an on-campus flag — every one of
         # them a term of an application that may not exist.
         is_confirmed_listing = row.kind == "listing"
-        # An estimated date contributes to no deadline facet. It is derived
-        # from an NSF award start date, and the card that would be shown for it
+        # An estimated date contributes to no deadline facet. On an NSF REU it
+        # is the day such programs most often name, and the card shown for it
         # renders "· estimated" and deliberately refuses a passed/countdown
         # verdict. Counting it made "Deadline passed" the only deadline chip on
         # the page, selecting 151 records not one of which says passed.

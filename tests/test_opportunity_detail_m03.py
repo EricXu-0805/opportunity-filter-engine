@@ -391,7 +391,7 @@ class TestNoCollapse:
 
     def test_estimated_deadline_is_inferred(self):
         fields = _fields(_CASES["nsf_reu_policy"])
-        assert fields["timing"]["inferred"]["deadline"] == {"value": "2027-02-15", "basis": "estimate"}
+        assert fields["timing"]["inferred"]["deadline"] == {"value": "2027-02-01", "basis": "estimate"}
         unstamped = _listing(deadline="2027-03-01", deadline_is_estimate=True)
         assert _where(_fields(unstamped)["timing"], "deadline") == "inferred"
 
