@@ -5,12 +5,11 @@ The SOURCE — the Syracuse Office of Undergraduate Research and Creative
 Engagement (undergraduateresearch.syracuse.edu), the campus-wide hub that funds
 and supports faculty-guided undergraduate research and creative inquiry across
 every school and college — plus the College of Arts & Sciences undergraduate-
-research hub. The five curated programs are The SOURCE office itself, its
+research hub. The four curated programs are The SOURCE office itself, its
 getting-started guide for students, its grants-and-fellowships portfolio (the
 SOURCE Bridge Award, the SOURCE Fellowship, and the CFSA–SOURCE Emerging Research
-Fellows Program), its research-opportunities database, and its research symposia
-(Fall Expo / Spring Showcase / Summer Symposium). Every URL was curl-verified
-live (HTTP 200) on 2026-07-20.
+Fellows Program), and its research-opportunities database. Every URL was
+curl-verified live (HTTP 200) on 2026-07-20.
 
 Emit buckets → (source, school, audience), kept in lockstep with
 school_audience.SOURCE_DEFAULTS:
@@ -93,10 +92,9 @@ SCHOOL: dict = {
                     keywords=["research funding", "SOURCE Bridge Award",
                               "SOURCE Fellowship", "summer research"],
                 ),
-                # source-opportunites/ and for-students/research-symposium/
-                # have answered 404 since the 2026-10-25 probe. The site's
-                # sitemap says the two pages below last changed on 2026-10-21;
-                # both were read on 2026-11-16.
+                # source-opportunites/ has answered 404 since the 2026-10-25
+                # probe. The site's sitemap says the page below last changed on
+                # 2026-10-21; it was read on 2026-11-16.
                 program(
                     "syracuse_source_opportunities",
                     "Open Undergraduate Research Opportunities (The SOURCE, Syracuse University)",
@@ -112,23 +110,6 @@ SCHOOL: dict = {
                     preferred_year=["freshman", "sophomore", "junior", "senior"],
                     keywords=["research positions", "open opportunities",
                               "faculty projects", "research listings"],
-                ),
-                program(
-                    "syracuse_source_symposia",
-                    "SOURCE Research Symposia (Syracuse University)",
-                    "https://undergraduateresearch.syracuse.edu/research-symposium/",
-                    "The SOURCE's research symposia page: celebrations and "
-                    "symposia that showcase undergraduate student presentations "
-                    "of their research, scholarly, and creative work. It lists the "
-                    "SOURCE Spring Showcase, with student research talks, an "
-                    "award ceremony, and a poster session with interactive "
-                    "displays, beside the research days and symposia of Syracuse "
-                    "schools, colleges, and programs.",
-                    lab_or_program="The SOURCE",
-                    opportunity_type="research",
-                    preferred_year=["freshman", "sophomore", "junior", "senior"],
-                    keywords=["research symposium", "poster presentation",
-                              "research showcase", "presenting research"],
                 ),
             ],
         },

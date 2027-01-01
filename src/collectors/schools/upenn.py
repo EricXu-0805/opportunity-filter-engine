@@ -778,9 +778,12 @@ SCHOOL: dict = {
                     paid="stipend",
                     compensation="Paid fellowship",
                     eligibility_majors=["psychology", "neuroscience", "linguistics", "computer science", "philosophy"],
-                    preferred_year=["sophomore", "junior"],
-                    international_friendly="yes",
-                    deadline_note="Winter application cycle for summer start",
+                    preferred_year=["freshman", "sophomore", "junior"],
+                    international_friendly="unknown",
+                    work_auth_notes="Non-Penn applicants must be U.S. citizens or Permanent Residents, without "
+                    "exception. Non-Penn students who are in the U.S. on any type of visa are not eligible for "
+                    "the program.",
+                    deadline_note="Applications for summer 2027 are due January 10, 2027.",
                     keywords=["cognitive science", "neuroscience", "psychology", "paid summer fellowship", "open to non-Penn"],
                 ),
             ],

@@ -100,6 +100,13 @@ _COLUMBIA_AMGEN = "https://amgenscholars.com/university/columbia-university/"
 _SPUR = "https://undergrad-inside.wharton.upenn.edu/research/spur/"
 _SHIP = "https://curf.upenn.edu/content/summer-humanities-internship-program-ship"
 _DEC_30 = date(2026, 12, 30)
+_PRIME = "https://undergraduateresearch.duke.edu/duke-prime-cancer-research-program"
+_BEINECKE = "https://undergradresearch.stanford.edu/fund-your-project/research-fellowships/listing/beinecke"
+_UW_CHEM = "https://chem.washington.edu/scholarships-and-financial-support"
+_MEMC_REU = "https://mem-c.washington.edu/undergraduates/reu/"
+_HOLSTROM = "https://awards.advising.wisc.edu/all-scholarships/holstrom-enviromental-research-fellowship/"
+_MINDCORE = "https://mindcore.sas.upenn.edu/research/summer/"
+_JAN_1 = date(2027, 1, 1)
 
 # A page that writes its dates without a year ("March 1: Application
 # deadline.") names the cycle elsewhere on the same page ("View the 2027
@@ -181,6 +188,9 @@ WINDOWS: dict[tuple[str, str], ProgramWindow] = {
     # Penn's PURM page heads itself with the faculty deadline and calls the
     # students' date tentative, so that program has no window.
     ("upenn", "ship"): ProgramWindow(_SHIP, _SHIP, _DEC_30, date(2027, 2, 21), "Deadline: 02/21/2027"),
+    ("upenn", "mindcore_fellowship"): ProgramWindow(
+        _MINDCORE, _MINDCORE, _JAN_1, date(2027, 1, 10), "The application deadline is January 10, 2027.",
+    ),
     ("upenn", "wharton_spur"): ProgramWindow(
         _SPUR, _SPUR, _DEC_30, date(2027, 3, 22), "The application deadline is March 22, 2027.",
     ),
@@ -216,6 +226,27 @@ WINDOWS: dict[tuple[str, str], ProgramWindow] = {
     ("caltech", "wave_fellows"): ProgramWindow(
         _SFP + "wavefellows", _SFP + "wavefellows/application_information", _REVIEWED, date(2027, 1, 8),
         "Applications are due on or before January 8.",
+    ),
+    ("caltech", "amgen_scholars_caltech"): ProgramWindow(
+        _SFP + "amgen_scholars", "https://amgenscholars.com/university/caltech/", _JAN_1, date(2027, 2, 1),
+        "APPLICATION DEADLINE: February 1, 2027",
+    ),
+    ("duke", "prime_cancer"): ProgramWindow(
+        _PRIME, "https://undergraduateresearch.duke.edu/application-instructions", _JAN_1, date(2027, 2, 1),
+        "The deadline for receipt of COMPLETE application materials is February 1, 2027 at 11:59 pm",
+    ),
+    ("stanford", "beinecke"): ProgramWindow(
+        _BEINECKE, _BEINECKE, _JAN_1, date(2027, 3, 4), "Campus Deadline: Thu, March 4, 2027 @ 3:00 pm.",
+    ),
+    ("uw", "chem_summer_awards"): ProgramWindow(
+        _UW_CHEM, _UW_CHEM, _JAN_1, date(2027, 1, 15), "The application deadline is January 15, 2027, 11:59 pm PT",
+    ),
+    ("uw", "memc_summer_reu"): ProgramWindow(
+        _MEMC_REU, _MEMC_REU, _JAN_1, date(2027, 2, 5), "Application Deadline: 2/5/2027",
+        date(2026, 12, 16), "Application Opens: 12/16/2026", "America/Los_Angeles", "12/16/2026",
+    ),
+    ("wisc", "holstrom_fellowship"): ProgramWindow(
+        _HOLSTROM, _HOLSTROM, _JAN_1, date(2027, 2, 14), "DEADLINE: February 14, 2027 at 11:59 p.m.",
     ),
     ("wisc", "ibs_srp_cmbs_reu"): _WISCONSIN_WINDOW,
     ("wlu", "wlu_dart"): ProgramWindow(

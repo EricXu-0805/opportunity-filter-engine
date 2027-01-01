@@ -35,7 +35,9 @@ REUSE, MASS_MEDIA, HCII, CCAS, WAKE, ENTRY_POINT, DREU, SURGE, SRAII = (
     "sro-26a1762d", "sro-4ed95428", "sro-96965113", "sro-7b7d80d3", "sro-aa125d06", "sro-fe57ca6e",
     "sro-cfebd508", "sro-f4c60360", "sro-4588fefd")
 SURI, UCONN_HEALTH, UTSW = "sro-60b27da7", "sro-95040d5a", "sro-ad27144a"
-READ_AGAIN = (SURI, UCONN_HEALTH, UTSW)   # read on 2026-12-30, the others a day earlier
+READ_AGAIN = (SURI, UCONN_HEALTH, UTSW)   # read on 2026-12-30
+CARDIOSURF = "sro-03a3a507"
+READ_ON = {**dict.fromkeys(READ_AGAIN, date(2026, 12, 30)), CARDIOSURF: date(2027, 1, 1)}
 # Their program pages refused every read on 2026-12-29, so no review covers them.
 JHU_SIP, MICHIGAN_CANCER = "sro-5f5d94ab", "sro-8f3e8a46"
 CITIZENS_ONLY = "US Citizen, National, or Permanent Resident required"
@@ -53,6 +55,7 @@ SRAII_PAGE = "https://reu.ant.isi.edu/index.html"
 SURI_PAGE = "https://www.houstonmethodist.org/academic-institute/education/research/summer-internship-program/suri/"
 UCONN_HEALTH_PAGE = "https://health.uconn.edu/graduate-school/academics/programs/summer/"
 UTSW_PAGE = "https://gsbs.utsouthwestern.edu/research-opportunities/surf/"
+CARDIOSURF_PAGE = "https://fbri.vtc.vt.edu/education/undergraduate-research/cardiosurf"
 # slug, title, link to opportunity, deadline, anticipated deadline?, citizenship requirement, timing, duration
 DIRECTORY = {
     RISS: ("carnegie-mellon-robotics-institute-summer-scholars-riss",
@@ -106,6 +109,8 @@ DIRECTORY = {
     UTSW: ("ut-southwestern-summer-undergraduate-research-fellowship-surf",
            "UT Southwestern Summer Undergraduate Research Fellowship (SURF)", UTSW_PAGE,
            "2/1/27", "No", CITIZENS_ONLY, "Summer", "10 weeks"),
+    CARDIOSURF: ("cardiosurf-virginia-tech", "CardioSURF at Virginia tech", CARDIOSURF_PAGE + ".html",
+                 "2/14/27", "No", NO_REQUIREMENT, "Summer", "10 weeks"),
 }
 UNREAD = {
     JHU_SIP: ("johns-hopkins-summer-internship-program-sip", "Johns Hopkins Summer Internship Program (SIP)",
@@ -235,6 +240,7 @@ AFTER = {
     SURI: ("yes", False, "2027-01-29", True),
     UCONN_HEALTH: ("yes", False, "2027-02-01", True),
     UTSW: ("yes", False, "2027-02-01", True),
+    CARDIOSURF: ("yes", False, "2027-02-14", True),
 }
 ANSWERED = tuple(oid for oid in DIRECTORY if oid not in (*WITHDRAWN, SRAII))
 
@@ -412,6 +418,7 @@ def test_a_list_only_refresh_does_not_bring_the_replaced_directory_wording_back_
     (SURI, {"deadline_raw": "1/28/28"}, ("no", True, "2028-01-28", True)),
     (UCONN_HEALTH, {"program_url": "https://health.uconn.edu/another-program/"}, ("no", True, "2027-02-01", True)),
     (UTSW, {"deadline_raw": "2/1/28"}, ("no", True, "2028-02-01", True)),
+    (CARDIOSURF, {"deadline_raw": "2/13/28"}, ("yes", False, "2028-02-13", True)),
 ])
 def test_a_later_cohort_or_a_changed_listing_keeps_the_directorys_own_values(oid, changed, directory_terms):
     row = _directory_row(oid, **changed)
@@ -539,7 +546,7 @@ def test_a_restriction_the_directory_field_states_or_another_reading_produced_is
 def test_every_review_names_the_program_page_its_words_and_the_day():
     assert set(reviewed_program_terms.REVIEWS) == {*DIRECTORY, MSRP_MANUAL}
     for oid, review in reviewed_program_terms.REVIEWS.items():
-        assert review.checked_on == date(2026, 12, 30 if oid in READ_AGAIN else 29), oid
+        assert review.checked_on == READ_ON.get(oid, date(2026, 12, 29)), oid
         stated = [fact[1] for fact in (review.duration, review.min_gpa, review.deadline_note) if fact]
         if review.withdrawn:
             stated.append(review.withdrawn.stated)
@@ -590,11 +597,13 @@ def test_every_review_names_the_program_page_its_words_and_the_day():
     (UCONN_HEALTH, "international_students", UCONN_HEALTH_PAGE, "international students on F-1 student visas"),
     (UCONN_HEALTH, "work_authorization_notes", UCONN_HEALTH_PAGE, "Curricular Practical Training (CPT)"),
     (UTSW, "international_students", UTSW_PAGE, "U.S. citizens or possess an F1 visa"),
+    (CARDIOSURF, "international_students", CARDIOSURF_PAGE + "/application.html", "United States visa holder"),
+    (CARDIOSURF, "min_gpa", CARDIOSURF_PAGE + "/application.html", "GPA of at least 3.0"),
 ])
 def test_a_corrected_fact_is_shown_with_the_program_page_that_states_it(oid, field, page, words):
     row = _directory_row(oid)
     quote = host_program_terms.quote(row, field)
-    read_on = "2026-12-30" if oid in READ_AGAIN else "2026-12-29"
+    read_on = READ_ON.get(oid, date(2026, 12, 29)).isoformat()
     assert quote["source_url"] == page and quote["observed_at"] == read_on and words in quote["text"]
     public = project_public_opportunity_payload(copy.deepcopy(row), row)
     facets = build_detail_fields(public, row)["fields"]
@@ -638,6 +647,7 @@ def test_the_newly_reviewed_answers_carry_the_conditions_the_pages_state():
     assert "foreign nationals who already hold a legal visa status (F-1, J-1, EAD)" in notes[SURI]
     assert "F-1 students enrolled at a U.S. college need CPT authorization" in notes[UCONN_HEALTH]
     assert notes[UTSW] == "Applicants must be U.S. citizens or hold an F-1 visa."
+    assert "U.S. visa holders authorized to work full-time" in notes[CARDIOSURF]
     # The six the tagger had restricted no longer contradict the directory field they were stored beside.
     for oid in TAGGED[:6]:
         assert notes[oid] != NO_REQUIREMENT, oid

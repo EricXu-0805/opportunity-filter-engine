@@ -84,6 +84,7 @@ SCHOOL: dict = {
             "seeds": [
                 "https://urs.ls.wisc.edu/",
                 "https://awards.advising.wisc.edu/all-scholarships/hilldale-undergraduatefaculty-research-fellowship/",
+                "https://awards.advising.wisc.edu/all-scholarships/holstrom-enviromental-research-fellowship/",
                 "https://awards.advising.wisc.edu/all-scholarships/sophomore-research-fellowship/",
             ],
             "crawl": STATIC,
@@ -116,6 +117,20 @@ SCHOOL: dict = {
                     international_friendly="unknown",
                     deadline_note="Application opens Dec 14, 2026; deadline Feb 14, 2027 at 11:59 p.m.",
                     keywords=["fellowship", "independent research", "faculty mentor", "stipend", "any discipline"],
+                ),
+                program(
+                    "holstrom_fellowship",
+                    "Holstrom Environmental Research Fellowship",
+                    "https://awards.advising.wisc.edu/all-scholarships/holstrom-enviromental-research-fellowship/",
+                    "Campus-wide fellowship funding an undergraduate's own environmental research project under the mentorship of a UW-Madison faculty or research/instructional academic staff member; about four are awarded each year. Applicants need at least junior standing at the time of application and must plan to graduate after May of that year.",
+                    organization="UW-Madison Undergraduate Academic Awards",
+                    lab_or_program="Holstrom Environmental Research Fellowship",
+                    opportunity_type="fellowship",
+                    paid="stipend",
+                    compensation="$4,000 student stipend (plus $1,000 to the research advisor)",
+                    preferred_year=["junior", "senior"],
+                    deadline_note="Deadline February 14, 2027 at 11:59 p.m.; the application becomes available in December.",
+                    keywords=["fellowship", "environmental research", "independent research", "faculty mentor", "stipend"],
                 ),
                 program(
                     "sophomore_research_fellowship",

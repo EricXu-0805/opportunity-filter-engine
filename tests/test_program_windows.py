@@ -283,6 +283,20 @@ def test_caltechs_summer_programs_give_their_2027_award_and_deadline_in_the_page
     assert spec["deadline_note"] == WINDOWS[("caltech", key)].closes_quote
 
 
+@pytest.mark.parametrize(("school", "key", "closes"), [
+    ("duke", "prime_cancer", "2027-02-01"),
+    ("stanford", "beinecke", "2027-03-04"),
+    ("uw", "chem_summer_awards", "2027-01-15"),
+    ("uw", "memc_summer_reu", "2027-02-05"),
+    ("wisc", "holstrom_fellowship", "2027-02-14"),
+    ("caltech", "amgen_scholars_caltech", "2027-02-01"),
+    ("upenn", "mindcore_fellowship", "2027-01-10"),
+])
+def test_the_programs_read_on_new_years_day_2027_carry_their_stated_deadline(school, key, closes):
+    row = _row(school, key)
+    assert (row["deadline"], row["deadline_is_estimate"], row["is_rolling"]) == (closes, False, False)
+
+
 def test_jhu_summer_pura_gives_its_award_and_deadline_in_the_pages_words():
     _, _, spec = _spec("jhu", "summer_pura")
 

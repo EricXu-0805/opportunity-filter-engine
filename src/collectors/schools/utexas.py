@@ -83,7 +83,6 @@ SCHOOL: dict = {
                 "https://undergraduates.utexas.edu/academics/undergraduate-research/scholarships-awards/undergraduate-research-fellowship",
                 "https://undergraduates.utexas.edu/academics/undergraduate-research/conducting-research/summer-research-scholars-programs",
                 "https://fri.cns.utexas.edu/",
-                "https://exl.cns.utexas.edu/events/series/undergraduate-research-forum",
             ],
             "crawl": STATIC,
             "programs": [
@@ -129,20 +128,6 @@ SCHOOL: dict = {
                     preferred_year=["freshman"],
                     international_friendly="unknown",
                     keywords=["freshman research", "research streams", "STEM", "natural sciences", "course credit"],
-                ),
-                program(
-                    "ts_research_forum",
-                    "Technology & Science Undergraduate Research Forum",
-                    "https://exl.cns.utexas.edu/events/series/undergraduate-research-forum",
-                    "An annual spring forum where hundreds of CNS undergraduates present research posters, drawn from programs including the Freshman Research Initiative, Hello Maker Studio, and Impact Lab. Faculty, industry partners, and alumni serve as judges, and over $12,000 in student awards is distributed.",
-                    organization="The University of Texas at Austin",
-                    department="College of Natural Sciences",
-                    opportunity_type="research",
-                    paid="unknown",
-                    preferred_year=["freshman", "sophomore", "junior", "senior"],
-                    international_friendly="unknown",
-                    deadline_note="Next forum: April 16, 2027, Welch Hall Grand Concourse",
-                    keywords=["research forum", "poster session", "undergraduate research", "STEM showcase", "awards"],
                 ),
                 program(
                     "mcnair_scholars",

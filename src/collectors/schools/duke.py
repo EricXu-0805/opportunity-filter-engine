@@ -477,7 +477,6 @@ SCHOOL: dict = {
             "emit": "campus",
             "seeds": [
                 "https://undergraduateresearch.duke.edu/T-SUMR",
-                "https://undergraduateresearch.duke.edu/duke-prime-cancer-research-program",
                 "https://undergraduateresearch.duke.edu/opportunity/reach-equity-summer-undergraduate-research-program-resurp",
                 "https://undergraduateresearch.duke.edu/opportunity/summer-research-internship-toxicology-and-environmental-health",
                 "https://undergraduateresearch.duke.edu/urs-independent-study-grants",
@@ -518,26 +517,6 @@ SCHOOL: dict = {
                     international_friendly="yes",
                     deadline_note="Applications typically due in spring for summer",
                     keywords=["Trinity College", "mentored research", "summer", "faculty mentor", "thesis prep"],
-                ),
-                program(
-                    "prime_cancer",
-                    "Duke PRIME-Cancer Research Program",
-                    "https://undergraduateresearch.duke.edu/duke-prime-cancer-research-program",
-                    "A summer undergraduate research program focused on cancer biology and "
-                    "oncology, giving students mentored research in Duke Cancer "
-                    "Institute-affiliated labs plus professional development toward biomedical "
-                    "PhD/MD careers. Paid; aimed at undergraduates interested in cancer "
-                    "research. Confirm eligibility and dates on the application page.",
-                    organization="Duke University School of Medicine",
-                    department="Duke Cancer Institute / School of Medicine",
-                    lab_or_program="PRIME-Cancer Research Program",
-                    opportunity_type="summer_program",
-                    paid="stipend",
-                    compensation="Stipend",
-                    eligibility_majors=["biology", "biochemistry", "biomedical sciences", "chemistry"],
-                    preferred_year=["sophomore", "junior"],
-                    deadline_note="Spring application; check page for citizenship requirements and dates.",
-                    keywords=["cancer", "oncology", "biomedical", "summer research", "PhD pipeline"],
                 ),
                 program(
                     "resurp",
@@ -925,6 +904,7 @@ SCHOOL: dict = {
             "emit": "open",
             "seeds": [
                 "https://undergraduateresearch.duke.edu/amgen-scholars-program-duke",
+                "https://undergraduateresearch.duke.edu/duke-prime-cancer-research-program",
                 "https://undergraduateresearch.duke.edu/opportunity/duke-engineering-research-opportunities-through-pratt-school",
                 "https://scholars.duke.edu/grant/284673",
                 "https://ousf.duke.edu/award/goldwater-scholarship/",
@@ -954,6 +934,27 @@ SCHOOL: dict = {
                     international_friendly="no",
                     deadline_note="US citizens/permanent residents only; GPA 3.2+. Summer 2026 ran May 18\u2013July 24; complete applications were due Monday, February 2, 2026. Dates for the next cycle are not posted yet.",
                     keywords=["Amgen", "biotechnology", "drug discovery", "PhD pipeline", "national program"],
+                ),
+                program(
+                    "prime_cancer",
+                    "Duke PRIME-Cancer Research Program",
+                    "https://undergraduateresearch.duke.edu/duke-prime-cancer-research-program",
+                    "Eight weeks of mentored cancer research at Duke in the summer, supported by "
+                    "the National Cancer Institute and followed by a year of virtual programming "
+                    "with the same cohort. Applicants must be rising juniors or seniors at an "
+                    "accredited U.S. university with a GPA of at least 3.3; three months of "
+                    "research experience is preferred.",
+                    organization="Duke University",
+                    department="Undergraduate Research Support Office",
+                    lab_or_program="PRIME-Cancer Research Program",
+                    opportunity_type="summer_program",
+                    paid="stipend",
+                    compensation="Stipend, on-campus housing and a travel allowance",
+                    preferred_year=["sophomore", "junior"],
+                    international_friendly="no",
+                    work_auth_notes="Participants must be U.S. citizens, nationals, or permanent residents.",
+                    deadline_note="Summer 2027 runs May 30 to July 23; complete applications, with two letters of recommendation, are due February 1, 2027 at 11:59 p.m.",
+                    keywords=["cancer", "biomedical research", "summer research", "faculty mentor", "graduate school preparation"],
                 ),
                 program(
                     "pratt_gc_reu",

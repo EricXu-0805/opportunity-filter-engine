@@ -496,15 +496,19 @@ class TestEveryConfiguredNoteTheRuleReads:
         "sbu/ureca_summer": "One centralized application covers URECA Summer, Explorations in STEM and the Velay "
                             "Fellowship (deadline March 12, 2027)",
         "sbu/velay_fellowship": "Centralized URECA summer application, deadline March 12, 2027",
+        "stanford/beinecke": "Stanford's campus deadline is Thursday, March 4, 2027 at 3:00 p.m.",
         "stanford/biox_usrp":
             "Application deadline January 12, 2027 at 8:00 a.m. PST. Faculty mentors must complete the confirmation form within three days of submission.",
         "stanford/chappell_lougee": "Application deadline Tuesday, December 1, 2026, 11:59pm PST; faculty mentor "
                                     "letter due December 8, 2026; project execution Summer 2027.",
         "uchicago/dsi_summer_lab": "Applications close January 11, 2027 at 11:59 p.m. Central.",
         "uchicago/quad_summer_scholars": "Priority deadline January 31, 2027; final deadline March 31, 2027.",
+        "stanford/goldwater": "Stanford's campus application was due December 1, 2026; dates for the next "
+                              "competition are not posted yet.",
         "ucb/amgen_scholars": "Applications and supporting documents are due February 1, 2027.",
         "ucb/eecs_sure": "The 2025 application closed January 25, 2025 at 11:59 PM ET.",
         "ucb/haas_scholars": "Application deadline: Friday, March 13, 2026 at 12:00 PM Noon Pacific Time.",
+        "ucb/ib_sure": "Summer 2025 applications were due March 1, 2025; the page gives no later dates.",
         "ucb/lbl_suli": "Summer 2027 applications are due January 6, 2027 at 5:00 PM ET.",
         "ucb/stronach": "Applications are due March 1, 2027.",
         "ucb/surf": "March 19, 2027 at noon Pacific time.",
@@ -518,12 +522,15 @@ class TestEveryConfiguredNoteTheRuleReads:
                                     "dates are not posted yet",
         "ucla/ursp_sciences": "Application for 2026-2027 closed June 16, 2026 at 11:59 PM; the 2027-2028 application "
                               "is not posted yet",
+        "ucsd/ahmadian_fellowship":
+            "Summer 2026 applications were due March 9, 2026; dates for the next cycle are not posted yet.",
         "uf/suirp":
             "Applications closed February 15, 2026 at 11:59 PM; dates for the next cycle are not posted yet.",
+        "upenn/mindcore_fellowship": "Applications for summer 2027 are due January 10, 2027.",
         "upenn/purm": "Student applications for summer 2027 are due February 17, 2027 at 11:59 p.m. (tentative).",
         "upenn/ship": "Applications for summer 2027 are due February 21, 2027.",
         "upenn/wharton_spur": "Application deadline is March 22, 2027",
-        "utexas/ts_research_forum": "Next forum: April 16, 2027, Welch Hall Grand Concourse",
+        "uw/chem_summer_awards": "Applications for summer 2027 are due January 15, 2027 at 11:59 p.m. Pacific time.",
         "washu/dbbs_amgen_scholars": "2026 application deadline was February 2, 2026; the page has not posted a "
                                      "2027 Amgen Scholars application yet",
     }

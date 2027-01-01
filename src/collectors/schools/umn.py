@@ -2,8 +2,8 @@
 
 Curated seed records of UMN's undergraduate-research landscape, centered on
 the Office of Undergraduate Research (ugresearch.umn.edu) — UROP and its
-international and summer variants, the for-credit Directed Research on-ramp,
-and the fall presentation venue — plus the Medical School's LSSURP summer
+international and summer variants, and the for-credit Directed Research
+on-ramp — plus the Medical School's LSSURP summer
 pipeline and CSE's college research hub. URLs verified live (HTTP 200) on
 2026-07-17.
 
@@ -111,26 +111,6 @@ SCHOOL: dict = {
                     preferred_year=["sophomore", "junior", "senior"],
                     keywords=["directed research", "directed study", "for credit",
                               "lab experience", "faculty guidance", "field research"],
-                ),
-                program(
-                    "fall_ur_symposium",
-                    "Fall Undergraduate Research Symposium",
-                    "https://ugresearch.umn.edu/presentation-opportunities/fall-symposium",
-                    "The Fall Virtual Undergraduate Research Symposium is a "
-                    "University-wide venue where UMN undergraduates present "
-                    "their research, scholarly, and creative projects to the "
-                    "campus community. Presenters prepare posters or talks in "
-                    "the format that best represents their work, with "
-                    "structured guidance for preparing and delivering "
-                    "presentations — a low-barrier way to gain presentation "
-                    "experience and share results.",
-                    lab_or_program="Fall Undergraduate Research Symposium",
-                    opportunity_type="research",
-                    paid="no",
-                    preferred_year=["sophomore", "junior", "senior"],
-                    keywords=["research symposium", "poster presentation",
-                              "undergraduate research", "showcase",
-                              "scholarly projects", "presentation"],
                 ),
                 program(
                     "lssurp",

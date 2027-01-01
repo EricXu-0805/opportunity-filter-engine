@@ -3,8 +3,7 @@
 Curated seed records of Middlebury's undergraduate-research and fellowship
 landscape, anchored on the Center for Teaching, Learning, and Research (CTLR),
 which runs Undergraduate Research at Middlebury: getting started with a faculty
-mentor, summer research assistantships, research-funding grants, and the Spring
-Student Symposium where students present their work. Rounded out by the CTLR
+mentor, summer research assistantships, and research-funding grants. Rounded out by the CTLR
 nationally-competitive fellowships office, the Molecular Biology & Biochemistry
 summer research program, the Franklin Environmental Center's Climate Action
 Fellowship, the Privilege & Poverty academic cluster, and the Center for Social
@@ -39,7 +38,6 @@ SCHOOL: dict = {
                 _UGR,
                 f"{_UGR}/summer",
                 f"{_TLR}/student-resources/fellowships",
-                f"{_TLR}/spring-student-symposium",
             ],
             "programs": [
                 program(
@@ -100,20 +98,6 @@ SCHOOL: dict = {
                     preferred_year=["sophomore", "junior", "senior"],
                     international_friendly="yes",
                     keywords=["research funding", "grants"],
-                ),
-                program(
-                    "spring_symposium",
-                    "Spring Student Symposium (Middlebury)",
-                    f"{_TLR}/spring-student-symposium",
-                    "The college-wide Spring Student Symposium is Middlebury's annual "
-                    "celebration of student research and creative work, where "
-                    "undergraduates present posters, talks, and performances from their "
-                    "faculty-mentored projects. A capstone venue for sharing research.",
-                    lab_or_program="Spring Student Symposium",
-                    opportunity_type="research",
-                    preferred_year=["freshman", "sophomore", "junior", "senior"],
-                    international_friendly="yes",
-                    keywords=["research symposium", "presenting research"],
                 ),
                 program(
                     "ctlr_fellowships",

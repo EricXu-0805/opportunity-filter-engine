@@ -3,9 +3,8 @@
 Curated seed records of Georgetown's undergraduate-research landscape,
 centered on the Center for Research & Fellowships (CRF, crf.georgetown.edu) —
 which runs the Georgetown Undergraduate Research Opportunities Program
-(GUROP), the Provost's Undergraduate Research Presentation Awards, the BIG
-EAST Undergraduate Research Poster Symposium, an off-campus/REU opportunities
-listing, and the university Fellowships Database — plus the College's
+(GUROP), the Provost's Undergraduate Research Presentation Awards, and an
+off-campus/REU opportunities listing — plus the College's
 undergraduate-research hub. All URLs curl-verified live (HTTP 200) on
 2026-07-19.
 
@@ -91,22 +90,6 @@ SCHOOL: dict = {
                               "presentation award"],
                 ),
                 program(
-                    "georgetown_big_east_symposium",
-                    "BIG EAST Undergraduate Research Poster Symposium (Georgetown)",
-                    "https://crf.georgetown.edu/research/research-opportunities/big-east/",
-                    "An annual BIG EAST conference research poster symposium that "
-                    "showcases undergraduate research across member universities. "
-                    "Georgetown undergraduates present posters on their mentored "
-                    "research and connect with peers and faculty from across the "
-                    "conference.",
-                    lab_or_program="Center for Research & Fellowships",
-                    opportunity_type="research",
-                    preferred_year=["sophomore", "junior", "senior"],
-                    international_friendly="unknown",
-                    keywords=["poster symposium", "research showcase",
-                              "undergraduate research"],
-                ),
-                program(
                     "georgetown_external_research",
                     "Off-Campus Research Opportunities / REU Listings (Georgetown CRF)",
                     "https://crf.georgetown.edu/research/research-opportunities/"
@@ -123,22 +106,6 @@ SCHOOL: dict = {
                     international_friendly="unknown",
                     keywords=["REU", "summer research", "off-campus research",
                               "external opportunities"],
-                ),
-                program(
-                    "georgetown_fellowships_database",
-                    "Georgetown Fellowships Database (CRF)",
-                    "https://crf.georgetown.edu/fellowships/fellowships-database/",
-                    "A searchable database of nationally competitive fellowships, "
-                    "scholarships, and grants that Georgetown students can apply "
-                    "for, spanning research, graduate study, language study, and "
-                    "public-service awards, maintained by the Center for Research "
-                    "& Fellowships.",
-                    lab_or_program="Center for Research & Fellowships",
-                    opportunity_type="fellowship",
-                    preferred_year=["junior", "senior"],
-                    international_friendly="unknown",
-                    keywords=["fellowships", "scholarships", "grants",
-                              "competitive awards"],
                 ),
                 program(
                     "georgetown_college_ugr",

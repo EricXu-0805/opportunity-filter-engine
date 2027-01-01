@@ -143,14 +143,6 @@ SCHOOL: dict = {
             "emit": "campus",
             "seeds": [
                 "https://www.purdue.edu/undergrad-research/ourconnect/",
-                "https://www.purdue.edu/undergrad-research/seminar-series/index.php",
-                "https://www.purdue.edu/undergrad-research/conferences/celebrate/index.php",
-                "https://www.purdue.edu/undergrad-research/conferences/showcase/index.php",
-                "https://www.purdue.edu/niso/scholarship/majorlist/index.html",
-                "https://www.purdue.edu/undergrad-research/scholarships/ExtGrants.php",
-                "https://www.purdue.edu/undergrad-research/conferences/fall/index.php",
-                "https://www.purdue.edu/undergrad-research/conferences/spring/index.php",
-                "https://www.purdue.edu/undergrad-research/conferences/summer/index.php",
             ],
             "crawl": STATIC,
             "programs": [
@@ -171,151 +163,6 @@ SCHOOL: dict = {
                     international_friendly="yes",
                     deadline_note="Rolling",
                     keywords=["opportunity database", "research listings", "OURConnect"],
-                ),
-                program(
-                    "our_seminar_series",
-                    "Purdue OUR Seminar Series",
-                    "https://www.purdue.edu/undergrad-research/seminar-series/index.php",
-                    "A seminar series run by Purdue's Office of Undergraduate Research covering "
-                    "topics that help undergraduates start and advance in research. An "
-                    "engagement/learning resource rather than a research placement. Open to all "
-                    "Purdue undergraduates.",
-                    organization="Purdue University",
-                    department="Office of Undergraduate Research",
-                    lab_or_program="OUR Seminar Series",
-                    paid="no",
-                    eligibility_majors=["All majors"],
-                    preferred_year=["freshman", "sophomore", "junior", "senior"],
-                    international_friendly="yes",
-                    deadline_note="Ongoing during academic year",
-                    keywords=["seminar", "professional development", "research skills"],
-                ),
-                program(
-                    "celebrate_conference",
-                    "Purdue Celebrate: Thinkers, Creators & Experimenters",
-                    "https://www.purdue.edu/undergrad-research/conferences/celebrate/index.php",
-                    "A hands-on spring symposium (West Lafayette) where undergraduates showcase "
-                    "tangible research and creative projects \u2014 robots, models, programs, "
-                    "performances \u2014 that attendees can interact with directly. A "
-                    "presentation/engagement event rather than a research placement. Open to "
-                    "individual or group projects, class work, and independent research; 2026 "
-                    "event Apr 16 with a Mar 30 application deadline.",
-                    organization="Purdue University",
-                    department="Office of Undergraduate Research",
-                    lab_or_program="Celebrate: Thinkers, Creators & Experimenters",
-                    paid="no",
-                    eligibility_majors=["All majors"],
-                    preferred_year=["freshman", "sophomore", "junior", "senior"],
-                    international_friendly="yes",
-                    deadline_note="~Late March application; April event",
-                    keywords=["symposium", "creative work", "hands-on showcase"],
-                ),
-                program(
-                    "innovation_excellence_showcase",
-                    "Purdue Innovation & Excellence Showcase (OUR)",
-                    "https://www.purdue.edu/undergrad-research/conferences/showcase/index.php",
-                    "A poster-presentation showcase for Purdue students at the Indianapolis "
-                    "location to present scholarly and creative projects (including EPICS, VIP, "
-                    "and Data Mine work). Distinct from the West Lafayette 'Celebrate' event. A "
-                    "presentation venue rather than a research placement; 2026 event Apr 30.",
-                    organization="Purdue University",
-                    department="Office of Undergraduate Research",
-                    lab_or_program="Student Innovation & Excellence Showcase",
-                    paid="no",
-                    eligibility_majors=["All majors"],
-                    preferred_year=["sophomore", "junior", "senior"],
-                    international_friendly="yes",
-                    deadline_note="Spring; Indianapolis campus",
-                    keywords=["showcase", "Indianapolis", "poster presentation"],
-                ),
-                program(
-                    "niso_scholarship_list",
-                    "Purdue NISO \u2014 Major Scholarships Coordinated (Full List)",
-                    "https://www.purdue.edu/niso/scholarship/majorlist/index.html",
-                    "NISO's index of the major national and international scholarships and "
-                    "fellowships it coordinates for Purdue students, many research-oriented "
-                    "(Goldwater, NSF GRFP, Fulbright, Udall, etc.). A resource/directory page "
-                    "linking to individual scholarship advising pages. Open to eligible "
-                    "undergraduates and recent grads.",
-                    organization="Purdue University",
-                    department="National & International Scholarships Office",
-                    opportunity_type="fellowship",
-                    eligibility_majors=["All majors"],
-                    preferred_year=["sophomore", "junior", "senior"],
-                    deadline_note="Varies by scholarship",
-                    keywords=["scholarship directory", "fellowships", "NISO"],
-                ),
-                program(
-                    "our_ext_grants",
-                    "Purdue OUR \u2014 Non-OUR (External) Grants & Funding List",
-                    "https://www.purdue.edu/undergrad-research/scholarships/ExtGrants.php",
-                    "A curated list maintained by Purdue's OUR of external and non-OUR grants, "
-                    "scholarships, and funding sources undergraduates can use to support "
-                    "research. Points students to college-, department-, and nationally "
-                    "sponsored funding beyond OUR's own awards. A resource page rather than a "
-                    "single application.",
-                    organization="Purdue University",
-                    department="Office of Undergraduate Research",
-                    eligibility_majors=["All majors"],
-                    preferred_year=["freshman", "sophomore", "junior", "senior"],
-                    deadline_note="Varies by external source",
-                    keywords=["external funding", "grants list", "scholarships"],
-                ),
-                program(
-                    "fall_research_expo",
-                    "Purdue Fall Undergraduate Research Expo",
-                    "https://www.purdue.edu/undergrad-research/conferences/fall/index.php",
-                    "A fall showcase where Purdue undergraduates present their research to the "
-                    "campus community, organized by the Office of Undergraduate Research. A "
-                    "dissemination/presentation venue rather than a research placement. Open to "
-                    "undergraduates who have research to present.",
-                    organization="Purdue University",
-                    department="Office of Undergraduate Research",
-                    lab_or_program="Fall Research Expo",
-                    paid="no",
-                    eligibility_majors=["All majors"],
-                    preferred_year=["sophomore", "junior", "senior"],
-                    international_friendly="yes",
-                    deadline_note="Fall semester; registration required",
-                    keywords=["expo", "poster presentation", "conference"],
-                ),
-                program(
-                    "spring_research_conference",
-                    "Purdue Undergraduate Research Conference (Spring)",
-                    "https://www.purdue.edu/undergrad-research/conferences/spring/index.php",
-                    "Purdue's spring undergraduate research conference where students across "
-                    "disciplines present posters and talks on their work, run by the Office of "
-                    "Undergraduate Research. A presentation venue rather than a research "
-                    "placement. Open to undergraduates with research to share.",
-                    organization="Purdue University",
-                    department="Office of Undergraduate Research",
-                    lab_or_program="Spring Undergraduate Research Conference",
-                    paid="no",
-                    eligibility_majors=["All majors"],
-                    preferred_year=["sophomore", "junior", "senior"],
-                    international_friendly="yes",
-                    deadline_note="Spring semester; registration required",
-                    keywords=["conference", "poster presentation", "spring"],
-                ),
-                program(
-                    "summer_research_symposium",
-                    "Purdue Summer Undergraduate Research Symposium",
-                    "https://www.purdue.edu/undergrad-research/conferences/summer/index.php",
-                    "A summer symposium where students in Purdue's summer research programs "
-                    "(such as SURF) present their projects, coordinated by the Office of "
-                    "Undergraduate Research. A capstone presentation venue for summer "
-                    "researchers rather than a standalone placement. Open to summer research "
-                    "participants.",
-                    organization="Purdue University",
-                    department="Office of Undergraduate Research",
-                    lab_or_program="Summer Research Symposium",
-                    opportunity_type="summer_program",
-                    paid="no",
-                    eligibility_majors=["All majors"],
-                    preferred_year=["sophomore", "junior", "senior"],
-                    international_friendly="yes",
-                    deadline_note="End of summer session",
-                    keywords=["summer symposium", "presentation", "SURF"],
                 ),
             ],
         },
@@ -927,7 +774,6 @@ SCHOOL: dict = {
             "seeds": [
                 "https://www.purdue.edu/undergrad-research/students/courses.php",
                 "https://www.purdue.edu/undergrad-research/faculty/cure/curepurdue.php",
-                "https://www.purdue.edu/undergrad-research/students/PitchComp.php",
                 "https://www.purdue.edu/undergrad-research/students/society.php",
                 "https://www.purdue.edu/undergrad-research/students/ambassadors/index.php",
                 "https://www.purdue.edu/gradschool/diversity/programs/summer-research-opportunities-program/",
@@ -988,40 +834,18 @@ SCHOOL: dict = {
                     keywords=["CURE", "course-based research", "for-credit research"],
                 ),
                 program(
-                    "ur_pitch_competition",
-                    "Purdue Undergraduate Research Pitch Competition",
-                    "https://www.purdue.edu/undergrad-research/students/PitchComp.php",
-                    "A competition where Purdue undergraduates pitch their research ideas or "
-                    "projects for recognition and prizes, organized by the Office of "
-                    "Undergraduate Research. Builds communication skills and can provide "
-                    "funding/awards. Open to undergraduates engaged in or proposing research.",
-                    organization="Purdue University",
-                    department="Office of Undergraduate Research",
-                    lab_or_program="UR Pitch Competition",
-                    compensation="Prizes/awards",
-                    eligibility_majors=["All majors"],
-                    preferred_year=["freshman", "sophomore", "junior", "senior"],
-                    international_friendly="yes",
-                    deadline_note="Annual; see OUR",
-                    keywords=["pitch competition", "research communication", "awards"],
-                ),
-                program(
                     "ur_society",
                     "Undergraduate Research Society of Purdue",
                     "https://www.purdue.edu/undergrad-research/students/society.php",
-                    "A student organization connected to Purdue's OUR that builds community "
-                    "among undergraduate researchers through peer support, events, and "
-                    "networking. A community/engagement group rather than a research placement. "
-                    "Open to any Purdue undergraduate interested in research.",
+                    "A student-led organization, advised by Purdue's Office of Undergraduate "
+                    "Research, for prospective, current and past undergraduate researchers. It "
+                    "meets several times a semester and takes questions about finding research.",
                     organization="Purdue University",
                     department="Office of Undergraduate Research",
                     lab_or_program="Undergraduate Research Society",
-                    paid="no",
-                    eligibility_majors=["All majors"],
-                    preferred_year=["freshman", "sophomore", "junior", "senior"],
-                    international_friendly="yes",
-                    deadline_note="Open membership",
-                    keywords=["student org", "research community", "networking"],
+                    preferred_year=[],
+                    deadline_note="Sign up for the group's Discord through the form linked on the page.",
+                    keywords=["student organization", "research community"],
                 ),
                 program(
                     "our_ambassadors",
@@ -1107,22 +931,20 @@ SCHOOL: dict = {
                     "our_scholars",
                     "OUR Scholars Program \u2014 Office of Undergraduate Research, Purdue University",
                     "https://www.purdue.edu/undergrad-research/students/OUR-Scholars.php",
-                    "A summer program from the Office of Undergraduate Research designed for "
-                    "students new to research, providing a faculty-mentored project plus "
-                    "cohort-based professional development. Includes a stipend and is well "
-                    "suited to first- and second-year students exploring research for the first "
-                    "time.",
+                    "A scholarship for a year of research: students apply to a mentor's project on "
+                    "OURConnect and work on it through the fall and spring semesters, with a "
+                    "one-credit research course in each. Applicants must be full-time at West "
+                    "Lafayette or Indianapolis for the whole year, working towards a first "
+                    "bachelor's degree, and not have been an OUR Scholar before.",
                     organization="Purdue University",
                     department="Office of Undergraduate Research",
                     lab_or_program="OUR Scholars",
-                    opportunity_type="summer_program",
+                    opportunity_type="research",
                     paid="stipend",
-                    compensation="Summer stipend",
-                    eligibility_majors=["all"],
-                    preferred_year=["freshman", "sophomore"],
-                    international_friendly="yes",
-                    deadline_note="Applications typically due in spring",
-                    keywords=["OUR Scholars", "first research experience", "summer", "cohort"],
+                    compensation="$1,000 scholarship ($500 per semester)",
+                    preferred_year=[],
+                    deadline_note="For the 2026-27 academic year, each college takes applications until its positions and scholarships are filled; the page lists the colleges still accepting them.",
+                    keywords=["OUR Scholars", "research scholarship", "academic year", "faculty mentor"],
                 ),
                 program(
                     "biochem_reu",
@@ -1213,20 +1035,19 @@ SCHOOL: dict = {
                     "our_grants",
                     "Purdue OUR Grants (Research & Travel)",
                     "https://www.purdue.edu/undergrad-research/scholarships/grants.php",
-                    "Research and travel grants administered by Purdue's Office of "
-                    "Undergraduate Research to fund student research projects and conference "
-                    "travel to present findings. Undergraduates apply with a faculty mentor's "
-                    "support. Helps cover project supplies, stipends, or travel to disseminate "
-                    "research.",
+                    "Grants toward the costs of an undergraduate's own research, or of presenting "
+                    "its findings at a national or international conference. Applicants must be "
+                    "full-time students seeking a first bachelor's or a PharmD degree, must not "
+                    "have had an OUR grant before, and need a letter of support from their Purdue "
+                    "research mentor.",
                     organization="Purdue University",
                     department="Office of Undergraduate Research",
                     lab_or_program="OUR Grants",
-                    paid="stipend",
-                    compensation="Research/travel grant",
-                    eligibility_majors=["All majors"],
-                    preferred_year=["freshman", "sophomore", "junior", "senior"],
-                    deadline_note="Multiple cycles per year",
-                    keywords=["research grant", "travel grant", "funding"],
+                    opportunity_type="fellowship",
+                    compensation="Up to $500 for approved expenses; it cannot be used as pay",
+                    preferred_year=[],
+                    deadline_note="Reviewed once a year, on October 1; the application and the mentor's letter must both be in by then.",
+                    keywords=["research grant", "conference travel", "project funding"],
                 ),
                 program(
                     "surf_x",

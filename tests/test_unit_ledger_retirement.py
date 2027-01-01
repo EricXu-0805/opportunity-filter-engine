@@ -20,9 +20,11 @@ from src.normalizers.deactivate_stale_faculty import (
     DECEASED_REASON,
     GRACE_DAYS,
     LOW_READ_GRACE_DAYS,
+    NOT_A_PERSON_REASON,
     RETIRED_TITLE_REASON,
     TRAINEE_REASON,
     deactivate_deceased_faculty,
+    deactivate_not_a_person_faculty,
     deactivate_retired_title_faculty,
     deactivate_stale_faculty,
     deactivate_trainee_faculty,
@@ -992,6 +994,41 @@ def test_the_retired_title_pass_keeps_to_its_schools_and_leaves_held_ones_counte
     assert retired_before["metadata"]["deactivation_reason"] == "absent_from_directory_rescrape"
     assert run() == {"deactivated": 0, "by_school": {}, "held": {"heldu": 1}}
     assert len(opps) == 8
+
+
+def test_the_page_label_pass_retires_offices_and_directory_links_before_the_unit_ledger_counts():
+    """The collectors leave an office's card out, so a row stored for one would
+    read as a person the page links and the scrape missed."""
+    labels = ["Fiscal Office", "Dean's Office", "Chemistry Directory", "Emeritus and Retired Faculty",
+              "Example Music Library", "Technology Center", "Human Resources and Payroll",
+              "Advancement and Outreach", "No Results for this filter set", "Proxy Error", "Research Scientist"]
+    rows = [rec(f"faculty-tu-bio-c{i:07x}", seen=RECENT) for i in range(len(labels))]
+    for row, label in zip(rows, labels, strict=True):
+        row["pi_name"] = label
+    people = [rec(f"faculty-tu-bio-d{i:07x}", seen=RECENT) for i in range(9)]
+    for i, name in enumerate(["Jane Roe", "Office Roe", "Jane Library-Roe", "Directory Roe", "Jane Center"]):
+        people[i]["pi_name"] = name
+    elsewhere = rec("faculty-ou-bio-e0000001", school="otheru")
+    elsewhere["pi_name"] = "Fiscal Office"
+    opps = [*rows, *people, elsewhere]
+    entry = observation(observed_ids=[o["id"] for o in people])
+    entry["document_identities"] = [list(ident(o["id"])) for o in [*rows, *people]]
+    entry["completeness_status"] = None
+    entry["retirement_authorized"] = None
+
+    def run():
+        return deactivate_not_a_person_faculty(opps, lambda school: school == "testu", today=TODAY)
+
+    assert run() == {"deactivated": len(labels), "by_school": {"testu": len(labels)}, "held": {}}
+    finalize_unit_ledger({"bio": entry}, opps, "testu_faculty")
+    for row in rows:
+        assert row["metadata"]["is_active"] is False
+        assert row["metadata"]["deactivation_reason"] == NOT_A_PERSON_REASON == "not_a_person"
+        assert row["metadata"]["deactivated_at"] == TODAY.isoformat()
+    assert all(row["metadata"]["is_active"] is True for row in [*people, elsewhere])
+    assert entry.get("missed_present_identities") == []
+    assert entry["retirement_authorized"] is True
+    assert run()["deactivated"] == 0
 
 
 def test_source_health_fixture_carries_no_calendar_dates():

@@ -36,9 +36,11 @@ from urllib.parse import parse_qs
 
 from src.evidence import (
     DECEASED_REASON,
+    NOT_A_PERSON_REASON,
     RETIRED_TITLE_REASON,
     TRAINEE_REASON,
     is_deceased_listing,
+    is_not_a_person,
     is_retired_title,
     is_trainee_title,
 )
@@ -1562,6 +1564,20 @@ def deactivate_retired_title_faculty(opps: list[dict], selected=None,
     return _retire_stated(
         opps, lambda opp, meta: is_retired_title(meta.get("faculty_title")),
         RETIRED_TITLE_REASON, selected, held, today)
+
+
+def deactivate_not_a_person_faculty(opps: list[dict], selected=None,
+                                    held: frozenset[str] = frozenset(),
+                                    today: date | None = None) -> dict:
+    """Retire, in place, active faculty rows whose name is an office's, a
+    directory link's or another label of the page (``evidence.is_not_a_person``).
+
+    The collectors leave such a card out, so the row stored for it leaves the
+    baseline where ``deactivate_trainee_faculty`` runs, for its reason.
+    """
+    return _retire_stated(
+        opps, lambda opp, meta: is_not_a_person(opp.get("pi_name")),
+        NOT_A_PERSON_REASON, selected, held, today)
 
 
 def _retire_stated(opps: list[dict], states, reason: str, selected,

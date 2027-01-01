@@ -228,30 +228,6 @@ SCHOOL: dict = {
                     deadline_note="Rolling; committee decisions four times per year",
                     keywords=["research funding", "conference travel", "student grants", "independent study"],
                 ),
-                program(
-                    "perpall_competition",
-                    "Doris S. Perpall SURF Speaking Competition — Caltech",
-                    "https://sfp.caltech.edu/undergraduate-research/communication-competitions/doris-s-perpall-surf-speaking-competition",
-                    "Thirty-plus-year-old competition judging the oral presentation of "
-                    "SURF research, endowed by Robert C. Perpall (BS '52, MS '56) in "
-                    "memory of his wife. SURF fellows compete in rounds through the "
-                    "fall; finalists present to a campus-wide audience. Sibling "
-                    "competitions cover posters (Gee Family SURF Poster Competition) "
-                    "and technical writing (Bonsall Prize). A strong incentive layer "
-                    "on top of the SURF experience for students building research "
-                    "communication skills.",
-                    organization="California Institute of Technology",
-                    department="Student-Faculty Programs",
-                    lab_or_program="Perpall Speaking Competition",
-                    opportunity_type="fellowship",
-                    paid="no",
-                    compensation="Prize awards",
-                    eligibility_majors=["all"],
-                    preferred_year=["sophomore", "junior", "senior"],
-                    international_friendly="yes",
-                    deadline_note="Follows each SURF cycle (fall rounds)",
-                    keywords=["science communication", "speaking competition", "SURF", "prize"],
-                ),
             ],
         },
         {
@@ -340,6 +316,7 @@ SCHOOL: dict = {
                     eligibility_majors=["all"],
                     preferred_year=["sophomore", "junior"],
                     international_friendly="no",
+                    work_auth_notes="WAVE Fellows must be a U.S. citizen, permanent resident, or have DACA status.",
                     deadline_note="Applications are due on or before January 8.",
                     keywords=["WAVE", "visiting students", "PhD pipeline", "diversity", "summer research"],
                 ),
@@ -360,10 +337,11 @@ SCHOOL: dict = {
                     lab_or_program="Amgen Scholars",
                     opportunity_type="summer_program",
                     paid="stipend",
-                    compensation="$6,000 stipend (2026) + $610 dining card + housing + travel",
+                    compensation="$6,000 for the ten-week period (2027), plus a dining card, campus housing, and travel to and from Pasadena",
                     eligibility_majors=["biology", "chemistry", "bioengineering", "biochemistry", "neuroscience"],
                     preferred_year=["sophomore", "junior"],
                     international_friendly="no",
+                    work_auth_notes="Amgen Scholars must be U.S. citizens, permanent residents, or have DACA status.",
                     deadline_note="February 1; sophomores through non-graduating seniors, GPA 3.2+",
                     keywords=["Amgen Scholars", "biotechnology", "biology", "chemistry", "visiting students"],
                 ),

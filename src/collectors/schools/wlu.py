@@ -4,8 +4,8 @@ Curated seed records of W&L's undergraduate-research landscape, centered on the
 Provost's Office funding programs (the Summer Research Scholars program and the
 Lenfest summer grants that pair students with faculty mentors), the Student
 Summer Independent Research grants, the Johnson Opportunity Grants for
-independent projects worldwide, the DART rare-disease research internship
-program, and W&L's student-research showcase portal, plus two research-active
+independent projects worldwide, and the DART rare-disease research internship
+program, plus two research-active
 academic centers (Mudd Center for Ethics, DeLaney Center). URLs curl-verified
 live (HTTP 200) on 2026-07-23.
 
@@ -37,7 +37,6 @@ SCHOOL: dict = {
             "crawl": STATIC,
             "seeds": [
                 _UGR,
-                "https://studentresearch.academic.wlu.edu/",
             ],
             "programs": [
                 program(
@@ -126,22 +125,6 @@ SCHOOL: dict = {
                     paid="stipend",
                     compensation="$6,600 fellowship for up to 10 weeks (summer 2026).",
                     keywords=["neuroscience", "Niemann-Pick disease type C"],
-                ),
-                program(
-                    "wlu_student_research_portal",
-                    "W&L Student Research Showcase Portal",
-                    "https://studentresearch.academic.wlu.edu/",
-                    "Washington and Lee's student-research portal, showcasing "
-                    "current Summer Research Scholars projects across every "
-                    "department and serving as the central hub for W&L-funded "
-                    "research opportunities and application information.",
-                    lab_or_program="W&L Student Research",
-                    opportunity_type="research",
-                    paid="stipend",
-                    preferred_year=["freshman", "sophomore", "junior", "senior"],
-                    international_friendly="yes",
-                    keywords=["student research", "summer research", "showcase",
-                              "faculty mentor"],
                 ),
                 program(
                     "wlu_mudd_center",

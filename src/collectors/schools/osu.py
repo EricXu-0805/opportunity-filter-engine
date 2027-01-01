@@ -2,8 +2,7 @@
 
 Curated seed records of OSU's undergraduate-research landscape, centered on
 the Office of Undergraduate Research & Creative Inquiry (UR&CI) and its
-funding/presentation programs (URAP, funding list, Denman Forum, Spring
-Research Festival, structured-programs list), plus STEP second-year
+funding programs (URAP, funding list, structured-programs list), plus STEP second-year
 fellowships and the Honors & Scholars center. URLs verified live (HTTP 200)
 on 2026-07-17.
 
@@ -86,37 +85,6 @@ SCHOOL: dict = {
                     opportunity_type="research",
                     preferred_year=["sophomore", "junior", "senior"],
                     keywords=["research funding", "awards", "grants"],
-                ),
-                program(
-                    "denman_forum",
-                    "Denman Undergraduate Research Forum (Ohio State)",
-                    "https://ugresearch.osu.edu/present-publish/denman-undergraduate-research-forum",
-                    "The Richard J. and Martha D. Denman Undergraduate Research "
-                    "Forum is OSU's annual competitive poster forum, supported "
-                    "by the Denman family since 1995. Graduating student "
-                    "researchers present posters to the university community "
-                    "and are judged by faculty, staff, and Denman alumni "
-                    "reviewers, with winners recognized in each category based "
-                    "on written poster content and oral presentation.",
-                    lab_or_program="Denman Forum",
-                    opportunity_type="research",
-                    preferred_year=["senior"],
-                    keywords=["poster", "research forum", "competition", "presentation"],
-                ),
-                program(
-                    "spring_research_festival",
-                    "Spring Undergraduate Research Festival (Ohio State)",
-                    "https://ugresearch.osu.edu/present-publish/spring-undergraduate-research-festival",
-                    "Annual spring poster forum open to all students engaged in "
-                    "mentored undergraduate research, not restricted to any "
-                    "discipline or graduation year. Students present during "
-                    "60-minute poster sessions to the broader academic "
-                    "community; unlike the Denman it is non-competitive and "
-                    "application-based.",
-                    lab_or_program="Spring Undergraduate Research Festival",
-                    opportunity_type="research",
-                    preferred_year=["freshman", "sophomore", "junior", "senior"],
-                    keywords=["poster", "research festival", "presentation"],
                 ),
                 program(
                     "structured_research_programs",

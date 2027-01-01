@@ -4,9 +4,8 @@ Curated seed records of NYU's undergraduate-research landscape, centered on
 the university-wide Office of Undergraduate Research (run out of the
 Provost's Office, which also administers the Undergraduate Research Assistant
 program) plus the College of Arts & Science hubs — the Dean's Undergraduate
-Research Fund (DURF), the Summer Undergraduate Research Incubator (SURI), the
-Women in Science (WINS) scholars program, and the annual Undergraduate
-Research Conference / Inquiry journal — the central Student Research & Funding
+Research Fund (DURF), the Summer Undergraduate Research Incubator (SURI), and the
+Women in Science (WINS) scholars program — the central Student Research & Funding
 portal, and the NYU Tandon student-research programs (the 10-week
 Undergraduate Summer Research Program). URLs curl-verified live (HTTP 200) on
 2026-07-19.
@@ -38,7 +37,6 @@ SCHOOL: dict = {
                 "https://cas.nyu.edu/undergraduate-research.html",
                 "https://engineering.nyu.edu/research-innovation/student-research",
                 "https://engineering.nyu.edu/research/vertically-integrated-projects",
-                "https://engineering.nyu.edu/research/student-research/research-expo",
                 "https://cas.nyu.edu/undergraduate-research/deans-undergraduate-research-fund/durf-reasearch-ambassador-program.html",
             ],
             "programs": [
@@ -119,23 +117,6 @@ SCHOOL: dict = {
                               "mentorship", "inclusive science"],
                 ),
                 program(
-                    "nyu_ugr_conference",
-                    "NYU Undergraduate Research Conference & Inquiry Journal",
-                    "https://www.nyu.edu/research/undergraduate-research/events.html",
-                    "NYU's annual Undergraduate Research Conference is a "
-                    "campus-wide venue for undergraduates to present their "
-                    "research and creative work; selected abstracts are "
-                    "published in Inquiry, the College of Arts & Science's "
-                    "undergraduate research journal. A capstone for students "
-                    "already engaged in mentored research.",
-                    lab_or_program="Undergraduate Research Conference",
-                    opportunity_type="research",
-                    preferred_year=["sophomore", "junior", "senior"],
-                    international_friendly="yes",
-                    keywords=["research conference", "presentation",
-                              "undergraduate journal", "Inquiry"],
-                ),
-                program(
                     "nyu_student_research_funding_portal",
                     "NYU Student Research & Funding Portal",
                     "https://studentresearchandfunding.nyu.edu/",
@@ -206,23 +187,6 @@ SCHOOL: dict = {
                     international_friendly="yes",
                     keywords=["vertically integrated projects", "research teams",
                               "multidisciplinary", "academic credit"],
-                ),
-                program(
-                    "nyu_tandon_research_expo",
-                    "NYU Tandon Research Excellence Exhibit",
-                    "https://engineering.nyu.edu/research/student-research/research-expo",
-                    "The Research Excellence Exhibit (Research Expo) is NYU "
-                    "Tandon's annual showcase where undergraduate and graduate "
-                    "students present posters and demonstrations of their "
-                    "faculty-mentored research to the school community and "
-                    "industry judges. A capstone venue for students already "
-                    "engaged in a Tandon research group to present their work.",
-                    lab_or_program="Research Excellence Exhibit",
-                    opportunity_type="research",
-                    preferred_year=["sophomore", "junior", "senior"],
-                    international_friendly="yes",
-                    keywords=["research showcase", "poster session",
-                              "student research", "engineering"],
                 ),
                 program(
                     "nyu_durf_research_ambassador",

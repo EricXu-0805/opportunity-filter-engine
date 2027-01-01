@@ -1911,6 +1911,31 @@ class TestEmailObfuscationDecoding:
         assert _is_person_name("Susan Cohen Pannullo")
         assert _is_person_name("Haroon Burhanullah")
 
+    def test_an_office_on_the_roster_is_read_as_no_person_and_costs_the_unit_nothing(self, monkeypatch):
+        """Washington's College of Education lists five offices among its
+        people. Counted as a card the parser failed to read, each would keep
+        the unit from ever retiring anyone."""
+        from bs4 import BeautifulSoup
+        cards = ["Dean's Office", "Jane Roe", "CLA Directory", "No Results for this filter set"]
+        html = "".join(f'<li class="p"><a href="/p/{i}">{name}</a></li>' for i, name in enumerate(cards))
+        ledger = fg._new_coverage()
+        monkeypatch.setattr(fg, "_ACTIVE_COVERAGE", ledger)
+        people = fg._parse_cards(BeautifulSoup(html, "html.parser"),
+                                 {"card": "li.p", "name": "a", "link": "a"}, "https://example.edu/people")
+        assert [person["name"] for person in people] == ["Jane Roe"]
+        assert (ledger["raw_roster_rows"], ledger["classified_nonfaculty_rows"],
+                ledger["parsed_faculty_rows"], ledger["unparsed_rows"]) == (4, 3, 1, 0)
+
+    def test_a_page_label_makes_no_row_whatever_path_read_it(self):
+        dept = {"short": "X", "name": "Department of Example", "majors": ["Example"],
+                "directory_url": "https://example.edu/people"}
+        school = {"school_slug": "testu", "source": "testu_faculty", "organization": "Test University",
+                  "location": "Testville", "id_prefix": "tu", "audience": "unknown", "work_auth_notes": ""}
+        made = {name: fg._normalize(school, dept, fg.faculty(name, url="https://example.edu/people/jane-roe"))
+                for name in ("Proxy Error", "Fiscal Office", "Jane Roe")}
+        assert made["Proxy Error"] is None and made["Fiscal Office"] is None
+        assert made["Jane Roe"]["pi_name"] == "Jane Roe"
+
     def test_decode_rot13_data_mail_to(self):
         from bs4 import BeautifulSoup
         el = BeautifulSoup(

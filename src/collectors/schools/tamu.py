@@ -2,7 +2,7 @@
 
 Curated seed records of TAMU's undergraduate-research landscape, anchored on
 LAUNCH's Office of Undergraduate Research (ugr.tamu.edu) — the URS thesis
-program and the two student-run journals — plus the team-based Aggie Research
+program — plus the team-based Aggie Research
 Program (transitioning to Aggie Collaborate), the Cyclotron Institute's
 nuclear-physics REU, and the College of Agriculture & Life Sciences' own
 Undergraduate Research Scholars. URLs verified live (HTTP 200) on 2026-07-18.
@@ -74,36 +74,6 @@ SCHOOL: dict = {
                     deadline_note="Application for the 2027-2028 cohort opens in spring 2027; its deadlines are not posted yet.",
                     keywords=["thesis", "independent research",
                               "faculty mentorship", "scholars"],
-                ),
-                program(
-                    "explorations_journal",
-                    "Explorations: The Texas A&M Undergraduate Journal",
-                    "https://explorations.tamu.edu/",
-                    "A student-led, interdisciplinary publication that "
-                    "celebrates original research and creative work of Aggie "
-                    "undergraduates from every discipline — from engineering "
-                    "and biology to art, history, and performance. Includes a "
-                    "student editorial board that undergraduates can join.",
-                    lab_or_program="Explorations",
-                    opportunity_type="research",
-                    preferred_year=["sophomore", "junior", "senior"],
-                    keywords=["undergraduate journal", "publication",
-                              "interdisciplinary", "editorial board"],
-                ),
-                program(
-                    "journal_law_society",
-                    "Texas A&M Undergraduate Journal of Law & Society",
-                    "https://ugr.tamu.edu/programs/jls/index.html",
-                    "A student-led journal publishing undergraduate research "
-                    "in law, government, history, economics, public policy, "
-                    "and related topics. Issue 2 was published in spring 2026 "
-                    "and is available for download; students can apply to join "
-                    "the editorial board.",
-                    lab_or_program="Journal of Law & Society",
-                    opportunity_type="research",
-                    preferred_year=["sophomore", "junior"],
-                    keywords=["law", "public policy", "undergraduate journal",
-                              "social science research"],
                 ),
                 program(
                     "aggie_research_program",

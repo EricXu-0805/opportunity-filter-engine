@@ -85,6 +85,7 @@ _READ_AGAIN = date(2026, 12, 30)
 _SURI = "https://www.houstonmethodist.org/academic-institute/education/research/summer-internship-program/suri/"
 _UCONN_HEALTH = "https://health.uconn.edu/graduate-school/academics/programs/summer/"
 _UTSW = "https://gsbs.utsouthwestern.edu/research-opportunities/surf/"
+_CARDIOSURF = "https://fbri.vtc.vt.edu/education/undergraduate-research/cardiosurf"
 REVIEWS = {
     # The directory's citizenship field says citizens, nationals or permanent
     # residents only. The program's FAQ lists international undergraduates.
@@ -315,6 +316,20 @@ REVIEWS = {
             "yes", "Applicants must be U.S. citizens or hold an F-1 visa.", _UTSW,
             "Applicants must also be U.S. citizens or possess an F1 visa.", listed=_CITIZENS_ONLY,
         ),
+    ),
+    # The directory lists this program twice and gives a different citizenship field each time.
+    "sro-03a3a507": Review(
+        "uiuc_sro", _SRO + "cardiosurf-virginia-tech", date(2027, 1, 1), ("2027-02-14",), (_CARDIOSURF + ".html",),
+        international=International(
+            "yes",
+            "U.S. citizens, permanent residents, and U.S. visa holders authorized to work full-time (40 hours a "
+            "week) may apply.",
+            _CARDIOSURF + "/application.html",
+            "Must be a United States citizen, United States permanent resident, or United States visa holder "
+            "with authorization to work full-time at 40 hours per week",
+            listed=_NO_REQUIREMENT,
+        ),
+        min_gpa=(3.0, Stated(_CARDIOSURF + "/application.html", "Must possess a cumulative GPA of at least 3.0")),
     ),
 }
 IDS = tuple(REVIEWS)
