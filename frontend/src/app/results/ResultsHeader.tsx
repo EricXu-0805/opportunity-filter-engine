@@ -1,7 +1,9 @@
 'use client';
 
-import { Download, Sparkles } from 'lucide-react';
+import type { ReactNode } from 'react';
+import { ChevronDown, Download, Sparkles } from 'lucide-react';
 import EmailMeButton from '@/components/EmailMeButton';
+import { MORE_ITEM_CLASS, MoreMenu } from '@/components/MoreMenu';
 import { sendMatchesEmail } from '@/lib/api';
 import { opportunityRecordKind } from '@/lib/match-utils';
 import { opportunityCitationUrl } from '@/lib/target-truth';
@@ -32,7 +34,40 @@ export interface ResultsHeaderProps {
   onExport: () => void;
   loadEmailMatches: () => Promise<MatchResult[]>;
   loadingMessage?: string;
+  /** "How this list is built", under the line of counts. */
+  notes: ReactNode;
+  notesId: string;
+  notesOpen: boolean;
+  onNotesOpenChange: (next: boolean) => void;
+  locale: string;
   t: TFunc;
+}
+
+const KIND_COUNTS = [
+  ['summer_programs', 'summerPrograms'],
+  ['internships', 'internships'],
+  ['research_postings', 'researchPostings'],
+  ['other_kinds', 'other'],
+] as const;
+
+/** What is on the list, by kind. A professor is a person, not an opportunity. */
+function countLine(data: MatchesResponse, total: number, locale: string, t: TFunc): string {
+  const counts = data.view_counts;
+  const number = (value: number) => value.toLocaleString(locale);
+  const parts: string[] = [];
+  const professors = counts?.professors ?? 0;
+  if (professors > 0) {
+    const near = counts?.professors_on_topic ?? 0;
+    parts.push(near > 0 && near < professors
+      ? t('results.counts.professorsNear', { count: number(professors), near: number(near) })
+      : t(professors === 1 ? 'results.counts.professorsOne' : 'results.counts.professors', { count: number(professors) }));
+  }
+  for (const [field, name] of KIND_COUNTS) {
+    const count = counts?.[field] ?? 0;
+    if (count > 0) parts.push(t(`results.counts.${name}${count === 1 ? 'One' : ''}`, { count: number(count) }));
+  }
+  // An older backend counts no kinds.
+  return parts.length > 0 ? parts.join(' · ') : t('results.counts.matches', { count: number(total) });
 }
 
 export function ResultsHeader({
@@ -53,12 +88,17 @@ export function ResultsHeader({
   onExport,
   loadEmailMatches,
   loadingMessage,
+  notes,
+  notesId,
+  notesOpen,
+  onNotesOpenChange,
+  locale,
   t,
 }: ResultsHeaderProps) {
   return (
-    <div className="mb-3">
+    <div className="mb-2">
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-        <h1 className="shrink-0 text-2xl sm:text-3xl font-bold text-gray-900 tracking-tight">
+        <h1 className="shrink-0 text-2xl font-bold text-gray-900 tracking-tight">
           {t('results.title')}
         </h1>
         <div className="flex items-center gap-2">
@@ -77,64 +117,72 @@ export function ResultsHeader({
             </button>
           )}
           {!loading && data && filteredTotal > 0 && (
-            // The digest takes the first page in the active view’s sort order.
-            <EmailMeButton
-              label={
-                filteredTotal > 50
-                  ? t('email.sendMatchesTop', { count: 50 })
-                  : t('email.sendMatches')
-              }
-              title={
-                filteredTotal > 50
-                  ? `${t('email.matchesCapNote')} — ${t('email.subtitle')}`
-                  : t('email.subtitle')
-              }
-              onSend={async (emailAddr) => {
-                const top = (await loadEmailMatches()).slice(0, 50);
-                // ROLLOUT BRIDGE: `opportunity_id` is the only field the new
-                // backend reads — it rehydrates the rest from the corpus. The
-                // legacy fields stay until backend and frontend are on the same
-                // SHA, because Render may still be running the version that
-                // renders from them. See EmailMatchItem.
-                const items = top.map((m) => {
-                  const recordKind = opportunityRecordKind(m.opportunity);
-                  return {
-                    opportunity_id: m.opportunity.id,
-                    title: m.opportunity.title,
-                    // source_url first, so an old renderer cannot present an
-                    // application URL as the source link.
-                    url: opportunityCitationUrl(m.opportunity) || '',
-                    score: m.final_score,
-                    source: m.opportunity.source || '',
-                    deadline: recordKind === 'listing'
-                      ? m.opportunity.deadline || null
-                      : null,
-                    organization: m.opportunity.organization || '',
-                    record_kind: recordKind,
-                  };
-                });
-                const hint = t('email.subjectMatches', { count: items.length });
-                return sendMatchesEmail(emailAddr, items, hint);
-              }}
-            />
-          )}
-          {!loading && data && filteredTotal > 0 && favs.size > 0 && (
-            <button
-              type="button"
-              onClick={onExport}
-              className="inline-flex items-center gap-2 px-3 py-2 text-[12px] font-medium text-gray-600 bg-white border border-gray-200 rounded-xl hover:bg-gray-50 transition-colors"
-              title={t('results.exportStarredTitle')}
-            >
-              <Download className="w-3.5 h-3.5" />
-              {activeTab === 'starred'
-                ? t('results.exportLabelFiltered', { count: filteredTotal })
-                : t('results.exportLabelStarred')}
-            </button>
+            <MoreMenu label={t('results.menu')} ariaLabel={t('results.menu')}>
+              {(close) => (
+                <>
+                  {/* The digest takes the first page in the active view’s sort order. */}
+                  <EmailMeButton
+                    className={MORE_ITEM_CLASS}
+                    label={
+                      filteredTotal > 50
+                        ? t('email.sendMatchesTop', { count: 50 })
+                        : t('email.sendMatches')
+                    }
+                    title={
+                      filteredTotal > 50
+                        ? `${t('email.matchesCapNote')} — ${t('email.subtitle')}`
+                        : t('email.subtitle')
+                    }
+                    onSend={async (emailAddr) => {
+                      const top = (await loadEmailMatches()).slice(0, 50);
+                      // ROLLOUT BRIDGE: `opportunity_id` is the only field the new
+                      // backend reads — it rehydrates the rest from the corpus. The
+                      // legacy fields stay until backend and frontend are on the same
+                      // SHA, because Render may still be running the version that
+                      // renders from them. See EmailMatchItem.
+                      const items = top.map((m) => {
+                        const recordKind = opportunityRecordKind(m.opportunity);
+                        return {
+                          opportunity_id: m.opportunity.id,
+                          title: m.opportunity.title,
+                          // source_url first, so an old renderer cannot present an
+                          // application URL as the source link.
+                          url: opportunityCitationUrl(m.opportunity) || '',
+                          score: m.final_score,
+                          source: m.opportunity.source || '',
+                          deadline: recordKind === 'listing'
+                            ? m.opportunity.deadline || null
+                            : null,
+                          organization: m.opportunity.organization || '',
+                          record_kind: recordKind,
+                        };
+                      });
+                      const hint = t('email.subjectMatches', { count: items.length });
+                      return sendMatchesEmail(emailAddr, items, hint);
+                    }}
+                  />
+                  {favs.size > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => { close(); onExport(); }}
+                      className={MORE_ITEM_CLASS}
+                      title={t('results.exportStarredTitle')}
+                    >
+                      <Download className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      {activeTab === 'starred'
+                        ? t('results.exportLabelFiltered', { count: filteredTotal })
+                        : t('results.exportLabelStarred')}
+                    </button>
+                  )}
+                </>
+              )}
+            </MoreMenu>
           )}
         </div>
       </div>
-      <div className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-0.5 text-[13px] text-gray-600">
+      <div className="flex flex-wrap items-center gap-x-3 text-[13px] text-gray-700">
         <p
+          data-testid="results-counts"
           className="transition-opacity duration-200"
           aria-busy={loading}
           aria-live="polite"
@@ -146,7 +194,7 @@ export function ResultsHeader({
             : data
               ? (
                 <>
-                  {t('results.rankedFor', { count: counts.all })}
+                  {countLine(data, counts.all, locale, t)}
                   {RELEASE_SCOPE.matchAiRefine && (refining || refined) && (
                     // The badge describes the list underneath it, not the
                     // toggle beside it. While the refine runs the student is
@@ -169,20 +217,20 @@ export function ResultsHeader({
               )
               : null}
         </p>
-        {!loading && data && counts.all > 0 && (
-          <p>{t('results.scoreMeaning')}</p>
-        )}
-        {!loading && data && typeof data.field_relevant_count === 'number' && data.field_relevant_count > 0 && (
-          <p className="font-medium text-indigo-700">
-            {data.field_relevant_count === 1
-              ? t('results.fieldMatchesOne')
-              : t('results.fieldMatches', { count: data.field_relevant_count })}
-            {data.thin_inventory && (
-              <span className="ml-1.5 font-normal text-gray-600">· {t('results.thinInventory')}</span>
-            )}
-          </p>
+        {!loading && data && (
+          <button
+            type="button"
+            onClick={() => onNotesOpenChange(!notesOpen)}
+            aria-expanded={notesOpen}
+            aria-controls={notesOpen ? notesId : undefined}
+            className="inline-flex items-center gap-1 min-h-11 sm:min-h-7 rounded font-medium text-indigo-600 hover:text-indigo-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+          >
+            {t('results.built.title')}
+            <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-200 ${notesOpen ? 'rotate-180' : ''}`} aria-hidden="true" />
+          </button>
         )}
       </div>
+      {!loading && data && notesOpen && notes}
       {!loading && refineFailed && (
         <p className="mt-2 inline-flex items-center gap-1.5 text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-full px-2.5 py-1">
           <span className="w-1.5 h-1.5 rounded-full bg-amber-500" aria-hidden="true" />

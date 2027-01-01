@@ -161,9 +161,8 @@ test.describe('Deep-link URL filters', () => {
 
     await page.goto('/results?tab=high_priority&paid=yes');
     const disclosure = page.locator('button[aria-controls="filter-rail-chips"]');
-    if (await disclosure.isVisible() && await disclosure.getAttribute('aria-expanded') === 'false') {
-      await disclosure.click();
-    }
+    await expect(disclosure).toContainText('1', { timeout: 30_000 });
+    await disclosure.click();
     const paidSelect = page.getByRole('combobox', { name: 'Pay', exact: true });
     await expect(paidSelect).toHaveValue('yes');
   });

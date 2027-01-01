@@ -1,9 +1,9 @@
 /* @vitest-environment jsdom */
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, within } from '@testing-library/react';
-import { FilterRail } from './FilterRail';
+import { FilterRail, FilterToolbar } from './FilterRail';
 import { sourceLabel } from './types';
-import { DEFAULT_FILTERS, type Filters, type SortKey, type TFunc } from './types';
+import { DEFAULT_FILTERS, type Filters, type TFunc } from './types';
 
 const t: TFunc = (key, vars) => {
   if (vars && 'count' in vars) return `${key}:${vars.count}`;
@@ -12,8 +12,7 @@ const t: TFunc = (key, vars) => {
 
 function renderRail(overrides: {
   filters?: Filters;
-  sortBy?: SortKey;
-  activeFilterCount?: number;
+  international?: boolean;
   showDismissed?: boolean;
   dismissedCount?: number;
   sourceOptions?: Array<[string, string]>;
@@ -23,7 +22,6 @@ function renderRail(overrides: {
   includeCrossSchool?: boolean;
 } = {}) {
   const onFiltersChange = vi.fn();
-  const onSortByChange = vi.fn();
   const onShowDismissedChange = vi.fn();
   const onIncludeCrossSchoolChange = vi.fn();
   render(
@@ -31,12 +29,10 @@ function renderRail(overrides: {
       filters={overrides.filters ?? DEFAULT_FILTERS}
       onFiltersChange={onFiltersChange}
       topicSuggestions={overrides.topicSuggestions}
-      sortBy={overrides.sortBy ?? 'score'}
-      onSortByChange={onSortByChange}
+      international={overrides.international ?? false}
       showDismissed={overrides.showDismissed ?? false}
       onShowDismissedChange={onShowDismissedChange}
       dismissedCount={overrides.dismissedCount ?? 0}
-      activeFilterCount={overrides.activeFilterCount ?? 0}
       sourceOptions={overrides.sourceOptions ?? [['', 'All sources'], ['uiuc_faculty', 'UIUC Faculty']]}
       deadlineOptions={overrides.deadlineOptions ?? [['', 'Any deadline'], ['rolling', 'Rolling']]}
       scopeOptions={overrides.scopeOptions ?? []}
@@ -48,81 +44,70 @@ function renderRail(overrides: {
       t={t}
     />,
   );
-  return { onFiltersChange, onSortByChange, onShowDismissedChange, onIncludeCrossSchoolChange };
+  return { onFiltersChange, onShowDismissedChange, onIncludeCrossSchoolChange };
 }
 
-describe('FilterRail (R69-B mobile collapse)', () => {
-  it('renders the mobile toggle button with aria-expanded=false by default', () => {
-    renderRail();
+function renderToolbar(props: Partial<React.ComponentProps<typeof FilterToolbar>> = {}) {
+  const onSortByChange = vi.fn();
+  const onOpenChange = vi.fn();
+  render(
+    <FilterToolbar sortBy="score" onSortByChange={onSortByChange} open={false} onOpenChange={onOpenChange}
+      activeCount={0} t={t} {...props} />,
+  );
+  return { onSortByChange, onOpenChange };
+}
+
+describe('FilterToolbar — the sort, and the one button for the other filters at every width', () => {
+  it('says it is closed, names the panel it opens, and asks to open it', () => {
+    const { onOpenChange } = renderToolbar();
     const toggle = screen.getByRole('button', { name: 'results.filtersMobileExpandAria' });
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
     expect(toggle).toHaveAttribute('aria-controls', 'filter-rail-chips');
-  });
-
-  it('keeps the chips container in the DOM but hidden on mobile by default (hidden class)', () => {
-    renderRail();
-    const chipsContainer = document.getElementById('filter-rail-chips');
-    expect(chipsContainer).toBeTruthy();
-    // Mobile-collapsed: chips container carries `hidden`, only sm:flex
-    // restores visibility on desktop viewports.
-    expect(chipsContainer?.className).toContain('hidden');
-    expect(chipsContainer?.className).toContain('sm:flex');
-  });
-
-  it('toggles aria-expanded and swaps hidden→flex when the user clicks the toggle', () => {
-    renderRail();
-    const toggle = screen.getByRole('button', { name: 'results.filtersMobileExpandAria' });
     fireEvent.click(toggle);
-    // After clicking, the aria-label flips to the collapse variant
-    // because the button's accessible name re-renders with the new
-    // aria-expanded state.
-    const collapseToggle = screen.getByRole('button', { name: 'results.filtersMobileCollapseAria' });
-    expect(collapseToggle).toHaveAttribute('aria-expanded', 'true');
-    const chipsContainer = document.getElementById('filter-rail-chips');
-    expect(chipsContainer?.className).toContain('flex');
-    expect(chipsContainer?.className).not.toContain('hidden sm:flex');
+    expect(onOpenChange).toHaveBeenCalledWith(true);
   });
 
-  it('does not show the active-filter badge when activeFilterCount is 0', () => {
-    renderRail({ activeFilterCount: 0 });
-    // The badge would render the literal count; with 0, nothing renders.
+  it('says it is open, and asks to close', () => {
+    const { onOpenChange } = renderToolbar({ open: true });
+    const toggle = screen.getByRole('button', { name: 'results.filtersMobileCollapseAria' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.click(toggle);
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it('counts the filters set in the panel, in its name too, and shows no count at 0', () => {
+    renderToolbar({ activeCount: 3 });
+    expect(screen.getByText('3')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'results.filtersMobileExpandAria (results.filtersMobileActive:3)' })).toBeInTheDocument();
+    renderToolbar();
     expect(screen.queryByText('0')).toBeNull();
   });
 
-  it('shows the active-filter badge with the current count', () => {
-    renderRail({ activeFilterCount: 3 });
-    // Badge text is the bare number.
-    const badges = screen.getAllByText('3');
-    expect(badges.length).toBeGreaterThan(0);
+  it('sorts the list', () => {
+    const { onSortByChange } = renderToolbar();
+    const sort = screen.getByRole('combobox', { name: 'results.filters.sortAria' });
+    expect(within(sort).getAllByRole('option').map((option) => option.getAttribute('value'))).toEqual(['score', 'deadline', 'newest']);
+    fireEvent.change(sort, { target: { value: 'deadline' } });
+    expect(onSortByChange).toHaveBeenCalledWith('deadline');
+  });
+});
+
+describe('FilterRail — the choice about programs for U.S. citizens only', () => {
+  const values = () => within(screen.getByRole('combobox', { name: 'results.filters.intlAria' }))
+    .getAllByRole('option').map((option) => option.getAttribute('value'));
+
+  it('is there for an international student, whose list leaves them out', () => {
+    renderRail({ international: true });
+    expect(values()).toEqual(['', 'yes', 'no']);
   });
 
-  it('renders the mobile Clear button only when activeFilterCount > 0', () => {
-    const { onFiltersChange: noClear } = renderRail({ activeFilterCount: 0 });
-    expect(screen.queryByText('results.clearNFilter:0')).toBeNull();
-    expect(noClear).not.toHaveBeenCalled();
+  it('is not there for anyone else, whose list already has them', () => {
+    renderRail();
+    expect(values()).toEqual(['', 'yes']);
   });
+});
 
-  it('mobile Clear button resets filters to DEFAULT_FILTERS', () => {
-    const { onFiltersChange } = renderRail({
-      filters: { ...DEFAULT_FILTERS, paid: 'yes', minScore: 60 },
-      activeFilterCount: 2,
-    });
-    // The mobile toggle row renders one Clear ("Clear N filters"), and
-    // the desktop chip row renders an identical sibling Clear that's
-    // hidden via `hidden sm:inline-flex`. Both wire to the same handler;
-    // clicking either should reset filters.
-    const clearButtons = screen.getAllByText('results.clearNFilters:2');
-    expect(clearButtons.length).toBeGreaterThan(0);
-    fireEvent.click(clearButtons[0]);
-    expect(onFiltersChange).toHaveBeenCalledWith(DEFAULT_FILTERS);
-  });
-
-  it('singular vs plural Clear copy switches at count > 1', () => {
-    renderRail({ activeFilterCount: 1 });
-    expect(screen.getAllByText('results.clearNFilter:1').length).toBeGreaterThan(0);
-    expect(screen.queryByText('results.clearNFilters:1')).toBeNull();
-  });
-
+describe('FilterRail — the panel', () => {
   it('renders the Show-dismissed button when dismissedCount > 0', () => {
     renderRail({ dismissedCount: 5, showDismissed: false });
     const btn = screen.getByText('results.showDismissedLabel:5');
@@ -141,7 +126,7 @@ describe('FilterRail (R69-B mobile collapse)', () => {
     expect(chips).toBeTruthy();
     // Scope is absent for this fixture, and min-score has its own button.
     const selects = within(chips!).getAllByRole('combobox');
-    expect(selects.length).toBe(8);
+    expect(selects.length).toBe(6);
   });
 });
 
@@ -163,7 +148,7 @@ describe('FilterRail — discovery-scope facet', () => {
     expect(screen.getByText('results.filters.scopeMySchool')).toBeInTheDocument();
     expect(screen.getByText('results.filters.scopeOpen')).toBeInTheDocument();
     const chips = document.getElementById('filter-rail-chips');
-    expect(within(chips!).getAllByRole('combobox').length).toBe(9);
+    expect(within(chips!).getAllByRole('combobox').length).toBe(7);
   });
 
   it('selecting a scope updates filters.scope', () => {
@@ -186,8 +171,8 @@ describe('FilterRail — every dropdown says what it filters', () => {
     const chips = document.getElementById('filter-rail-chips');
     const names = within(chips!).getAllByRole('combobox').map((select) => select.getAttribute('aria-label'));
     expect(names).toEqual([
-      'results.filters.topicTag', 'results.filters.typeAria', 'results.filters.paidAria', 'results.filters.intlAria', 'results.filters.sourceAria',
-      'results.filters.scopeAria', 'results.filters.locAria', 'results.filters.deadlineAria', 'results.filters.sortAria',
+      'results.filters.topicTag', 'results.filters.paidAria', 'results.filters.intlAria', 'results.filters.sourceAria',
+      'results.filters.scopeAria', 'results.filters.locAria', 'results.filters.deadlineAria',
     ]);
     expect(screen.getByRole('combobox', { name: 'results.filters.paidAria' })).toHaveValue('');
   });
@@ -208,18 +193,9 @@ describe('FilterRail — every dropdown says what it filters', () => {
     expect(onFiltersChange).toHaveBeenLastCalledWith({ ...filters, researchTopic: undefined });
   });
 
-  it('lets a student narrow their existing results to a released opportunity type', () => {
-    const { onFiltersChange } = renderRail({ filters: { ...DEFAULT_FILTERS, paid: 'yes' } });
-    const select = screen.getByRole('combobox', { name: 'results.filters.typeAria' });
-    expect(within(select).getAllByRole('option').map(option => option.getAttribute('value')))
-      .toEqual(['', 'research', 'summer_program', 'internship']);
-    fireEvent.change(select, { target: { value: 'internship' } });
-    expect(onFiltersChange).toHaveBeenCalledWith({ ...DEFAULT_FILTERS, paid: 'yes', opportunityType: 'internship' });
-  });
-
   it('has a name for each select in both languages', async () => {
     const { translate } = await import('@/i18n/translate');
-    for (const key of ['typeAria', 'typeAll', 'paidAria', 'intlAria', 'sourceAria', 'scopeAria', 'locAria', 'deadlineAria', 'sortAria']) {
+    for (const key of ['paidAria', 'intlAria', 'sourceAria', 'scopeAria', 'locAria', 'deadlineAria', 'sortAria']) {
       for (const locale of ['en', 'zh'] as const) {
         expect(translate(locale, `results.filters.${key}`), `${locale} ${key}`).not.toBe(`results.filters.${key}`);
       }

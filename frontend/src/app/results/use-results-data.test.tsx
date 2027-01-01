@@ -894,9 +894,8 @@ function poisonedPage(id: string, overrides: Partial<MatchesResponse> = {}) {
 }
 
 const OFFER_ON_SCREEN = [
-  'card.applyNow', 'card.draftEmail', 'card.tailorResume',
-  'Poisontype', 'badges.paid', 'badges.intlOk', '2099-12-31',
-  'POISON $32/hr', 'CACHED Vision Lab RA',
+  'card.applyNow', 'card.officialPage', 'card.draftEmail', 'card.moreAria',
+  /card\.terms\./, /2099/, /POISON \$32\/hr/, 'CACHED Vision Lab RA',
 ];
 
 function Harness() {
@@ -1070,8 +1069,9 @@ describe('what a warm cache can put in front of a student', () => {
 
     await waitFor(() => expect(screen.getByTestId('list')).toBeInTheDocument());
     expect(screen.getByText('LIVE Vision Lab RA')).toBeInTheDocument();
-    expect(screen.getByText('card.applyNow')).toBeInTheDocument();
-    expect(screen.getByText('Poisontype')).toBeInTheDocument();
+    expect(screen.getByText('card.officialPage')).toBeInTheDocument();
+    expect(screen.getByText(/POISON \$32\/hr/)).toBeInTheDocument();
+    expect(screen.getAllByText(/card\.terms\./)).not.toHaveLength(0);
     // The cached row's title never appeared at any point.
     expect(screen.queryByText('CACHED Vision Lab RA')).toBeNull();
   });

@@ -5,7 +5,7 @@ import type { MatchResult, ProfileData } from '@/lib/types';
 import { advanceOwnerEpoch, syncLocalIdentityOwner } from '@/lib/identity-owner';
 
 vi.mock('@/i18n/client', () => ({ useT: () => ({ t: (key: string) => key }) }));
-vi.mock('@/lib/api', () => ({ getGapAnalysis: vi.fn(), getResponsivenessSignals: vi.fn().mockResolvedValue({}) }));
+vi.mock('@/lib/api', async (importOriginal) => ({ ...await importOriginal<typeof import('@/lib/api')>(), getGapAnalysis: vi.fn(), getResponsivenessSignals: vi.fn().mockResolvedValue({}) }));
 interface EditorProps { onClose: () => void; onCloseRequestChange?: (request: (() => boolean) | null) => void; onOpenLegacy?: () => void; onOpenFull?: () => void }
 function Editor({ label, onClose, onCloseRequestChange, onOpenLegacy, onOpenFull }: EditorProps & { label: string }) {
   const [text, setText] = useState('');
@@ -52,10 +52,12 @@ beforeEach(async () => {
 });
 function card() { return render(<MatchCard match={match} profile={profile} onDraftEmail={vi.fn()} ownerReady ownerScopeKey="card-owner" />); }
 
+const openMore = () => fireEvent.click(screen.getByRole('button', { name: 'card.moreAria' }));
+
 describe('MatchCard real workspace close registration', () => {
   it('routes Back through the full editor, keeps refused edits, then releases one marker on discard', async () => {
     const back = vi.spyOn(window.history, 'back').mockImplementation(() => {});
-    card(); fireEvent.click(screen.getByText('card.renovateResume'));
+    card(); openMore(); fireEvent.click(screen.getByText('card.renovateResume'));
     fireEvent.change(await screen.findByRole('textbox', { name: 'Full edit' }), { target: { value: 'Exact unsaved answers' } });
     const marker = window.history.state.__ofeResultsModal;
     act(backEvent);
@@ -68,13 +70,13 @@ describe('MatchCard real workspace close registration', () => {
   });
   it('replaces the registration when switching to legacy and does not apply a stale editor guard to Tailor', async () => {
     vi.spyOn(window.history, 'back').mockImplementation(() => {});
-    card(); fireEvent.click(screen.getByText('card.renovateResume'));
+    card(); openMore(); fireEvent.click(screen.getByText('card.renovateResume'));
     fireEvent.click(await screen.findByText('Use legacy editor'));
     fireEvent.change(await screen.findByRole('textbox', { name: 'Legacy edit' }), { target: { value: 'Legacy unsaved' } });
     act(backEvent);
     expect(screen.getByRole('textbox', { name: 'Legacy edit' })).toHaveValue('Legacy unsaved');
     fireEvent.click(screen.getByText('Discard edit'));
-    fireEvent.click(screen.getByText('card.tailorResume')); await screen.findByRole('dialog', { name: 'Tailor' });
+    openMore(); fireEvent.click(screen.getByText('card.tailorResume')); await screen.findByRole('dialog', { name: 'Tailor' });
     act(backEvent); expect(screen.queryByRole('dialog', { name: 'Tailor' })).toBeNull();
     expect(screen.queryByText('Keep edit')).toBeNull();
   });

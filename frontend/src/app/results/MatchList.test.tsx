@@ -9,7 +9,8 @@ vi.mock('@/i18n/client', () => ({
   }),
 }));
 
-vi.mock('@/lib/api', () => ({
+vi.mock('@/lib/api', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/lib/api')>(),
   getGapAnalysis: vi.fn(),
   getResponsivenessSignals: vi.fn().mockResolvedValue({}),
 }));
@@ -53,6 +54,10 @@ vi.mock('@/lib/release-scope', async (importOriginal) => {
 
 import { MatchList } from './MatchList';
 import type { MatchResult, Opportunity, ProfileData } from '@/lib/types';
+
+/** Résumé tools sit in the row's More menu. */
+const openMore = () => fireEvent.click(screen.getByRole('button', { name: 'card.moreAria' }));
+const openDetails = () => fireEvent.click(screen.getByText('card.showDetails'));
 
 function makeProfile(): ProfileData {
   return {
@@ -381,9 +386,10 @@ describe('MatchList — a new match object is repainted, whatever its id and sco
     const { rerender } = render(
       <MatchList {...STABLE} matches={[listingVariant({})]} />,
     );
+    openDetails();
     expect(screen.getByText('Research')).toBeInTheDocument();
-    expect(screen.getByText('badges.paid')).toBeInTheDocument();
-    expect(screen.getByText('2099-12-31')).toBeInTheDocument();
+    expect(screen.getByText(/card\.terms\.paidNoAmount/)).toBeInTheDocument();
+    expect(screen.getByText(/card\.terms\.due/)).toBeInTheDocument();
 
     rerender(
       <MatchList
@@ -395,8 +401,7 @@ describe('MatchList — a new match object is repainted, whatever its id and sco
     );
 
     expect(screen.queryByText('Research')).toBeNull();
-    expect(screen.queryByText('badges.paid')).toBeNull();
-    expect(screen.queryByText('2099-12-31')).toBeNull();
+    expect(screen.queryByText(/card\.terms\./)).toBeNull();
     expect(screen.getByText('card.facultyContactUnconfirmed')).toBeInTheDocument();
     expect(screen.getByText('card.viewFacultyPage')).toBeInTheDocument();
   });
@@ -409,8 +414,8 @@ describe('MatchList — a new match object is repainted, whatever its id and sco
       <MatchList {...STABLE} matches={[listingVariant({})]} />,
     );
     expect(screen.getByText('Vision Lab RA')).toBeInTheDocument();
-    expect(screen.getByText('badges.paid')).toBeInTheDocument();
-    expect(screen.getByText('2099-12-31')).toBeInTheDocument();
+    expect(screen.getByText(/card\.terms\.paidNoAmount/)).toBeInTheDocument();
+    expect(screen.getByText(/card\.terms\.due/)).toBeInTheDocument();
 
     rerender(
       <MatchList
@@ -418,17 +423,17 @@ describe('MatchList — a new match object is repainted, whatever its id and sco
         matches={[listingVariant({
           title: 'Vision Lab RA (unpaid)',
           paid: 'no',
-          deadline: '2099-01-31',
+          deadline: '2020-01-31',
         })]}
       />,
     );
 
     expect(screen.getByText('Vision Lab RA (unpaid)')).toBeInTheDocument();
     expect(screen.queryByText('Vision Lab RA')).toBeNull();
-    expect(screen.getByText('badges.unpaid')).toBeInTheDocument();
-    expect(screen.queryByText('badges.paid')).toBeNull();
-    expect(screen.getByText('2099-01-31')).toBeInTheDocument();
-    expect(screen.queryByText('2099-12-31')).toBeNull();
+    expect(screen.getByText(/badges\.unpaid/)).toBeInTheDocument();
+    expect(screen.queryByText(/paidNoAmount/)).toBeNull();
+    expect(screen.getByText(/card\.terms\.passed/)).toBeInTheDocument();
+    expect(screen.queryByText(/card\.terms\.due/)).toBeNull();
   });
 
   it('the SAME match object through an unrelated parent re-render keeps the card mounted and its local state', async () => {
@@ -440,6 +445,7 @@ describe('MatchList — a new match object is repainted, whatever its id and sco
       <MatchList {...STABLE} matches={[match]} focusedIdx={-1} />,
     );
 
+    openMore();
     fireEvent.click(screen.getByRole('button', { name: 'card.tailorResume' }));
     const mountId1 = (await screen.findByTestId('mount-id')).textContent;
 
@@ -463,6 +469,7 @@ describe('MatchList — the Tailor modal subtree is keyed by identityGeneration 
   it('an identityGeneration bump (a real account switch) force-remounts the WHOLE MatchCard subtree — the open Tailor modal is torn down (tailorOpen was component-local state, now genuinely gone), and re-opening it afterward yields a FRESH sentinel instance', async () => {
     const { rerender } = render(<MatchList {...baseListProps({ identityGeneration: 1 })} />);
 
+    openMore();
     fireEvent.click(screen.getByRole('button', { name: 'card.tailorResume' }));
     const mountId1 = (await screen.findByTestId('mount-id')).textContent;
 
@@ -475,6 +482,7 @@ describe('MatchList — the Tailor modal subtree is keyed by identityGeneration 
 
     // Re-open it in the NEW generation — a genuinely fresh instance, not
     // some stale closed-but-cached one somehow resurfacing.
+    openMore();
     fireEvent.click(screen.getByRole('button', { name: 'card.tailorResume' }));
     const mountId2 = (await screen.findByTestId('mount-id')).textContent;
     expect(mountId2).not.toBe(mountId1);
@@ -484,6 +492,7 @@ describe('MatchList — the Tailor modal subtree is keyed by identityGeneration 
   it('a re-render with the SAME identityGeneration does NOT remount MatchCard — an open Tailor modal survives an unrelated parent re-render (e.g. a favorite elsewhere in the list saving)', async () => {
     const { rerender } = render(<MatchList {...baseListProps({ identityGeneration: 1 })} />);
 
+    openMore();
     fireEvent.click(screen.getByRole('button', { name: 'card.tailorResume' }));
     const mountId1 = (await screen.findByTestId('mount-id')).textContent;
 
@@ -497,6 +506,7 @@ describe('MatchList — the Tailor modal subtree is keyed by identityGeneration 
   it('ownerReady=false fail-closed gate: the Tailor CTA is disabled and a click never opens the modal', () => {
     render(<MatchList {...baseListProps({ ownerReady: false })} />);
 
+    openMore();
     const cta = screen.getByRole('button', { name: 'card.tailorResume' });
     expect(cta).toBeDisabled();
     fireEvent.click(cta); // no-op — disabled buttons never dispatch click handlers
@@ -506,6 +516,7 @@ describe('MatchList — the Tailor modal subtree is keyed by identityGeneration 
   it('ownerReady=true: the CTA is enabled and opening it wires ownerScopeKey through to the modal', async () => {
     render(<MatchList {...baseListProps({ ownerReady: true, ownerScopeKey: 'owner-7' })} />);
 
+    openMore();
     const cta = screen.getByRole('button', { name: 'card.tailorResume' });
     expect(cta).not.toBeDisabled();
     fireEvent.click(cta);
@@ -521,9 +532,11 @@ describe('MatchList persistent résumé opener', () => {
     const first = vi.fn(); const second = vi.fn();
     const match = listingVariant({});
     const { rerender } = render(<MatchList {...STABLE} matches={[match]} onOpenResume={first} />);
+    openMore();
     fireEvent.click(screen.getByRole('button', { name: 'card.renovateResume' }));
     expect(first).toHaveBeenCalledWith(match.opportunity.id);
     rerender(<MatchList {...STABLE} matches={[match]} onOpenResume={second} />);
+    openMore();
     fireEvent.click(screen.getByRole('button', { name: 'card.renovateResume' }));
     expect(first).toHaveBeenCalledTimes(1);
     expect(second).toHaveBeenCalledWith(match.opportunity.id);
@@ -532,6 +545,7 @@ describe('MatchList persistent résumé opener', () => {
   it('does not invoke the parent résumé opener before the owner is ready', () => {
     const open = vi.fn();
     render(<MatchList {...STABLE} matches={[listingVariant({})]} ownerReady={false} onOpenResume={open} />);
+    openMore();
     expect(screen.getByRole('button', { name: 'card.renovateResume' })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'card.renovateResume' }));
     expect(open).not.toHaveBeenCalled();
@@ -542,6 +556,7 @@ describe('MatchList persistent résumé opener', () => {
     const match = listingVariant({});
     // Owner ready and every other prop STABLE: only the page's readiness flips.
     const { rerender } = render(<MatchList {...STABLE} matches={[match]} draftEmailReady={false} onOpenResume={open} />);
+    openMore();
     const early = screen.getByRole('button', { name: 'card.renovateResume' });
     expect(early).toBeDisabled();
     fireEvent.click(early);
@@ -574,64 +589,6 @@ describe('MatchList Draft Email readiness', () => {
     expect(ready).toBeEnabled();
     fireEvent.click(ready);
     expect(open).toHaveBeenCalledWith(match.opportunity.id);
-  });
-});
-
-describe('MatchList — tier legend: shown only when the visible list mixes opportunity types', () => {
-  function renderWithTypes(types: string[]) {
-    const matches = types.map((type, i) => {
-      const m = makeMatch(`opp-${i}`, `Opportunity ${i}`);
-      m.opportunity.opportunity_type = type;
-      return m;
-    });
-    render(
-      <MatchList
-        matches={matches}
-        profile={null}
-        highlightSet={new Set()}
-        focusedIdx={-1}
-        favs={new Set()}
-        interactions={new Map()}
-        ownerReady
-        identityGeneration={1}
-        ownerScopeKey="owner-1"
-        pendingFavIds={new Set()}
-        pendingTrackIds={new Set()}
-        favSaveErrors={new Set()}
-        trackSaveErrors={new Set()}
-        interactionsUnready={false}
-        feedback={new Map()}
-        draftEmailReady
-        onDraftEmail={() => {}}
-        onToggleFavorite={() => {}}
-        onTrackInteraction={() => {}}
-        onRetryFavSave={() => {}}
-        onRetryTrackSave={() => {}}
-        onFeedback={() => {}}
-        positionOffset={0}
-        page={1}
-        totalPages={1}
-        paginationReady
-        onPageChange={() => {}}
-        t={((key: string) => key) as never}
-      />,
-    );
-  }
-
-  it('renders the legend once when research and internship rows are listed together', () => {
-    renderWithTypes(['Research', 'Internship']);
-    expect(screen.getAllByTestId('results-tier-legend')).toHaveLength(1);
-    expect(screen.getByTestId('results-tier-legend')).toHaveTextContent('results.tierLegend');
-  });
-
-  it('renders it on summer programs alone, whose labels depend on the topic too', () => {
-    renderWithTypes(['summer_program', 'summer_program']);
-    expect(screen.getAllByTestId('results-tier-legend')).toHaveLength(1);
-  });
-
-  it('omits the legend when every row is research', () => {
-    renderWithTypes(['Research', 'research', 'Research']);
-    expect(screen.queryByTestId('results-tier-legend')).toBeNull();
   });
 });
 

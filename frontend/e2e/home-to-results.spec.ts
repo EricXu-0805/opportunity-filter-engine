@@ -37,8 +37,11 @@ test.describe('Home → Results core flow', () => {
     await page.waitForURL('**/results*', { timeout: 30_000 });
     await expect(page.getByRole('heading', { name: /Your Matches/i })).toBeVisible();
     await expect(page.locator('[id^="match-card-"]').first()).toBeVisible({ timeout: 60_000 });
+    // The title, tabs, search and filters leave room for the first results.
+    const rows = page.locator('[id^="match-card-"]');
+    await expect(rows.first()).toBeInViewport({ ratio: 1 });
+    if (await rows.count() > 1) await expect(rows.nth(1)).toBeInViewport({ ratio: 1 });
+    await page.getByRole('button', { name: en.results.built.title, exact: true }).click();
     await expect(page.getByText(en.results.scoreMeaning, { exact: true })).toBeVisible();
-    // The title, tabs, search and filters leave room for the first result.
-    await expect(page.locator('[id^="match-card-"]').first().getByRole('heading').first()).toBeInViewport({ ratio: 1 });
   });
 });

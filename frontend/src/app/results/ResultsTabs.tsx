@@ -36,9 +36,9 @@ export function ResultsTabs({ activeTab, onChange, counts, t, hasPanel = true }:
 
   return (
     <div
-      className="overflow-x-auto -mx-4 px-4 sm:mx-0 sm:px-0 mb-3 no-scrollbar [mask-image:linear-gradient(to_right,black_calc(100%-24px),transparent)] sm:[mask-image:none]"
+      className="overflow-x-auto -mx-4 px-4 sm:mx-0 sm:px-0 no-scrollbar [mask-image:linear-gradient(to_right,black_calc(100%-24px),transparent)] sm:[mask-image:none]"
     >
-      <div className="inline-flex items-center bg-black/[0.04] rounded-full p-1" role="tablist" aria-label={t('results.matchCategoryAria')}>
+      <div className="inline-flex items-center bg-black/[0.04] rounded-full p-0.5 sm:p-1" role="tablist" aria-label={t('results.matchCategoryAria')}>
         {TABS.map(({ key, labelKey, icon: Icon, color }, index) => (
           <button
             key={key}
@@ -51,7 +51,7 @@ export function ResultsTabs({ activeTab, onChange, counts, t, hasPanel = true }:
             onKeyDown={event => navigate(event, index)}
             aria-selected={activeTab === key}
             onClick={() => onChange(key)}
-            className={`inline-flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-full text-[12px] sm:text-[13px] font-medium whitespace-nowrap transition-all duration-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500
+            className={`inline-flex items-center gap-1.5 min-h-11 sm:min-h-0 px-3 sm:px-3.5 py-1.5 rounded-full text-[12px] sm:text-[13px] font-medium whitespace-nowrap transition-all duration-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500
               ${
                 activeTab === key
                   ? 'bg-white text-gray-900 shadow-sm'

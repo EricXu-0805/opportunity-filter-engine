@@ -5,7 +5,7 @@
 // the saved-searches loader widens at the boundary.
 
 import { Filter, Zap, Target, TrendingUp, Star } from 'lucide-react';
-import type { SeekingType } from '../home/types';
+import type { ResultType } from '../home/types';
 import type { ScopeValue } from '@/lib/discovery-scope';
 import { bySlug } from '@/lib/schools';
 import type { DeadlineFilterValue, ProfileData } from '@/lib/types';
@@ -15,7 +15,7 @@ export type Tab = 'all' | 'high_priority' | 'good_match' | 'reach' | 'starred';
 export type SortKey = 'score' | 'deadline' | 'newest';
 
 export interface Filters {
-  opportunityType?: SeekingType;
+  opportunityType?: ResultType;
   researchTopic?: string;
   // The list leaves out professors whose card says their research area looks
   // different from the student's interests, until the student asks for them.

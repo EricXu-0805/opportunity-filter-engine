@@ -24,7 +24,7 @@ export function PresetPill({
       <button
         type="button"
         onClick={() => onApply(preset)}
-        className="inline-flex items-center gap-1 pl-2.5 pr-1.5 py-1"
+        className="inline-flex items-center gap-1 min-h-11 sm:min-h-0 pl-2.5 pr-1.5 py-1"
         aria-label={t('results.presets.applyLabel', { name: preset.name })}
       >
         <Bookmark className={`w-2.5 h-2.5 ${active ? 'fill-white' : ''}`} aria-hidden="true" />
@@ -36,7 +36,7 @@ export function PresetPill({
           e.stopPropagation();
           if (window.confirm(t('results.presets.deleteConfirm', { name: preset.name }))) onDelete(preset.id);
         }}
-        className={`pr-2 py-1 ${active ? 'text-white/70 hover:text-white' : 'text-gray-300 hover:text-red-500'}`}
+        className={`min-h-11 min-w-11 sm:min-h-0 sm:min-w-0 grid place-items-center pr-2 py-1 ${active ? 'text-white/70 hover:text-white' : 'text-gray-300 hover:text-red-500'}`}
         aria-label={t('results.presets.deleteLabel', { name: preset.name })}
       >
         <Trash2 className="w-2.5 h-2.5" />

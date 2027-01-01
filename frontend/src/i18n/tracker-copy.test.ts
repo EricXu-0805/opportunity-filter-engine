@@ -200,12 +200,9 @@ describe('the field-relevance line says what it counts', () => {
   // threshold at all. The app's own word for quality is the bucket label, so
   // this line may not borrow it.
   it.each(['en', 'zh'] as const)('%s does not claim strength', (locale) => {
-    const { fieldMatches, fieldMatchesOne } = dictionaries[locale].results;
-    for (const label of [fieldMatches, fieldMatchesOne]) {
-      expect(label).toBeTruthy();
-      expect(label).not.toMatch(/strong|强匹配|优质/i);
-    }
-    expect(fieldMatches).toMatch(/\{count\}/);
+    const { professorsNear } = dictionaries[locale].results.counts;
+    expect(professorsNear).not.toMatch(/strong|强匹配|优质/i);
+    expect(professorsNear).toMatch(/\{near\}/);
   });
 });
 

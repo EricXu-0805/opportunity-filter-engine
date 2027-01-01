@@ -9,13 +9,15 @@ vi.mock('@/i18n/client', () => ({
       if (vars && 'count' in vars) return `${key}:${vars.count}`;
       if (vars && 'host' in vars) return `${key}:${vars.host}`;
       if (vars && 'date' in vars) return `${key}:${vars.date}`;
+      if (vars && 'month' in vars) return `${key}:${vars.month}`;
       return key;
     },
     locale: i18n.locale,
   }),
 }));
 
-vi.mock('@/lib/api', () => ({
+vi.mock('@/lib/api', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/lib/api')>(),
   getGapAnalysis: vi.fn(),
   getResponsivenessSignals: vi.fn().mockResolvedValue({}),
   // TailorModal (rendered for real when the Tailor CTA opens it — see the
@@ -102,6 +104,14 @@ const PROFILE: ProfileData = {
   skills: [{ name: 'Python', level: 'experienced' }],
 };
 
+/** Résumé tools, the status menu and "Accurate?" sit in the row's More menu. */
+const openMore = () => fireEvent.click(screen.getByRole('button', { name: 'card.moreAria' }));
+const openDetails = () => fireEvent.click(screen.getByText('card.showDetails'));
+/** How a deadline reads in the row, for the English locale. */
+const day = (iso: string) => new Intl.DateTimeFormat('en-US', {
+  year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC',
+}).format(new Date(`${iso}T00:00:00Z`));
+
 beforeEach(() => {
   vi.clearAllMocks();
   i18n.locale = 'en';
@@ -115,13 +125,22 @@ describe('MatchCard', () => {
       ['reach', 'results.tabs.reach'],
       ['low_fit', 'results.tabs.lowFit'],
     ];
-    it.each(cases)('renders %s as %s', (bucket, key) => {
-      render(<MatchCard match={makeMatch({}, { bucket })} onDraftEmail={() => {}} />);
+    it.each(cases)('renders %s as %s on the row of a list that mixes tiers', (bucket, key) => {
+      render(<MatchCard match={makeMatch({}, { bucket })} onDraftEmail={() => {}} showTier />);
       expect(screen.getByText(key)).toBeInTheDocument();
+    });
+
+    it('keeps the score off the row and shows it, with the tier, in the details', () => {
+      render(<MatchCard match={makeMatch()} onDraftEmail={() => {}} />);
+      expect(screen.queryByText('results.tabs.highPriority')).toBeNull();
+      expect(screen.queryByText(/85/)).toBeNull();
+      openDetails();
+      expect(screen.getByText('results.tabs.highPriority')).toBeInTheDocument();
+      expect(screen.getByText(/85/)).toBeInTheDocument();
     });
   });
 
-  describe('AI reason + recent work on the card face', () => {
+  describe('AI reason on the row, recent work in the details', () => {
     it('renders the ai_reason lead line when present', () => {
       render(
         <MatchCard
@@ -152,6 +171,7 @@ describe('MatchCard', () => {
           onDraftEmail={() => {}}
         />,
       );
+      openDetails();
       expect(
         screen.getByText(/Segmenting Tumors with Vision Transformers \(2025\)/),
       ).toBeInTheDocument();
@@ -172,6 +192,7 @@ describe('MatchCard', () => {
             onDraftEmail={() => {}}
           />,
         );
+        openDetails();
         expect(screen.queryByText(/A Borderline Paper/)).toBeNull();
         expect(screen.queryByText(/card.recentWork/)).toBeNull();
         unmount();
@@ -185,7 +206,50 @@ describe('MatchCard', () => {
           onDraftEmail={() => {}}
         />,
       );
+      openDetails();
       expect(screen.getByText(/A Borderline Paper \(2025\)/)).toBeInTheDocument();
+    });
+  });
+
+  it('never shows a sentence of the student’s as the topic a program matches', () => {
+    const show = (terms: string) => render(
+      <MatchCard
+        match={makeMatch({ opportunity_type: 'summer_program' }, {
+          reasons_fit: [`Matches your interests: ${terms}`, 'Your major may fit this field'],
+          reasons_fit_keys: [{ key: 'interests_match', params: { terms } }, { key: 'major_field_may_fit' }],
+        })}
+        onDraftEmail={() => {}}
+      />,
+    );
+    const { unmount } = show('robotics, computer vision');
+    expect(screen.getByTestId('match-reason')).toHaveTextContent('Matches your interests: robotics, computer vision');
+    unmount();
+    show("i'm interested in machine learning applications in healthcare");
+    expect(screen.getByTestId('match-reason')).toHaveTextContent('Your major may fit this field');
+  });
+
+  describe('whose word a professor’s topic is', () => {
+    const list = ['Optics', 'Lasers', 'Sensing', 'Control', 'Signals', 'Big Data', 'Machine Learning'];
+    const show = (extra: Partial<Opportunity>) => render(
+      <MatchCard
+        match={makeMatch({ source_type: 'faculty_research', keywords: list, research_areas: list.slice(0, 6).join(', '), ...extra })}
+        profile={PROFILE}
+        onDraftEmail={() => {}}
+      />,
+    );
+
+    it('reads a source’s own list to its end, on the row and in the details', () => {
+      show({});
+      expect(screen.getByTestId('match-reason')).toHaveTextContent('card.basis.sameOne');
+      openDetails();
+      expect(screen.getByText(list.join(', '))).toBeInTheDocument();
+    });
+
+    it('calls a keyword ours only when the server marks it inferred', () => {
+      show({ keywords_attribution: 'inferred' });
+      expect(screen.getByTestId('match-reason')).toHaveTextContent('card.basis.tagged');
+      openDetails();
+      expect(screen.getByText(list.slice(0, 6).join(', '))).toBeInTheDocument();
     });
   });
 
@@ -196,135 +260,123 @@ describe('MatchCard', () => {
         onDraftEmail={() => {}}
       />,
     );
+    openDetails();
     expect(screen.getByText('card.facultyAffiliationLocation')).toBeInTheDocument();
-    expect(screen.queryByText('Urbana, IL')).toBeNull();
+    expect(screen.queryByText(/Urbana, IL/)).toBeNull();
   });
 
-  describe('international-friendly badge', () => {
-    it('renders badges.intlOk key (green) for yes', () => {
-      const match = makeMatch({ eligibility: { ...makeOpp().eligibility, international_friendly: 'yes' } });
-      render(<MatchCard match={match} onDraftEmail={() => {}} />);
-      expect(screen.getByText('badges.intlOk')).toBeInTheDocument();
+  describe('who may apply', () => {
+    const show = (isInternational: boolean, eligibility: Partial<Opportunity['eligibility']>, extra: Partial<Opportunity> = {}) => {
+      const match = makeMatch({ eligibility: { ...makeOpp().eligibility, ...eligibility }, ...extra });
+      return render(<MatchCard match={match} profile={{ ...PROFILE, is_international: isInternational }} onDraftEmail={() => {}} />);
+    };
+
+    it('tells an international student what the listing says, and whose word it is', () => {
+      show(true, { international_friendly: 'yes' });
+      expect(screen.getByText('card.terms.intlListed · card.terms.who.listing')).toBeInTheDocument();
     });
 
-    it('renders badges.intlUsOnly key (red) for no', () => {
-      const match = makeMatch({ eligibility: { ...makeOpp().eligibility, international_friendly: 'no' } });
-      render(<MatchCard match={match} onDraftEmail={() => {}} />);
-      expect(screen.getByText('badges.intlUsOnly')).toBeInTheDocument();
+    it('says "U.S. citizens and permanent residents only" in red to an international student', () => {
+      show(true, { international_friendly: 'no' });
+      const term = screen.getByText('card.terms.citizensOnly · card.terms.who.listing');
+      expect(term).toHaveClass('text-red-700');
     });
 
-    it('names a Simplify "Does Not Offer Sponsorship" label, not "US Only", for every student (M121)', () => {
-      const match = makeMatch({
-        eligibility: { ...makeOpp().eligibility, international_friendly: 'no' },
-        international_basis: 'no_sponsorship',
-      });
+    it('never calls a Simplify "Does Not Offer Sponsorship" label a citizens-only rule (M121)', () => {
       for (const isInternational of [true, false]) {
-        const { unmount } = render(
-          <MatchCard match={match} profile={{ ...PROFILE, is_international: isInternational }} onDraftEmail={() => {}} />,
-        );
-        expect(screen.getByText('badges.intlNoSponsorship')).toBeInTheDocument();
-        expect(screen.queryByText('badges.intlUsOnly')).toBeNull();
+        const { unmount } = show(isInternational, { international_friendly: 'no' }, { international_basis: 'no_sponsorship' });
+        expect(screen.queryAllByText('card.terms.noSponsorship')).toHaveLength(isInternational ? 1 : 0);
+        expect(screen.queryByText(/citizensOnly|citizensMaybe/)).toBeNull();
         unmount();
       }
     });
 
-    it('renders badges.intlVerify key (orange) when status is anything else', () => {
-      const match = makeMatch({ eligibility: { ...makeOpp().eligibility, international_friendly: 'unknown' } });
-      render(<MatchCard match={match} onDraftEmail={() => {}} />);
-      expect(screen.getByText('badges.intlVerify')).toBeInTheDocument();
+    it('says so when the listing does not answer', () => {
+      show(true, { international_friendly: 'unknown' });
+      expect(screen.getByText('card.terms.intlUnknown')).toBeInTheDocument();
+    });
+
+    it('tells everyone else only of a rule that limits who may apply', () => {
+      const { unmount } = show(false, { international_friendly: 'yes' });
+      expect(screen.queryByText(/card\.terms\.(intl|citizens)/)).toBeNull();
+      unmount();
+      show(false, { international_friendly: 'no' });
+      expect(screen.getByText('card.terms.citizensOnly · card.terms.who.listing')).not.toHaveClass('text-red-700');
     });
   });
 
-  describe('paid badge', () => {
-    it('renders badges.paid key (green) for yes', () => {
+  describe('pay on the row', () => {
+    it('says paid, with no amount listed, for yes', () => {
       render(<MatchCard match={makeMatch({ paid: 'yes' })} onDraftEmail={() => {}} />);
-      expect(screen.getByText('badges.paid')).toBeInTheDocument();
+      expect(screen.getByText(/card\.terms\.paidNoAmount/)).toBeInTheDocument();
     });
 
-    it('renders badges.stipend key (blue) for stipend', () => {
+    it('says the same for a stipend with no amount', () => {
       render(<MatchCard match={makeMatch({ paid: 'stipend' })} onDraftEmail={() => {}} />);
-      expect(screen.getByText('badges.stipend')).toBeInTheDocument();
+      expect(screen.getByText(/card\.terms\.paidNoAmount/)).toBeInTheDocument();
     });
 
-    it('renders badges.unpaid key (gray) for no', () => {
+    it('says unpaid for no', () => {
       render(<MatchCard match={makeMatch({ paid: 'no' })} onDraftEmail={() => {}} />);
-      expect(screen.getByText('badges.unpaid')).toBeInTheDocument();
+      expect(screen.getByText(/badges\.unpaid/)).toBeInTheDocument();
     });
 
     // R70-D: previously 'unknown' fell through to the misleading "Unpaid"
-    // label. Now it routes to badges.notDisclosed so uiuc_faculty records
+    // label. Now it says the pay is not listed, so uiuc_faculty records
     // (which are simply missing compensation info, not explicitly unpaid)
     // render with accurate copy.
-    it('renders badges.notDisclosed key (gray) for unknown', () => {
+    it('says the pay is not listed for unknown', () => {
       render(<MatchCard match={makeMatch({ paid: 'unknown' })} onDraftEmail={() => {}} />);
-      expect(screen.getByText('badges.notDisclosed')).toBeInTheDocument();
+      expect(screen.getByText(/card\.terms\.payUnlisted/)).toBeInTheDocument();
+      expect(screen.queryByText(/unpaid/i)).toBeNull();
     });
   });
 
-  describe('deadline badge', () => {
-    it('renders deadlinePassed key when deadline is in the past', () => {
+  describe('deadline on the row', () => {
+    const inDays = (count: number) => new Date(Date.now() + count * 86400000).toISOString().slice(0, 10);
+
+    it('says a past deadline has passed', () => {
       render(<MatchCard match={makeMatch({ deadline: '2020-01-01' })} onDraftEmail={() => {}} />);
-      expect(screen.getByText('badges.deadlinePassed')).toBeInTheDocument();
+      expect(screen.getByText('card.terms.passed:Jan 1, 2020 · card.terms.who.listing')).toBeInTheDocument();
     });
 
-    it('renders dueInDays:<n> for an urgent deadline (<= 14d)', () => {
-      const soon = new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10);
-      render(<MatchCard match={makeMatch({ deadline: soon })} onDraftEmail={() => {}} />);
-      const node = screen.getAllByText(/^badges\.dueInDays:\d+$/);
-      expect(node.length).toBeGreaterThan(0);
+    it('counts the days down for a near deadline', () => {
+      render(<MatchCard match={makeMatch({ deadline: inDays(5) })} onDraftEmail={() => {}} />);
+      expect(screen.getByText(/card\.terms\.daysLeft:\d+$/)).toBeInTheDocument();
     });
 
-    it('renders the raw deadline string when > 14 days out', () => {
-      const far = new Date(Date.now() + 60 * 86400000).toISOString().slice(0, 10);
+    it('gives the date and who says so, with no countdown, when it is far off', () => {
+      const far = inDays(60);
       render(<MatchCard match={makeMatch({ deadline: far })} onDraftEmail={() => {}} />);
-      expect(screen.getByText(far)).toBeInTheDocument();
+      expect(screen.getByText(`card.terms.due:${day(far)} · card.terms.who.listing`)).toBeInTheDocument();
     });
 
-    it('estimated past deadline renders the est marker, never "Deadline passed"', () => {
-      // NSF projected dates: a confident red "passed" assertion on an
+    it.each(['2020-01-01', inDays(5)])('shows an estimated date (%s) as a month, never passed and never a countdown', (deadline) => {
+      // NSF projected dates: a confident "passed" or "5 days left" on an
       // estimated date would be an overclaim.
       render(
-        <MatchCard
-          match={makeMatch({ deadline: '2020-01-01', deadline_is_estimate: true })}
-          onDraftEmail={() => {}}
-        />,
+        <MatchCard match={makeMatch({ deadline, deadline_is_estimate: true })} onDraftEmail={() => {}} />,
       );
-      expect(screen.getByText('2020-01-01 · badges.estimated')).toBeInTheDocument();
-      expect(screen.queryByText('badges.deadlinePassed')).toBeNull();
+      const month = new Intl.DateTimeFormat('en-US', { year: 'numeric', month: 'short', timeZone: 'UTC' })
+        .format(new Date(`${deadline}T00:00:00Z`));
+      expect(screen.getByText(`card.terms.estimate:${month}`)).toBeInTheDocument();
+      expect(screen.queryByText(/passed|daysLeft|dayLeft|dueToday/)).toBeNull();
     });
 
-    it('a summer program with no stated deadline says the date is to be checked', () => {
+    it('says when no deadline is on file, rolling included, and nothing on a closed listing', () => {
       const card = (opportunity: Parameters<typeof makeMatch>[0]) => (
         <MatchCard match={makeMatch(opportunity)} onDraftEmail={() => {}} />
       );
       const { rerender } = render(card({ opportunity_type: 'summer_program', deadline: undefined }));
-      expect(screen.getByText('badges.deadlineToCheck')).toBeInTheDocument();
-      rerender(card({ opportunity_type: 'summer_program', deadline: '2099-02-01', deadline_is_estimate: true }));
-      expect(screen.getByText('2099-02-01 · badges.estimated · badges.deadlineToCheck')).toBeInTheDocument();
-      rerender(card({ opportunity_type: 'summer_program', deadline: '2099-02-01', deadline_is_estimate: false }));
-      expect(screen.queryByText(/deadlineToCheck/)).not.toBeInTheDocument();
-      rerender(card({ opportunity_type: 'internship', deadline: undefined }));
-      expect(screen.queryByText(/deadlineToCheck/)).not.toBeInTheDocument();
+      expect(screen.getByText('card.terms.noDeadline')).toBeInTheDocument();
       rerender(card({ opportunity_type: 'summer_program', deadline: undefined, deadline_note_rolling: true }));
       expect(screen.getByText('badges.rolling')).toBeInTheDocument();
-      expect(screen.queryByText(/deadlineToCheck/)).not.toBeInTheDocument();
+      expect(screen.queryByText('card.terms.noDeadline')).not.toBeInTheDocument();
       rerender(card({
         opportunity_type: 'summer_program', deadline: undefined,
         target_truth: { ...ACTIONABLE_TRUTH, listing_state: 'closed', actionable: false, reason_code: 'inactive' },
       }));
-      expect(screen.queryByText(/deadlineToCheck|badges\.rolling/)).not.toBeInTheDocument();
-    });
-
-    it('estimated near deadline renders the est marker, never a countdown', () => {
-      const soon = new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10);
-      render(
-        <MatchCard
-          match={makeMatch({ deadline: soon, deadline_is_estimate: true })}
-          onDraftEmail={() => {}}
-        />,
-      );
-      expect(screen.getByText(`${soon} · badges.estimated`)).toBeInTheDocument();
-      expect(screen.queryByText(/^badges\.dueInDays:\d+$/)).toBeNull();
+      expect(screen.queryByText(/card\.terms\.noDeadline|badges\.rolling/)).not.toBeInTheDocument();
     });
   });
 
@@ -468,6 +520,7 @@ describe('MatchCard', () => {
       const { rerender } = render(
         <MatchCard match={makeMatch()} profile={PROFILE} onDraftEmail={() => {}} />,
       );
+      openMore();
       let tailorBtn = screen.getByText('card.tailorResume').closest('button')!;
       expect(tailorBtn).toBeDisabled();
       fireEvent.click(tailorBtn);
@@ -486,6 +539,7 @@ describe('MatchCard', () => {
       render(
         <MatchCard match={makeMatch()} profile={PROFILE} onDraftEmail={() => {}} ownerReady />,
       );
+      openMore();
       const tailorBtn = screen.getByText('card.tailorResume').closest('button')!;
       expect(tailorBtn).not.toBeDisabled();
       fireEvent.click(tailorBtn);
@@ -502,6 +556,7 @@ describe('MatchCard', () => {
   describe('match feedback thumbs (Phase 9.6)', () => {
     it('renders no feedback UI when onFeedback is not provided', () => {
       render(<MatchCard match={makeMatch()} onDraftEmail={() => {}} />);
+      openMore();
       expect(screen.queryByLabelText('card.feedback.up')).toBeNull();
       expect(screen.queryByLabelText('card.feedback.down')).toBeNull();
     });
@@ -513,6 +568,7 @@ describe('MatchCard', () => {
       // the thumb stayed lit over a row that was never written.
       const handler = vi.fn();
       render(<MatchCard match={makeMatch()} onDraftEmail={() => {}} onFeedback={handler} ownerReady={false} />);
+      openMore();
       expect(screen.getByLabelText('card.feedback.up')).toBeDisabled();
       expect(screen.getByLabelText('card.feedback.down')).toBeDisabled();
       fireEvent.click(screen.getByLabelText('card.feedback.up'));
@@ -521,6 +577,7 @@ describe('MatchCard', () => {
 
     it('renders both thumbs with the prompt when onFeedback is provided', () => {
       render(<MatchCard match={makeMatch()} onDraftEmail={() => {}} onFeedback={() => {}} />);
+      openMore();
       expect(screen.getByText('card.feedback.prompt')).toBeInTheDocument();
       expect(screen.getByLabelText('card.feedback.up')).toBeInTheDocument();
       expect(screen.getByLabelText('card.feedback.down')).toBeInTheDocument();
@@ -535,6 +592,7 @@ describe('MatchCard', () => {
           onFeedback={handler} ownerReady
         />,
       );
+      openMore();
       fireEvent.click(screen.getByLabelText('card.feedback.up'));
       expect(handler).toHaveBeenCalledWith('opp-fb', 'up', { bucket: 'good_match', finalScore: 72 });
     });
@@ -544,6 +602,7 @@ describe('MatchCard', () => {
       render(
         <MatchCard match={makeMatch({ id: 'opp-fb' })} onDraftEmail={() => {}} onFeedback={handler} ownerReady />,
       );
+      openMore();
       fireEvent.click(screen.getByLabelText('card.feedback.down'));
       expect(handler).toHaveBeenCalledWith('opp-fb', 'down', { bucket: 'high_priority', finalScore: 85 });
     });
@@ -558,6 +617,7 @@ describe('MatchCard', () => {
           feedbackVerdict="up"
         />,
       );
+      openMore();
       fireEvent.click(screen.getByLabelText('card.feedback.up'));
       expect(handler).toHaveBeenCalledWith('opp-fb', null, { bucket: 'high_priority', finalScore: 85 });
     });
@@ -572,6 +632,7 @@ describe('MatchCard', () => {
           feedbackVerdict="up"
         />,
       );
+      openMore();
       fireEvent.click(screen.getByLabelText('card.feedback.down'));
       expect(handler).toHaveBeenCalledWith('opp-fb', 'down', { bucket: 'high_priority', finalScore: 85 });
     });
@@ -585,6 +646,7 @@ describe('MatchCard', () => {
           feedbackVerdict="down"
         />,
       );
+      openMore();
       expect(screen.getByLabelText('card.feedback.up')).toHaveAttribute('aria-pressed', 'false');
       expect(screen.getByLabelText('card.feedback.down')).toHaveAttribute('aria-pressed', 'true');
     });
@@ -648,6 +710,7 @@ describe('MatchCard', () => {
         <MatchCard match={makeMatch()} profile={PROFILE} onDraftEmail={() => {}} onOpenResume={open}
           ownerReady draftEmailReady={false} />,
       );
+      openMore();
       const button = screen.getByRole('button', { name: 'card.renovateResume' });
       expect(button).toBeDisabled();
       expect(button).toHaveAttribute('aria-busy', 'true');
@@ -665,6 +728,7 @@ describe('MatchCard', () => {
         <MatchCard match={makeMatch({ id: 'opp-ready' })} profile={PROFILE} onDraftEmail={() => {}} onOpenResume={open}
           onViewOpportunity={onView} ownerReady draftEmailReady />,
       );
+      openMore();
       const button = screen.getByRole('button', { name: 'card.renovateResume' });
       expect(button).toBeEnabled();
       expect(button).toHaveAttribute('aria-busy', 'false');
@@ -692,7 +756,7 @@ describe('MatchCard', () => {
       // "Why it fits" / "Potential concerns" above translated body copy.
       const match = makeMatch();
       match.reasons_fit = ['a fit reason'];
-      match.unknowns = ['opportunity.deadline', 'profile.gpa', 'opportunity.resume_required', 'opportunity.deadline', 'future.field'];
+      match.unknowns = ['opportunity.application_effort', 'profile.gpa', 'opportunity.resume_required', 'opportunity.application_effort', 'future.field'];
       match.reasons_gap = ['a gap reason'];
       match.next_steps = ['a next step'];
       render(<MatchCard match={match} profile={PROFILE} onDraftEmail={() => {}} />);
@@ -702,7 +766,7 @@ describe('MatchCard', () => {
       expect(screen.getByText('card.potentialConcerns')).toBeInTheDocument();
       expect(screen.getByText('card.nextSteps')).toBeInTheDocument();
       expect(screen.getByText('card.verifyConditions')).toBeInTheDocument();
-      expect(screen.getAllByText('card.unknownFields.opportunity_deadline')).toHaveLength(1);
+      expect(screen.getAllByText('card.unknownFields.opportunity_application_effort')).toHaveLength(1);
       expect(screen.getByText('card.unknownFields.opportunity_resume_required')).toBeInTheDocument();
       expect(screen.getByText('card.unknownFields.profile_gpa')).toBeInTheDocument();
       expect(screen.getByText('card.unknownFields.other')).toBeInTheDocument();
@@ -760,6 +824,7 @@ describe('MatchCard', () => {
   describe('MVP release surface', () => {
     it('keeps Tailor and Renovate while hiding the Roadmap preparation plan', () => {
       render(<MatchCard match={makeMatch()} profile={PROFILE} onDraftEmail={() => {}} />);
+      openMore();
       expect(screen.getByText('card.tailorResume')).toBeInTheDocument();
       expect(screen.getByText('card.renovateResume')).toBeInTheDocument();
 
@@ -782,24 +847,24 @@ describe('MatchCard', () => {
       ...extra,
     });
 
-    it('says when applications open, in the page\'s words, and offers the page instead of Apply', () => {
+    it('says when applications open, in the page\'s words, and offers only the page to read', () => {
       render(<MatchCard match={program({ application_opens: opening('2999-11-15T06:00:00+00:00') })} onDraftEmail={() => {}} />);
       expect(screen.getByText('badges.applicationsOpenOn:November 15')).toBeInTheDocument();
       expect(screen.queryByText(/2026-11-15/)).toBeNull();
-      expect(screen.queryByText('card.applyNow')).toBeNull();
+      expect(screen.queryByText('card.officialPage')).toBeNull();
       expect(screen.getByText('card.viewDetails').closest('a')!.getAttribute('href')).toBe('https://summerprogram.unl.edu/');
     });
 
-    it('drops the label and offers Apply once the opening has passed', () => {
+    it('drops the label and offers the official page once the opening has passed', () => {
       render(<MatchCard match={program({ application_opens: opening('2000-11-15T06:00:00+00:00') })} onDraftEmail={() => {}} />);
       expect(screen.queryByText(/badges\.applicationsOpenOn/)).toBeNull();
-      expect(screen.getByText('card.applyNow')).toBeInTheDocument();
+      expect(screen.getByText('card.officialPage')).toBeInTheDocument();
     });
 
     it('renders an older backend payload, which states no opening, as before', () => {
       render(<MatchCard match={program()} onDraftEmail={() => {}} />);
       expect(screen.queryByText(/badges\.applicationsOpenOn/)).toBeNull();
-      expect(screen.getByText('card.applyNow')).toBeInTheDocument();
+      expect(screen.getByText('card.officialPage')).toBeInTheDocument();
     });
 
     it('says nothing about an opening on a listing the server no longer calls actionable', () => {
@@ -816,8 +881,20 @@ describe('MatchCard', () => {
   });
 
   describe('apply / view links', () => {
-    it('shows Apply Now link with application_url when present', () => {
-      const match = makeMatch({}, undefined);
+    it('opens a program\'s own page, and calls it that', () => {
+      const match = makeMatch({ opportunity_type: 'summer_program' });
+      match.opportunity.application = { ...match.opportunity.application, application_url: 'https://program.example.edu' };
+      render(<MatchCard match={match} onDraftEmail={() => {}} />);
+      expect(screen.getByRole('link', { name: 'card.officialPage' })).toHaveAttribute('href', 'https://program.example.edu');
+      expect(screen.queryByText('card.applyNow')).toBeNull();
+      // A program is applied to on its page; writing to it is one step further.
+      expect(screen.queryByText('card.draftEmail')).toBeNull();
+      openMore();
+      expect(screen.getByText('card.draftEmail')).toBeInTheDocument();
+    });
+
+    it('shows Apply Now on an internship with application_url', () => {
+      const match = makeMatch({ opportunity_type: 'internship' });
       match.opportunity.application = { ...match.opportunity.application, application_url: 'https://apply.example' };
       render(<MatchCard match={match} onDraftEmail={() => {}} />);
       const link = screen.getByText('card.applyNow').closest('a');
@@ -830,7 +907,7 @@ describe('MatchCard', () => {
     // stop and 2.54:1 at the light one; axe only reports a gradient as
     // "incomplete", so no scan caught it. Solid emerald-700 is 5.48:1.
     it('Apply Now is solid emerald-700 with an emerald-800 hover, not a gradient', () => {
-      const match = makeMatch({}, undefined);
+      const match = makeMatch({ opportunity_type: 'internship' });
       match.opportunity.application = { ...match.opportunity.application, application_url: 'https://apply.example' };
       render(<MatchCard match={match} onDraftEmail={() => {}} />);
       const link = screen.getByRole('link', { name: 'card.applyNow' });
@@ -873,8 +950,9 @@ describe('MatchCard', () => {
       });
       render(<MatchCard match={match} onDraftEmail={() => {}} />);
       expect(screen.queryByText('card.applyNow')).toBeNull();
+      openDetails();
       expect(screen.getByText('card.facultyContactUnconfirmed')).toBeInTheDocument();
-      expect(screen.queryByText('badges.paid')).toBeNull();
+      expect(screen.queryByText(/badges\.paid|card\.terms\./)).toBeNull();
       expect(screen.queryByText('card.emailProfessor')).toBeNull();
       expect(screen.getByText('card.draftEmail')).toBeInTheDocument();
       const facultyLink = screen.getByText('card.viewFacultyPage').closest('a');
@@ -1063,13 +1141,11 @@ describe('MatchCard', () => {
       expect(screen.getByText('card.draftEmail')).toBeInTheDocument();
       expect(screen.queryByText('results.newMatchBadge')).toBeNull();
       expect(screen.queryByText('badges.new')).toBeNull();
-      expect(screen.queryByText('2099-12-31')).toBeNull();
-      expect(screen.queryByText('badges.intlOk')).toBeNull();
-      // No eligibility badge at all now, not even the degraded "verify" one.
+      expect(screen.queryByText(/2099|card\.terms\./)).toBeNull();
+      // No eligibility line at all, not even one that says "not stated".
       // Who may apply is a term of an application, and a directory row is not
       // one — "verify your international eligibility" on a faculty contact
       // still implies there is something to be eligible for.
-      expect(screen.queryByText('badges.intlVerify')).toBeNull();
       fireEvent.click(screen.getByText('card.showDetails'));
       expect(screen.queryByText('FAKE_REQUIRED_SKILL')).toBeNull();
     });
@@ -1078,6 +1154,7 @@ describe('MatchCard', () => {
   describe('interaction tracker (R69-C menu)', () => {
     it('renders no status UI when onTrackInteraction is not provided', () => {
       render(<MatchCard match={makeMatch()} onDraftEmail={() => {}} />);
+      openMore();
       // No trigger pill, no menu items.
       expect(screen.queryByText('results.statusMenu.trigger')).toBeNull();
       expect(screen.queryByText('detail.tracker.statusLabels.applied')).toBeNull();
@@ -1087,6 +1164,7 @@ describe('MatchCard', () => {
       render(
         <MatchCard match={makeMatch()} onDraftEmail={() => {}} onTrackInteraction={() => {}} />,
       );
+      openMore();
       expect(screen.getByText('results.statusMenu.trigger')).toBeInTheDocument();
       // Menu items are not rendered until the trigger is opened.
       expect(screen.queryByText('detail.tracker.statusLabels.applied')).toBeNull();
@@ -1097,6 +1175,7 @@ describe('MatchCard', () => {
       render(
         <MatchCard match={makeMatch()} onDraftEmail={() => {}} onTrackInteraction={() => {}} />,
       );
+      openMore();
       fireEvent.click(screen.getByText('results.statusMenu.trigger'));
       expect(screen.getByText('detail.tracker.statusLabels.applied')).toBeInTheDocument();
       expect(screen.getByText('detail.tracker.statusLabels.replied')).toBeInTheDocument();
@@ -1105,7 +1184,7 @@ describe('MatchCard', () => {
       expect(screen.getByText('detail.tracker.statusLabels.dismissed')).toBeInTheDocument();
     });
 
-    it('trigger label reflects the current status when set, instead of the neutral "Mark status" copy', () => {
+    it('the row and the trigger show the current status when set, instead of the neutral "Mark status" copy', () => {
       render(
         <MatchCard
           match={makeMatch()}
@@ -1114,10 +1193,12 @@ describe('MatchCard', () => {
           interaction="applied"
         />,
       );
+      expect(screen.getByText('detail.tracker.statusLabels.applied')).toBeInTheDocument();
+      openMore();
       // The trigger shows the active status label; the neutral
       // "Mark status" string is not present anywhere when interaction is set.
       expect(screen.queryByText('results.statusMenu.trigger')).toBeNull();
-      expect(screen.getByText('detail.tracker.statusLabels.applied')).toBeInTheDocument();
+      expect(screen.getAllByText('detail.tracker.statusLabels.applied')).toHaveLength(2);
     });
 
     it('calls onTrackInteraction with (oppId, type) when a menuitem is selected', () => {
@@ -1130,6 +1211,7 @@ describe('MatchCard', () => {
         />,
       );
       // Open the menu first; menuitems only render while open.
+      openMore();
       fireEvent.click(screen.getByText('results.statusMenu.trigger'));
       fireEvent.click(screen.getByText('detail.tracker.statusLabels.interviewing'));
       expect(handler).toHaveBeenCalledWith('opp-track', 'interviewing');
@@ -1170,25 +1252,13 @@ describe('MatchCard', () => {
       expect(screen.queryByText(SCOPE_KEYS)).toBeNull();
     });
 
-    it('renders the hostless open chip for a national open record', () => {
+    // Open to students nationwide is the common case for programs, and the
+    // host is in the line above: "How this list is built" says it once.
+    it.each([null, 'ucb'])('renders NO chip for a program open to everyone (host %s)', (school) => {
       render(
-        <MatchCard
-          match={makeMatch({ school: null, audience: 'open' })}
-          onDraftEmail={() => {}}
-        />,
+        <MatchCard match={makeMatch({ school, audience: 'open' })} profile={makeProfile('uiuc')} onDraftEmail={() => {}} />,
       );
-      expect(screen.getByText('card.scope.open')).toBeInTheDocument();
-    });
-
-    it('renders host · open for a foreign open record', () => {
-      render(
-        <MatchCard
-          match={makeMatch({ school: 'ucb', audience: 'open' })}
-          profile={makeProfile('uiuc')}
-          onDraftEmail={() => {}}
-        />,
-      );
-      expect(screen.getByText('card.scope.openWithHost:UC Berkeley')).toBeInTheDocument();
+      expect(screen.queryByText(SCOPE_KEYS)).toBeNull();
     });
 
     it('renders host · unconfirmed for an unknown-audience record', () => {
@@ -1280,9 +1350,10 @@ describe('MatchCard target-truth postures', () => {
 
   it.each(POSTURES)('offers no action controls for a %s target', (_label, truth) => {
     renderWith(truth);
+    openMore();
     // Absent from the accessibility tree, not merely styled away: a disabled
     // or visually-hidden control is still announced and still focusable.
-    for (const label of ['card.applyNow', 'card.draftEmail', 'card.tailorResume']) {
+    for (const label of ['card.applyNow', 'card.officialPage', 'card.draftEmail', 'card.tailorResume']) {
       expect(screen.queryByText(label)).toBeNull();
       expect(screen.queryByRole('button', { name: label })).toBeNull();
       expect(screen.queryByRole('link', { name: label })).toBeNull();
@@ -1349,9 +1420,8 @@ describe('MatchCard target-truth postures', () => {
     }
 
     const OFFER_TEXT = [
-      'POISON $32/hr', 'POISON 12 weeks', 'Poisontype', '2099-12-31',
-      'badges.dueInDays', 'badges.new', 'results.newMatchBadge',
-      'badges.intlOk', 'badges.paid',
+      /POISON \$32\/hr/, /POISON 12 weeks/, /Poisontype/, /2099/,
+      /card\.terms\./, 'badges.new', 'results.newMatchBadge',
     ];
 
     it('shows no offer terms for a live record of unreviewed kind', () => {
@@ -1365,10 +1435,12 @@ describe('MatchCard target-truth postures', () => {
       expect(screen.getByText('card.recordTypeUnconfirmed')).toBeInTheDocument();
       fireEvent.click(screen.getByText('card.showDetails'));
       expect(screen.queryByText('POISON_REQUIRED_SKILL')).toBeNull();
+      for (const text of OFFER_TEXT) expect(screen.queryByText(text)).toBeNull();
     });
 
     it('shows no listing terms for a live faculty profile', () => {
       renderKind('faculty_research');
+      openDetails();
 
       for (const text of OFFER_TEXT) {
         expect(screen.queryByText(text)).toBeNull();
@@ -1382,12 +1454,11 @@ describe('MatchCard target-truth postures', () => {
       // both tests above.
       renderKind('campus_program');
 
-      expect(screen.getByText('Poisontype')).toBeInTheDocument();
-      expect(screen.getByText('POISON $32/hr')).toBeInTheDocument();
-      expect(screen.getByText('POISON 12 weeks')).toBeInTheDocument();
-      expect(screen.getByText('badges.intlOk')).toBeInTheDocument();
+      expect(screen.getByText(/POISON 12 weeks · POISON \$32\/hr/)).toBeInTheDocument();
+      expect(screen.getByText(/^card\.terms\.due:Dec 31, 2099/)).toBeInTheDocument();
       expect(screen.queryByText('card.recordTypeUnconfirmed')).toBeNull();
-      fireEvent.click(screen.getByText('card.showDetails'));
+      openDetails();
+      expect(screen.getByText('Poisontype')).toBeInTheDocument();
       expect(screen.getByText('POISON_REQUIRED_SKILL')).toBeInTheDocument();
     });
   });
@@ -1402,7 +1473,7 @@ describe('MatchCard target-truth postures', () => {
     const OFFER_POISON = {
       source_type: 'campus_program',
       school: 'ucb',
-      audience: 'open',
+      audience: 'unknown',
       paid: 'yes',
       compensation_details: 'POISON $32/hr',
       duration: 'POISON 12 weeks',
@@ -1439,14 +1510,13 @@ describe('MatchCard target-truth postures', () => {
     // application requirements, the audience chip, and the description the
     // card has never republished (pinned so it stays that way).
     const OFFER_TEXT = [
-      'Poisontype', 'POISON $32/hr', 'POISON 12 weeks',
-      '2099-12-31', 'badges.dueInDays', 'badges.deadlinePassed',
-      'badges.estimated',
+      /Poisontype/, /POISON \$32\/hr/, /POISON 12 weeks/,
+      // Who may apply, the pay and the date, in any of their wordings.
+      /2099/, /card\.terms\./,
       'badges.new', 'results.newMatchBadge',
-      'badges.intlOk', 'badges.paid',
       'card.resumeRequired', 'card.recLetterNeeded',
-      'card.scope.openWithHost:UC Berkeley',
-      'POISON apply by Friday, stipend paid monthly',
+      /^card\.scope\./,
+      /POISON apply by Friday/,
     ];
 
     // Every non-actionable shape a KNOWN listing can arrive in, paired with
@@ -1495,13 +1565,16 @@ describe('MatchCard target-truth postures', () => {
       for (const text of OFFER_TEXT) {
         expect(screen.queryByText(text)).toBeNull();
       }
-      fireEvent.click(screen.getByText('card.showDetails'));
-      expect(screen.queryByText('POISON_REQUIRED_SKILL')).toBeNull();
+      openDetails();
+      for (const text of [...OFFER_TEXT, 'POISON_REQUIRED_SKILL']) {
+        expect(screen.queryByText(text)).toBeNull();
+      }
     });
 
     it.each(DEAD)('offers no action on a %s listing', (_label, truth) => {
       renderDead(truth);
-      for (const label of ['card.applyNow', 'card.draftEmail', 'card.tailorResume']) {
+      openMore();
+      for (const label of ['card.applyNow', 'card.officialPage', 'card.draftEmail', 'card.tailorResume']) {
         expect(screen.queryByText(label)).toBeNull();
         expect(screen.queryByRole('button', { name: label })).toBeNull();
         expect(screen.queryByRole('link', { name: label })).toBeNull();
@@ -1522,7 +1595,9 @@ describe('MatchCard target-truth postures', () => {
     it.each(DEAD)('keeps identity, score and the source link for a %s listing', (_label, truth) => {
       const { container } = renderDead(truth);
       expect(screen.getByText('Test Opportunity')).toBeInTheDocument();
-      expect(screen.getByText('UIUC CS')).toBeInTheDocument();
+      expect(screen.getByText('UIUC CS · Urbana, IL')).toBeInTheDocument();
+      openMore();
+      openDetails();
       // The match score is a statement about fit, not about availability.
       expect(screen.getByText('results.tabs.highPriority')).toBeInTheDocument();
       // The user's own tracking survives — it is their record of their own
@@ -1552,24 +1627,23 @@ describe('MatchCard target-truth postures', () => {
           ownerReady
         />,
       );
-      expect(screen.getByText('Poisontype')).toBeInTheDocument();
-      expect(screen.getByText('POISON $32/hr')).toBeInTheDocument();
-      expect(screen.getByText('POISON 12 weeks')).toBeInTheDocument();
-      expect(screen.getByText('badges.intlOk')).toBeInTheDocument();
+      expect(screen.getByText(/POISON 12 weeks · POISON \$32\/hr/)).toBeInTheDocument();
+      expect(screen.getByText(/^card\.terms\.due:Dec 31, 2099/)).toBeInTheDocument();
       expect(screen.getByText('results.newMatchBadge')).toBeInTheDocument();
       // The OTHER "new": `results.newMatchBadge` comes from the isNew prop,
       // this one from posted_date. They sit behind two separate gates in the
       // card, so pinning one proves nothing about the other.
       expect(screen.getByText('badges.new')).toBeInTheDocument();
-      expect(screen.getByText('card.resumeRequired')).toBeInTheDocument();
-      expect(screen.getByText('card.recLetterNeeded')).toBeInTheDocument();
-      expect(screen.getByText('card.scope.openWithHost:UC Berkeley')).toBeInTheDocument();
-      expect(screen.getByText('card.applyNow')).toBeInTheDocument();
+      expect(screen.getByText('card.scope.unknownWithHost:UC Berkeley')).toBeInTheDocument();
+      expect(screen.getByText('card.officialPage')).toBeInTheDocument();
       // And no reason badge, because there is nothing to explain.
       for (const [, , key] of DEAD) {
         expect(screen.queryByText(key)).toBeNull();
       }
-      fireEvent.click(screen.getByText('card.showDetails'));
+      openDetails();
+      expect(screen.getByText('Poisontype')).toBeInTheDocument();
+      expect(screen.getByText('card.resumeRequired')).toBeInTheDocument();
+      expect(screen.getByText('card.recLetterNeeded')).toBeInTheDocument();
       expect(screen.getByText('POISON_REQUIRED_SKILL')).toBeInTheDocument();
     });
 
@@ -1623,13 +1697,14 @@ describe('MatchCard target-truth postures', () => {
       verified_at: null,
       expires_at: null,
     });
-    expect(screen.getByText('card.applyNow')).toBeInTheDocument();
+    openMore();
+    expect(screen.getByText('card.officialPage')).toBeInTheDocument();
     expect(screen.getByText('card.draftEmail')).toBeInTheDocument();
     expect(screen.getByText('card.tailorResume')).toBeInTheDocument();
   });
 });
 
-describe('the type and source badges say what they are', () => {
+describe('the details name the type and the source in words', () => {
   // A tester walking production read, on every card in both languages:
   // "High Priority | summer_program | US Only | Paid | ucb_external_research".
   // The detail page rendered the same record as "Summer Program", and the
@@ -1637,16 +1712,18 @@ describe('the type and source badges say what they are', () => {
   // / REU)" — the labels existed; the card was the surface that skipped them.
   it('renders the form\'s own label for the type and the filter\'s label for the source', () => {
     render(<MatchCard match={makeMatch({ opportunity_type: 'summer_program', source: 'uiuc_sro' })} onDraftEmail={() => {}} />);
+    openDetails();
     expect(screen.getByText('home.form.seekingSummer')).toBeInTheDocument();
-    expect(screen.getByText('results.filters.sourceUiucSro')).toBeInTheDocument();
+    expect(screen.getByText('card.listingPage: results.filters.sourceUiucSro')).toBeInTheDocument();
     expect(screen.queryByText('summer_program')).toBeNull();
     expect(screen.queryByText('uiuc_sro')).toBeNull();
   });
 
   it('humanizes a type or source the dictionary does not know instead of showing the slug', () => {
     render(<MatchCard match={makeMatch({ opportunity_type: 'field_study', source: 'new_school_labs' })} onDraftEmail={() => {}} />);
+    openDetails();
     expect(screen.getByText('Field Study')).toBeInTheDocument();
-    expect(screen.getByText('New School Labs')).toBeInTheDocument();
+    expect(screen.getByText('card.listingPage: New School Labs')).toBeInTheDocument();
   });
 });
 
@@ -1664,10 +1741,10 @@ describe('compensation prose from our listing says so', () => {
     const { unmount } = render(<MatchCard
       match={makeMatch({ compensation_details: '$500 stipend', compensation_attribution: 'inferred' })}
       onDraftEmail={() => {}} />);
-    expect(screen.getByText('card.compensationInferred')).toBeInTheDocument();
-    expect(screen.queryByText('$500 stipend')).toBeNull();
+    expect(screen.getByText(/card\.compensationInferred/)).toBeInTheDocument();
+    expect(screen.queryByText(/\$500 stipend/)).toBeNull();
     unmount();
     render(<MatchCard match={makeMatch({ compensation_details: '$500 stipend' })} onDraftEmail={() => {}} />);
-    expect(screen.getByText('$500 stipend')).toBeInTheDocument();
+    expect(screen.getByText(/\$500 stipend/)).toBeInTheDocument();
   });
 });
