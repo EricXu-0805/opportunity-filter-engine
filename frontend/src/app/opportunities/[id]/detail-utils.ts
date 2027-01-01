@@ -28,15 +28,32 @@ export const OFFICIAL_PAGE_LABEL = {
   source: 'detail.viewSource',
 } as const;
 
-/** Days before a listed deadline, in words. Null when there is none to count to. */
+/**
+ * Days before a listed deadline, in words. Null when there is none to count to.
+ * A date we worked out ourselves is only named as one: no countdown, and never
+ * a verdict that it passed (the rule of `getDeadlineUrgency`).
+ */
 export function deadlineCountdown(opp: Pick<Opportunity, 'deadline' | 'deadline_is_estimate'>, t: TFunc): string | null {
   const days = daysUntil(opp.deadline);
   if (days === null) return null;
-  const left = days < 0 ? t('detail.current.datePassed')
+  if (opp.deadline_is_estimate) return t('detail.current.estimated');
+  return days < 0 ? t('detail.current.datePassed')
     : days === 0 ? t('detail.current.today')
       : days === 1 ? t('detail.current.dayLeft') : t('detail.current.daysLeft', { days });
-  return opp.deadline_is_estimate ? [t('detail.current.estimated'), left].join(t('detail.missing.join')) : left;
 }
+
+/** The award record NSF keeps for an REU site. It describes a grant and has no form. */
+export function isNsfAwardPage(url: string): boolean {
+  const { hostname, pathname } = new URL(url);
+  return /^(?:www\.)?nsf\.gov$/.test(hostname) && pathname.toLowerCase().startsWith('/awardsearch');
+}
+
+/**
+ * Sources whose collector requests the page a record cites. Any other source
+ * is a list somebody else keeps (Simplify cites each employer's own job page,
+ * NSF an award page), and we read the list, not the page it links to.
+ */
+const READS_THE_CITED_PAGE = /^(?:uiuc_(?:sro|siebel|other|drp|urap|ursa)|ucb_urap(?:_projects)?|ucsb_urca_projects|[a-z0-9_]+_(?:research_programs|labs|external_research))$/;
 
 export interface CurrentFact {
   label: string;
@@ -90,7 +107,15 @@ export function currentFacts(
   if (opp.source) {
     facts.push({ label: t('detail.current.listedIn'), value: sourceLabel(opp.source, t), ...(source ? { href: source } : {}) });
   }
-  return { facts, ...(source ? { note: t('detail.current.listingNote', { host: hostOf(source) }) } : {}) };
+  if (source && readOn && READS_THE_CITED_PAGE.test(opp.source ?? '')) {
+    return { facts, note: t('detail.current.listingNote', { host: hostOf(source) }) };
+  }
+  if (!opp.source) return { facts };
+  return {
+    facts,
+    note: t(opp.source === 'simplify_internships' ? 'detail.current.listingFromEmployers' : 'detail.current.listingFrom',
+      { source: sourceLabel(opp.source, t) }),
+  };
 }
 
 /**

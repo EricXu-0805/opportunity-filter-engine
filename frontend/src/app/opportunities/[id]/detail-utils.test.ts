@@ -184,13 +184,34 @@ describe('currentFacts', () => {
     expect(read(professor({ faculty_availability_status: 'accepting_undergraduates' })).text.join()).not.toContain('undergraduates');
   });
 
+  const listing = (overrides: Record<string, unknown>) => read({
+    source_type: 'summer_program', record_kind: 'listing', url: 'https://www.example.edu/programs/1', target_truth: TRUTH, ...overrides,
+  } as unknown as Opportunity);
+
   it('says where and when a program listing was read, and not to rely on it', () => {
-    const { text, note } = read({
-      source_type: 'summer_program', record_kind: 'listing', source: 'uiuc_sro', url: 'https://www.example.edu/programs/1', target_truth: TRUTH,
-    } as unknown as Opportunity);
-    expect(text[0]).toBe('Listing last read: 2026-07-22');
-    expect(text[1]).toMatch(/^Listed in: /);
-    expect(note).toBe('We read this listing on example.edu. Check the program’s own page before you rely on a date or an amount.');
+    for (const source of ['uiuc_sro', 'ucb_urap_projects', 'ucsb_urca_projects', 'uw_research_programs', 'ucsd_labs', 'duke_external_research']) {
+      const { text, note } = listing({ source });
+      expect(text[0], source).toBe('Listing last read: 2026-07-22');
+      expect(text[1], source).toMatch(/^Listed in: /);
+      expect(note, source).toBe('We read this listing on example.edu. Check the program’s own page before you rely on a date or an amount.');
+    }
+  });
+
+  it('names the list, not the linked page, where the list is all we read', () => {
+    expect(listing({ source: 'simplify_internships' }).note)
+      .toBe('This listing comes from Simplify Internships. Check the employer’s page before you rely on a date or an amount.');
+    expect(listing({ source: 'nsf_reu' }).note)
+      .toBe('This listing comes from NSF REU. Check the program’s own page before you rely on a date or an amount.');
+    // A source nobody has looked at claims no reading either.
+    for (const source of ['cmu_uro_projects', 'manual', 'a_new_source']) {
+      expect(listing({ source }).note, source).not.toContain('We read');
+    }
+  });
+
+  it('claims no reading of a program page with no day it was read on', () => {
+    const { text, note } = listing({ source: 'uw_research_programs', target_truth: { ...TRUTH, verified_at: null } });
+    expect(text.join()).not.toContain('last read');
+    expect(note).toBe('This listing comes from UW Research Programs. Check the program’s own page before you rely on a date or an amount.');
   });
 });
 
@@ -202,7 +223,9 @@ describe('deadlineCountdown', () => {
     ['2027-01-02', false, '1 day left'],
     ['2027-01-01', false, 'Due today'],
     ['2026-12-01', false, 'This date has passed.'],
-    ['2027-02-01', true, 'This date is an estimate. 31 days left'],
+    // A date we worked out ourselves is never counted down to, and never "passed".
+    ['2027-02-01', true, 'This date is an estimate.'],
+    ['2026-12-01', true, 'This date is an estimate.'],
     [null, false, null],
   ])('%s, estimated %s', (deadline, deadline_is_estimate, expected) => {
     vi.useFakeTimers({ now: new Date(2027, 0, 1, 12) });

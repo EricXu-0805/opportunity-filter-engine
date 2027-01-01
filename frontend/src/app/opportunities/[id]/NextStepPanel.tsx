@@ -6,12 +6,12 @@ import { Check, ExternalLink, FileText, Mail, Share2, Sparkles, UserRound } from
 import { useAuthModal } from '@/lib/auth-modal-context';
 import { contactEmailBlock, contactInstructionCopy } from '@/lib/contact-instructions';
 import { safeHttpUrl } from '@/lib/detail-fields';
-import { opportunityRecordKind } from '@/lib/match-utils';
+import { daysUntil, opportunityRecordKind } from '@/lib/match-utils';
 import { facultyPageLeads, hasFacultyInquiryContact } from '@/lib/record-kind';
 import { opportunityApplicationUrl, pendingApplicationOpening, targetPosture } from '@/lib/target-truth';
 import type { Opportunity } from '@/lib/types';
 import type { Locale } from '@/i18n/translate';
-import { deadlineCountdown, hostOf, OFFICIAL_PAGE_LABEL, officialPage } from './detail-utils';
+import { deadlineCountdown, hostOf, isNsfAwardPage, OFFICIAL_PAGE_LABEL, officialPage } from './detail-utils';
 import type { TFunc } from './types';
 
 const baseClass = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-[14px] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2';
@@ -50,12 +50,18 @@ function emailAllowed(opp: Opportunity): boolean {
     && opp.faculty_availability_status !== 'not_accepting_undergraduates';
 }
 
+function isAwardPage(url: string | undefined): boolean {
+  const safe = safeHttpUrl(url);
+  return safe !== null && isNsfAwardPage(safe);
+}
+
 /** What the student does next. */
 export function mainAction(opp: Opportunity, actions: NextStepActions, t: TFunc): MainAction | null {
   const actionable = targetPosture(opp) === 'actionable';
   const isFaculty = opportunityRecordKind(opp) === 'faculty_contact';
   const page = officialPage(opp);
   const applyUrl = opportunityApplicationUrl(opp);
+  if (isAwardPage(applyUrl)) return { id: 'page', label: t('detail.nextStep.openListingPage'), solid: true, href: applyUrl };
   if (applyUrl) return { id: 'apply', label: t('detail.apply'), solid: true, href: applyUrl };
   if (isFaculty && emailAllowed(opp) && !facultyPageLeads(opp, page?.url, actionable)) {
     if (actions.onOpenEmailModal || actions.profileState === 'checking') {
@@ -109,12 +115,17 @@ function stepText(opp: Opportunity, action: MainAction | null, { signedOut, loca
   }
   const opening = pendingApplicationOpening(opp);
   if (opening) return { lead: t('badges.applicationsOpenOn', { date: opening.text }), notes: [] };
+  const notes = isAwardPage(action.href) ? [t('detail.nextStep.awardPage')]
+    : action.id === 'apply' && action.href && safeHttpUrl(action.href)
+      ? [t('detail.nextStep.applyThere', { host: hostOf(action.href) })] : [];
+  if (opp.deadline_is_estimate) {
+    // Our own guess is no headline, and one behind us says nothing about the
+    // program: the next round may still be ahead.
+    const days = daysUntil(opp.deadline);
+    return { ...(days !== null && days >= 0 ? { lead: t('detail.nextStep.dueEstimate', { date: opp.deadline! }) } : {}), notes };
+  }
   const countdown = deadlineCountdown(opp, t);
-  return {
-    ...(countdown && opp.deadline ? { due: t('detail.nextStep.due', { date: opp.deadline }), countdown } : {}),
-    notes: action.id === 'apply' && action.href && safeHttpUrl(action.href)
-      ? [t('detail.nextStep.applyThere', { host: hostOf(action.href) })] : [],
-  };
+  return { ...(countdown && opp.deadline ? { due: t('detail.nextStep.due', { date: opp.deadline }), countdown } : {}), notes };
 }
 
 export function NextStepPanel({ opp, action, actions, signedOut, locale, children, t }: {

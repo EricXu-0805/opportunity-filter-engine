@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { translate } from '@/i18n/translate';
 import type { Opportunity } from '@/lib/types';
 
@@ -126,6 +126,52 @@ describe('what the card says about it', () => {
   it('names the site a program\'s application opens on', () => {
     show(program());
     expect(screen.getByText('Opens program.example.edu. You apply there, not on JoinALab.')).toBeInTheDocument();
+  });
+
+  describe('a deadline', () => {
+    beforeEach(() => vi.useFakeTimers({ now: new Date(2027, 0, 1, 12) }));
+    afterEach(() => vi.useRealTimers());
+
+    it('the listing states is the headline, with the days left', () => {
+      show(program({ deadline: '2027-02-01', deadline_is_estimate: false }));
+      expect(screen.getByText('Applications are due 2027-02-01')).toBeInTheDocument();
+      expect(screen.getByText('31 days left')).toBeInTheDocument();
+    });
+
+    it.each([
+      ['en', 'We estimate a deadline around 2027-02-15. Check the program’s page for the real one.'],
+      ['zh', '我们估计截止日期在 2027-02-15 前后。准确日期请看项目页面。'],
+    ] as const)('we worked out is said to be our estimate (%s)', (locale, sentence) => {
+      show(program({ deadline: '2027-02-15', deadline_is_estimate: true }), { locale });
+      expect(screen.getByText(sentence)).toBeInTheDocument();
+      expect(screen.queryByText(/Applications are due|申请截止日期|days left|还剩/)).toBeNull();
+    });
+
+    it('we worked out and that is behind us is not mentioned at all', () => {
+      show(program({ deadline: '2026-03-01', deadline_is_estimate: true }));
+      expect(screen.getByTestId('next-step')).not.toHaveTextContent(/2026-03-01|passed|estimate/);
+      expect(screen.getByRole('link', { name: 'Apply now' })).toBeInTheDocument();
+    });
+  });
+
+  it.each([
+    ['en', 'Open listing page', 'Opens the program’s award page on nsf.gov. It has no application form. Look there for who runs the program, then find the program’s own site.'],
+    ['zh', '打开项目页面', '将打开该项目在 nsf.gov 上的资助页面，那里没有申请表。先看项目由谁负责，再去找项目自己的网站。'],
+  ] as const)('never calls an NSF award page the place to apply (%s)', (locale, label, note) => {
+    const award = program({
+      source: 'nsf_reu',
+      application: { application_url: 'https://www.nsf.gov/awardsearch/showAward?AWD_ID=0000000' },
+    });
+    show(award, { locale });
+    expect(screen.getByRole('link', { name: label })).toHaveAttribute('href', award.application!.application_url);
+    expect(screen.getByText(note)).toBeInTheDocument();
+    expect(screen.queryByText(/Apply now|You apply there|在那里申请/)).toBeNull();
+  });
+
+  it('still says Apply for an application form that NSF itself hosts', () => {
+    show(program({ source: 'nsf_reu', application: { application_url: 'https://etap.nsf.gov/award/1/opportunity/2' } }));
+    expect(screen.getByRole('link', { name: 'Apply now' })).toBeInTheDocument();
+    expect(screen.getByText('Opens etap.nsf.gov. You apply there, not on JoinALab.')).toBeInTheDocument();
   });
 
   it('keeps the student\'s own record in the same card', () => {
