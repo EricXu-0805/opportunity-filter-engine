@@ -525,6 +525,9 @@ export interface Opportunity {
   // Detail payload only: a professor's page states nothing narrower than a
   // broad field ("Mathematics"). Absent on an older API, and on a list row.
   research_text_is_generic?: boolean;
+  // The parts the server wrote a professor's description from. Checked where
+  // it is read (lib/faculty-profile-copy.ts, the similar rail).
+  faculty_profile_summary?: unknown;
   // Match-card projection of metadata.faculty_title (scraped rank). Absent or
   // empty = unknown rank; gates "Professor" framing on card CTAs.
   faculty_title?: string;
