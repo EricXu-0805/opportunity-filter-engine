@@ -14,6 +14,7 @@ TABLES = (
     "usage_events", "resume_renovations", "resume_renovation_versions",
     "professor_follows", "professor_update_reads", "ops_incidents",
     "ops_incident_events", "ops_heartbeats",
+    "ai_grants", "ai_actions", "ai_balance_entries",
 )
 
 # The source is captured from the live project hours after the nightly backup, so its totals
@@ -31,6 +32,7 @@ STAMPS = {
     "resume_renovation_versions": "created_at", "professor_follows": "created_at",
     "professor_update_reads": "updated_at", "ops_incidents": "created_at",
     "ops_incident_events": "created_at", "ops_heartbeats": "registered_at",
+    "ai_grants": "created_at", "ai_actions": "created_at", "ai_balance_entries": "created_at",
 }
 
 # Tables that only grow: the application inserts into them and has no delete path (no DELETE
