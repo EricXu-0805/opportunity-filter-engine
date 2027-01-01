@@ -160,11 +160,10 @@ def _prepare_suggestions(body: bytes, content_type: str | None):
 
 
 async def _metered(route: str, http_request: Request, request, doc, work, earned):
-    """Opt-in like check_version: only a browser that named the action is told about it."""
     action = await ai_ledger.begin(route, http_request.headers.get("authorization"), request.action_id,
                                    opportunity_id=doc["opportunity_id"])
     response = await ai_ledger.metered(action, work, earned)
-    return ai_ledger.with_receipt(response, action if request.action_id else None)
+    return ai_ledger.with_receipt(response, action)
 
 
 def _has_rewrite(response: dict) -> bool:

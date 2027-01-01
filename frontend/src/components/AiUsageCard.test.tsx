@@ -12,7 +12,7 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: () => {} }) }))
 const action = { id: 'a', kind: 'email', parentId: null, opportunityId: 'opp/1', state: 'charged', source: 'gift', cents: 0,
   createdAt: '2027-01-01T18:00:00Z', settledAt: null, editsUsed: 0 };
 const usage = (over = {}) => ({ gift: { email: 2, resume: 1, resetsAt: '2027-02-01T00:00:00+00:00' }, package: { email: 0, resume: 0, nextExpiresAt: null },
-  balanceCents: 0, includedEdits: 3, prices: { email: 80, resume: 80, edit: 10 }, readAt: 0, actions: [], ...over });
+  balanceCents: 0, includedEdits: 3, prices: { email: 80, resume: 80, edit: 10 }, freeRepeats: { email: 2, resume: 39, edit: 2 }, actions: [], ...over });
 const show = async (locale: 'en' | 'zh' = 'en') => {
   const view = render(<LanguageProvider initialLocale={locale}><AiUsageCard /></LanguageProvider>);
   await act(async () => {});

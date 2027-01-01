@@ -32,7 +32,7 @@ class FullTargetRequest(BaseModel):
     locale: Literal["en", "zh"]
     include_check_version: bool = False
     include_generation_version: bool = False
-    # A JSON string, which a strict UUID field refuses. Sent, the answer carries `ai_usage`.
+    # A JSON string, which a strict UUID field refuses.
     action_id: UUID | None = Field(default=None, strict=False)
     draft: dict[str, Any]
     document_signature: str = Field(pattern=r"^v1:sha256:[0-9a-f]{64}$")

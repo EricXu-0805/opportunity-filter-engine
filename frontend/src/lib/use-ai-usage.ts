@@ -3,10 +3,10 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { translate, type Locale } from '@/i18n/translate';
 import { getAiUsage } from './api';
-import { markAiSignInDraft } from './ai-sign-in-draft';
+import { forgetAiSignInDraft, markAiSignInDraft } from './ai-sign-in-draft';
 import {
-  aiRefusal, answerMayBeLost, applyReceipt, countedAction, nextDailyReset, quoteDraft, quoteEdit, resumeOpenUntil,
-  type AiKind, type AiQuote, type AiReceipt, type AiUsage, type AiUsageRequest,
+  aiRefusal, answerMayBeLost, applyReceipt, countedAction, nextDailyReset, quoteDraft, quoteEdit, quoteRepeat,
+  type AiAction, type AiKind, type AiQuote, type AiReceipt, type AiUsage, type AiUsageRequest,
 } from './ai-usage';
 import { useAuthModal } from './auth-modal-context';
 import { captureOwnerToken, onLocalOwnerStateChange } from './identity-owner';
@@ -22,15 +22,17 @@ const OFF: AiUsageState = { status: 'off' };
 // One account's allowance, shared by every window that shows or uses it.
 let state: AiUsageState = OFF;
 let stateUid: string | null = null;
-let reading: { revision: number; owner: string; done: Promise<void> } | null = null;
+let reading: { revision: number; owner: string; done: Promise<boolean> } | null = null;
 let readFor: string | null = null;
 let revision = 0;
 const listeners = new Set<() => void>();
 // The id of each draft or edit still without an answer, so that asking again
 // repeats it. Outlives the window: a draft can finish after it was closed.
 const unanswered = new Map<string, string>();
-// Ids the server will not take again.
-const spent = new Set<string>();
+// Requests made under each id, never fewer than there were: what a repeat
+// costs when the server cannot be asked.
+const sent = new Map<string, number>();
+const countRequest = (id: string) => sent.set(id, (sent.get(id) ?? 0) + 1);
 
 const subscribe = (changed: () => void) => { listeners.add(changed); return () => { listeners.delete(changed); }; };
 const current = () => state;
@@ -47,8 +49,8 @@ const ownerKey = () => {
   return `${uid}:${epoch}:${generation}`;
 };
 
-/** Read the allowance again. Never throws; a failed read keeps what is known. */
-export function refreshAiUsage(): Promise<void> {
+/** Read the allowance again; true once the server has said what is left. Never throws; a failed read keeps what is known. */
+export function refreshAiUsage(): Promise<boolean> {
   const { uid } = captureOwnerToken();
   const owner = ownerKey();
   readFor = owner;
@@ -57,14 +59,15 @@ export function refreshAiUsage(): Promise<void> {
     if (state.status !== 'off') set({ status: 'checking' });
   }
   if (reading?.revision === revision && reading.owner === owner) return reading.done;
-  const read = { revision, owner, done: Promise.resolve() };
+  const read = { revision, owner, done: Promise.resolve(false) };
   reading = read;
   read.done = (async () => {
     let next: AiUsageState;
-    let latest = true;
+    let latest = true, answered = false;
     try {
       const answer = await getAiUsage();
       next = answer === 'off' ? OFF : answer ? { status: 'on', usage: answer } : { status: 'unavailable' };
+      answered = next.status === 'on';
     } catch (error) {
       const refusal = aiRefusal(error);
       // These two answers exist only while the switch is on.
@@ -76,9 +79,17 @@ export function refreshAiUsage(): Promise<void> {
       if (latest) reading = null;
     }
     // A receipt or another account that came in meanwhile is newer than this answer.
-    if (latest && revision === read.revision && stateUid === uid) set(next);
+    const fresh = latest && revision === read.revision && stateUid === uid;
+    if (fresh) set(next);
+    return fresh && answered;
   })();
   return read.done;
+}
+
+/** Like refreshAiUsage, but never an answer from before this moment. */
+function readAgain(): Promise<boolean> {
+  revision += 1;
+  return refreshAiUsage();
 }
 
 /** The allowance while `active`; read on opening and after every sign-in or sign-out. */
@@ -143,7 +154,7 @@ export function useAiWriting({ active, kind, opportunityId, locale, slot = '' }:
   active: boolean; kind: AiKind; opportunityId: string; locale: Locale; slot?: string;
 }) {
   const value = useAiUsage(active);
-  const { openModal, open: signInOpen } = useAuthModal();
+  const { openModal, open: signInOpen, phase: signInPhase } = useAuthModal();
   const scope = `${opportunityId}\n${slot}`;
   const [draftNotice, setDraftNotice] = useState<Notice | null>(null);
   const [editNotice, setEditNotice] = useState<Notice | null>(null);
@@ -155,28 +166,36 @@ export function useAiWriting({ active, kind, opportunityId, locale, slot = '' }:
   const returnFocus = useRef<HTMLElement | null>(null);
   useEffect(() => {
     if (signInOpen || !returnFocus.current) return;
+    // Closed once the link is on its way, the sign-in still goes on in the mail.
+    if (signInPhase !== 'sent') forgetAiSignInDraft();
     returnFocus.current.focus();
     returnFocus.current = null;
-  }, [signInOpen]);
+  }, [signInOpen, signInPhase]);
 
   const t = (key: string, vars?: Record<string, string | number>) => translate(locale, `aiUsage.${key}`, vars);
   const draftKey = [captureOwnerToken().uid, kind, opportunityId, slot].join('\n');
 
-  const draftQuote = (usage: AiUsage): AiQuote => {
-    if (kind === 'resume') {
-      const open = countedAction(usage, kind, opportunityId);
-      if (open && !spent.has(open.id) && resumeOpenUntil(open) > usage.readAt) return { from: 'counted', until: resumeOpenUntil(open) };
-    } else if (usage.actions.some((row) => row.state === 'charged' && row.id === unanswered.get(draftKey))) {
-      return { from: 'counted', until: null };
-    }
-    return quoteDraft(usage, kind);
+  const editKey = (parent: AiAction, edit: string) => `${draftKey}\n${parent.id}\n${edit}`;
+  const keptRow = (usage: AiUsage, key: string) => usage.actions.find((row) => row.id === unanswered.get(key));
+  /** The action the next draft would go on with, if there is one that costs nothing more. */
+  const openDraft = (usage: AiUsage): AiAction | undefined => {
+    const kept = keptRow(usage, draftKey);
+    if (quoteRepeat(kept)) return kept;
+    return kind === 'resume' ? usage.actions.find((row) => row.kind === 'resume' && row.opportunityId === opportunityId && quoteRepeat(row)) : undefined;
   };
+  const openEdit = (usage: AiUsage, edit: string): AiAction | undefined => {
+    const parent = countedAction(usage, kind, opportunityId);
+    const kept = parent && keptRow(usage, editKey(parent, edit));
+    return quoteRepeat(kept) ? kept : undefined;
+  };
+  const draftQuote = (usage: AiUsage): AiQuote => quoteRepeat(openDraft(usage)) ?? quoteDraft(usage, kind);
   const resets = (usage: AiUsage) => formatResetDate(usage.gift.resetsAt, locale);
   const draftText = (usage: AiUsage, quote = draftQuote(usage)): string => {
     if (quote.from === 'gift') return t(quote.left === 1 ? `${kind}.giftLast` : `${kind}.gift`, { n: quote.left });
     if (quote.from === 'package') return t(`${kind}.package`, { n: quote.left });
     if (quote.from === 'balance') return t('balance', { price: formatCents(quote.cents), balance: formatCents(usage.balanceCents) });
-    if (quote.from === 'counted') return quote.until === null ? t('email.counted') : t('resume.counted', { time: formatMoment(quote.until, locale) });
+    if (quote.from === 'held') return t('inProgress');
+    if (quote.from === 'counted') return quote.until === null ? t(`${kind}.counted`) : t('resume.countedUntil', { time: formatMoment(quote.until, locale) });
     return t(`${kind}.usedUp`, { date: resets(usage) });
   };
   const editText = (usage: AiUsage, quote = quoteEdit(usage, kind, opportunityId)): string => {
@@ -204,16 +223,24 @@ export function useAiWriting({ active, kind, opportunityId, locale, slot = '' }:
    * the reason is in the line already, and `onRefused` gets it too.
    */
   const begin = (options: BeginOptions = {}): AiCall | null | Promise<AiCall | null> =>
-    // Off: the request leaves in the same turn as it always did.
-    current().status === 'off' && !reading ? uncounted() : beginCounted(options);
-  const uncounted = (): AiCall => ({
+    // Off, or nothing has said yet: the request leaves in the same turn as it always did.
+    current().status === 'off' ? uncounted(options) : beginCounted(options);
+  const uncounted = ({ edit }: BeginOptions): AiCall => ({
     done: () => {}, stopped: () => {},
     failed: async (error) => {
       if (!aiRefusal(error)) return null;
-      // Switched on while this page was open.
-      await refreshAiUsage();
+      // It is on after all, and the server ran nothing for a page that showed no price.
+      await readAgain();
       if (activeRef.current && signInFirst()) return t('guest');
-      return t('again');
+      if (current().status === 'off') set({ status: 'unavailable' });
+      const now = current();
+      const setNotice = edit === undefined ? setDraftNotice : setEditNotice;
+      if (now.status !== 'on') { setNotice({ scope, text: t('unavailable'), alone: true }); return t('unavailable'); }
+      const quote = edit === undefined ? draftQuote(now.usage) : quoteEdit(now.usage, kind, opportunityId);
+      const price = edit === undefined ? draftText(now.usage, quote) : editText(now.usage, quote);
+      if (quote.from === 'none' || quote.from === 'no-draft') return price;
+      setNotice({ scope, text: t('changed'), alone: false });
+      return `${t('changed')} ${price}`;
     },
   });
   const beginCounted = async ({ edit, quiet = false, onRefused }: BeginOptions): Promise<AiCall | null> => {
@@ -221,7 +248,8 @@ export function useAiWriting({ active, kind, opportunityId, locale, slot = '' }:
     const say = (text: string, alone = false) => { setNotice({ scope, text, alone }); return text; };
     const quoteNow = () => {
       const now = current();
-      return now.status === 'on' ? (edit === undefined ? draftQuote(now.usage) : quoteEdit(now.usage, kind, opportunityId)) : null;
+      if (now.status !== 'on') return null;
+      return edit === undefined ? draftQuote(now.usage) : quoteRepeat(openEdit(now.usage, edit)) ?? quoteEdit(now.usage, kind, opportunityId);
     };
     const shown = quoteNow()?.from;
     setNotice(null);
@@ -229,7 +257,7 @@ export function useAiWriting({ active, kind, opportunityId, locale, slot = '' }:
     // is never charged that was not on the page before the click.
     await refreshAiUsage();
     const now = current();
-    if (now.status === 'off') return uncounted();
+    if (now.status === 'off') return uncounted({ edit });
     if (!activeRef.current) return null;
     if (now.status !== 'on') {
       if (!signInFirst()) say(t('unavailable'), true);
@@ -249,13 +277,14 @@ export function useAiWriting({ active, kind, opportunityId, locale, slot = '' }:
 
     const parent = edit === undefined ? undefined : countedAction(now.usage, kind, opportunityId)!;
     const one = edit === undefined ? kind : 'edit';
-    const key = edit === undefined ? draftKey : `${draftKey}\n${parent!.id}\n${edit}`;
-    const open = kind === 'resume' && edit === undefined && quote.from === 'counted' ? countedAction(now.usage, kind, opportunityId) : undefined;
-    const kept = unanswered.get(key);
-    // A résumé counted too long ago to go on is a new one.
-    const over = one === 'resume' && !open && now.usage.actions.some((row) => row.id === kept && row.state === 'charged');
-    const actionId = open?.id ?? (over ? undefined : kept) ?? crypto.randomUUID();
+    const key = edit === undefined ? draftKey : editKey(parent!, edit);
+    const open = edit === undefined ? openDraft(now.usage) : openEdit(now.usage, edit);
+    // Counted, with no free request left: the next one is new.
+    const over = keptRow(now.usage, key)?.state === 'charged';
+    const actionId = open?.id ?? (over ? undefined : unanswered.get(key)) ?? crypto.randomUUID();
     unanswered.set(key, actionId);
+    countRequest(actionId);
+    const freeLeft = () => Math.max(0, now.usage.freeRepeats[one] + 1 - sent.get(actionId)!);
     const forget = () => { if (unanswered.get(key) === actionId) unanswered.delete(key); };
     const receipts: AiReceipt[] = [];
 
@@ -263,9 +292,11 @@ export function useAiWriting({ active, kind, opportunityId, locale, slot = '' }:
       actionId, ...(parent ? { parentActionId: parent.id } : {}),
       onReceipt: (receipt) => {
         receipts.push(receipt);
+        // The next step of the same click follows an answer.
+        countRequest(actionId);
         const latest = current();
-        if (receipt.outcome === 'unsettled' || latest.status !== 'on') void refreshAiUsage();
-        else set({ status: 'on', usage: applyReceipt(latest.usage, receipt, { kind: one, parentId: parent?.id ?? null, opportunityId }) });
+        if (latest.status === 'on') set({ status: 'on', usage: applyReceipt(latest.usage, receipt, { kind: one, parentId: parent?.id ?? null, opportunityId, freeLeft: freeLeft() }) });
+        void readAgain();
       },
     };
     const used = (receipt: AiReceipt): string | null => {
@@ -277,12 +308,25 @@ export function useAiWriting({ active, kind, opportunityId, locale, slot = '' }:
       if (receipt.source === 'gift') return left > 0 ? t(`${kind}.used`, { n: left }) : t(`${kind}.usedLast`, { date: resets(latest.usage) });
       return null;
     };
+    /** Says it from what is known, and again once `reading` has brought what the server says. */
+    const sayTwice = (text: (read: boolean) => string, reading: Promise<boolean>) => {
+      const first: Notice = { scope, text: text(false), alone: true };
+      setNotice(first);
+      void reading.then((read) => { if (read) setNotice((said) => said === first ? { ...first, text: text(true) } : said); });
+    };
+    const lost = () => sayTwice((read) => {
+      const latest = current();
+      const row = read && latest.status === 'on' ? latest.usage.actions.find(({ id }) => id === actionId) : undefined;
+      if (row?.state === 'held') return t('inProgress');
+      // Not in the list, or released: it has used nothing yet, and the same id counts once.
+      if (row?.state === 'charged' ? row.freeLeft > 0 : read || freeLeft() > 0) return t('lost');
+      return [t('lostCounted'), latest.status === 'on' && (edit === undefined ? draftText(latest.usage) : editText(latest.usage))].filter(Boolean).join(' ');
+    }, readAgain());
     /** Says what the receipts so far add up to; false when none came. */
     const settle = (): boolean => {
       const charged = receipts.find(({ outcome }) => outcome === 'charged');
       if (charged) {
-        const text = used(charged);
-        if (text) say(text, true);
+        if (used(charged)) sayTwice(() => used(charged) ?? '', refreshAiUsage());
         return true;
       }
       if (receipts.some(({ outcome }) => outcome === 'unsettled')) say(t('unsettled'), true);
@@ -297,29 +341,25 @@ export function useAiWriting({ active, kind, opportunityId, locale, slot = '' }:
         if (one !== 'resume') forget();
         if (!silent) settle();
       },
-      stopped: () => { say(t('lost'), true); void refreshAiUsage(); },
+      stopped: lost,
       failed: async (error) => {
         const refusal = aiRefusal(error);
         if (!refusal) {
           // An earlier step's receipt says nothing about the one that got lost.
-          if (!receipts.some(({ outcome }) => outcome === 'charged') && answerMayBeLost(error)) {
-            say(t('lost'), true);
-            void refreshAiUsage();
-          } else if (!settle() && !quiet) say(t('nothing'));
+          if (!receipts.some(({ outcome }) => outcome === 'charged') && answerMayBeLost(error)) lost();
+          else {
+            void readAgain();
+            if (!settle() && !quiet) say(t('nothing'));
+          }
           return null;
         }
         if (refusal === 'AI_ACTION_IN_PROGRESS') return say(t('inProgress'), true);
         if (refusal === 'SIGN_IN_UNCHECKED' || refusal === 'AI_LEDGER_UNAVAILABLE') return say(t('unavailable'), true);
         if (refusal === 'AI_EDIT_NEEDS_DRAFT') return say(t('edit.needsDraft'));
-        if (refusal === 'AI_STEPS_LIMIT') {
-          // The limit can be this action's own, which no reset lifts: after it, a new one.
-          spent.add(actionId);
-          forget();
-          return say(t('resume.stepsLimit', { time: formatMoment(nextDailyReset(), locale) }), true);
-        }
+        if (refusal === 'AI_STEPS_LIMIT') return say(t('resume.stepsLimit', { time: formatMoment(nextDailyReset(), locale) }), true);
         if (refusal === 'AI_ACTION_FINISHED' || refusal === 'AI_ACTION_CONFLICT') {
-          spent.add(actionId);
           forget();
+          void readAgain();
           return say(t(refusal === 'AI_ACTION_FINISHED' ? 'finished' : 'conflict'));
         }
         await refreshAiUsage();
@@ -345,7 +385,7 @@ export function useAiWriting({ active, kind, opportunityId, locale, slot = '' }:
     /** The line by the button. `idle` when the button would not start a new draft. */
     draftLine: (idle = false) => line(draftNotice, idle ? null : on ? draftText(on) : stateText(value)),
     /** For a step that is never counted but cannot run with nothing left. */
-    quietLine: line(draftNotice, !on ? stateText(value) : draftQuote(on).from === 'none' ? draftText(on) : t('resume.planFree')),
+    quietLine: line(draftNotice, !on ? stateText(value) : ['none', 'held'].includes(draftQuote(on).from) ? draftText(on) : t('resume.planFree')),
     editLine: line(editNotice, on ? editText(on) : stateText(value)),
     signInFirst,
     /** A draft already made is shown again. */

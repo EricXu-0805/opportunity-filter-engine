@@ -30,6 +30,7 @@ import { RELEASE_SCOPE } from './release-scope';
 import { runAttachmentRequest, assertAttachmentOwner, AttachmentRequestError, type AttachmentRequestOptions, type AttachmentRequestContext } from './attachment-request';
 import { assertProfileReadActive, awaitProfileRead } from './profile-read-abort';
 import type { ProfileReadObserver } from './profile-read-diagnostics';
+import { forgetAiSignInDraft } from './ai-sign-in-draft';
 import { forgetOrderReturn } from './order-return';
 import { STORAGE_KEYS } from './storage-keys';
 import { ContactEventError, ContactHistoryLoadError, contactRecord, contactTimestamp,
@@ -1196,6 +1197,7 @@ export async function signOutOfAccount(expectedUid?: string | null): Promise<boo
   // (the server-side grant dies on its own 15-min TTL regardless).
   clearMergeGrantSlot();
   forgetOrderReturn(); // nor the order page a sign-in was started on
+  forgetAiSignInDraft(); // nor the draft one was started from
   // W6: no bespoke clear here — the re-anon below lands in ensureAnonSession's
   // owner sync, where the fresh anon uid differs from the marker and the
   // signed-out account's local data is cleared.

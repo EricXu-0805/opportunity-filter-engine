@@ -958,7 +958,7 @@ describe('AuthModal — the way back to the order page', () => {
     return seen;
   }
   async function bySigningInAgain() {
-    modalState = { open: true, phase: 'signin' };
+    modalState = { ...modalState, open: true, phase: 'signin' };
     mockGetAuthState.mockResolvedValue(PERMANENT);
     const seen = atTheCall(mockSignInExisting, SENT);
     render(<AuthModal />);
@@ -1000,6 +1000,16 @@ describe('AuthModal — the way back to the order page', () => {
     localStorage.setItem(KEY, earlier());
     await start();
     expect(kept()).toMatchObject({ package: 'full_package', opportunity: 'lab:abc-1' });
+  });
+
+  it.each(STARTS)('the draft of an AI sign-in goes with that sign-in and with no other: %s', async (_name, start) => {
+    for (const reason of ['ai-writing', 'header']) {
+      modalState = { open: true, phase: 'auto', reason };
+      localStorage.setItem(STORAGE_KEYS.AI_SIGN_IN_DRAFT, '{}');
+      await start();
+      expect(localStorage.getItem(STORAGE_KEYS.AI_SIGN_IN_DRAFT)).toBe(reason === 'ai-writing' ? '{}' : null);
+      cleanup();
+    }
   });
 
   it.each(STARTS)('is not kept, and an earlier one is removed, on any other page: %s', async (_name, start) => {

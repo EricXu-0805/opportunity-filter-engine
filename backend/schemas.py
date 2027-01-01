@@ -716,7 +716,7 @@ class EmailContactReceipt(BaseModel):
 
 class ColdEmailRequest(BaseModel):
     # One id per writing action, made by the browser and repeated on a retry or a
-    # further step (backend/lib/ai_ledger.py). Ignored while the ledger is off.
+    # further step (backend/lib/ai_ledger.py). Ignored while the ledger is off, required while it is on.
     action_id: UUID | None = None
     contact_context: EmailContactContext | None = None
     expected_target_version: str | None = Field(

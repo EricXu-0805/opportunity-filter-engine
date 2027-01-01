@@ -657,7 +657,7 @@ describe('applied rewrite with supporting entries', () => {
 
 describe('the usage ledger', () => {
   const on = (resume: number) => ({ gift: { email: 3, resume, resetsAt: '2027-02-01T00:00:00+00:00' }, package: { email: 0, resume: 0, nextExpiresAt: null },
-    balanceCents: 0, includedEdits: 3, prices: { email: 80, resume: 80, edit: 10 }, actions: [], readAt: Date.now() });
+    balanceCents: 0, includedEdits: 3, prices: { email: 80, resume: 80, edit: 10 }, freeRepeats: { email: 2, resume: 39, edit: 2 }, actions: [] });
   const line = () => screen.getByTestId('target-ai-usage');
   it('sends no action while it is off', async () => {
     render(<TargetResumeAiPanel {...props()} />); await generate(); await reviewReady();
@@ -666,6 +666,7 @@ describe('the usage ledger', () => {
   it('gives every batch of one résumé the same action and counts it once', async () => {
     mocked.usage.mockResolvedValue(on(1)); let batches = 0;
     mocked.generate.mockImplementation(async (payload: TargetResumeAiRequest, { usage }: { usage: AiUsageRequest }) => {
+      mocked.usage.mockResolvedValue(on(0));
       usage.onReceipt({ actionId: usage.actionId, outcome: batches++ ? 'free' : 'charged', source: 'gift', cents: 0 });
       // The first answer asks for the batch to be split, so that there are more.
       const result = response(payload);
@@ -692,7 +693,7 @@ describe('the usage ledger', () => {
     mocked.generate.mockRejectedValueOnce(new ApiError(429, 'AI_STEPS_LIMIT', 'x', false));
     render(<TargetResumeAiPanel {...props()} />); await waitFor(() => expect(line()).not.toBeEmptyDOMElement());
     fireEvent.click(screen.getByRole('button', { name: locale === 'zh' ? '生成 AI 建议' : 'Generate AI suggestions' }));
-    await waitFor(() => expect(line()).toHaveTextContent(locale === 'zh' ? '今天多次处理都没有改写出内容' : 'Too many tries today'));
+    await waitFor(() => expect(line()).toHaveTextContent(locale === 'zh' ? '今天有多份简历都没有改写出内容' : 'Too many résumés today'));
     expect(screen.queryByRole('alert')).toBeNull();
   });
   it('after Cancel, generating again repeats the action', async () => {

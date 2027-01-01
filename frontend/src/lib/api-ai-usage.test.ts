@@ -9,6 +9,7 @@ import {
   extractResumeBullets, generateColdEmail, generateColdEmailStream, getAiUsage, optimizeBullet, refineEmail, renovateResume,
   structureResume, tailorResume,
 } from './api';
+import { answerMayBeLost } from './ai-usage';
 import type { AiReceipt, AiUsageRequest } from './ai-usage';
 import type { ProfileData } from './types';
 
@@ -72,20 +73,28 @@ describe('writing calls and the usage ledger', () => {
   });
 
   it.each([[401, 'SIGN_IN_REQUIRED'], [402, 'AI_ALLOWANCE_USED'], [409, 'AI_ACTION_IN_PROGRESS'], [409, 'AI_ACTION_FINISHED'],
-    [409, 'AI_ACTION_CONFLICT'], [503, 'SIGN_IN_UNCHECKED'], [503, 'AI_LEDGER_UNAVAILABLE']])('the stream keeps the refusal %i %s', async (status, code) => {
+    [409, 'AI_ACTION_CONFLICT'], [409, 'AI_ACTION_ID_REQUIRED'], [503, 'SIGN_IN_UNCHECKED'], [503, 'AI_LEDGER_UNAVAILABLE']])('the stream keeps the refusal %i %s', async (status, code) => {
     fetchMock.mockResolvedValue(json(status, { detail: { code, message: 'x', retryable: false } }));
     await expect(generateColdEmailStream(profile, 'opp', {})).rejects.toMatchObject({ code, status });
+  });
+
+  it.each([[json(503, { detail: { code: 'REQUEST_LANE_FULL' } }), false], [json(503, { detail: 'busy' }), true],
+    [new Response('<html>', { status: 524 }), true]])('a stream that failed: only an error with a code of ours says nothing was used', async (response, lost) => {
+    fetchMock.mockResolvedValue(response);
+    const error = await generateColdEmailStream(profile, 'opp', {}).catch((caught: unknown) => caught);
+    expect(answerMayBeLost(error)).toBe(lost);
   });
 
   it('reads the allowance, the switched-off answer, and nothing from any other shape', async () => {
     const on = { enabled: true, gift: { emails: 2, resumes: 1, resets_at: '2027-02-01T00:00:00+00:00' },
       package: { emails: 0, resumes: 0, next_expires_at: null }, balance_cents: 240, included_edits: 3,
-      prices_cents: { email: 80, resume: 80, edit: 10 }, actions: [{ action_id: ACTION, kind: 'email', parent_action_id: null,
-        opportunity_id: 'opp', state: 'charged', source: 'gift', cents: 0, created_at: '2027-01-01T00:00:00Z', settled_at: null, included_edits_used: 1 }, { bad: true }] };
+      prices_cents: { email: 80, resume: 80, edit: 10 }, free_repeats: { email: 2, resume: 39, edit: 2 }, actions: [{ action_id: ACTION, kind: 'email', parent_action_id: null,
+        opportunity_id: 'opp', state: 'charged', source: 'gift', cents: 0, created_at: '2027-01-01T00:00:00Z', settled_at: null, included_edits_used: 1,
+        free_requests_left: 2, free_until: null }, { bad: true }] };
     fetchMock.mockResolvedValueOnce(json(200, { enabled: false }));
     expect(await getAiUsage()).toBe('off');
     fetchMock.mockResolvedValueOnce(json(200, on));
-    expect(await getAiUsage()).toMatchObject({ gift: { email: 2, resume: 1 }, balanceCents: 240, actions: [{ id: ACTION, editsUsed: 1 }] });
+    expect(await getAiUsage()).toMatchObject({ gift: { email: 2, resume: 1 }, balanceCents: 240, freeRepeats: { email: 2 }, actions: [{ id: ACTION, editsUsed: 1, freeLeft: 2, freeUntil: null }] });
     fetchMock.mockResolvedValueOnce(json(200, { ...on, gift: {} }));
     expect(await getAiUsage()).toBeNull();
   });

@@ -58,6 +58,7 @@ import { synchronizePushOwner, releasePushForSignOut, withPushSessionLock, type 
 import { OwnerMismatchError } from '@/lib/identity-owner';
 import { detectSchoolFromEmail } from '@/lib/schools';
 import { STORAGE_KEYS } from '@/lib/storage-keys';
+import { forgetAiSignInDraft } from '@/lib/ai-sign-in-draft';
 import { markOrderReturn, sweepOrderReturn } from '@/lib/order-return';
 import { RELEASE_SCOPE } from '@/lib/release-scope';
 import { useAuthModal, type AuthModalPhase } from '@/lib/auth-modal-context';
@@ -232,6 +233,12 @@ export default function AuthModal() {
     };
   }, [open, closeModal]);
 
+  // Whatever an earlier sign-in left for its own landing goes before this one starts.
+  const startingSignIn = useCallback(() => {
+    markOrderReturn();
+    if (reason !== 'ai-writing') forgetAiSignInDraft();
+  }, [reason]);
+
   const submitSignIn = useCallback(async (e: React.FormEvent) => {
     e.preventDefault();
     if (submitting) return;
@@ -247,7 +254,7 @@ export default function AuthModal() {
       const reauthenticate = contactReauth || (!!current?.session && !current.isAnonymous);
       // The account-link helper no-ops for an already signed-in account.
       // Only an actual successful link request may show "check your inbox".
-      markOrderReturn();
+      startingSignIn();
       const result = await (reauthenticate ? signInExistingEmail : signInOrLinkEmail)(email, redirectTo);
       setOutcome(result);
       if (result.ok) setPhase('sent');
@@ -256,7 +263,7 @@ export default function AuthModal() {
     } finally {
       setSubmitting(false);
     }
-  }, [email, submitting, setPhase, phase, reason, t]);
+  }, [email, submitting, setPhase, phase, reason, t, startingSignIn]);
 
   // R67 problem #2: when signInOrLinkEmail returns `email-taken` (because
   // the user typed an email that's already a permanent account), we surface
@@ -267,12 +274,12 @@ export default function AuthModal() {
     if (submitting) return;
     setSubmitting(true);
     const redirectTo = `${window.location.origin}/auth/callback`;
-    markOrderReturn();
+    startingSignIn();
     const result = await signInExistingEmail(email, redirectTo);
     setOutcome(result);
     setSubmitting(false);
     if (result.ok) setPhase('sent');
-  }, [email, submitting, setPhase]);
+  }, [email, submitting, setPhase, startingSignIn]);
 
   // OAuth path. On success Supabase navigates the browser to the
   // provider's consent page, so we deliberately leave `submitting`
@@ -288,13 +295,13 @@ export default function AuthModal() {
     setLastProvider(provider);
     const redirectTo = `${window.location.origin}/auth/callback`;
     // Before the call: the browser leaves inside it.
-    markOrderReturn();
+    startingSignIn();
     const result = await signInWithOAuthProvider(provider, redirectTo);
     if (!result.ok) {
       setOutcome(result);
       setSubmitting(false);
     }
-  }, [submitting]);
+  }, [submitting, startingSignIn]);
 
   // OAuth mirror of the email-taken fallback: when linkIdentity reports
   // that the Google/Microsoft identity already belongs to ANOTHER
@@ -305,13 +312,13 @@ export default function AuthModal() {
     if (submitting || !lastProvider) return;
     setSubmitting(true);
     const redirectTo = `${window.location.origin}/auth/callback`;
-    markOrderReturn();
+    startingSignIn();
     const result = await signInExistingOAuth(lastProvider, redirectTo);
     if (!result.ok) {
       setOutcome(result);
       setSubmitting(false);
     }
-  }, [lastProvider, submitting]);
+  }, [lastProvider, submitting, startingSignIn]);
 
   const confirmSignOut = useCallback(async () => {
     const expectedUid = authState?.user?.id ?? null;

@@ -1124,6 +1124,7 @@ export async function generateColdEmailStream(
       if (!response.ok) {
         // Read only recognized source/context conflicts, within the existing deadline.
         // Upstream messages and unknown conflict codes never reach the editor.
+        let named = false;
         if ([401, 402, 409, 413, 422, 503].includes(response.status) && response.headers?.get('content-type')?.includes('application/json')) {
           const failure: unknown = await response.json().catch(() => null);
           active();
@@ -1131,6 +1132,7 @@ export async function generateColdEmailStream(
             const detail = (failure as { detail: unknown }).detail;
             if (detail && typeof detail === 'object' && 'code' in detail) {
               const code = detail.code;
+              named = typeof code === 'string';
               if (aiRefusal(detail)) throw new ApiError(response.status, String(code), 'The AI request was not started.', false);
               if (code === 'PROFILE_INPUT_LIMIT_EXCEEDED' || code === 'PROFILE_INPUT_INVALID') {
                 throw new ApiError(response.status, code, 'Check your profile input.', false, undefined, detail);
@@ -1143,7 +1145,7 @@ export async function generateColdEmailStream(
             }
           }
         }
-        throw new ColdEmailStreamError(response.status === 404 || response.status === 405 ? 'unsupported' : 'http_error', response.status);
+        throw new ColdEmailStreamError(response.status === 404 || response.status === 405 ? 'unsupported' : 'http_error', response.status, named);
       }
       if (!response.headers.get('content-type')?.includes('text/event-stream') || !response.body) {
         throw new ColdEmailStreamError('invalid_response');

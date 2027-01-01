@@ -17,7 +17,7 @@ export const PROFILE = {
 };
 
 interface Row { action_id: string; kind: 'email' | 'resume' | 'edit'; parent_action_id: string | null; opportunity_id: string | null;
-  state: 'charged' | 'released'; source: 'gift' | 'balance' | 'included'; cents: number; created_at: string; settled_at: string }
+  state: 'held' | 'charged' | 'released'; source: 'gift' | 'balance' | 'included'; cents: number; created_at: string; settled_at: string | null }
 export interface Ledger { on: boolean; emails: number; resumes: number; balance: number; rows: Row[];
   /** What the next writing call is refused with, once. */
   refuse: { status: number; code: string } | null; rewrites: boolean;
@@ -40,7 +40,8 @@ export async function ledger(page: Page, start: Partial<Ledger> = {}): Promise<L
     if (!accountOf(route)) return refusal(route, 401, 'SIGN_IN_REQUIRED');
     return route.fulfill({ json: { enabled: true, gift: { emails: state.emails, resumes: state.resumes, resets_at: '2027-02-01T00:00:00+00:00' },
       package: { emails: 0, resumes: 0, next_expires_at: null }, balance_cents: state.balance, included_edits: 3,
-      prices_cents: { email: 80, resume: 80, edit: 10 }, actions: state.rows.map((row) => ({ ...row,
+      prices_cents: { email: 80, resume: 80, edit: 10 }, free_repeats: { email: 2, resume: 39, edit: 2 }, actions: state.rows.map((row) => ({ ...row,
+        free_requests_left: row.state !== 'charged' ? 0 : row.kind === 'resume' ? 38 : 2, free_until: row.kind === 'resume' && row.settled_at ? new Date(Date.parse(row.settled_at) + 86_400_000).toISOString() : null,
         included_edits_used: state.rows.filter((item) => item.parent_action_id === row.action_id && item.source === 'included' && item.state === 'charged').length })) } });
   });
   /** Hold and settle in one step. Null once the request has been refused. */
@@ -50,6 +51,8 @@ export async function ledger(page: Page, start: Partial<Ledger> = {}): Promise<L
     if (!state.on) return {};
     if (state.refuse) { const { status, code } = state.refuse; state.refuse = null; await refusal(route, status, code); return null; }
     if (!accountOf(route)) { await refusal(route, 401, 'SIGN_IN_REQUIRED'); return null; }
+    if (!body.action_id) { await refusal(route, 409, 'AI_ACTION_ID_REQUIRED'); return null; }
+    if (state.rows.some((row) => row.action_id === body.action_id && row.state === 'held')) { await refusal(route, 409, 'AI_ACTION_IN_PROGRESS'); return null; }
     const done = state.rows.find((row) => row.action_id === body.action_id && row.state === 'charged');
     if (done) return { ai_usage: { action_id: done.action_id, outcome: 'free', source: done.source, cents: 0 } };
     const parent = body.parent_action_id ?? null;

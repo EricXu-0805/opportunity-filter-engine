@@ -58,10 +58,11 @@ PRICE_CENTS: dict[AIClass, int] = {"email": 80, "resume": 80, "edit": 10}
 HOLD_SECONDS = 600
 
 # Requests an action still serves free once it is charged. An email or an edit
-# is re-run once, for an answer that was lost on the way. A résumé's remaining
+# is re-run twice, for an answer that was lost on the way and a re-run that
+# fails: a re-run is spent whatever comes of it. A résumé's remaining
 # steps and batches share its one action: free for 24 hours after the charge,
 # with 40 requests in all, those before the charge included.
-FREE_RUNS: dict[AIClass, int | None] = {"email": 1, "resume": None, "edit": 1}
+FREE_RUNS: dict[AIClass, int | None] = {"email": 2, "resume": None, "edit": 2}
 RESUME_FREE_HOURS = 24
 RESUME_RUNS = 40
 # Résumé actions an account may open in one UTC day and never be charged for.

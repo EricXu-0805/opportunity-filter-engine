@@ -153,9 +153,10 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
 $$;
 
 -- result: held | free (already charged, this request costs nothing) |
--- in_progress | finished (charged, free requests used up or too old) |
--- conflict (the id names another action) | no_parent | exhausted | steps_limit
--- (too many requests or résumés without a charge) | identity_refused
+-- in_progress | finished (its requests are used up, or its charge is too old:
+-- a new id works) | conflict (the id names another action) | no_parent |
+-- exhausted | steps_limit (too many résumés today without a charge) |
+-- identity_refused
 CREATE FUNCTION private.ai_ledger_hold(
   p_owner uuid,p_action uuid,p_kind text,p_opportunity_id text,p_parent uuid,p_parent_kind text,p_included integer,
   p_price_cents integer,p_gift_emails integer,p_gift_resumes integer,p_hold_seconds integer,
@@ -191,7 +192,7 @@ BEGIN
       UPDATE public.ai_actions SET runs=runs+1,free_runs=free_runs+1 WHERE owner_id=p_owner AND action_id=p_action;
       RETURN jsonb_build_object('result','free','source',act.source,'cents',0);
     END IF;
-    IF act.runs>=p_max_runs THEN RETURN jsonb_build_object('result','steps_limit'); END IF;
+    IF act.runs>=p_max_runs THEN RETURN jsonb_build_object('result','finished'); END IF;
   ELSIF p_max_uncharged <= (SELECT count(*) FROM public.ai_actions WHERE owner_id=p_owner AND kind=p_kind
       AND state<>'charged' AND created_at >= date_trunc('day',moment AT TIME ZONE 'UTC') AT TIME ZONE 'UTC') THEN
     RETURN jsonb_build_object('result','steps_limit');
@@ -263,8 +264,11 @@ BEGIN
 END;
 $$;
 
-CREATE FUNCTION private.ai_ledger_summary(p_owner uuid,p_gift_emails integer,p_gift_resumes integer,p_actions integer)
-RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+-- free_requests_left and free_until say what a hold of that id would still answer 'free'.
+CREATE FUNCTION private.ai_ledger_summary(
+  p_owner uuid,p_gift_emails integer,p_gift_resumes integer,p_actions integer,
+  p_free_email_runs integer,p_free_edit_runs integer,p_free_hours integer,p_max_runs integer
+) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE moment timestamptz;
 BEGIN
   moment := private.ai_ledger_open(p_owner,p_gift_emails,p_gift_resumes);
@@ -284,7 +288,11 @@ BEGIN
     SELECT coalesce(jsonb_agg(to_jsonb(recent) ORDER BY recent.created_at DESC,recent.action_id),'[]'::jsonb) FROM (
       SELECT a.action_id,a.kind,a.parent_action_id,a.opportunity_id,a.state,a.source,a.cents,a.created_at,a.settled_at,
         (SELECT count(*) FROM public.ai_actions e WHERE e.owner_id=p_owner AND e.parent_action_id=a.action_id
-          AND e.source='included' AND e.state IN ('held','charged')) AS included_edits_used
+          AND e.source='included' AND e.state IN ('held','charged')) AS included_edits_used,
+        CASE WHEN a.state<>'charged' OR a.kind='resume' AND a.settled_at + make_interval(hours => p_free_hours) <= moment THEN 0
+          ELSE greatest(0,CASE a.kind WHEN 'email' THEN p_free_email_runs-a.free_runs WHEN 'edit' THEN p_free_edit_runs-a.free_runs
+            ELSE p_max_runs-a.runs END) END AS free_requests_left,
+        CASE WHEN a.state='charged' AND a.kind='resume' THEN a.settled_at + make_interval(hours => p_free_hours) END AS free_until
       FROM public.ai_actions a WHERE a.owner_id=p_owner ORDER BY a.created_at DESC,a.action_id LIMIT p_actions
     ) recent));
 END;
@@ -381,9 +389,12 @@ CREATE FUNCTION public.ai_ledger_settle(
 ) RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path = '' AS $$
   SELECT private.ai_ledger_settle(p_owner,p_action,p_hold,p_outcome,p_cost_usd,p_unpriced);
 $$;
-CREATE FUNCTION public.ai_ledger_summary(p_owner uuid,p_gift_emails integer,p_gift_resumes integer,p_actions integer)
-RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path = '' AS $$
-  SELECT private.ai_ledger_summary(p_owner,p_gift_emails,p_gift_resumes,p_actions);
+CREATE FUNCTION public.ai_ledger_summary(
+  p_owner uuid,p_gift_emails integer,p_gift_resumes integer,p_actions integer,
+  p_free_email_runs integer,p_free_edit_runs integer,p_free_hours integer,p_max_runs integer
+) RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path = '' AS $$
+  SELECT private.ai_ledger_summary(p_owner,p_gift_emails,p_gift_resumes,p_actions,p_free_email_runs,p_free_edit_runs,
+    p_free_hours,p_max_runs);
 $$;
 CREATE FUNCTION public.ai_ledger_credit(
   p_owner uuid,p_reference text,p_emails integer,p_resumes integer,p_expires_at timestamptz,p_cents integer
@@ -397,23 +408,23 @@ REVOKE ALL ON FUNCTION private.ai_ledger_now(),private.merge_ai_ledger(),
   private.ai_ledger_open(uuid,integer,integer),private.ai_ledger_balance(uuid),
   private.ai_ledger_hold(uuid,uuid,text,text,uuid,text,integer,integer,integer,integer,integer,integer,integer,integer,integer),
   private.ai_ledger_settle(uuid,uuid,uuid,text,numeric,integer),
-  private.ai_ledger_summary(uuid,integer,integer,integer),
+  private.ai_ledger_summary(uuid,integer,integer,integer,integer,integer,integer,integer),
   private.ai_ledger_credit(uuid,text,integer,integer,timestamptz,integer),
   public.ai_ledger_hold(uuid,uuid,text,text,integer,integer,integer,integer,integer,integer,integer,integer),
   public.ai_ledger_hold_edit(uuid,uuid,uuid,text,text,integer,integer,integer,integer,integer,integer),
   public.ai_ledger_settle(uuid,uuid,uuid,text,numeric,integer),
-  public.ai_ledger_summary(uuid,integer,integer,integer),
+  public.ai_ledger_summary(uuid,integer,integer,integer,integer,integer,integer,integer),
   public.ai_ledger_credit(uuid,text,integer,integer,timestamptz,integer)
   FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION
   private.ai_ledger_hold(uuid,uuid,text,text,uuid,text,integer,integer,integer,integer,integer,integer,integer,integer,integer),
   private.ai_ledger_settle(uuid,uuid,uuid,text,numeric,integer),
-  private.ai_ledger_summary(uuid,integer,integer,integer),
+  private.ai_ledger_summary(uuid,integer,integer,integer,integer,integer,integer,integer),
   private.ai_ledger_credit(uuid,text,integer,integer,timestamptz,integer),
   public.ai_ledger_hold(uuid,uuid,text,text,integer,integer,integer,integer,integer,integer,integer,integer),
   public.ai_ledger_hold_edit(uuid,uuid,uuid,text,text,integer,integer,integer,integer,integer,integer),
   public.ai_ledger_settle(uuid,uuid,uuid,text,numeric,integer),
-  public.ai_ledger_summary(uuid,integer,integer,integer),
+  public.ai_ledger_summary(uuid,integer,integer,integer,integer,integer,integer,integer),
   public.ai_ledger_credit(uuid,text,integer,integer,timestamptz,integer)
   TO service_role;
 COMMENT ON TABLE public.ai_actions IS 'One row per AI writing action of a signed-in account: held, then charged or released once. Auth-account deletion removes it.';

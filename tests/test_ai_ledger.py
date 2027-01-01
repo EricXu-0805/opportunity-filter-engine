@@ -9,6 +9,7 @@ import asyncio
 import json
 import re
 import threading
+import uuid
 from contextvars import ContextVar
 from pathlib import Path
 
@@ -133,7 +134,7 @@ def target(monkeypatch):
 
 PROFILE = payload("Python", evidence=[EVIDENCE])["profile"]
 RESUME = "Experience\n- Built a Python parser for research tools."
-EMAIL = {**payload("Python", evidence=[EVIDENCE]), "engine": "ai"}
+EMAIL = {**payload("Python", evidence=[EVIDENCE]), "engine": "ai", "action_id": ACTION}
 REQUESTS = {
     "/api/cold-email": EMAIL,
     "/api/cold-email/stream": EMAIL,
@@ -148,6 +149,11 @@ REQUESTS = {
     "/api/tailor/full-target/suggestions": {},
     "/api/tailor/full-target/selection-plan": {},
 }
+REQUESTS = {path: {**body, "action_id": ACTION} for path, body in REQUESTS.items()}
+def without_id(path: str) -> dict:
+    return {key: value for key, value in REQUESTS[path].items() if key != "action_id"}
+
+
 COUNTED = sorted(path for path, kind in ai_pricing.ROUTE_CLASSES.items() if not kind.startswith("free"))
 
 
@@ -210,8 +216,8 @@ def test_off_reads_no_ledger_and_answers_as_before(client, supabase, target, mon
     monkeypatch.delenv("OFE_AI_LEDGER") if value is None else monkeypatch.setenv("OFE_AI_LEDGER", value)
     for path in COUNTED:
         for headers in ({}, SIGNED_IN):
-            plain = client.post(path, json=REQUESTS[path], headers=headers)
-            named = client.post(path, json={**REQUESTS[path], "action_id": ACTION}, headers=headers)
+            plain = client.post(path, json=without_id(path), headers=headers)
+            named = client.post(path, json=REQUESTS[path], headers=headers)
             assert plain.status_code == named.status_code == 200, plain.text
             assert "ai_usage" not in plain.text + named.text
     assert supabase.rpc == []
@@ -268,6 +274,17 @@ def test_on_every_counted_route_refuses_before_any_model_call(client, supabase, 
     assert calls == [] and supabase.outcomes == []
 
 
+@pytest.mark.parametrize("path", COUNTED)
+def test_on_a_request_that_names_no_action_is_refused_before_any_hold(client, supabase, target, calls, path):  # noqa: F811
+    """A page that does not know the ledger is on has shown no price, and could not repeat the action."""
+    assert client.post(path, json=without_id(path)).json()["detail"]["code"] == "SIGN_IN_REQUIRED"
+    response = client.post(path, json=without_id(path), headers=SIGNED_IN)
+    assert response.status_code == 409
+    detail = response.json()["detail"]
+    assert (detail["code"], detail["retryable"]) == ("AI_ACTION_ID_REQUIRED", False)
+    assert supabase.rpc == [] and calls == []
+
+
 def test_missing_supabase_settings_are_an_outage_not_a_sign_out(client, monkeypatch):
     monkeypatch.delenv("SUPABASE_SERVICE_ROLE_KEY")
     assert client.post("/api/cold-email", json=EMAIL, headers=SIGNED_IN).status_code == 503
@@ -299,7 +316,7 @@ def test_an_ai_email_is_held_once_charged_once_and_costed(client, supabase, call
     assert [name for name, _ in supabase.rpc] == ["ai_ledger_hold", "ai_ledger_settle"]
     assert supabase.named("ai_ledger_hold") == [{
         "p_owner": UID, "p_action": ACTION, "p_kind": "email", "p_opportunity_id": OPP["id"], "p_price_cents": 80,
-        "p_gift_emails": 3, "p_gift_resumes": 1, "p_hold_seconds": 600, "p_free_runs": 1, "p_free_hours": None,
+        "p_gift_emails": 3, "p_gift_resumes": 1, "p_hold_seconds": 600, "p_free_runs": 2, "p_free_hours": None,
         "p_max_runs": None, "p_max_uncharged": None}]
     assert supabase.named("ai_ledger_settle") == [{
         "p_owner": UID, "p_action": ACTION, "p_hold": HOLD, "p_outcome": "charged",
@@ -313,11 +330,6 @@ def test_the_answer_differs_from_the_open_one_only_by_the_receipt(client, monkey
     assert on.pop("ai_usage")["outcome"] == "charged"
     on.pop("generated_at"), off.pop("generated_at")
     assert on == off
-
-
-def test_a_missing_id_gets_one(client, supabase):
-    receipt = client.post("/api/cold-email", json=EMAIL, headers=SIGNED_IN).json()["ai_usage"]
-    assert receipt["action_id"] == supabase.named("ai_ledger_hold")[0]["p_action"]
 
 
 def test_money_shows_in_the_receipt_only_when_it_was_taken(client, supabase, answers):  # noqa: F811
@@ -419,7 +431,7 @@ def test_a_blocking_request_that_is_dropped_still_settles(supabase, monkeypatch)
     monkeypatch.setenv("OFE_AI_LEDGER", "true")
 
     async def scenario():
-        action = await ai_ledger.begin("/api/tailor", "Bearer student", None, opportunity_id="o")
+        action = await ai_ledger.begin("/api/tailor", "Bearer student", uuid.UUID(ACTION), opportunity_id="o")
         started = asyncio.Event()
 
         async def work():
@@ -528,8 +540,6 @@ def test_full_target_steps_share_the_action_and_only_a_rewrite_is_charged(client
         target["receipts"] = [{"suggestion": None}, {"suggestion": {"proposed_text": proposed}}]
         body = client.post(path, json={"action_id": ACTION}, headers=SIGNED_IN).json()
         assert body["ai_usage"] == {"action_id": ACTION, "outcome": outcome, "source": "gift", "cents": 0}
-    # An older browser refuses a key it does not know, so it is told only if it named the action.
-    assert set(client.post(suggestions, json={}, headers=SIGNED_IN).json()) == {"receipts"}
 
 
 @pytest.mark.parametrize("model", [FullTargetRequest, FullTargetPlanRequest])
@@ -618,9 +628,12 @@ def test_the_summary_is_the_ledgers_with_the_prices(client, supabase):
     supabase.hold = {"result": "ok", **state}
     response = client.get("/api/ai-usage", headers=SIGNED_IN)
     assert response.json() == {"enabled": True, **state, "included_edits": 3,
-                               "prices_cents": {"email": 80, "resume": 80, "edit": 10}}
+                               "prices_cents": {"email": 80, "resume": 80, "edit": 10},
+                               "free_repeats": {"email": 2, "resume": 39, "edit": 2}}
     assert response.headers["cache-control"] == "private, no-store"
-    assert supabase.named("ai_ledger_summary")[0]["p_actions"] == 50
+    assert supabase.named("ai_ledger_summary") == [{
+        "p_owner": UID, "p_gift_emails": 3, "p_gift_resumes": 1, "p_actions": 50,
+        "p_free_email_runs": 2, "p_free_edit_runs": 2, "p_free_hours": 24, "p_max_runs": 40}]
     assert client.get("/api/ai-usage").status_code == 401
     supabase.hold = {"result": "identity_refused"}
     assert client.get("/api/ai-usage", headers=SIGNED_IN).status_code == 401

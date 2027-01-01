@@ -448,7 +448,7 @@ it('sends confirmed support groups but refuses a combined plan rewrite, which no
 describe('the usage ledger', () => {
   it('a plan names its action and says it uses nothing by itself', async () => {
     mocked.usage.mockResolvedValue({ gift: { email: 3, resume: 1, resetsAt: '2027-02-01T00:00:00+00:00' }, package: { email: 0, resume: 0, nextExpiresAt: null },
-    balanceCents: 0, includedEdits: 3, prices: { email: 80, resume: 80, edit: 10 }, actions: [], readAt: Date.now() });
+    balanceCents: 0, includedEdits: 3, prices: { email: 80, resume: 80, edit: 10 }, freeRepeats: { email: 2, resume: 39, edit: 2 }, actions: [] });
     render(<TargetResumePlanPanel {...props()} />);
     await waitFor(() => expect(screen.getByTestId('target-plan-usage')).toHaveTextContent('A plan alone uses nothing.'));
     await generate(); await reviewReady();
@@ -457,17 +457,17 @@ describe('the usage ledger', () => {
   });
   it('the daily limit is not read as the used-up AI budget', async () => {
     mocked.usage.mockResolvedValue({ gift: { email: 3, resume: 1, resetsAt: '2027-02-01T00:00:00+00:00' }, package: { email: 0, resume: 0, nextExpiresAt: null },
-      balanceCents: 0, includedEdits: 3, prices: { email: 80, resume: 80, edit: 10 }, actions: [], readAt: Date.now() });
+      balanceCents: 0, includedEdits: 3, prices: { email: 80, resume: 80, edit: 10 }, freeRepeats: { email: 2, resume: 39, edit: 2 }, actions: [] });
     mocked.generate.mockRejectedValueOnce(new ApiError(429, 'AI_STEPS_LIMIT', 'x', false));
     render(<TargetResumePlanPanel {...props()} />);
     await waitFor(() => expect(screen.getByTestId('target-plan-usage')).toHaveTextContent('A plan alone'));
     await generate();
-    await waitFor(() => expect(screen.getByTestId('target-plan-usage')).toHaveTextContent('Too many tries today'));
+    await waitFor(() => expect(screen.getByTestId('target-plan-usage')).toHaveTextContent('Too many résumés today'));
     expect(screen.queryByRole('alert')).toBeNull();
   });
   it('a refused plan gives the ledger\'s reason, not an unavailable plan', async () => {
     mocked.usage.mockResolvedValue({ gift: { email: 3, resume: 1, resetsAt: '2027-02-01T00:00:00+00:00' }, package: { email: 0, resume: 0, nextExpiresAt: null },
-    balanceCents: 0, includedEdits: 3, prices: { email: 80, resume: 80, edit: 10 }, actions: [], readAt: Date.now() });
+    balanceCents: 0, includedEdits: 3, prices: { email: 80, resume: 80, edit: 10 }, freeRepeats: { email: 2, resume: 39, edit: 2 }, actions: [] });
     mocked.generate.mockRejectedValueOnce(new ApiError(409, 'AI_ACTION_IN_PROGRESS', 'x', true));
     render(<TargetResumePlanPanel {...props()} />);
     await waitFor(() => expect(screen.getByTestId('target-plan-usage')).toHaveTextContent('A plan alone'));

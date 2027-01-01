@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page, type Route } from '@playwright/test';
 import { en, zh } from '../src/i18n/dictionaries';
 import { STORAGE_KEYS } from '../src/lib/storage-keys';
 import { ACTIONABLE_LISTING_ID as ID } from './actionable-listing.cjs';
@@ -63,6 +63,71 @@ test('off: nothing about usage is on a page or in a request', async ({ page, req
   await page.goto('/dashboard');
   await expect(page.getByTestId('corpus-freshness')).toBeVisible();
   await expect(page.getByTestId('dashboard-ai-usage')).toHaveCount(0);
+});
+
+test('off: a slow answer about usage does not hold a click back', async ({ page, request }, info) => {
+  const ui = await setup(page, info.project.name);
+  const state = await ledger(page, { on: false });
+  let asked = 0;
+  await page.context().route('**/api/ai-usage', () => { asked += 1; });
+  await signedIn(page, (await account(request)).session);
+  await ui.openEmail();
+  await expect.poll(() => asked).toBeGreaterThan(0);
+  await ui.generate.click();
+  await expect.poll(() => state.calls.length, { timeout: 3_000 }).toBe(1);
+  expect(state.calls[0].body).not.toHaveProperty('action_id');
+  await expect(page.locator('#cold-email-body')).toHaveValue(/^AI draft/);
+});
+
+test('on, but the page could not learn it: the first click charges nothing and brings the price', async ({ page, request }, info) => {
+  const ui = await setup(page, info.project.name);
+  const { aiUsage } = ui.copy;
+  const state = await ledger(page, { emails: 0, balance: 240 });
+  const down = (route: Route) => route.fulfill({ status: 502, body: 'bad gateway' });
+  const read = page.waitForResponse('**/api/ai-usage');
+  await page.context().route('**/api/ai-usage', down);
+  await signedIn(page, (await account(request)).session);
+  await ui.openEmail();
+  await read;
+  await expect(ui.line).toHaveCount(0);
+  await page.context().unroute('**/api/ai-usage', down);
+  await ui.generate.click();
+  await expect(ui.line).toHaveText(`${aiUsage.changed} ${ui.say(aiUsage.balance, { price: '$0.80', balance: '$2.40' })}`);
+  expect(state.calls.map(({ body }) => 'action_id' in body)).toEqual([false]);
+  expect([state.balance, state.rows.length]).toEqual([240, 0]);
+  await expect(page.getByTestId('cold-email-chat-history')).not.toContainText(ui.copy.coldEmail.aiFailed);
+  await ui.generate.click();
+  await expect(ui.line).toHaveText(ui.say(aiUsage.usedBalance, { price: '$0.80', balance: '$1.60' }));
+  expect([state.balance, state.rows.length]).toEqual([160, 1]);
+});
+
+test('on: the last free e-mail, still being written when its window is opened again, reads as that and not as used up', async ({ page, request }, info) => {
+  const ui = await setup(page, info.project.name);
+  const { aiUsage } = ui.copy;
+  const state = await ledger(page, { emails: 1 });
+  let id = '';
+  const writing = (route: Route) => { id = (route.request().postDataJSON() as { action_id: string }).action_id; };
+  await page.context().route('**/api/cold-email/stream', writing);
+  await signedIn(page, (await account(request)).session);
+  await ui.openEmail();
+  await ui.generate.click();
+  await expect.poll(() => id).not.toBe('');
+  // What a hold does to the summary.
+  state.emails = 0;
+  state.rows = [{ action_id: id, kind: 'email', parent_action_id: null, opportunity_id: ID, state: 'held', source: 'gift', cents: 0, created_at: new Date().toISOString(), settled_at: null }];
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#cold-email-body')).toHaveCount(0);
+  await page.context().unroute('**/api/cold-email/stream', writing);
+  await page.getByRole('button', { name: ui.locale === 'zh' ? '起草邮件' : 'Draft email', exact: true }).click();
+  await expect(ui.line).toHaveText(aiUsage.inProgress);
+  await ui.generate.click();
+  await expect.poll(() => state.calls.length).toBe(1);
+  await expect(ui.line).toHaveText(aiUsage.inProgress);
+  state.rows = state.rows.map((row) => ({ ...row, state: 'charged', settled_at: new Date().toISOString() }));
+  await ui.generate.click();
+  await expect(page.locator('#cold-email-body')).toHaveValue(/^AI draft/);
+  expect(state.calls.map(({ body }) => body.action_id)).toEqual([id, id]);
+  expect(await wide(page)).toBe(0);
 });
 
 test('on: an e-mail, its three edits, the end of the allowance, and the account page', async ({ page, request }, info) => {

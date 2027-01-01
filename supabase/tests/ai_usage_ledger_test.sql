@@ -7,13 +7,15 @@ ALTER ROLE service_role BYPASSRLS;
 INSERT INTO auth.users(id,is_anonymous) SELECT ('b7100000-0000-4000-8000-'||lpad(n::text,12,'0'))::uuid,n=9 FROM generate_series(1,20) n;
 CREATE FUNCTION pg_temp.u(n int) RETURNS uuid LANGUAGE sql AS $$ SELECT ('b7100000-0000-4000-8000-'||lpad(n::text,12,'0'))::uuid $$;
 CREATE FUNCTION pg_temp.hold(o uuid,a uuid,kind text DEFAULT 'email',opp text DEFAULT 'opp') RETURNS jsonb LANGUAGE sql AS
- $$ SELECT public.ai_ledger_hold(o,a,kind,opp,80,3,1,600,CASE kind WHEN 'email' THEN 1 END,CASE kind WHEN 'resume' THEN 24 END,
+ $$ SELECT public.ai_ledger_hold(o,a,kind,opp,80,3,1,600,CASE kind WHEN 'email' THEN 2 END,CASE kind WHEN 'resume' THEN 24 END,
    CASE kind WHEN 'resume' THEN 4 END,CASE kind WHEN 'resume' THEN 2 END) $$;
 CREATE FUNCTION pg_temp.edit(o uuid,a uuid,parent uuid,parent_kind text DEFAULT 'email',opp text DEFAULT 'opp') RETURNS jsonb LANGUAGE sql AS
- $$ SELECT public.ai_ledger_hold_edit(o,a,parent,parent_kind,opp,3,10,3,1,600,1) $$;
+ $$ SELECT public.ai_ledger_hold_edit(o,a,parent,parent_kind,opp,3,10,3,1,600,2) $$;
 CREATE FUNCTION pg_temp.settle(o uuid,a uuid,h jsonb,outcome text,cost numeric DEFAULT NULL) RETURNS jsonb LANGUAGE sql AS
  $$ SELECT public.ai_ledger_settle(o,a,(h->>'hold_id')::uuid,outcome,cost,0) $$;
-CREATE FUNCTION pg_temp.summary(o uuid) RETURNS jsonb LANGUAGE sql AS $$ SELECT public.ai_ledger_summary(o,3,1,50) $$;
+CREATE FUNCTION pg_temp.summary(o uuid) RETURNS jsonb LANGUAGE sql AS $$ SELECT public.ai_ledger_summary(o,3,1,50,2,2,24,4) $$;
+CREATE FUNCTION pg_temp.left_free(o uuid,a uuid) RETURNS text LANGUAGE sql AS
+ $$ SELECT (x->>'free_requests_left')||coalesce(' until '||(x->>'free_until'),'') FROM jsonb_array_elements(pg_temp.summary(o)->'actions') x WHERE x->>'action_id'=a::text $$;
 CREATE FUNCTION pg_temp.ok(passed boolean,what text) RETURNS void LANGUAGE plpgsql AS
  $$ BEGIN IF passed IS NOT TRUE THEN RAISE EXCEPTION 'TEST FAIL ai ledger: %',what; END IF; END $$;
 
@@ -30,7 +32,7 @@ BEGIN
  -- Held, released, held again under the same id, then charged once.
  a:=gen_random_uuid(); h:=pg_temp.hold(o,a);
  PERFORM pg_temp.ok(h->>'result'='held' AND h->>'source'='gift' AND h->>'cents'='0','gift first');
- PERFORM pg_temp.ok(pg_temp.summary(o)->'gift'->>'emails'='2','a held unit is not available');
+ PERFORM pg_temp.ok(pg_temp.summary(o)->'gift'->>'emails'='2' AND pg_temp.left_free(o,a)='0','a held unit is not available');
  PERFORM pg_temp.ok(pg_temp.hold(o,a)->>'result'='in_progress','same id while held');
  PERFORM pg_temp.ok(pg_temp.settle(o,a,h,'released',0.01)->>'applied'='true','release');
  PERFORM pg_temp.ok(pg_temp.summary(o)->'gift'->>'emails'='3','release gives the unit back');
@@ -50,13 +52,14 @@ BEGIN
    'late cost is added and nothing else changes');
  PERFORM pg_temp.ok(pg_temp.hold(o,a,'email','other')->>'result'='conflict' AND pg_temp.hold(o,a,'resume')->>'result'='conflict',
    'an id names one action');
- PERFORM pg_temp.ok(pg_temp.hold(o,a)->>'result'='free' AND pg_temp.hold(o,a)->>'result'='finished','one free re-run');
+ PERFORM pg_temp.ok(pg_temp.left_free(o,a)='2' AND pg_temp.hold(o,a)->>'result'='free' AND pg_temp.left_free(o,a)='1'
+   AND pg_temp.hold(o,a)->>'result'='free' AND pg_temp.left_free(o,a)='0' AND pg_temp.hold(o,a)->>'result'='finished','two free re-runs, and the summary says how many are left');
 
  -- Two more gift emails, then nothing is left and an email is refused.
  FOR n IN 1..2 LOOP a:=gen_random_uuid(); PERFORM pg_temp.settle(o,a,pg_temp.hold(o,a),'charged'); END LOOP;
  PERFORM pg_temp.ok(pg_temp.hold(o,gen_random_uuid())->>'result'='exhausted','fourth email');
  PERFORM pg_temp.ok(pg_temp.hold(o,gen_random_uuid(),'resume')->>'source'='gift','the résumé unit is separate');
- RAISE WARNING 'PASS ai ledger gift, hold, release, charge once, late cost, free re-run';
+ RAISE WARNING 'PASS ai ledger gift, hold, release, charge once, late cost, free re-runs';
 END $$;
 
 DO $$
@@ -104,7 +107,7 @@ BEGIN
  a:=gen_random_uuid(); PERFORM pg_temp.settle(o,a,pg_temp.edit(o,a,p),'released');
  FOR n IN 1..3 LOOP a:=gen_random_uuid(); h:=pg_temp.edit(o,a,p);
   PERFORM pg_temp.ok(h->>'source'='included' AND h->>'cents'='0','included edit '||n); PERFORM pg_temp.settle(o,a,h,'charged'); END LOOP;
- PERFORM pg_temp.ok(pg_temp.edit(o,a,gen_random_uuid())->>'result'='no_parent' AND pg_temp.edit(o,a,p)->>'result'='free','edit replay');
+ PERFORM pg_temp.ok(pg_temp.edit(o,a,gen_random_uuid())->>'result'='no_parent' AND pg_temp.edit(o,a,p)->>'result'='free' AND pg_temp.left_free(o,a)='1','edit replay');
  PERFORM pg_temp.ok(pg_temp.edit(o,gen_random_uuid(),p)->>'result'='exhausted','fourth edit without money');
  PERFORM pg_temp.ok(pg_temp.edit(o,gen_random_uuid(),a)->>'result'='no_parent','an edit is not a parent');
  PERFORM public.ai_ledger_credit(o,'edits',0,0,NULL,15);
@@ -123,8 +126,9 @@ BEGIN
  h:=pg_temp.hold(o,a,'resume',NULL); PERFORM pg_temp.settle(o,a,h,'released');
  h:=pg_temp.hold(o,a,'resume','opp'); PERFORM pg_temp.ok(h->>'result'='held','second step'); PERFORM pg_temp.settle(o,a,h,'charged');
  PERFORM pg_temp.ok(pg_temp.hold(o,a,'resume','other')->>'result'='conflict','bound to its opportunity');
+ PERFORM pg_temp.ok(pg_temp.left_free(o,a)='2 until '||(SELECT to_jsonb(settled_at+interval '24 hours')#>>'{}' FROM public.ai_actions WHERE owner_id=o AND action_id=a),'requests before the charge count, and the 24 hours run from it');
  PERFORM pg_temp.ok(pg_temp.hold(o,a,'resume',NULL)->>'result'='free','a later step without one');
- PERFORM pg_temp.ok(pg_temp.hold(o,a,'resume','opp')->>'result'='free' AND pg_temp.hold(o,a,'resume','opp')->>'result'='finished','step cap');
+ PERFORM pg_temp.ok(pg_temp.hold(o,a,'resume','opp')->>'result'='free' AND pg_temp.left_free(o,a) LIKE '0 until %' AND pg_temp.hold(o,a,'resume','opp')->>'result'='finished','step cap');
  PERFORM pg_temp.ok(pg_temp.hold(o,gen_random_uuid(),'resume')->>'result'='exhausted','one résumé a month');
 END $$;
 RESET ROLE;
@@ -134,6 +138,7 @@ DO $$
 DECLARE o uuid:=pg_temp.u(6); a uuid:=gen_random_uuid(); h jsonb; b uuid:=gen_random_uuid();
 BEGIN
  PERFORM pg_temp.ok((SELECT pg_temp.hold(pg_temp.u(5),action_id,'resume','opp')->>'result' FROM public.ai_actions WHERE owner_id=pg_temp.u(5) AND state='charged')='finished','24 hours');
+ PERFORM pg_temp.ok((SELECT pg_temp.left_free(pg_temp.u(5),action_id) FROM public.ai_actions WHERE owner_id=pg_temp.u(5) AND state='charged') LIKE '0 until %','nothing is free after them');
  h:=pg_temp.hold(o,a); PERFORM pg_temp.hold(o,b);
  UPDATE public.ai_actions SET expires_at=now()-interval '1 second' WHERE owner_id=o AND action_id=a;
  PERFORM pg_temp.ok(pg_temp.summary(o)->'gift'->>'emails'='2','only the expired hold is swept');
@@ -179,7 +184,7 @@ DO $$
 DECLARE o uuid:=pg_temp.u(12); a uuid:=gen_random_uuid(); b uuid:=gen_random_uuid(); h jsonb; n int;
 BEGIN
  FOR n IN 1..4 LOOP h:=pg_temp.hold(o,a,'resume'); PERFORM pg_temp.ok(h->>'result'='held','step '||n); PERFORM pg_temp.settle(o,a,h,'released'); END LOOP;
- PERFORM pg_temp.ok(pg_temp.hold(o,a,'resume')->>'result'='steps_limit','fifth request of one action');
+ PERFORM pg_temp.ok(pg_temp.hold(o,a,'resume')->>'result'='finished','fifth request of one uncharged action');
  h:=pg_temp.hold(o,b,'resume'); PERFORM pg_temp.settle(o,b,h,'released');
  PERFORM pg_temp.ok(pg_temp.hold(o,gen_random_uuid(),'resume')->>'result'='steps_limit','third uncharged résumé today');
  PERFORM pg_temp.ok(pg_temp.summary(o)->'gift'->>'resumes'='1' AND pg_temp.hold(o,gen_random_uuid())->>'result'='held','nothing was taken and emails go on');
@@ -218,7 +223,7 @@ BEGIN
  PERFORM public.ai_ledger_credit(o,'short',1,0,after_midnight+interval '1 hour',0);
  h:=pg_temp.hold(o,gen_random_uuid());
  PERFORM pg_temp.ok(h->>'source'='gift','gift before a sooner-expiring package');
- h:=public.ai_ledger_summary(o,3,1,50);
+ h:=pg_temp.summary(o);
  PERFORM pg_temp.ok(h->'gift'->>'emails'='3' AND h->'package'->>'emails'='1','the sweep uses the same reading, ten minutes on '||h::text);
  RAISE WARNING 'PASS ai ledger reads the clock once, across the end of a month';
 END $$;
@@ -303,7 +308,7 @@ BEGIN
  FOREACH statement IN ARRAY ARRAY['SELECT provider_cost_usd FROM public.ai_actions','SELECT hold_id FROM public.ai_actions',
    'UPDATE public.ai_grants SET email_used=0','DELETE FROM public.ai_actions',
    'INSERT INTO public.ai_balance_entries(owner_id,cents,reference) VALUES(auth.uid(),100,''x'')',
-   'SELECT public.ai_ledger_credit(auth.uid(),''x'',1,0,NULL,0)','SELECT public.ai_ledger_summary(auth.uid(),3,1,50)',
+   'SELECT public.ai_ledger_credit(auth.uid(),''x'',1,0,NULL,0)','SELECT public.ai_ledger_summary(auth.uid(),3,1,50,2,2,24,40)',
    'SELECT public.ai_ledger_hold(auth.uid(),gen_random_uuid(),''email'',''o'',80,3,1,600,1,NULL,NULL,NULL)',
    'SELECT private.ai_ledger_settle(auth.uid(),gen_random_uuid(),NULL,NULL,0,0)','SELECT private.ai_ledger_release(auth.uid(),now())','SELECT private.ai_ledger_now()'] LOOP
   BEGIN EXECUTE statement; RAISE EXCEPTION 'a browser could run: %',statement;

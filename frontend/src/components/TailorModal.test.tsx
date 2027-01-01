@@ -2302,7 +2302,7 @@ describe('resume processing disclosure', () => {
 
 describe('TailorModal and the usage ledger', () => {
   const on = (resume: number) => ({ gift: { email: 3, resume, resetsAt: '2027-02-01T00:00:00+00:00' }, package: { email: 0, resume: 0, nextExpiresAt: null },
-    balanceCents: 0, includedEdits: 3, prices: { email: 80, resume: 80, edit: 10 }, actions: [], readAt: Date.now() });
+    balanceCents: 0, includedEdits: 3, prices: { email: 80, resume: 80, edit: 10 }, freeRepeats: { email: 2, resume: 39, edit: 2 }, actions: [] });
   const receipt = (options: { usage: { actionId: string; onReceipt: (value: unknown) => void } }, outcome: string) =>
     options.usage.onReceipt({ actionId: options.usage.actionId, outcome, source: 'gift', cents: 0 });
   const line = () => screen.getByTestId('tailor-ai-usage');
@@ -2314,6 +2314,7 @@ describe('TailorModal and the usage ledger', () => {
     mockGetAiUsage.mockResolvedValue(on(1));
     mockExtractResumeBullets.mockImplementation(async (_text, options) => { receipt(options, 'released'); return { bullets: ['Built a parser in Python'], method: 'ai' }; });
     const answer = (status: 'kept' | 'rewritten') => async (_p: unknown, _id: unknown, _b: unknown, options: Parameters<typeof receipt>[0]) => {
+      if (status === 'rewritten') mockGetAiUsage.mockResolvedValue(on(0));
       receipt(options, status === 'kept' ? 'released' : 'charged');
       return { method: 'ai', warnings: [], tailored_bullets: [{ text: 'Built a Python parser', source_index: 0, source_evidence: 'Built a parser in Python', status }] };
     };

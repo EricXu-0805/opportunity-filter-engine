@@ -70,7 +70,7 @@ _HOLD_REFUSALS: dict[str, Callable[[], HTTPException]] = {
     "no_parent": lambda: _refusal(
         402, "AI_EDIT_PARENT_REQUIRED", "This edit does not belong to an AI draft made with your account."),
     "steps_limit": lambda: _refusal(
-        429, "AI_STEPS_LIMIT", "Too many résumé requests without a finished rewrite."),
+        429, "AI_STEPS_LIMIT", "Too many résumés today without a finished rewrite."),
     "in_progress": lambda: _refusal(
         409, "AI_ACTION_IN_PROGRESS", "This is already being generated.", retryable=True),
     "finished": lambda: _refusal(409, "AI_ACTION_FINISHED", "This draft is finished. Start a new one."),
@@ -245,8 +245,12 @@ async def begin(
     if not enabled():
         return None
     identity = await signed_in(authorization)
+    if action_id is None:
+        # The page does not know the ledger is on: it has shown no price, and
+        # its retry could not be told from a new action.
+        raise _refusal(409, "AI_ACTION_ID_REQUIRED", "Reload to see what this uses, then start it again.")
     kind = pricing.ROUTE_CLASSES[route]
-    action = str(action_id or uuid.uuid4())
+    action = str(action_id)
     arguments = {
         "p_owner": identity.uid, "p_action": action, "p_opportunity_id": opportunity_id,
         "p_price_cents": pricing.PRICE_CENTS[kind], "p_gift_emails": pricing.GIFT_EMAILS_PER_MONTH,
@@ -301,11 +305,14 @@ async def summary(authorization: str | None) -> dict:
     try:
         state = await _rpc("ai_ledger_summary", {
             "p_owner": identity.uid, "p_gift_emails": pricing.GIFT_EMAILS_PER_MONTH,
-            "p_gift_resumes": pricing.GIFT_RESUMES_PER_MONTH, "p_actions": pricing.RECENT_ACTIONS_SHOWN})
+            "p_gift_resumes": pricing.GIFT_RESUMES_PER_MONTH, "p_actions": pricing.RECENT_ACTIONS_SHOWN,
+            "p_free_email_runs": pricing.FREE_RUNS["email"], "p_free_edit_runs": pricing.FREE_RUNS["edit"],
+            "p_free_hours": pricing.RESUME_FREE_HOURS, "p_max_runs": pricing.RESUME_RUNS})
     except LedgerUnavailable as exc:
         logger.error("ai ledger: summary failed (%s)", exc)
         raise _unavailable() from exc
     result = state.pop("result", None)
     if result != "ok":
         raise _sign_in_required() if result == "identity_refused" else _unavailable()
-    return {"enabled": True, **state, "included_edits": pricing.INCLUDED_EDITS, "prices_cents": pricing.PRICE_CENTS}
+    return {"enabled": True, **state, "included_edits": pricing.INCLUDED_EDITS, "prices_cents": pricing.PRICE_CENTS,
+            "free_repeats": {**pricing.FREE_RUNS, "resume": pricing.RESUME_RUNS - 1}}

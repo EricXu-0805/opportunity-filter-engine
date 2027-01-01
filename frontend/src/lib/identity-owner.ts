@@ -94,6 +94,10 @@ export const USER_SCOPED_PREFIXES: readonly string[] = [
 //                        on /auth/callback; the next sign-in start, sign-out
 //                        and any page load an hour later remove it (see
 //                        order-return.ts)
+//   AI_SIGN_IN_DRAFT   — localStorage: the guest uid and the opportunity id
+//                        of the draft an AI sign-in was started from, and
+//                        when. Read on /auth/callback after the change of
+//                        owner, like ORDER_RETURN (see ai-sign-in-draft.ts)
 
 // =====================================================================
 // The marker: who owns this browser, in which generation, and whether that
