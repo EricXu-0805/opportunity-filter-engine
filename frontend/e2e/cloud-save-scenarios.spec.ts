@@ -132,6 +132,22 @@ async function watchStatus(page: Page) {
   });
 }
 
+/** Answering a conflict replaces text, so on a phone each answer is a full
+ *  thumb target, on the screen and apart from its neighbour. */
+async function expectThumbTargets(page: Page, ...testIds: string[]) {
+  const boxes = await Promise.all(testIds.map(async (id) => (await page.getByTestId(id).boundingBox())!));
+  for (const [index, box] of boxes.entries()) {
+    expect(box.height, testIds[index]).toBeGreaterThanOrEqual(44);
+    expect(box.x, testIds[index]).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width, testIds[index]).toBeLessThanOrEqual(page.viewportSize()!.width);
+    for (const other of boxes.slice(index + 1)) {
+      const apart = Math.max(other.x - (box.x + box.width), box.x - (other.x + other.width),
+        other.y - (box.y + box.height), box.y - (other.y + other.height));
+      expect(apart, 'gap between the two answers').toBeGreaterThanOrEqual(12);
+    }
+  }
+}
+
 /** "Profile saved" is shown only once the server has confirmed the write. */
 async function expectStatusOnlyAfterRelease(page: Page) {
   const seen = await page.evaluate(() => (window as unknown as { cloudSaveStatuses: Array<{ text: string; released: boolean }> }).cloudSaveStatuses);
@@ -910,7 +926,7 @@ test.describe('M19 cloud save scenarios', () => {
     const phoneText = 'Phone: interest in brain-computer interfaces 王';
     try {
       const account = await seedAccount(http, mailbox('devices'));
-      second = await browser.newContext();
+      second = await browser.newContext({ viewport: { width: 390, height: 844 } });
       const laptop = page, phone = await second.newPage();
       for (const device of [laptop, phone]) { await englishOnly(device); await signedIn(device, account); }
       const laptopCas = recordCas(laptop), phoneCas = recordCas(phone);
@@ -944,8 +960,11 @@ test.describe('M19 cloud save scenarios', () => {
       expect(await profileRows(http, account.uid), 'the laptop text is still the stored one')
         .toMatchObject([{ revision: 3, profile_data: { grade: 'Senior', research_interests: laptopText } }]);
       // The bar's link brings the question and its two answers into view.
-      await phone.getByRole('link', { name: 'Review', exact: true }).click();
+      const review = phone.getByRole('link', { name: 'Review', exact: true });
+      expect((await review.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      await review.click();
       await expect(phone.getByTestId('conflict-keep-mine')).toBeInViewport();
+      await expectThumbTargets(phone, 'conflict-keep-mine', 'conflict-use-cloud');
       await phone.screenshot({ path: info.outputPath('conflict-on-phone.png') });
 
       await phone.getByTestId('conflict-keep-mine').click();
@@ -988,7 +1007,9 @@ test.describe('M19 cloud save scenarios', () => {
       await expect(page.getByTestId('retry-sync')).toBeVisible();
       expect(receipts, 'no write reached the server').toEqual([]);
       expect(await profileRows(http, account.uid)).toMatchObject([{ revision: 1, profile_data: ACCOUNT_PROFILE }]);
+      await page.setViewportSize({ width: 390, height: 844 });
       await page.getByTestId('profile-save-problem').scrollIntoViewIfNeeded();
+      await expectThumbTargets(page, 'retry-sync');
       await page.screenshot({ path: info.outputPath('offline-save-failed.png') });
 
       // Hold the resend so the screen can be read while it is in flight, and

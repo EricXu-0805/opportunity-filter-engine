@@ -266,6 +266,17 @@ describe('SubmitRow — generating matches requires a loaded profile row', () =>
     expect([...line.classList].filter((name) => name.endsWith('flex-nowrap')), 'at every width').toEqual([]);
   });
 
+  // jsdom has no layout; cloud-save-scenarios.spec.ts measures these at 390 px.
+  it.each([
+    [{ hasConflict: true }, ['conflict-keep-mine', 'conflict-use-cloud']],
+    [{ saveStatus: 'cloud-failed', canRetrySync: true }, ['retry-sync']],
+    [{ saveStatus: 'device-failed', canRetrySync: true }, ['retry-sync']],
+    [{ saveStatus: 'error', canRetrySync: true }, ['retry-sync']],
+  ] as const)('with %o every answer is a full thumb target', (state, ids) => {
+    renderRow(state as never);
+    for (const id of ids) expect(screen.getByTestId(id)).toHaveClass('min-h-11', 'px-4');
+  });
+
   // Checklist M179: the other side can be another tab of this browser, not
   // another device, and the question is answered with the two buttons.
   it.each([

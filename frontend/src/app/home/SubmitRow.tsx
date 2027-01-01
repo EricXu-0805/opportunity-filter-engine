@@ -13,6 +13,12 @@ const PROBLEMS = new Set<SaveStatus>([
   'conflict-stale', 'conflict-gone', 'conflict-several-typed', 'conflict-newer-build',
 ]);
 
+/** The writes a student can send again. */
+const RETRYABLE = new Set<SaveStatus>(['cloud-failed', 'device-failed', 'error']);
+
+/** A way out of a problem: at least a thumb high, with room around its words. */
+const ANSWER = 'min-h-11 rounded-lg px-4 py-2 text-[13px] font-medium text-indigo-700 underline underline-offset-2 hover:bg-indigo-50';
+
 /**
  * Keeps the page clear of the fixed bar, whatever height its text gives it:
  * the page ends above it, and a field that takes focus, or that a phone
@@ -137,9 +143,9 @@ export function SubmitRow({
   const barLine = () => {
     if (problem) {
       return (
-        <span className="text-amber-700">
-          {t(problem)}{' '}
-          <a href={`#${PROBLEM_ID}`} className="whitespace-nowrap font-medium underline underline-offset-2">{t('home.bar.review')}</a>
+        <span className="flex items-center gap-1 text-amber-700">
+          <span>{t(problem)}</span>{' '}
+          <a href={`#${PROBLEM_ID}`} className="inline-flex min-h-11 shrink-0 items-center px-3 font-medium underline underline-offset-2">{t('home.bar.review')}</a>
         </span>
       );
     }
@@ -180,7 +186,7 @@ export function SubmitRow({
             </p>
             {onRetryProfileLoad && (
               <button type="button" data-testid="retry-profile-load" onClick={() => onRetryProfileLoad()}
-                className="mt-2 min-h-11 rounded-lg px-4 py-2 font-medium text-indigo-700 underline underline-offset-2 hover:bg-indigo-50">
+                className={`mt-2 ${ANSWER}`}>
                 {t(signedInElsewhere ? 'home.actions.loadAccountProfile' : 'home.actions.retryProfileLoad')}
               </button>
             )}
@@ -196,7 +202,7 @@ export function SubmitRow({
             <p>{t(profileRefreshStatus === 'deleted' ? 'home.actions.profileRefreshDeleted' : 'home.actions.profileRefreshFailed')}</p>
             {onRetryProfileRefresh && (
               <button type="button" data-testid="retry-profile-refresh" onClick={() => onRetryProfileRefresh()}
-                className="mt-2 min-h-11 rounded-lg px-4 py-2 font-medium text-indigo-700 underline underline-offset-2 hover:bg-indigo-50">
+                className={`mt-2 ${ANSWER}`}>
                 {t('home.actions.retryProfileRefresh')}
               </button>
             )}
@@ -209,34 +215,14 @@ export function SubmitRow({
           className={`flex flex-wrap justify-center items-center gap-2 ${hasConflict || PROBLEMS.has(saveStatus) ? 'mt-8' : ''}`}>
           {saveStatus === 'cloud-failed' && (
             <span className="inline-flex items-center gap-1.5 text-[12px] text-amber-700">
-              <CloudOff className="w-3.5 h-3.5" aria-hidden="true" />
+              <CloudOff className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               {t('home.actions.profileCloudFailed')}
-              {showRetry && (
-                <button
-                  type="button"
-                  data-testid="retry-sync"
-                  onClick={onRetrySync}
-                  className="underline underline-offset-2 hover:text-amber-800"
-                >
-                  {t('home.actions.retrySync')}
-                </button>
-              )}
             </span>
           )}
           {saveStatus === 'device-failed' && (
             <span className="inline-flex items-center gap-1.5 text-[12px] text-amber-700">
-              <CloudOff className="w-3.5 h-3.5" aria-hidden="true" />
+              <CloudOff className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               {t('home.actions.profileDeviceFailed')}
-              {showRetry && (
-                <button
-                  type="button"
-                  data-testid="retry-sync"
-                  onClick={onRetrySync}
-                  className="underline underline-offset-2 hover:text-amber-800"
-                >
-                  {t('home.actions.retrySync')}
-                </button>
-              )}
             </span>
           )}
           {/* The question is gone — answered in another tab ('conflict-stale'),
@@ -250,7 +236,7 @@ export function SubmitRow({
               className="inline-flex items-center gap-1.5 text-[12px] text-slate-600"
               data-testid="conflict-stale"
             >
-              <CloudOff className="w-3.5 h-3.5" aria-hidden="true" />
+              <CloudOff className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               {t('home.actions.profileConflictStale')}
             </span>
           )}
@@ -259,7 +245,7 @@ export function SubmitRow({
               className="inline-flex items-center gap-1.5 text-[12px] text-slate-600"
               data-testid="conflict-gone"
             >
-              <CloudOff className="w-3.5 h-3.5" aria-hidden="true" />
+              <CloudOff className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               {t('home.actions.profileConflictGone')}
             </span>
           )}
@@ -270,7 +256,7 @@ export function SubmitRow({
               className="inline-flex items-center gap-1.5 text-[12px] text-amber-700"
               data-testid="conflict-several-typed"
             >
-              <CloudOff className="w-3.5 h-3.5" aria-hidden="true" />
+              <CloudOff className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               {t('home.actions.profileConflictSeveralTyped')}
             </span>
           )}
@@ -279,7 +265,7 @@ export function SubmitRow({
               className="inline-flex items-center gap-1.5 text-[12px] text-amber-700"
               data-testid="conflict-newer-build"
             >
-              <CloudOff className="w-3.5 h-3.5" aria-hidden="true" />
+              <CloudOff className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               {t('home.actions.profileConflictNewerBuild')}
             </span>
           )}
@@ -287,25 +273,20 @@ export function SubmitRow({
               the account no longer has. */}
           {saveStatus === 'stale' && (
             <span className="inline-flex items-center gap-1.5 text-[12px] text-red-700">
-              <CloudOff className="w-3.5 h-3.5" aria-hidden="true" />
+              <CloudOff className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               {t('home.actions.profileStale')}
             </span>
           )}
           {saveStatus === 'error' && (
             <span className="inline-flex items-center gap-1.5 text-[12px] text-red-700">
-              <CloudOff className="w-3.5 h-3.5" aria-hidden="true" />
+              <CloudOff className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               {t('home.actions.profileSaveFailed')}
-              {showRetry && (
-                <button
-                  type="button"
-                  data-testid="retry-sync"
-                  onClick={onRetrySync}
-                  className="underline underline-offset-2 hover:text-red-800"
-                >
-                  {t('home.actions.retrySync')}
-                </button>
-              )}
             </span>
+          )}
+          {showRetry && RETRYABLE.has(saveStatus) && (
+            <button type="button" data-testid="retry-sync" onClick={onRetrySync} className={ANSWER}>
+              {t('home.actions.retrySync')}
+            </button>
           )}
           {/* A conflict is a CHOICE, not a retry: the other device's value is
               just as real as this one's, so the two paths are spelled out. A
@@ -326,24 +307,24 @@ export function SubmitRow({
               moved on to something else. */}
           {hasConflict && conflictHeldForNewerBuild && saveStatus !== 'conflict-newer-build' && (
             <span className="inline-flex items-center gap-1.5 text-[12px] text-amber-700" data-testid="conflict-newer-build">
-              <CloudOff className="w-3.5 h-3.5" aria-hidden="true" />
+              <CloudOff className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               {t('home.actions.profileConflictNewerBuild')}
             </span>
           )}
           {hasConflict && !conflictHeldForNewerBuild && saveStatus !== 'conflict-several-typed' && (
             <span className="inline-flex items-center gap-1.5 text-[12px] text-amber-700">
-              <CloudOff className="w-3.5 h-3.5" aria-hidden="true" />
+              <CloudOff className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               {t('home.actions.profileConflict')}
             </span>
           )}
           {hasConflict && !conflictHeldForNewerBuild && (
-            <span className="inline-flex items-center gap-1.5 text-[12px] text-amber-700">
+            <span className="flex flex-wrap items-center justify-center gap-3">
               <button
                 type="button"
                 data-testid="conflict-keep-mine"
                 disabled={!refreshReady}
                 onClick={() => onKeepMyChanges()}
-                className="underline underline-offset-2 hover:text-amber-800"
+                className={ANSWER}
               >
                 {t('home.actions.conflictKeepMine')}
               </button>
@@ -352,7 +333,7 @@ export function SubmitRow({
                 data-testid="conflict-use-cloud"
                 disabled={!refreshReady}
                 onClick={() => onUseCloudVersion()}
-                className="underline underline-offset-2 hover:text-amber-800"
+                className={ANSWER}
               >
                 {t('home.actions.conflictUseCloud')}
               </button>
