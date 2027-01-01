@@ -238,7 +238,7 @@ export function useAiWriting({ active, kind, opportunityId, locale, slot = '' }:
       if (now.status !== 'on') { setNotice({ scope, text: t('unavailable'), alone: true }); return t('unavailable'); }
       const quote = edit === undefined ? draftQuote(now.usage) : quoteEdit(now.usage, kind, opportunityId);
       const price = edit === undefined ? draftText(now.usage, quote) : editText(now.usage, quote);
-      if (quote.from === 'none' || quote.from === 'no-draft') return price;
+      if (quote.from === 'none' || quote.from === 'no-draft' || quote.from === 'held') return price;
       setNotice({ scope, text: t('changed'), alone: false });
       return `${t('changed')} ${price}`;
     },
@@ -253,8 +253,8 @@ export function useAiWriting({ active, kind, opportunityId, locale, slot = '' }:
     };
     const shown = quoteNow()?.from;
     setNotice(null);
-    // The month or another window may have changed what is left, and a price
-    // is never charged that was not on the page before the click.
+    // The month or another window may have changed what is left, and nothing is
+    // used that the page did not name before the click.
     await refreshAiUsage();
     const now = current();
     if (now.status === 'off') return uncounted({ edit });
@@ -269,7 +269,8 @@ export function useAiWriting({ active, kind, opportunityId, locale, slot = '' }:
       onRefused?.(edit === undefined ? draftText(now.usage, quote) : editText(now.usage, quote));
       return null;
     }
-    if (quote.from === 'balance' && shown !== 'balance' && !quiet) {
+    const costs = quote.from !== 'counted' && quote.from !== 'held';
+    if (!quiet && costs && (!shown || shown === 'counted' || (quote.from === 'balance' && shown !== 'balance'))) {
       const stopped = say(t('changed'));
       onRefused?.(`${stopped} ${edit === undefined ? draftText(now.usage, quote) : editText(now.usage, quote)}`);
       return null;
@@ -359,6 +360,9 @@ export function useAiWriting({ active, kind, opportunityId, locale, slot = '' }:
         if (refusal === 'AI_STEPS_LIMIT') return say(t('resume.stepsLimit', { time: formatMoment(nextDailyReset(), locale) }), true);
         if (refusal === 'AI_ACTION_FINISHED' || refusal === 'AI_ACTION_CONFLICT') {
           forget();
+          // The next click must not take this id again when the read below fails.
+          const known = current();
+          if (known.status === 'on') set({ status: 'on', usage: { ...known.usage, actions: known.usage.actions.map((row) => (row.id === actionId ? { ...row, freeLeft: 0 } : row)) } });
           void readAgain();
           return say(t(refusal === 'AI_ACTION_FINISHED' ? 'finished' : 'conflict'));
         }

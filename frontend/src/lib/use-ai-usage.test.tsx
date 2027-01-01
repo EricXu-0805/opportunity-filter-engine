@@ -88,6 +88,15 @@ describe('while the ledger is off or cannot be reached before it was ever on', (
     expect(edit ? view.ai().editLine : view.ai().draftLine()).toBe(said);
     expect((await begin(view, { edit }))!.usage!.actionId).toMatch(/^[0-9a-f-]{36}$/);
   });
+  it('on, and the draft is still being written elsewhere: says only that', async () => {
+    const id = `opp-${n += 1}`;
+    const view = await open('resume', id);
+    const call = view.ai().begin() as AiCall;
+    mocks.read.mockResolvedValue(usage({ gift: gift(3, 0), actions: [row({ kind: 'resume', opportunityId: id, state: 'held', settledAt: null, freeLeft: 0 })] }));
+    const text = 'This one is still being written. Try again in a minute; it counts once.';
+    expect(await fail(call, refusal('AI_ACTION_ID_REQUIRED'))).toBe(text);
+    expect(view.ai().draftLine()).toBe(text);
+  });
   it('on, and the allowance still cannot be read: nothing goes out until it can', async () => {
     mocks.read.mockRejectedValue(refusal('HTTP_502', 502));
     const view = await open();
@@ -244,6 +253,29 @@ describe('refusals', () => {
     mocks.read.mockResolvedValue(usage({ gift: gift(0) }));
     expect(await fail(call, refusal('AI_ALLOWANCE_USED', 402))).toContain('They return on February 1.');
   });
+  it('a free one is not used by a click on a line that said nothing more would be', async () => {
+    const id = `opp-${n += 1}`;
+    const counted = row({ kind: 'resume', opportunityId: id, freeLeft: 1, freeUntil: new Date(Date.now() + 3_600_000).toISOString() });
+    mocks.read.mockResolvedValue(usage({ actions: [counted] }));
+    const view = await open('resume', id);
+    expect(view.ai().draftLine()).toContain('Uses nothing more until');
+    mocks.read.mockResolvedValue(usage({ actions: [{ ...counted, freeLeft: 0 }] }));
+    expect(await begin(view)).toBeNull();
+    expect(view.ai().draftLine()).toContain('Nothing has run yet. Click again to go ahead. Uses your last free résumé');
+    expect((await begin(view))!.usage!.actionId).not.toBe(counted.id);
+  });
+  it('a finished id is not sent again while the allowance cannot be read', async () => {
+    const id = `opp-${n += 1}`;
+    const counted = row({ kind: 'resume', opportunityId: id, freeLeft: 1, freeUntil: new Date(Date.now() + 3_600_000).toISOString() });
+    mocks.read.mockResolvedValue(usage({ actions: [counted] }));
+    const view = await open('resume', id);
+    const call = (await begin(view))!;
+    expect(call.usage!.actionId).toBe(counted.id);
+    mocks.read.mockRejectedValue(refusal('HTTP_502', 502));
+    await fail(call, refusal('AI_ACTION_FINISHED'));
+    expect(view.ai().draftLine()).not.toContain('Uses nothing more');
+    expect((await begin(view))!.usage!.actionId).not.toBe(counted.id);
+  });
   it('the ledger cannot be reached: nothing is sent until it can', async () => {
     mocks.read.mockRejectedValue(refusal('AI_LEDGER_UNAVAILABLE', 503));
     const view = await open();
@@ -251,6 +283,8 @@ describe('refusals', () => {
     expect(await begin(view)).toBeNull();
     expect(view.ai().draftLine()).toContain('Try again shortly.');
     mocks.read.mockResolvedValue(usage());
+    expect(await begin(view)).toBeNull();
+    expect(view.ai().draftLine()).toBe('Nothing has run yet. Click again to go ahead. Uses 1 of your 3 free emails left this month.');
     expect(await begin(view)).not.toBeNull();
   });
 });
