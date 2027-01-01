@@ -356,7 +356,7 @@ list.
 |---|---|
 | `id` (the uid) | `profiles` |
 | `device_id` | `profile_versions`, `favorites`, `interactions`, `interaction_status_changes`, `interaction_merge_archive` (also `source_device_id`), `saved_searches`, `match_feedback`, `push_subscriptions`, `analytics_events`, `waitlist`, `feedback`, `orders`, `usage_events`, `resume_renovations` and `resume_renovation_versions` (also `owner_id`), `professor_follows`, `professor_update_reads`, `contact_events`, `application_events`, `outcome_notes` |
-| `owner_id` (uuid) | `target_resumes`, `target_resume_versions`, `private_import_targets`, `material_artifacts`, `application_material_records`, `contact_material_records` |
+| `owner_id` (uuid) | `target_resumes`, `target_resume_versions`, `private_import_targets`, `material_artifacts`, `application_material_records`, `contact_material_records`, `ai_grants`, `ai_actions`, `ai_balance_entries` |
 | something else | `feedback_events` (`ticket_id` of the student's `feedback`); `ops_incidents` (a reminder or digest failure names the uid or a saved search id in `dedup_key`); `merge_grants` (`source_device_id`, `redeemed_by`, `target_email`); `merged_devices` |
 | Storage | `tracker-attachments`: objects named `<device_id>/<opportunity_id>/<file>`. `application-materials`: objects named `pdf/<material_id>.pdf`, found through `material_artifacts.object_key` |
 
@@ -481,6 +481,9 @@ export(source, rows) AS (
   UNION ALL SELECT 'material_artifacts', (SELECT jsonb_agg(t) FROM public.material_artifacts t, ids WHERE t.owner_id::text = ANY (ids.a))
   UNION ALL SELECT 'application_material_records', (SELECT jsonb_agg(t) FROM public.application_material_records t, ids WHERE t.owner_id::text = ANY (ids.a))
   UNION ALL SELECT 'contact_material_records', (SELECT jsonb_agg(t) FROM public.contact_material_records t, ids WHERE t.owner_id::text = ANY (ids.a))
+  UNION ALL SELECT 'ai_grants', (SELECT jsonb_agg(t) FROM public.ai_grants t, ids WHERE t.owner_id::text = ANY (ids.a))
+  UNION ALL SELECT 'ai_actions', (SELECT jsonb_agg(t) FROM public.ai_actions t, ids WHERE t.owner_id::text = ANY (ids.a))
+  UNION ALL SELECT 'ai_balance_entries', (SELECT jsonb_agg(t) FROM public.ai_balance_entries t, ids WHERE t.owner_id::text = ANY (ids.a))
   UNION ALL SELECT 'ops_incidents', (SELECT jsonb_agg(t) FROM public.ops_incidents t, ids, searches
     WHERE EXISTS (SELECT 1 FROM unnest(ids.a || searches.a) k WHERE strpos(t.dedup_key, k) > 0))
   UNION ALL SELECT 'merge_grants', (SELECT jsonb_agg(to_jsonb(t) - 'token' - 'secret_hash') FROM public.merge_grants t, ids
@@ -596,8 +599,9 @@ Export first, so the counts can be compared afterwards. Then, in this order:
      them (`ON DELETE CASCADE`, which the records' guard allows once the auth
      row is gone);
    - `ON DELETE CASCADE` from `auth.users` removes `target_resumes` (and their
-     `target_resume_versions`), `private_import_targets`, and any
-     `resume_renovations` or `resume_renovation_versions` step 2 left.
+     `target_resume_versions`), `private_import_targets`, `ai_grants`,
+     `ai_actions`, `ai_balance_entries`, and any `resume_renovations` or
+     `resume_renovation_versions` step 2 left.
 4. **The merge tombstones**, last, so no guest session counts as active again
    while its auth user still exists. First re-run the id-list query from
    "Find the account": a guest merged into the account after step 3's re-check

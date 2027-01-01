@@ -8,6 +8,8 @@ import { translate } from '@/i18n/translate';
 import { ApiError, generateTargetResumePlan } from '@/lib/api';
 import { isOwnerTokenValid, onLocalOwnerStateChange } from '@/lib/identity-owner';
 import { useProfileAction } from '@/lib/use-profile-action';
+import { useAiWriting, type AiCall } from '@/lib/use-ai-usage';
+import AiUsageLine from './AiUsageLine';
 import { applyTargetResumePlan, measureTargetResumeLength, prepareTargetResumePlan, validateTargetResumePlanResponse } from '@/lib/target-resume-plan';
 import { FULL_TARGET_AI_MAX_INTERESTS_CHARACTERS } from '@/lib/target-resume-ai-protocol';
 import type { PreparedTargetResumePlan, TargetResumePlanRequest, TargetResumePlanResponse } from '@/lib/target-resume-plan-protocol';
@@ -58,6 +60,7 @@ function sourceContextLabel(evidence: TargetResumeAiEvidence, locale: string): s
 export default function TargetResumePlanPanel({ supportGroups, draft, profile, profileAvailable = true, profileRefresh, target, targetRefresh, readiness, owner, contextKey, currentContext, enabled, onApply, onDirtyChange, onAuthorityRefusal }: TargetResumePlanPanelProps) {
   const locale = useLocale();
   const copy = (en: string, zh: string) => locale === 'zh' ? zh : en;
+  const ai = useAiWriting({ active: true, kind: 'resume', opportunityId: draft.opportunity_id, locale });
   const [pages, setPages] = useState<1 | 2>(1);
   const draftKey = useMemo(() => JSON.stringify(draft), [draft]);
   const binding = `${owner.uid}:${owner.epoch}:${owner.generation}\n${contextKey}\n${draftKey}\n${pages}\n${JSON.stringify(supportGroups ?? null)}`;
@@ -126,14 +129,19 @@ export default function TargetResumePlanPanel({ supportGroups, draft, profile, p
     const generation = ++operation.current.generation, expected = binding;
     const controller = new AbortController(); operation.current.controller = controller; operation.current.busy = true;
     setBusy(true); setError(null); setNotice(null);
+    let call: AiCall | null = null;
     try {
       const prepared = await prepareTargetResumePlan(draft, { target_pages: pages }, supportGroups);
       if (!live(generation, expected)) return;
       if (!prepared.ok) { setError(prepared.code); return; }
       const payload: TargetResumePlanRequest = { version: 1, request_id: crypto.randomUUID(), locale: locale === 'zh' ? 'zh' : 'en',
         draft: prepared.value.draft, document_signature: prepared.value.document_signature, options: prepared.value.options, ...(prepared.value.support_groups === undefined ? {} : {support_groups:prepared.value.support_groups}) };
-      const response = await generateTargetResumePlan(payload, { owner, signal: controller.signal });
+      const starting = ai.begin({ quiet: true });
+      call = starting instanceof Promise ? await starting : starting;
+      if (!live(generation, expected) || !call) return;
+      const response = await generateTargetResumePlan(payload, { owner, signal: controller.signal, ...(call.usage ? { usage: call.usage } : {}) });
       if (!live(generation, expected)) return;
+      call.done();
       const checked = validateTargetResumePlanResponse(prepared.value, payload, response);
       if (!checked.ok) { setError(checked.code); return; }
       if (checked.value.method !== 'ai' || !checked.value.complete) { setError(checked.value.reason_code ?? 'invalid_response'); return; }
@@ -141,6 +149,8 @@ export default function TargetResumePlanPanel({ supportGroups, draft, profile, p
       setReview(next); reviewRef.current = next; setSelections(new Set());
     } catch (caught) {
       if (!live(generation, expected)) return;
+      const refused = call ? await call.failed(caught) : null;
+      if (!live(generation, expected) || refused) return;
       if (caught instanceof ApiError && authorityRefusals.has(caught.code)) {
         // A server refusal invalidates the authority behind the earlier plan,
         // even when the caller's cached target and document are unchanged.
@@ -206,10 +216,11 @@ export default function TargetResumePlanPanel({ supportGroups, draft, profile, p
     <p className="mt-1 text-xs text-gray-500">{copy('This is a length target, not a page guarantee. Character counts exclude headings and labels; check the exported file for actual pages.', '页数只是目标，不是保证。字符数不含标题和字段标签，实际页数请查看导出文件。')}</p>
     {!ready && <p className="mt-2 text-sm text-amber-800">{copy('Use current, verified profile and opportunity materials before planning.', '请先核对当前资料和机会，再生成选材安排。')}</p>}
     <div className="mt-3 flex flex-wrap gap-2">
-      <button type="button" className={button} disabled={!ready || working} onClick={() => action.request('generate')}>{copy('Generate content plan', '生成选材建议')}</button>
+      <button type="button" className={button} disabled={!ready || working} aria-describedby={ai.enabled ? 'target-plan-usage' : undefined} onClick={() => { if (!ai.signInFirst()) action.request('generate'); }}>{copy('Generate content plan', '生成选材建议')}</button>
       {working && <button type="button" className={button} onClick={cancel}>{copy('Cancel planning', '停止选材')}</button>}
       {review && <button type="button" className={button} disabled={working} onClick={() => { setReview(null); reviewRef.current = null; setSelections(new Set()); setError(null); setNotice(null); }}>{copy('Dismiss this plan', '放弃本次安排')}</button>}
     </div>
+    <AiUsageLine id="target-plan-usage" className="mt-2" enabled={ai.enabled} text={busy ? '' : ai.quietLine} />
     {action.busy && <p role="status" className="mt-2 text-sm">{copy('Checking current materials before planning…', '选材前正在核对最新资料…')}</p>}
     {busy && <p role="status" className="mt-2 text-sm">{copy('Reviewing every content block in this draft…', '正在核对本稿全部内容块…')}</p>}
     {action.error && <p role="alert" className="mt-2 text-sm text-amber-800">{action.error === 'changed'

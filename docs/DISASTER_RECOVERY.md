@@ -251,7 +251,7 @@ already in use, so a second capture needs a new `PRIVATE_DIR`:
   on `storage.objects` and `storage.buckets`; and the public flag of each
   tracked bucket. It holds digests only, because the drill copies it into the
   record that is committed.
-- `source-rows.json`: for each of the 23 application tables, the row count and
+- `source-rows.json`: for each of the 26 application tables, the row count and
   how many of those rows were written after the recovery point. The receipt
   pins it through `row_evidence_sha256`.
 - `catalogue.json`: every object key and size in the private buckets. The
@@ -468,7 +468,7 @@ What each leg checks:
    the same on the source and scratch projects. Whether those applied
    migrations are the ones in this checkout is a separate statement: when they
    are not, the drill lists it under "not covered" (step 3) and does not fail.
-2. **Data**: each of the 23 required application tables must hold, on scratch,
+2. **Data**: each of the 26 required application tables must hold, on scratch,
    every row the source says existed at the recovery point. The capture reads
    the live project hours after the nightly backup, so its totals include rows
    the backup cannot contain. It therefore counts each table twice: all rows,
@@ -496,7 +496,7 @@ What each leg checks:
    the backup. The stamps of `interactions`, `match_feedback` and
    `professor_update_reads` come from the student's browser clock. A receipt
    without source counts leaves data recovery unverified.
-   Ten tables of the public schema are not among the 23 and have no row check:
+   Ten tables of the public schema are not among the 26 and have no row check:
    `application_events`, `application_material_records`, `contact_events`,
    `contact_material_records`, `interaction_merge_archive`,
    `material_artifacts`, `outcome_notes`, `private_import_targets`,

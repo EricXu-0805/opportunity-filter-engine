@@ -629,6 +629,7 @@ describe('signOutOfAccount', () => {
       STORAGE_KEYS.ORDER_RETURN,
       JSON.stringify({ v: 1, package: 'full_package', opportunity: null, at: Date.now() }),
     );
+    localStorage.setItem(STORAGE_KEYS.AI_SIGN_IN_DRAFT, JSON.stringify({ uid: 'guest', opportunityId: 'opp', at: Date.now() }));
   }
 
   it('discards A’s prepared logout when the live session has become a different permanent account', async () => {
@@ -725,6 +726,7 @@ describe('signOutOfAccount', () => {
     await expect(signOutOfAccount()).resolves.toBe(true);
 
     expect(localStorage.getItem(STORAGE_KEYS.ORDER_RETURN)).toBeNull();
+    expect(localStorage.getItem(STORAGE_KEYS.AI_SIGN_IN_DRAFT)).toBeNull();
   });
 
   it('has dropped it before the guest session is asked for, whatever that answers', async () => {

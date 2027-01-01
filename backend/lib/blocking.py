@@ -21,9 +21,11 @@ import time
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
-from contextvars import ContextVar
+from contextvars import ContextVar, copy_context
 from functools import partial
 from typing import TypeVar
+
+from backend.lib.llm import USAGE_LOG
 
 T = TypeVar("T")
 
@@ -91,10 +93,13 @@ async def run_blocking(
         raise BlockingWorkOverloaded("blocking work queue is saturated")
 
     loop = asyncio.get_running_loop()
+    call = partial(func, *args, **kwargs)
+    if USAGE_LOG.get() is not None:
+        # A worker thread starts with an empty context, and the caller wants
+        # to know what the calls made there used.
+        call = partial(copy_context().run, call)
     try:
-        concurrent_future = _BLOCKING_AI_EXECUTOR.submit(
-            partial(func, *args, **kwargs),
-        )
+        concurrent_future = _BLOCKING_AI_EXECUTOR.submit(call)
     except BaseException:
         _BLOCKING_AI_CAPACITY.release()
         raise

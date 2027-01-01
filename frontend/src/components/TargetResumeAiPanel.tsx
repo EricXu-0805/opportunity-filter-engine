@@ -19,6 +19,8 @@ import type { Opportunity, ProfileData } from '@/lib/types';
 import type { ProfileRefreshState } from '@/lib/use-profile-refresh';
 import type { WritingTargetState } from '@/lib/use-writing-target';
 import { useProfileAction } from '@/lib/use-profile-action';
+import { useAiWriting, type AiCall } from '@/lib/use-ai-usage';
+import AiUsageLine from './AiUsageLine';
 import { FULL_TARGET_AI_MAX_INTERESTS_CHARACTERS, type PreparedTargetResumeAi, type TargetResumeAiOp, type TargetResumeAiReceipt, type TargetResumeAiResponse } from '@/lib/target-resume-ai-protocol';
 
 export interface TargetResumeAiPanelProps {
@@ -49,6 +51,8 @@ const successful = (receipt: TargetResumeAiReceipt) => receipt.status !== 'skipp
 export default function TargetResumeAiPanel({ supportGroups, draft, profile, profileAvailable = true, profileRefresh, target, targetRefresh, readiness, owner, contextKey, currentContext, enabled, onApply, onDirtyChange, onAuthorityRefusal }: TargetResumeAiPanelProps) {
   const locale = useLocale();
   const copy = (en: string, zh: string) => locale === 'zh' ? zh : en;
+  const ai = useAiWriting({ active: true, kind: 'resume', opportunityId: draft.opportunity_id, locale });
+  const callRef = useRef<AiCall | null>(null);
   const draftKey = useMemo(() => JSON.stringify(draft), [draft]);
   const binding = `${owner.uid}:${owner.epoch}:${owner.generation}\n${contextKey}\n${draftKey}\n${JSON.stringify(supportGroups ?? null)}`;
   const [run, setRun] = useState<Run | null>(null);
@@ -153,6 +157,7 @@ export default function TargetResumeAiPanel({ supportGroups, draft, profile, pro
     const controller = new AbortController();
     requestRef.current.controller = controller; requestRef.current.busy = true;
     setBusy(true); setError(null); setNotice(null);
+    let call: AiCall | null = null, answered = true;
     try {
       let working = resume ? runRef.current : null;
       if (!working) {
@@ -167,6 +172,11 @@ export default function TargetResumeAiPanel({ supportGroups, draft, profile, pro
       setRun(working); runRef.current = working;
       const blocked = working.prepared.skipped.find((item) => stopping.has(item.reason_code ?? ''));
       if (blocked) { setError(blocked.reason_code); return; }
+      // One résumé for all its batches, and for Continue.
+      const starting = ai.begin();
+      call = starting instanceof Promise ? await starting : starting;
+      if (!live(generation, expected) || !call) return;
+      callRef.current = call;
       const queue = working.prepared.batches.map((batch) => [...batch]);
       while (queue.length) {
         const batch = queue.shift()!;
@@ -182,7 +192,7 @@ export default function TargetResumeAiPanel({ supportGroups, draft, profile, pro
         const payload = { version: 1 as const, request_id: crypto.randomUUID(), locale: locale === 'zh' ? 'zh' as const : 'en' as const,
           draft: working.prepared.draft, document_signature: working.prepared.document_signature, selected_unit_ids: ids,
           ...(working.prepared.support_groups === undefined ? {} : {support_groups:supportGroupsForUnits(working.prepared.support_groups,ids)}) };
-        const response = await generateTargetResumeSuggestions(payload, { owner, signal: controller.signal });
+        const response = await generateTargetResumeSuggestions(payload, { owner, signal: controller.signal, ...(call.usage ? { usage: call.usage } : {}) });
         if (!live(generation, expected)) return;
         const checked = validateTargetResumeAIResponse(working.prepared, payload, response);
         if (!checked.ok) { setError(checked.code); return; }
@@ -212,7 +222,10 @@ export default function TargetResumeAiPanel({ supportGroups, draft, profile, pro
         }
       }
     } catch (caught) {
+      answered = false;
       if (!live(generation, expected)) return;
+      const refused = call ? await call.failed(caught) : null;
+      if (!live(generation, expected) || refused) return;
       if (caught instanceof ApiError && authorityRefusals.has(caught.code)) {
         runRef.current = null; setRun(null); setSelected(new Set()); setDismissed(new Set()); setOrder(false); appliedKey.current = null;
         setError(caught.code); onAuthorityRefusal?.(caught.code);
@@ -221,7 +234,7 @@ export default function TargetResumeAiPanel({ supportGroups, draft, profile, pro
           : caught instanceof ApiError && caught.code === 'invalid_full_target_request' ? caught.code
             : caught instanceof ApiError && caught.status === 413 ? 'document_too_large' : 'model_unavailable');
     } finally {
-      if (requestRef.current.generation === generation) { requestRef.current.busy = false; requestRef.current.controller = null; setBusy(false); }
+      if (requestRef.current.generation === generation) { requestRef.current.busy = false; requestRef.current.controller = null; setBusy(false); if (answered) call?.done(); }
     }
   };
   const action = useProfileAction<'start' | 'continue'>({
@@ -236,6 +249,7 @@ export default function TargetResumeAiPanel({ supportGroups, draft, profile, pro
     action.cancel();
     requestRef.current.generation += 1; requestRef.current.controller?.abort(); requestRef.current.busy = false;
     setBusy(false); setNotice('cancelled');
+    callRef.current?.stopped();
   };
   const alternativeUnitIds = () => [...selected].filter((id) => plain.has(id));
   // Without the posting's terms the wording no longer relabels: its own reason and no relabel chip.
@@ -311,10 +325,11 @@ export default function TargetResumeAiPanel({ supportGroups, draft, profile, pro
     <p className="mt-1 text-sm text-gray-600">{copy('Review suggestions before applying them. Facts stay linked to your confirmed master. Reasons for applied changes are saved with the draft. Unapplied advice stays only in this workspace.', '核对建议后再应用。事实仍关联已确认母版；已应用修改的理由随文稿保存；未应用建议仅在当前工作区保留。')}</p>
     {!ready && <p className="mt-2 text-sm text-amber-800">{copy('Use a draft based on your current confirmed profile and target to generate AI suggestions.', '请使用基于当前已确认资料及目标的文稿生成 AI 建议。')}</p>}
     <div className="mt-3 flex flex-wrap gap-2">
-      <button type="button" className={button} disabled={!ready || working} onClick={() => action.request('start')}>{copy('Generate AI suggestions', '生成 AI 建议')}</button>
-      {canContinue && <button type="button" className={button} disabled={!ready || working} onClick={() => action.request('continue')}>{copy('Continue remaining suggestions', '继续处理未完成项')}</button>}
+      <button type="button" className={button} disabled={!ready || working} aria-describedby={ai.enabled ? 'target-ai-usage' : undefined} onClick={() => { if (!ai.signInFirst()) action.request('start'); }}>{copy('Generate AI suggestions', '生成 AI 建议')}</button>
+      {canContinue && <button type="button" className={button} disabled={!ready || working} aria-describedby={ai.enabled ? 'target-ai-usage' : undefined} onClick={() => { if (!ai.signInFirst()) action.request('continue'); }}>{copy('Continue remaining suggestions', '继续处理未完成项')}</button>}
       {working && <button type="button" className={button} onClick={cancel}>{copy('Cancel generation', '停止生成')}</button>}
     </div>
+    <AiUsageLine id="target-ai-usage" className="mt-2" enabled={ai.enabled} text={busy ? '' : ai.draftLine()} />
     {action.busy && <p role="status" className="mt-2 text-sm">{copy(targetRefresh ? 'Checking current profile and opportunity before AI review…' : 'Checking current profile before AI review…', targetRefresh ? 'AI 核对前正在检查最新资料及机会…' : 'AI 核对前正在检查最新资料…')}</p>}
     {action.error && <p role="alert" className="mt-2 text-sm text-amber-800">{action.error === 'changed' ? copy('Your draft, profile or target changed during the check. Review the current materials before trying again.', '核对期间文稿、资料或目标已变更，请核对当前材料后再试。') : copy(targetRefresh ? 'Your profile or opportunity could not be verified. Your draft and completed suggestions are kept.' : 'Current profile could not be verified. Your draft and completed suggestions are kept.', targetRefresh ? '未能核对当前资料或机会。文稿及已完成建议保留。' : '未能核对当前资料。文稿及已完成建议保留。')}</p>}
     {busy && <p role="status" className="mt-2 text-sm">{copy('Reviewing your complete materials…', '正在核对完整材料…')}</p>}

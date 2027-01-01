@@ -2,7 +2,9 @@
 export const COLD_EMAIL_STREAM_TIMEOUT_MS = 195_000;
 export type ColdEmailStreamFailure = 'timeout' | 'cancelled' | 'unsupported' | 'http_error' | 'invalid_response' | 'network_error' | 'WRITING_TARGET_CHANGED' | 'EMAIL_CONTACT_INSTRUCTIONS' | 'EMAIL_READING_CHANGED' | 'EMAIL_INPUT_TOO_LARGE';
 export class ColdEmailStreamError extends Error {
-  constructor(public readonly code: ColdEmailStreamFailure, public readonly status?: number) {
+  constructor(public readonly code: ColdEmailStreamFailure, public readonly status?: number,
+    /** The server gave this failure a code of its own, one the editor has no words for. */
+    public readonly named = false) {
     super(code === 'timeout' ? 'Email generation took too long. Your draft is kept. Try again when ready.'
       : code === 'WRITING_TARGET_CHANGED' ? 'This opportunity changed. Your draft is kept. Check it again before continuing.'
       : code === 'EMAIL_CONTACT_INSTRUCTIONS' ? 'Check the current contact instructions. Your draft is kept.'

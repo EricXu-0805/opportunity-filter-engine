@@ -30,6 +30,7 @@ vi.mock('@/i18n/client', () => {
 const mockTailorResume = vi.fn();
 const mockGetTailorStatus = vi.fn();
 const mockExtractResumeBullets = vi.fn();
+const mockGetAiUsage = vi.fn();
 vi.mock('@/lib/api', () => ({
   tailorResume: async (...args: unknown[]) => {
     const result = await mockTailorResume(...args);
@@ -46,6 +47,7 @@ vi.mock('@/lib/api', () => ({
       ? { opportunity_id: args[1], target_version: (args[3] as { expectedTargetVersion?: string } | undefined)?.expectedTargetVersion, pipeline_version: 'w14.1', generated_at: '2026-09-25T12:00:00+00:00', ...statused }
       : statused;
   },
+  getAiUsage: async () => mockGetAiUsage(),
   getTailorStatus: (...args: unknown[]) => mockGetTailorStatus(...args),
   extractResumeBullets: async (...args: unknown[]) => {
     const result = await mockExtractResumeBullets(...args);
@@ -55,6 +57,7 @@ vi.mock('@/lib/api', () => ({
   },
 }));
 
+vi.mock('@/lib/supabase', async (load) => ({ ...await load<typeof import('@/lib/supabase')>(), onAuthChange: () => () => {} }));
 import TailorModal from './TailorModal';
 import { STORAGE_KEYS } from '@/lib/storage-keys';
 import { createBinding, createDraft, encodeDraft } from '@/lib/tailor-draft';
@@ -142,6 +145,7 @@ beforeEach(async () => {
     // unavailable banner stays hidden and pre-existing assertions are
     // untouched. Tests that exercise the banner override this.
     mockGetTailorStatus.mockResolvedValue({ ai_available: true, pipeline_version: 'w14.1' });
+    mockGetAiUsage.mockResolvedValue('off');
   });
 
 describe('TailorModal', () => {
@@ -2293,5 +2297,49 @@ describe('resume processing disclosure', () => {
     fireEvent.click(screen.getByRole('button', { name: /tailor.extractFromResume/ }));
     await waitFor(() => expect(screen.getByText('resume.extractionFailed')).toBeInTheDocument());
     expect(textarea.value).toBe('My current draft');
+  });
+});
+
+describe('TailorModal and the usage ledger', () => {
+  const on = (resume: number) => ({ gift: { email: 3, resume, resetsAt: '2027-02-01T00:00:00+00:00' }, package: { email: 0, resume: 0, nextExpiresAt: null },
+    balanceCents: 0, includedEdits: 3, prices: { email: 80, resume: 80, edit: 10 }, freeRepeats: { email: 2, resume: 39, edit: 2 }, actions: [] });
+  const receipt = (options: { usage: { actionId: string; onReceipt: (value: unknown) => void } }, outcome: string) =>
+    options.usage.onReceipt({ actionId: options.usage.actionId, outcome, source: 'gift', cents: 0 });
+  const line = () => screen.getByTestId('tailor-ai-usage');
+  const open = async (opportunityId: string) => {
+    render(<TailorModal {...baseProps} opportunityId={opportunityId} target={publicTarget(opportunityId)} profile={makeProfile({ resume_text: '- Built a parser in Python' })} />);
+    await waitFor(() => expect(screen.getByRole('button', { name: /tailor\.generate/ })).toBeEnabled());
+  };
+  it('reading the résumé and rewriting it share one action; only a rewritten line is counted', async () => {
+    mockGetAiUsage.mockResolvedValue(on(1));
+    mockExtractResumeBullets.mockImplementation(async (_text, options) => { receipt(options, 'released'); return { bullets: ['Built a parser in Python'], method: 'ai' }; });
+    const answer = (status: 'kept' | 'rewritten') => async (_p: unknown, _id: unknown, _b: unknown, options: Parameters<typeof receipt>[0]) => {
+      if (status === 'rewritten') mockGetAiUsage.mockResolvedValue(on(0));
+      receipt(options, status === 'kept' ? 'released' : 'charged');
+      return { method: 'ai', warnings: [], tailored_bullets: [{ text: 'Built a Python parser', source_index: 0, source_evidence: 'Built a parser in Python', status }] };
+    };
+    mockTailorResume.mockImplementationOnce(answer('kept')).mockImplementationOnce(answer('rewritten'));
+    await open('opp-ledger-1');
+    await waitFor(() => expect(line()).toHaveTextContent('Uses your last free résumé this month.'));
+    fireEvent.click(screen.getByRole('button', { name: /tailor\.extractFromResume/ }));
+    await waitFor(() => expect(mockExtractResumeBullets).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getByRole('button', { name: /tailor\.generate/ })).toBeEnabled());
+    expect(line()).toHaveTextContent('Uses your last free résumé this month.');
+    fireEvent.click(screen.getByRole('button', { name: /tailor\.generate/ }));
+    await waitFor(() => expect(line()).toHaveTextContent('No line was rewritten, so nothing was used.'));
+    fireEvent.click(screen.getByRole('button', { name: /tailor\.regenerate/ }));
+    await waitFor(() => expect(line()).toHaveTextContent('Used your last free résumé this month.'));
+    const ids = [mockExtractResumeBullets.mock.calls[0][1], ...mockTailorResume.mock.calls.map((call) => call[3])].map(({ usage }) => usage.actionId);
+    expect(new Set(ids).size).toBe(1);
+  });
+  it('a refusal is said by the button and never as a failed rewrite', async () => {
+    mockGetAiUsage.mockResolvedValue(on(1));
+    mockTailorResume.mockRejectedValueOnce(Object.assign(new Error('server text'), { code: 'AI_LEDGER_UNAVAILABLE', status: 503 }));
+    await open('opp-ledger-2');
+    await waitFor(() => expect(line()).toHaveTextContent('free résumé'));
+    fireEvent.click(screen.getByRole('button', { name: /tailor\.generate/ }));
+    await waitFor(() => expect(line()).toHaveTextContent('Your AI allowance could not be checked, so nothing ran. Try again shortly.'));
+    expect(screen.queryByText('server text')).toBeNull();
+    expect(screen.queryByText('tailor.tryAgain')).toBeNull();
   });
 });

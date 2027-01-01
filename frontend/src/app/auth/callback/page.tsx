@@ -33,6 +33,7 @@ import {
   findLatestProfileArchive,
   getAuthState,
   getDataInventory,
+  clearMergeGrantSlot,
   redeemPendingMerge,
   signInExistingOAuth,
   supabase,
@@ -40,6 +41,7 @@ import {
   type MergeSummary,
   type OAuthProvider,
 } from '@/lib/supabase';
+import { carryAiSignInDraft } from '@/lib/ai-sign-in-draft';
 import { advanceOwnerEpochIfUnchanged, captureOwnerToken, syncLocalIdentityOwner } from '@/lib/identity-owner';
 import { recordMergedGuestProfile } from '@/lib/merged-guest-profile';
 import { takeOrderReturn } from '@/lib/order-return';
@@ -92,14 +94,18 @@ function CallbackInner() {
     // push.ts keeps a guest's reminder subscription muted while the grant is
     // pending. The merge has now moved its row to this account or will not;
     // nothing else looks again before the next page load.
-    void synchronizePushOwner().catch(() => {});
-    if (cancelledRef.current) return;
+    const release = () => {
+      if (outcome.kind === 'success') clearMergeGrantSlot();
+      void synchronizePushOwner().catch(() => {});
+    };
+    if (cancelledRef.current) { release(); return; }
     if (outcome.kind === 'failed') {
       // Grant existed but its outcome could not be confirmed (network drop
       // mid-RPC) — the grant token itself is still intact in localStorage
       // (redeemPendingMerge only clears it on a CONFIRMED terminal
       // outcome), so Retry can safely re-present the same token; migration
       // 026 makes that idempotent even if the first attempt actually landed.
+      release();
       setStatus('merge-failed');
       return;
     }
@@ -118,10 +124,11 @@ function CallbackInner() {
       // that. hydrateProfile below writes through the SAME readiness gate,
       // so skipping it when sync isn't confirmed avoids a doomed write, not
       // just a redundant one.
-      const synced = await syncLocalIdentityOwner(uid, { claim: merge !== null });
+      const synced = await syncLocalIdentityOwner(uid, { claim: merge !== null }).finally(release);
       if (!synced) {
         console.warn('[ofe] local identity sync could not be verified after sign-in');
       }
+      await carryAiSignInDraft(merge !== null && synced);
       if (merge !== null && synced) {
         // The merge moved rows server-side, and when the TARGET already had
         // a profile the server KEPT that one — so the guest's local mirror,
@@ -146,8 +153,8 @@ function CallbackInner() {
         }
         await hydrateProfile().catch(() => {});
       }
-    }
-    // else: a live event already advanced the shared owner past this
+    } else release();
+    // A live event already advanced the shared owner past this
     // resolution before we got here — that event's own onAuthChange
     // handling already ran its own sync. Forcing THIS stale uid back over
     // it would be wrong; every read below (getDataInventory) goes through

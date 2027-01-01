@@ -12,11 +12,13 @@ import type { ExperienceEntry, ProfileData, ResumeFact } from '@/lib/types';
 import type { ProfileActionReceipt } from '@/lib/use-profile-refresh';
 import { DEFAULT_PROFILE } from '@/app/home/types';
 import type { PreparedTargetResumeAi, TargetResumeAiLink, TargetResumeAiRequest, TargetResumeAiResponse, TargetResumeAiUnit } from '@/lib/target-resume-ai-protocol';
+import type { AiUsageRequest } from '@/lib/ai-usage';
 import { ApiError } from '@/lib/api';
 import TargetResumeAiPanel, { type TargetResumeAiPanelProps } from './TargetResumeAiPanel';
-const mocked = vi.hoisted(() => ({ generate: vi.fn(), locale: 'en' }));
+const mocked = vi.hoisted(() => ({ generate: vi.fn(), usage: vi.fn(), locale: 'en' }));
 vi.mock('@/i18n/client', () => ({ useLocale: () => mocked.locale }));
-vi.mock('@/lib/api', async (load) => ({ ...await load<typeof import('@/lib/api')>(), generateTargetResumeSuggestions: mocked.generate }));
+vi.mock('@/lib/api', async (load) => ({ ...await load<typeof import('@/lib/api')>(), generateTargetResumeSuggestions: mocked.generate, getAiUsage: mocked.usage }));
+vi.mock('@/lib/supabase', async (load) => ({ ...await load<typeof import('@/lib/supabase')>(), onAuthChange: () => () => {} }));
 const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value));
 const deferred = <T,>() => { let resolve!: (value: T) => void; const promise = new Promise<T>((yes) => { resolve = yes; }); return { promise, resolve }; };
 let prepared: PreparedTargetResumeAi;
@@ -54,6 +56,7 @@ const generate = async () => { fireEvent.click(screen.getByRole('button', { name
 const reviewReady = () => waitFor(() => expect(screen.getByRole('checkbox', { name: 'Use suggested section and block order' })).toBeEnabled());
 beforeEach(async () => {
   vi.stubGlobal('crypto', webcrypto); localStorage.clear(); advanceOwnerEpoch('panel-owner'); await syncLocalIdentityOwner('panel-owner');
+  mocked.usage.mockReset().mockResolvedValue('off');
   mocked.locale = 'en'; mocked.generate.mockReset(); const result = await prepareTargetResumeAI(golden.draft); if (!result.ok) throw new Error(result.code); prepared = result.value;
   mocked.generate.mockImplementation(async (payload: TargetResumeAiRequest) => response(payload));
 });
@@ -649,5 +652,57 @@ describe('applied rewrite with supporting entries', () => {
     const notice = screen.getByTestId('target-resume-support-applied');
     expect(notice).toHaveTextContent('check for repetition and deselect any you no longer need. Nothing was deselected automatically.');
     expect(notice).toHaveTextContent(SUPPORT); expect(notice).not.toHaveTextContent(MERGED);
+  });
+});
+
+describe('the usage ledger', () => {
+  const on = (resume: number) => ({ gift: { email: 3, resume, resetsAt: '2027-02-01T00:00:00+00:00' }, package: { email: 0, resume: 0, nextExpiresAt: null },
+    balanceCents: 0, includedEdits: 3, prices: { email: 80, resume: 80, edit: 10 }, freeRepeats: { email: 2, resume: 39, edit: 2 }, actions: [] });
+  const line = () => screen.getByTestId('target-ai-usage');
+  it('sends no action while it is off', async () => {
+    render(<TargetResumeAiPanel {...props()} />); await generate(); await reviewReady();
+    expect(mocked.generate.mock.calls[0][1]).not.toHaveProperty('usage'); expect(screen.queryByTestId('target-ai-usage')).toBeNull();
+  });
+  it('gives every batch of one résumé the same action and counts it once', async () => {
+    mocked.usage.mockResolvedValue(on(1)); let batches = 0;
+    mocked.generate.mockImplementation(async (payload: TargetResumeAiRequest, { usage }: { usage: AiUsageRequest }) => {
+      mocked.usage.mockResolvedValue(on(0));
+      usage.onReceipt({ actionId: usage.actionId, outcome: batches++ ? 'free' : 'charged', source: 'gift', cents: 0 });
+      // The first answer asks for the batch to be split, so that there are more.
+      const result = response(payload);
+      if (batches === 1) { result.method = 'partial'; for (const item of result.receipts.slice(1)) Object.assign(item, { status: 'skipped', reason_code: 'batch_context_too_large', suggestion: null }); }
+      return result;
+    });
+    render(<TargetResumeAiPanel {...props()} />);
+    await waitFor(() => expect(line()).toHaveTextContent('Uses your last free résumé this month.'));
+    await generate(); await reviewReady();
+    expect(mocked.generate.mock.calls.length).toBeGreaterThan(1);
+    expect(new Set(mocked.generate.mock.calls.map(([, options]) => options.usage.actionId)).size).toBe(1);
+    expect(line()).toHaveTextContent('Used your last free résumé this month. More on February 1.');
+  });
+  it('says the allowance is used instead of calling the AI unavailable', async () => {
+    mocked.usage.mockResolvedValue(on(0));
+    render(<TargetResumeAiPanel {...props()} />);
+    await waitFor(() => expect(line()).toHaveTextContent('They return on February 1.'));
+    fireEvent.click(screen.getByRole('button', { name: 'Generate AI suggestions' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Generate AI suggestions' })).toBeEnabled());
+    expect(mocked.generate).not.toHaveBeenCalled(); expect(screen.queryByRole('alert')).toBeNull();
+  });
+  it.each(['en', 'zh'])('the daily limit is not read as the used-up AI budget (%s)', async (locale) => {
+    mocked.locale = locale; mocked.usage.mockResolvedValue(on(1));
+    mocked.generate.mockRejectedValueOnce(new ApiError(429, 'AI_STEPS_LIMIT', 'x', false));
+    render(<TargetResumeAiPanel {...props()} />); await waitFor(() => expect(line()).not.toBeEmptyDOMElement());
+    fireEvent.click(screen.getByRole('button', { name: locale === 'zh' ? '生成 AI 建议' : 'Generate AI suggestions' }));
+    await waitFor(() => expect(line()).toHaveTextContent(locale === 'zh' ? '今天有多份简历都没有改写出内容' : 'Too many résumés today'));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+  it('after Cancel, generating again repeats the action', async () => {
+    mocked.usage.mockResolvedValue(on(1)); mocked.generate.mockReturnValueOnce(new Promise(() => {}));
+    render(<TargetResumeAiPanel {...props()} />); await waitFor(() => expect(line()).toHaveTextContent('free résumé'));
+    await generate(); fireEvent.click(screen.getByRole('button', { name: 'Cancel generation' }));
+    expect(line()).toHaveTextContent('No answer arrived. Try again: it will not count twice.');
+    fireEvent.click(screen.getByRole('button', { name: 'Generate AI suggestions' }));
+    await waitFor(() => expect(mocked.generate).toHaveBeenCalledTimes(2));
+    expect(mocked.generate.mock.calls[1][1].usage.actionId).toBe(mocked.generate.mock.calls[0][1].usage.actionId);
   });
 });

@@ -48,7 +48,9 @@ export type AuthModalReason =
   | 'contact-reveal'
   // Files can only be added from an account, so a guest is sent here to make one.
   | 'tracker-attachments'
-  | 'tracker-records';
+  | 'tracker-records'
+  // AI writing is counted per account once the usage ledger is on.
+  | 'ai-writing';
 
 interface OpenOptions {
   reason?: AuthModalReason;

@@ -14,9 +14,10 @@ import type { TargetResumePlanRequest, TargetResumePlanResponse } from '@/lib/ta
 import { ApiError } from '@/lib/api';
 import TargetResumePlanPanel, { type TargetResumePlanPanelProps } from './TargetResumePlanPanel';
 
-const mocked = vi.hoisted(() => ({ generate: vi.fn(), locale: 'en' }));
+const mocked = vi.hoisted(() => ({ generate: vi.fn(), usage: vi.fn(), locale: 'en' }));
 vi.mock('@/i18n/client', () => ({ useLocale: () => mocked.locale }));
-vi.mock('@/lib/api', async load => ({ ...await load<typeof import('@/lib/api')>(), generateTargetResumePlan: mocked.generate }));
+vi.mock('@/lib/api', async load => ({ ...await load<typeof import('@/lib/api')>(), generateTargetResumePlan: mocked.generate, getAiUsage: mocked.usage }));
+vi.mock('@/lib/supabase', async (load) => ({ ...await load<typeof import('@/lib/supabase')>(), onAuthChange: () => () => {} }));
 const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value));
 const deferred = <T,>() => { let resolve!: (value: T) => void; const promise = new Promise<T>(yes => { resolve = yes; }); return { promise, resolve }; };
 const shorter = 'I did not lead the team.';
@@ -53,6 +54,7 @@ const apply = () => fireEvent.click(screen.getByRole('button', { name: 'Apply se
 const project = (doc: TargetResumeV1) => doc.document.sections.find(section => section.id === 'activities')!.blocks[0];
 beforeEach(async () => {
   vi.stubGlobal('crypto', webcrypto); localStorage.clear(); advanceOwnerEpoch('plan-owner'); await syncLocalIdentityOwner('plan-owner');
+  mocked.usage.mockReset().mockResolvedValue('off');
   mocked.locale = 'en'; mocked.generate.mockReset().mockImplementation(response);
 });
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
@@ -441,4 +443,36 @@ it('sends confirmed support groups but refuses a combined plan rewrite, which no
   mocked.generate.mockImplementation(async(payload:TargetResumePlanRequest)=>{const result=await response(payload);const group=payload.support_groups![0];result.items.find(item=>item.block_id==='project-one')!.rewrites=[{unit_id:group.unit_id,status:'suggested',reason_code:null,proposed_text:'I wrote parser tests.',source_evidence:targetResumeSupportEvidence(payload.draft,group)}];return result;});
   view.rerender(<TargetResumePlanPanel {...p}/>);await generate();expect(await screen.findByRole('alert')).toHaveTextContent('could not be verified');
   expect(screen.queryByText('I wrote parser tests.')).toBeNull();expect(p.onApply).not.toHaveBeenCalled();
+});
+
+describe('the usage ledger', () => {
+  it('a plan names its action and says it uses nothing by itself', async () => {
+    mocked.usage.mockResolvedValue({ gift: { email: 3, resume: 1, resetsAt: '2027-02-01T00:00:00+00:00' }, package: { email: 0, resume: 0, nextExpiresAt: null },
+    balanceCents: 0, includedEdits: 3, prices: { email: 80, resume: 80, edit: 10 }, freeRepeats: { email: 2, resume: 39, edit: 2 }, actions: [] });
+    render(<TargetResumePlanPanel {...props()} />);
+    await waitFor(() => expect(screen.getByTestId('target-plan-usage')).toHaveTextContent('A plan alone uses nothing.'));
+    await generate(); await reviewReady();
+    expect(mocked.generate.mock.calls[0][1].usage.actionId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(screen.getByTestId('target-plan-usage')).toHaveTextContent('A plan alone uses nothing.');
+  });
+  it('the daily limit is not read as the used-up AI budget', async () => {
+    mocked.usage.mockResolvedValue({ gift: { email: 3, resume: 1, resetsAt: '2027-02-01T00:00:00+00:00' }, package: { email: 0, resume: 0, nextExpiresAt: null },
+      balanceCents: 0, includedEdits: 3, prices: { email: 80, resume: 80, edit: 10 }, freeRepeats: { email: 2, resume: 39, edit: 2 }, actions: [] });
+    mocked.generate.mockRejectedValueOnce(new ApiError(429, 'AI_STEPS_LIMIT', 'x', false));
+    render(<TargetResumePlanPanel {...props()} />);
+    await waitFor(() => expect(screen.getByTestId('target-plan-usage')).toHaveTextContent('A plan alone'));
+    await generate();
+    await waitFor(() => expect(screen.getByTestId('target-plan-usage')).toHaveTextContent('Too many résumés today'));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+  it('a refused plan gives the ledger\'s reason, not an unavailable plan', async () => {
+    mocked.usage.mockResolvedValue({ gift: { email: 3, resume: 1, resetsAt: '2027-02-01T00:00:00+00:00' }, package: { email: 0, resume: 0, nextExpiresAt: null },
+    balanceCents: 0, includedEdits: 3, prices: { email: 80, resume: 80, edit: 10 }, freeRepeats: { email: 2, resume: 39, edit: 2 }, actions: [] });
+    mocked.generate.mockRejectedValueOnce(new ApiError(409, 'AI_ACTION_IN_PROGRESS', 'x', true));
+    render(<TargetResumePlanPanel {...props()} />);
+    await waitFor(() => expect(screen.getByTestId('target-plan-usage')).toHaveTextContent('A plan alone'));
+    await generate();
+    await waitFor(() => expect(screen.getByTestId('target-plan-usage')).toHaveTextContent('This one is still being written.'));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
 });

@@ -179,6 +179,12 @@ source "$HERE/application_event_concurrency_test.sh"
 echo "==> run outcome_notes_test.sql"
 "${PSQL[@]}" -f "$HERE/outcome_notes_test.sql"
 
+echo "==> run ai_usage_ledger_test.sql"
+"${PSQL[@]}" -f "$HERE/ai_usage_ledger_test.sql"
+
+echo "==> run ai_usage_ledger_concurrency_test.sh"
+source "$HERE/ai_usage_ledger_concurrency_test.sh"
+
 echo "==> run application_material_archive_test.sql"
 "${PSQL[@]}" -f "$HERE/application_material_archive_test.sql"
 

@@ -12,7 +12,7 @@ from pydantic import ValidationError
 from starlette.responses import JSONResponse
 
 from backend.data_loader import load_opportunities_by_id
-from backend.lib import target_resume_plan
+from backend.lib import ai_ledger, target_resume_plan
 from backend.lib.blocking import BlockingWorkOverloaded, BlockingWorkTimeout, run_blocking, run_request_work
 from backend.lib.evidence_map import (
     CHECK_TIMEOUT_SECONDS,
@@ -159,12 +159,30 @@ def _prepare_suggestions(body: bytes, content_type: str | None):
     return request, doc, units, protected, selected, processable, anchors, messages, reason
 
 
+async def _metered(route: str, http_request: Request, request, doc, work, earned):
+    action = await ai_ledger.begin(route, http_request.headers.get("authorization"), request.action_id,
+                                   opportunity_id=doc["opportunity_id"])
+    response = await ai_ledger.metered(action, work, earned)
+    return ai_ledger.with_receipt(response, action)
+
+
+def _has_rewrite(response: dict) -> bool:
+    """Advice on a line that stays as written is not a rewrite."""
+    return any((row["suggestion"] or {}).get("proposed_text") for row in response["receipts"])
+
+
 @router.post("/tailor/full-target/suggestions")
 @json_body_bounds(DOCUMENT_BOUNDS)
 async def full_target_suggestions(http_request: Request):
     started = time.monotonic()
-    request, doc, units, protected, selected, processable, anchors, messages, reason = await run_request_work(
+    prepared = await run_request_work(
         _prepare_suggestions, await http_request.body(), http_request.headers.get("content-type"))
+    request, doc = prepared[:2]
+    return await _metered("/api/tailor/full-target/suggestions", http_request, request, doc,
+                          lambda: _suggest(started, *prepared), _has_rewrite)
+
+
+async def _suggest(started, request, doc, units, protected, selected, processable, anchors, messages, reason):
     calls = 0
     if not reason and not is_configured():
         reason = "model_unavailable"
@@ -222,8 +240,14 @@ def _prepare_plan(body: bytes, content_type: str | None):
 @router.post("/tailor/full-target/selection-plan")
 @json_body_bounds(DOCUMENT_BOUNDS)
 async def full_target_selection_plan(http_request: Request):
-    request, doc, blocks, manifest, scope, messages, reason = await run_request_work(
+    prepared = await run_request_work(
         _prepare_plan, await http_request.body(), http_request.headers.get("content-type"))
+    request, doc = prepared[:2]
+    return await _metered("/api/tailor/full-target/selection-plan", http_request, request, doc,
+                          lambda: _plan(*prepared), lambda _response: False)
+
+
+async def _plan(request, doc, blocks, manifest, scope, messages, reason):
     calls, items = 0, []
     if not reason and not is_configured():
         reason = "model_unavailable"

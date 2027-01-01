@@ -478,8 +478,8 @@ def test_the_drill_says_how_many_source_rows_were_not_required_of_the_restore(tm
         scratch=counts | {"analytics_events": 1163})
     assert code == 0 and record["data_validation"] == "PASS"
     printed = capsys.readouterr().out
-    assert "\n           37 of the 1222 rows the capture counted are stamped later than" in printed
-    assert "1222" not in (tmp_path / "records" / "synthetic.json").read_text()
+    assert "\n           37 of the 1225 rows the capture counted are stamped later than" in printed
+    assert "1225" not in (tmp_path / "records" / "synthetic.json").read_text()
 
 
 def test_the_drill_marks_the_rows_it_did_not_require_when_the_recovery_point_is_an_older_backup(tmp_path, monkeypatch, capsys):
@@ -490,7 +490,7 @@ def test_the_drill_marks_the_rows_it_did_not_require_when_the_recovery_point_is_
         tmp_path, monkeypatch, extra=["--attachments-out-of-scope"], counts=counts, after={"analytics_events": 800},
         scratch=counts | {"analytics_events": 600}, point=(datetime.now(UTC) - timedelta(days=7)).isoformat())
     assert code == 0 and record["data_validation"] == "PASS"
-    assert "WARNING, an older backup: 800 of the 1222 rows the capture counted" in capsys.readouterr().out
+    assert "WARNING, an older backup: 800 of the 1225 rows the capture counted" in capsys.readouterr().out
 
 
 def test_capture_leaves_no_private_file_behind_when_the_receipt_cannot_be_written(tmp_path, monkeypatch, capsys):

@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 
+import { useAiUsage } from '@/lib/use-ai-usage';
 import PushToggle from '@/components/PushToggle';
 import StorageStatusBanner from '@/components/StorageStatusBanner';
 import { useT } from '@/i18n/client';
@@ -480,6 +481,7 @@ export default function DashboardPage() {
       <StorageStatusBanner />
 
       <CorpusFreshnessLine t={t} />
+      <AiUsageSummary t={t} />
 
       <section aria-labelledby="dashboard-summary" className="mb-10">
         <h2 id="dashboard-summary" className="mb-4 text-sm font-semibold text-gray-900">
@@ -797,6 +799,21 @@ function CorpusFreshnessLine({ t }: { t: Replier }) {
           {t(level === 'stale' ? 'dashboard.freshness.staleNote' : 'dashboard.freshness.warnNote')}
         </span>
       )}
+    </p>
+  );
+}
+
+/** What AI writing the account has left. Nothing while usage is not counted. */
+function AiUsageSummary({ t }: { t: Replier }) {
+  const state = useAiUsage();
+  if (state.status !== 'on') return null;
+  const { gift } = state.usage;
+  return (
+    <p data-testid="dashboard-ai-usage" className="mb-6 text-[13px] text-gray-600">
+      {t('aiUsage.dashboard', { emails: gift.email, resumes: gift.resume })}{' '}
+      <Link href="/account" className="font-semibold text-indigo-600 hover:text-indigo-700 underline underline-offset-2">
+        {t('aiUsage.dashboardLink')}
+      </Link>
     </p>
   );
 }

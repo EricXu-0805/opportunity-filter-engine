@@ -24,6 +24,7 @@ const mockHydrateProfile = vi.fn();
 const mockForgetMergedGuestRevision = vi.fn();
 const mockFindLatestProfileArchive = vi.fn();
 const mockSynchronizePushOwner = vi.fn();
+const mockClearGrant = vi.fn();
 const replaceSpy = vi.fn();
 const searchRef = { current: '?code=stub-code' };
 
@@ -31,6 +32,7 @@ vi.mock('@/lib/supabase', () => ({
   findLatestProfileArchive: (token: unknown) => mockFindLatestProfileArchive(token),
   getAuthState: () => mockGetAuthState(),
   getDataInventory: () => mockGetDataInventory(),
+  clearMergeGrantSlot: () => mockClearGrant(),
   redeemPendingMerge: () => mockRedeemMerge(),
   signInExistingOAuth: (provider: string, redirect: string) => mockOAuthExisting(provider, redirect),
   supabase: {
@@ -268,6 +270,38 @@ describe('CallbackPage — R68 idempotency guard', () => {
     await waitFor(() => {
       expect(screen.getByText('auth.callback.successTitle')).toBeInTheDocument();
     });
+  });
+
+  it('clears the merge grant only once the guest\'s local data is the account\'s', async () => {
+    // Until then the grant is what keeps another open tab from sweeping it.
+    advanceOwnerEpoch('guest');
+    await syncLocalIdentityOwner('guest');
+    mockGetAuthState.mockResolvedValue({ session: { user: { id: 'p' } }, user: { id: 'p' }, isAnonymous: false, email: 'student@example.edu' });
+    mockRedeemMerge.mockResolvedValue({ kind: 'success', summary: { merged: true, favorites: 0, interactions: 0, savedSearches: 0 } });
+    const order: string[] = [];
+    const uid = () => JSON.parse(localStorage.getItem('ofe_local_identity_owner') ?? '{}').uid;
+    mockClearGrant.mockImplementation(() => { order.push(`clear while owned by ${uid()}`); });
+    mockSynchronizePushOwner.mockImplementation(async () => { order.push('push'); });
+
+    render(<CallbackPage />);
+
+    await waitFor(() => expect(screen.getByText('auth.callback.successTitle')).toBeInTheDocument());
+    expect(order).toEqual(['clear while owned by p', 'push']);
+  });
+
+  it('clears the merge grant when the claim throws', async () => {
+    advanceOwnerEpoch('guest');
+    await syncLocalIdentityOwner('guest');
+    mockGetAuthState.mockResolvedValue({ session: { user: { id: 'p' } }, user: { id: 'p' }, isAnonymous: false, email: 'student@example.edu' });
+    mockRedeemMerge.mockResolvedValue({ kind: 'success', summary: { merged: true, favorites: 0, interactions: 0, savedSearches: 0 } });
+    const refused = vi.spyOn(navigator.locks, 'request').mockRejectedValue(new DOMException('refused', 'SecurityError'));
+    const unhandled = vi.fn();
+    process.on('unhandledRejection', unhandled);
+    try {
+      render(<CallbackPage />);
+      await waitFor(() => expect(mockClearGrant).toHaveBeenCalledOnce());
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    } finally { refused.mockRestore(); process.off('unhandledRejection', unhandled); }
   });
 
   it('shows NO merge line when there was no pending merge', async () => {
