@@ -480,6 +480,29 @@ def test_one_reviewed_namesake_paper_leaves_a_correct_binding_and_its_other_pape
     assert verified_recent_works(elsewhere) == [wrong]
 
 
+def test_a_listed_professor_shows_only_the_papers_a_reader_kept(monkeypatch):
+    """The index keeps two people of one name as one author, so what it adds to
+    that author next is as likely the other one's."""
+    from backend.lib.public_opportunity_detail import project_public_detail
+    from backend.routes.matches import _match_card
+    from src.publication_trust import NAMESAKES
+
+    own, other = {"title": "Gender and voting in an example state", "year": 2026}, {"title": "An example stroke trial", "year": 2026}
+    unread = {"title": "A paper nobody has read yet", "year": 2026}
+    monkeypatch.setitem(NAMESAKES, "faculty-example-pols-00000004", {"author": "A904", "papers": ["Gender and Voting in an Example State."]})
+    row = _verified([other, own, unread], id="faculty-example-pols-00000004")
+    row["metadata"]["publication_author_id"] = "A904"
+    assert verified_recent_works(row) == [own]
+    assert project_public_detail(row)["metadata"]["recent_works"] == [own]
+    assert _match_card(row)["recent_works"] == [own]
+    only_others = {**row, "metadata": {**row["metadata"], "recent_works": [other, unread]}}
+    assert verified_recent_works(only_others) == []
+    assert "recent_works" not in project_public_detail(only_others)["metadata"] and "recent_works" not in _match_card(only_others)
+    # Matched to another author since, or another professor of that author.
+    rematched = {**row, "metadata": {**row["metadata"], "publication_author_id": "A905"}}
+    assert verified_recent_works(rematched) == [other, own, unread] == verified_recent_works({**row, "id": "faculty-example-pols-00000005"})
+
+
 def test_a_binding_whose_every_stored_work_is_excluded_is_revoked_and_not_used_again(monkeypatch):
     from src import publication_trust
     from src.collectors.openalex_enrich import apply_works

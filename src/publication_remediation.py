@@ -64,7 +64,9 @@ from .publication_trust import (
     CURRENT_WORKS_GATE,
     PENDING_REMEDIATION,
     VERIFIED_AUTHOR_ID,
+    exclude_reviewed_works,
     is_pending_remediation,
+    namesake_review,
     needs_publication_remediation,
     record_works_gate,
     works_are_verified,
@@ -470,6 +472,56 @@ def invalidate_derived_keywords(record: dict) -> bool:
     else:
         md.pop(INFERRED_FIELDS_KEY, None)
     return True
+
+
+def take_off_namesakes(records: Iterable[dict]) -> dict:
+    """Take the papers and index-made topics that are another person's of the
+    same name (``publication_trust.NAMESAKES``) off the records. Returns what
+    it did; a second run does nothing.
+
+    Runs on every refresh, because a later harvest asks the index the same
+    question and gets the same two people. Topics a professor's own page states
+    are never touched.
+    """
+    professors = papers = topics = 0
+    for record in records:
+        review = namesake_review(record)
+        if review is None:
+            continue
+        md = record.setdefault("metadata", {})
+        works, keywords = md.get("recent_works") or [], record.get("keywords") or []
+        kept_works = exclude_reviewed_works(record, works) if works_are_verified(record) else works
+        kept_topics = keywords
+        if inferred_method(record, "keywords") == DERIVED_KEYWORDS:
+            kept_topics = [topic for topic in keywords if topic in review.get("topics", ())]
+        if len(kept_works) == len(works) and len(kept_topics) == len(keywords):
+            continue
+        professors += 1
+        papers += len(works) - len(kept_works)
+        topics += len(keywords) - len(kept_topics)
+        if kept_works:
+            md["recent_works"] = kept_works
+        elif works and "author" in review and not (review["papers"] or review.get("topics")):
+            author = md.get("publication_author_id")
+            apply_disposition(record, DISPOSITION_REMOVED)
+            # What a harvest reads to leave this author alone.
+            md["publication_remediation"].update(
+                revoked_author_id=author, reason="reviewed_exclusions_cover_every_stored_work")
+        elif works:
+            # An author who is partly this professor, or whom nobody has read:
+            # no verdict. Nothing is left for the three to describe.
+            for key in ("recent_works", "publication_attribution_status", "publication_author_id"):
+                md.pop(key, None)
+        if not kept_topics:
+            invalidate_derived_keywords(record)
+        else:
+            record["keywords"] = kept_topics
+        # A few titles end with the first three topics.
+        listed = f" ({', '.join(keywords[:3])})"
+        if kept_topics != keywords and (record.get("title") or "").endswith(listed):
+            record["title"] = record["title"].removesuffix(listed) + (
+                f" ({', '.join(kept_topics[:3])})" if kept_topics else "")
+    return {"professors": professors, "papers_removed": papers, "topics_removed": topics}
 
 
 # ---------------------------------------------------------------------------

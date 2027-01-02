@@ -50,11 +50,13 @@ from src.publication_remediation import (
     pending_population,
     population_summary,
     remediation_population,
+    take_off_namesakes,
     unit_for,
 )
 from src.publication_trust import (
     CURRENT_WORKS_GATE,
     NAME_MATCH,
+    NAMESAKES,
     PENDING_REMEDIATION,
     VERIFIED_AUTHOR_ID,
     attribution_status,
@@ -837,6 +839,105 @@ class TestDerivedArtifacts:
         assert block["prior_status"] == VERIFIED_AUTHOR_ID
         assert block["prior_author_id"] == "A-WRONG"
         assert block["withdrawn_at"]
+
+
+class TestNamesakes:
+    """Professors a reader listed: the index took them for, or put them together
+    with, another person of that name."""
+
+    TOPICS = ("gender politics", "stroke rehabilitation", "electoral systems", "labor dynamics")
+
+    def _listed(self, monkeypatch, review, **fields):
+        monkeypatch.setitem(NAMESAKES, "listed", review)
+        return faculty("listed", gate=CURRENT_WORKS_GATE, **{"author_id": "A1", "keywords": self.TOPICS, **fields})
+
+    def test_what_was_kept_stays_and_the_rest_goes(self, monkeypatch):
+        own, title = _WORKS[1], f"A Example — Politics ({', '.join(self.TOPICS[:3])})"
+        record = self._listed(monkeypatch, {"author": "A1", "papers": [own["title"]], "topics": ["gender politics", "electoral systems", "labor dynamics"]})
+        record["title"] = title
+        bystander = faculty("bystander", gate=CURRENT_WORKS_GATE, author_id="A1", keywords=self.TOPICS)
+        untouched = json.dumps(bystander)
+        assert take_off_namesakes([record, bystander]) == {"professors": 1, "papers_removed": 2, "topics_removed": 1}
+        assert record["metadata"]["recent_works"] == [own] and works_are_verified(record)
+        assert record["metadata"]["publication_author_id"] == "A1"
+        assert record["keywords"] == ["gender politics", "electoral systems", "labor dynamics"]
+        assert record["title"] == "A Example — Politics (gender politics, electoral systems, labor dynamics)"
+        assert record["metadata"]["inferred_fields"] == {"keywords": "derived:openalex_topics"}
+        assert json.dumps(bystander) == untouched
+        after = json.dumps(record)
+        assert take_off_namesakes([record]) == {"professors": 0, "papers_removed": 0, "topics_removed": 0}
+        assert json.dumps(record) == after
+
+    def test_another_persons_author_is_not_asked_again(self, monkeypatch):
+        from src.collectors.openalex_enrich import apply_works
+        from src.collectors.uiuc_faculty import _carry_forward_enrichment
+
+        namesake, later_match = "https://openalex.org/A901", "https://openalex.org/A902"
+        record = self._listed(monkeypatch, {"author": namesake, "papers": [], "topics": []}, author_id=namesake)
+        record["title"] = f"A Example — Politics ({', '.join(self.TOPICS[:3])})"
+        take_off_namesakes([record])
+        assert record["keywords"] == [] and record["title"] == "A Example — Politics"
+        assert not {"recent_works", "publication_attribution_status", "publication_author_id", "inferred_fields"} & set(record["metadata"])
+        withdrawn = record["metadata"]["publication_remediation"]
+        assert (withdrawn["revoked_author_id"], withdrawn["reason"]) == (namesake, "reviewed_exclusions_cover_every_stored_work")
+        next_paper = {"title": "The namesake's next paper", "year": 2026}
+        rescraped = {**record, "metadata": {"is_active": True}}
+        _carry_forward_enrichment(record, rescraped)
+        assert apply_works([rescraped], {record["url"]: {"author_id": namesake, "works": [next_paper]}}) == 0
+        # The verdict is about one author. What comes with another one stays.
+        assert apply_works([rescraped], {record["url"]: {"author_id": later_match, "works": [next_paper]}}) == 1
+        rescraped.update(keywords=["electoral systems"])
+        rescraped["metadata"]["inferred_fields"] = {"keywords": "derived:openalex_topics"}
+        assert take_off_namesakes([rescraped])["professors"] == 0
+        assert verified_recent_works(rescraped) == [next_paper] and rescraped["keywords"] == ["electoral systems"]
+
+    def test_topics_of_an_author_who_was_read_do_not_come_back(self, monkeypatch):
+        """The record had no topics when its papers were read, so a harvest of
+        topics fills it, and asks the index for the same name."""
+        record = self._listed(monkeypatch, {"author": "A1", "papers": []}, keywords=())
+        take_off_namesakes([record])
+        record.update(keywords=list(self.TOPICS), title="A Example — Politics (two, other, words)")
+        record["metadata"]["inferred_fields"] = {"keywords": "derived:openalex_topics"}
+        assert take_off_namesakes([record]) == {"professors": 1, "papers_removed": 0, "topics_removed": 4}
+        assert record["keywords"] == [] and "inferred_fields" not in record["metadata"]
+        assert record["title"] == "A Example — Politics (two, other, words)"
+
+    def test_the_same_author_under_the_long_form_of_the_id(self, monkeypatch):
+        record = self._listed(monkeypatch, {"author": "A1", "papers": [], "topics": []}, author_id="https://openalex.org/A1")
+        assert verified_recent_works(record) == []
+        assert take_off_namesakes([record]) == {"professors": 1, "papers_removed": 3, "topics_removed": 4}
+
+    def test_papers_that_come_after_only_topics_were_read_wait_for_a_reader(self, monkeypatch):
+        record = self._listed(monkeypatch, {"topics": ["gender politics"]})
+        assert verified_recent_works(record) == []
+        assert take_off_namesakes([record]) == {"professors": 1, "papers_removed": 3, "topics_removed": 3}
+        # Nobody has read this author, so nothing is said about them.
+        assert set(record["metadata"]) == {"is_active", "works_gate", "inferred_fields"}
+
+    def test_right_topics_stay_when_no_paper_is_left(self, monkeypatch):
+        record = self._listed(monkeypatch, {"author": "A1", "papers": [], "topics": ["gender politics"]})
+        take_off_namesakes([record])
+        assert record["keywords"] == ["gender politics"]
+        # No verdict on the author, who is partly this professor.
+        assert set(record["metadata"]) == {"is_active", "works_gate", "inferred_fields"}
+
+    def test_the_own_pages_topics_and_papers_nobody_sees_are_left_alone(self, monkeypatch):
+        stated = self._listed(monkeypatch, {"topics": []}, keyword_source=None, status=None)
+        unseen = self._listed(monkeypatch, {"topics": []}, status=None)
+        before = json.dumps(stated), unseen["metadata"]["recent_works"]
+        assert take_off_namesakes([stated]) == {"professors": 0, "papers_removed": 0, "topics_removed": 0}
+        assert take_off_namesakes([unseen]) == {"professors": 1, "papers_removed": 0, "topics_removed": 4}
+        assert (json.dumps(stated), unseen["metadata"]["recent_works"]) == before
+        assert "inferred_fields" not in unseen["metadata"]
+
+    def test_the_command_writes_only_with_save(self, monkeypatch):
+        written = []
+        monkeypatch.setattr(driver, "save_shards", lambda _shards, touched: written.extend(sorted(touched)) or sorted(touched))
+        for args in ([], ["--save"]):
+            shards = {"asu": [faculty("other")], "uiuc": [self._listed(monkeypatch, {"topics": []})]}
+            monkeypatch.setattr(driver, "load_shards", lambda shards=shards: shards)
+            assert driver.main(["namesakes", *args]) == 0
+            assert written == (["uiuc"] if args else [])
 
 
 # ---------------------------------------------------------------------------

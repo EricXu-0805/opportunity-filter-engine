@@ -49,7 +49,7 @@ def _faculty_unit_ledger(scraped: list[dict]) -> dict[str, int]:
     return ledger
 from src.normalizers.school_audience import SOURCE_DEFAULTS, apply_school_audience
 from src.parsers.llm_tagger import apply_updates, needs_tagging, rule_based_tag
-from src.publication_remediation import invalidate_population, population_summary
+from src.publication_remediation import invalidate_population, population_summary, take_off_namesakes
 from src.publication_trust import CURRENT_WORKS_GATE
 
 from . import faculty_graph, source_health
@@ -2202,9 +2202,13 @@ def refresh_all(
         # scripts/remediate_publications.py, where a budget is spent
         # deliberately and a ledger records what it bought.
         withdrawn = invalidate_population(all_opps)
+        # Papers and topics a reader found to be another person's of that name,
+        # which a later harvest brings back.
+        taken_off = take_off_namesakes(all_opps)
         remediation_state = population_summary(all_opps)
         summary["sources"]["publication_remediation"] = {
             **withdrawn,
+            "namesakes_taken_off": taken_off,
             "pending_professors": remediation_state["pending_professors"],
             "pending_relationships": remediation_state["pending_relationships"],
             "current_gate_professors": remediation_state["current_gate_professors"],
@@ -2226,6 +2230,12 @@ def refresh_all(
                 remediation_state["pending_professors"],
                 remediation_state["current_gate_professors"],
                 CURRENT_WORKS_GATE,
+            )
+
+        if taken_off["professors"]:
+            logger.warning(
+                "publication_remediation: took %d paper(s) and %d topic(s) of a namesake off %d professor(s)",
+                taken_off["papers_removed"], taken_off["topics_removed"], taken_off["professors"],
             )
 
         # Rule-based auto-tag: fill unknown paid / international-friendly / skill /
