@@ -19,7 +19,7 @@ _FEED = [
     _person("Casey Retired", ["itde", "Faculty"], ["Professor Emeritus, Interdisciplinary Engineering"], "cretired"),
     _person("Devon Visitor", ["itde", "Faculty"], ["Visiting Assistant Professor"], "dvisitor"),
     _person("Finley Outside", ["itde", "Affiliated Faculty"], ["Professor, Civil Engineering"], "foutside"),
-    _person("Gray Office", ["itde", "Staff"], ["Program Coordinator"], "goffice"),
+    _person("Gray Officer", ["itde", "Staff"], ["Program Coordinator"], "goffice"),
     _person("Harper Other", ["etid", "Faculty"], ["Professor, Engineering Technology"], "hother", unit="etid"),
 ]
 
@@ -75,7 +75,7 @@ def test_bush_school_units_read_every_page_of_their_directory_view(monkeypatch, 
         # The faculty view shows a professor who holds an office under the office alone.
         f"https://bush.tamu.edu/directory/page/2/{query}": _bush_page(team, 2, 3, [
             ("Blake Example", "Senior Lecturer, Example Studies"),
-            ("Gray Office", "Director of the Example Institute, Example Institute"),
+            ("Gray Officer", "Director of the Example Institute, Example Institute"),
             ("Harper Bureau", "Associate Dean for Research, Example University, Example Studies"),
             ("Jules Bench", "Research Scientist, Example Studies"),
             ("Kit Guest", "Visiting Lecture, Example Studies")]),
@@ -96,8 +96,8 @@ def test_bush_school_units_read_every_page_of_their_directory_view(monkeypatch, 
         ("Avery Sample", "Professor & Department Head, Example Studies",
          "https://bush.tamu.edu/directory/avery-sample/"),
         ("Blake Example", "Senior Lecturer, Example Studies", "https://bush.tamu.edu/directory/blake-example/"),
-        ("Gray Office", "Director of the Example Institute, Example Institute",
-         "https://bush.tamu.edu/directory/gray-office/"),
+        ("Gray Officer", "Director of the Example Institute, Example Institute",
+         "https://bush.tamu.edu/directory/gray-officer/"),
         ("Harper Bureau", "Associate Dean for Research, Example University, Example Studies",
          "https://bush.tamu.edu/directory/harper-bureau/"),
         ("Indigo Bench", "Associate Professor of the Practice, Example Studies",
@@ -120,7 +120,7 @@ def test_the_page_after_a_bush_units_last_one_is_the_whole_schools_directory_and
     # Where the site sends page 3 and page 4 of a two-page view: every unit's
     # people and the offices' staff, thirty pages of them.
     whole_school = _bush_page(team, 1, 1, [
-        ("Gray Office", "Director of Advising, Example Office"),
+        ("Gray Officer", "Director of Advising, Example Office"),
         ("Harper Bureau", "Faculty Affairs Administrator, Office of the Dean")]) + "".join(
         f'<a class="pagination__page" href="https://bush.tamu.edu/directory/page/{n}/">{n}</a>' for n in (2, 3, 30))
 
@@ -244,7 +244,7 @@ def _carded_site(short):
         view: _card_page(view, 1, 2, [
             ("Avery Sample", "Professor, Example Studies"),
             # An office holder's card prints the office alone; the profile prints the rank under it.
-            ("Gray Office", "Associate Dean for Research"),
+            ("Gray Officer", "Associate Dean for Research"),
             ("Casey Retired", "Professor Emeritus, Example Studies"),
             ("Devon Visitor", "Visiting Lecturer, Example Studies")]),
         f"{site}/directory/page/2/{query}": _card_page(view, 2, 2, [
@@ -263,8 +263,8 @@ def _carded_site(short):
                   '<div class="heading-group"><h3>Closed-Loop Examples</h3></div></div></div>'
                   '<div class="card card--inline"><div class="card__content"><div class="heading-group">'
                   "<h3>Sample Markets</h3></div></div></div></div>"),
-        _profile_link(view, "Gray Office"): _profile_page(
-            "Gray Office", ["Associate Dean for Research", "Professor, Example Studies"],
+        _profile_link(view, "Gray Officer"): _profile_page(
+            "Gray Officer", ["Associate Dean for Research", "Professor, Example Studies"],
             _mailto("goffice@example.edu"), tags=["Example Governance"]),
         _profile_link(view, "Casey Retired"): _profile_page("Casey Retired", ["Professor Emeritus, Example Studies"]),
         _profile_link(view, "Devon Visitor"): _profile_page("Devon Visitor", ["Visiting Lecturer, Example Studies"]),
@@ -320,7 +320,7 @@ def carded_dept(short, monkeypatch, request):
         monkeypatch.setattr(faculty_graph, "_stored_id_tails", lambda school: tails)
     elif short == "MAYS":
         # Mays reads its whole directory, and an unranked card's profile only for a stored person.
-        _stored_as(monkeypatch, short, "Gray Office")
+        _stored_as(monkeypatch, short, "Gray Officer")
     return dept
 
 
@@ -343,8 +343,8 @@ def test_a_carded_unit_takes_rank_from_the_card_and_reads_a_profile_where_it_mus
                          ["Closed-Loop Examples", "Sample Markets"] if mays else
                          ["Example Systems", "Sample Markets", "Closed-Loop Examples"],
                          _profile_link(view, "Avery Sample")),
-        "Gray Office": ("Associate Dean for Research Professor, Example Studies", "goffice@example.edu",
-                        ["Example Governance"], _profile_link(view, "Gray Office")),
+        "Gray Officer": ("Associate Dean for Research Professor, Example Studies", "goffice@example.edu",
+                        ["Example Governance"], _profile_link(view, "Gray Officer")),
         "Marlow Ledger": ("Lecturer, Example Studies", "mledger@example.edu",
                           ["Example Auditing"] if mays else ["BUAD", "Example Auditing", "ACCT"],
                           _profile_link(view, "Marlow Ledger")),
@@ -360,8 +360,8 @@ def test_a_carded_unit_takes_rank_from_the_card_and_reads_a_profile_where_it_mus
     # Then the profiles that decide a rank, then the ones read for an address and interests. A card
     # that says emeritus or visiting is judged without its profile; of Mays's cards with no rank,
     # the school's staff and students among them, only a stored person's is asked for.
-    unranked = ["Gray Office"] if mays else [
-        "Gray Office", "Jules Bench", "Kit Student", *([] if short == "PVFA" else ["Harper Bureau"]), "Lane Campus"]
+    unranked = ["Gray Officer"] if mays else [
+        "Gray Officer", "Jules Bench", "Kit Student", *([] if short == "PVFA" else ["Harper Bureau"]), "Lane Campus"]
     ranked = ["Avery Sample", "Blake Example", *(["Harper Bureau"] if short == "PVFA" else []),
               "Marlow Ledger", "Indigo Bench"]
     profiles = [url for url in asked if url != view and "/directory/page/" not in url]
@@ -374,8 +374,8 @@ def test_mays_reads_every_unranked_card_while_the_corpus_holds_none_of_its_peopl
     monkeypatch.setattr(ucb_common, "fetch_soup", fetch)
     monkeypatch.setattr(faculty_graph, "_stored_id_tails", lambda school: frozenset({"arch-00000000"}))
     rows = faculty_graph.fetch_and_normalize({**SCHOOL, "departments": [dept]}, deep=True)
-    assert "Gray Office" in [r["pi_name"] for r in rows]
-    assert {_profile_link(view, name) for name in ("Gray Office", "Jules Bench", "Kit Student", "Lane Campus")} <= set(asked)
+    assert "Gray Officer" in [r["pi_name"] for r in rows]
+    assert {_profile_link(view, name) for name in ("Gray Officer", "Jules Bench", "Kit Student", "Lane Campus")} <= set(asked)
 
 
 @pytest.mark.parametrize("short", ["MAYS", "PVFA"])
@@ -472,9 +472,9 @@ def test_a_carded_unit_retires_nobody_on_a_read_that_could_not_judge_a_stored_pe
 
     view, fetch, _asked = _carded_site(short)
     office, emeritus, staff = (f"faculty-tamu-{faculty_graph._id_tail(short, name)}"
-                               for name in ("Gray Office", "Casey Retired", "Jules Bench"))
+                               for name in ("Gray Officer", "Casey Retired", "Jules Bench"))
     left = f"faculty-tamu-{short.lower()}-00000000"
-    names = {office: "Gray Office", emeritus: "Casey Retired", staff: "Jules Bench", left: "Lane Departed"}
+    names = {office: "Gray Officer", emeritus: "Casey Retired", staff: "Jules Bench", left: "Lane Departed"}
 
     def stored(rid):
         # A row last read on the directory as it was: nothing on the page ties it to a card.
@@ -494,7 +494,7 @@ def test_a_carded_unit_retires_nobody_on_a_read_that_could_not_judge_a_stored_pe
             rows = faculty_graph.fetch_and_normalize({**SCHOOL, "departments": [carded_dept]}, deep=True, unit_ledger=ledger)
         read = {r["id"] for r in rows}
         # Mays asks for an office holder's profile only when the corpus holds the person.
-        assert (office in read) is ("Gray Office" not in down and (short != "MAYS" or office in known))
+        assert (office in read) is ("Gray Officer" not in down and (short != "MAYS" or office in known))
         corpus = [*(stored(rid) for rid in known if rid not in read), *rows]
         stale.finalize_unit_ledger(ledger, corpus, SCHOOL["source"])
         result = stale.deactivate_stale_faculty(corpus, {SCHOOL["source"]: ledger}, today=date(2026, 12, 22),
@@ -503,9 +503,9 @@ def test_a_carded_unit_retires_nobody_on_a_read_that_could_not_judge_a_stored_pe
 
     assert retired({office, left}) == {left}
     # The card prints no rank, and the profile that states it did not load.
-    assert retired({office, left}, down=["Gray Office"]) == set()
+    assert retired({office, left}, down=["Gray Officer"]) == set()
     # A card the corpus holds no row for is staff as far as the read can tell.
-    assert retired({left}, down=["Gray Office"]) == {left}
+    assert retired({left}, down=["Gray Officer"]) == {left}
     # A card that says emeritus was judged on its own title.
     assert retired({emeritus, left}, down=["Casey Retired"]) == {emeritus, left}
     # So was a card whose profile loaded and names no rank.

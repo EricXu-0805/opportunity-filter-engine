@@ -31,10 +31,11 @@ ReleaseFeature = Literal[
 
 RELEASE_SCOPE = MappingProxyType(
     {
-        # Closed again after the accepted surface was found to be cosmetic:
-        # /matches/view always executes deterministic ranking. Re-open only in
-        # the bounded, server-attested acceptance PR.
-        "match_ai_refine": False,
+        # Accepted (owner's decision, 2027-01-01): a small model adds standard
+        # topic words to what the student typed and puts the first professors
+        # in order of fit (backend/lib/match_ai.py). Never charged, guests
+        # included, with a ceiling a day; `ai_refined` says whether it answered.
+        "match_ai_refine": True,
         "cross_school_matching": True,
         # MTP capabilities remain implemented and tested internally, but are
         # outside the accepted MVP surface. Their existing route gates return

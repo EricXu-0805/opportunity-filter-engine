@@ -27,8 +27,9 @@ stretched as `0.55*x + 45/(1+exp(-0.07*(x-55)))`. Multipliers follow; final scor
 are rounded to one decimal, and buckets use that rounded score.
 
 Only the rules score. A small model can add topic words to what the student typed,
-which the rules then score like the student's own, and put the first professors in
-order, which changes no score ("The small model", below).
+which the rules then score in the student's own major like typed ones and elsewhere
+more strictly, and put the first professors in order, which changes no score ("The
+small model", below).
 
 ## Score 1: Eligibility (weight: 0.45)
 
@@ -121,9 +122,18 @@ major's topics for summer programs.
 **A blank box** leaves the major. A row that wants the student's major, or a
 professor whose field is in the same group of `MAJOR_GROUPS`, gets
 `EMPTY_INTEREST_MAJOR_BONUS` (6). One that names that major and not only its group
-(finance and economics are one group) gets `OWN_MAJOR_BONUS` (1) more, and the
+(finance and economics are one group) gets `OWN_MAJOR_BONUS` (2.5) more, and the
 department that carries the major's name gets it twice. Names are compared without
-"Department of", "&", commas, slashes and dashes (`_major_name`). The own
+"Department of", whoever it is named after ("Elmore Family School of"), a closing
+"Program", "Department" or brackets, "&", commas, slashes and dashes (`_major_name`),
+and a department without the school written before it ("School of Medicine —
+Neurology", `_department_name`). Half of `OWN_MAJOR_BONUS` goes to a part of the name:
+the student's major and the department's own name also name each field they join, where
+that field is all of the other's name (`_joined_names`): "Dance" and "Department of
+Theatre and Dance", "Business: Marketing" and "Department of Marketing". The majors a
+source lists for a professor are compared whole. The closing noun of a joint name is no
+field by itself (`_SHARED_NOUNS`): "Natural Resource Ecology and Management" is not
+management. The own
 department also counts as part of the student's college when the college's word
 list leaves it out (`_college_affinity`).
 
@@ -191,11 +201,19 @@ labelled as its own type labels it, except for the shared shortlist below.
   other nominee is a `good_match`.
 - **The student's own department follows when too few rows are about what they
   typed** (`_list_own_major`): fewer than 15 research rows, three in four of the
-  first 20, labelled `high_priority` or `good_match`. The professors of the major
-  are then `good_match` at any score, and the view does not leave them out: the
-  department of the major's name first, then who names the major, then its group,
-  each with the pages that name a topic first. Not for an explorer, for one who
-  typed nothing, or for one who does not seek research.
+  first 20, labelled `high_priority` or `good_match` and about it, or naming topics
+  whose text is close to it (`OWN_MAJOR_TEXT_SIM`). The professors of the major are
+  then `good_match` at any score, and the view does not leave them out: the department
+  of the major's name first, then who names the major, then its group, each with the
+  pages that name a topic first. Between the major's own departments and its group come
+  the professors elsewhere who scored a `good_match` on a word in common: chemists with
+  "chemical biology" for a biology student who typed "marine biology". Not for an
+  explorer, for one who typed nothing, or for one who does not seek research.
+
+  Why the own department goes first: read by a small model for what was typed, 12 of
+  100 of its professors in such lists were on the topic and 13 in another field
+  altogether (1,712 professors, 148 lists). Of the 577 elsewhere with a word in common
+  it was 11 and 62, and nothing we could measure told the 11 from the 62.
 - `OFE_RESEARCH_ROWS_PER_OTHER=0` switches off the turns, the topic question and
   the last rule: one score order, and 70 for a High Priority place of any type.
 
@@ -260,14 +278,17 @@ silently converted to eligible or ineligible — and traced in `unknowns`:
 | `paid` null / missing / unrecognized | all collapse to `unknown` → 40; UI renders "Not disclosed", never "Unpaid" |
 | research topic unknown | multiplier 1.0; heuristic absence of meaningful keyword overlap can apply .8 when sufficient explicit interests exist (see Topic alignment) |
 | `start_date` of an `nsf_reu` row | the day the award began, which pays for several summers: never read as a program that has started |
-| `deadline` missing, invalid, estimated, or inference-stamped | no expiry/urgency conclusion, no deadline penalty, no seasonal boost; traced as `opportunity.deadline` unknown. A summer program in this state is never `high_priority`: it is a `good_match` at best, its score unchanged, and its card says the date is to be checked, or that admission is rolling when its deadline note says so |
+| `deadline` missing, invalid, estimated, or inference-stamped | no expiry/urgency conclusion, no seasonal boost, and no deadline penalty until an estimate is four weeks old (below); traced as `opportunity.deadline` unknown. A summer program in this state is never `high_priority`: it is a `good_match` at best, its score unchanged, and its card says the date is to be checked, or that admission is rolling when its deadline note says so |
 | `min_gpa` present on the record | NOT evaluated (the product doesn't collect student GPA) — surfaced as `profile.gpa` in `unknowns` |
 
 `eligibility: null`, `metadata: null`, `application: null`, and null list
 fields are treated as absent, never as crashes.
 
 An estimated/inferred date can remain source context, but its next step says to
-verify the deadline rather than to apply by that date. A valid, non-inferred past
+verify the deadline rather than to apply by that date. From four weeks to half a
+year after an estimated date (`_ESTIMATE_GONE_BY`) the row takes the same .7
+penalty as a stated date that has passed, and its card says that the estimated
+deadline has passed. A valid, non-inferred past
 listing deadline still receives the existing .7 penalty and verification gap;
 an explicit closed status still excludes the record. Future stated dates retain
 the existing near-deadline reason and seasonal lift. Metadata `expires_at` is not
@@ -295,8 +316,9 @@ at least two interest words and the profile is not exploring.
    does ("nlp" and "natural language processing"), or it appears in the text,
    or it shares one meaningful word with it. A word is compared by its stem:
    plurals in -s are folded, and so are robot/robotic/robotics, genome/
-   genomic/genomics and electrochemistry/electrochemical (any compound;
-   "chemical" alone stays apart). Of the plurals in -ies only
+   genomic/genomics, adolescent/adolescence and electrochemistry/
+   electrochemical (any compound; "chemical" alone stays apart). Of the plurals
+   in -ies only
    batteries, galaxies, injuries and documentaries are (`_IES_TOPICS`):
    "families" and "communities" are everyday words, and "securities" is not
    "security". "AI", "A.I." and "artificial intelligence" are one term; a
@@ -322,13 +344,28 @@ ranking (`_compute_refined_snapshot`):
    in English whatever language it was in. "Teaching machines to see" gains
    "computer vision". The ranker reads them beside the typed text (`added_topics`), so
    scores move and rows about something else leave the list. On a row of the student's
-   own major each of their words counts like a typed one. On any other a phrase counts
-   where one area of the page has all its words, and a word alone only if the student
-   typed it or two of the phrases have it (`_keep_added_topics_whole`): read word by
-   word, "spatial memory" brought an architect of spatial design to a student of the
-   hippocampus. Where the rules cannot read the typed text the phrases count as typed. A
-   reason that rests on one says "Matches topics AI added to your interests", and the
-   response names them all in `interest_topics`.
+   own major each of their words counts like a typed one. Two medical schools file every
+   department under the same ten majors; there the own major is the one the department's
+   name has. On any other row (`_keep_added_topics_whole`):
+   - a phrase counts where one area of the page has all its words. One that says no more
+     than a word the student typed is looked for as written: "sustainable design" is not
+     every page with "sustainable";
+   - a word alone counts if the student typed it, or if two of the phrases have it and few
+     pages do (`_says_little_alone`): "migration" does, and "cell" of "place cells" and
+     "grid cells" does not. The name of a field does however many pages have it, and a few
+     words that name no topic do not however few have them (`_NO_TOPIC_ALONE`): "user" of
+     "user studies" and "user research";
+   - a professor whose page names none of the phrases is compared with the typed text
+     alone.
+
+   Read word by word, "spatial memory" brought an architect of spatial design to a student
+   of the hippocampus. A program is compared with the longer text, and with the typed
+   one too when that names at most four topic words; the closer counts. Twenty phrases
+   beside "soft robotics" had made a robotics program look like one about something
+   else. Where the rules cannot read the typed text the phrases count as typed. A reason
+   that rests on one says "Matches topics AI added to your interests", or that those
+   topics align with the professor's; the search reads the topics of such a line and not
+   our words around them. The response names them all in `interest_topics`.
 2. `order_professors`: of the first 60 research rows in the list that name a
    topic, an area or a paper, up to 20: first those whose own research is on what
    the student typed or a part of it, then those close enough that the student
@@ -362,15 +399,14 @@ second one. A request waits 45 s for this list and is then served the rules' own
 rankings take one place in the ranking queue at a time, and wait for it when the queue is
 full.
 
-Measured on 158 made-up students at 67 schools (first 20 rows, judged by topic
-patterns and corrected by hand): 10.9 fit and 2.3 are unrelated by the rules, 13.0 and
-1.7 with both jobs; 25 students have no High Priority row by the rules, 6 with both. 72
-students get more rows that fit and 24 fewer. With the added phrases read word by word on
-every row 1.9 were unrelated. Where the model names few professors, a word the student
-typed still counts alone: "migration" in a text about birds also meets human migration.
-Three ways of joining the two orders behind the named professors came out the same on
-average. Of 12 students who include other schools, 15.7 rows fit by the rules, 16.3 in the
-model's order and 18.6 with both jobs (phrases read word by word).
+Measured on 158 made-up students at 67 schools (first 20 rows, judged by topic patterns
+and corrected by hand): 11.4 fit and 1.9 are unrelated by the rules, 13.3 and 1.5 with
+both jobs; 25 students have no High Priority row by the rules, 6 with both. 65 students
+get more rows that fit and 25 fewer. Where the model names few professors, a word the
+student typed still counts alone: "migration" in a text about birds also meets human
+migration. Three ways of joining the two orders behind the named professors came out the
+same on average. Of 12 students who include other schools, 15.7 rows fit by the rules,
+16.3 in the model's order and 18.6 with both jobs (phrases read word by word).
 Two larger models, not told which list was which, scored 12 of the 158, drawn at random
 outside UIUC: 5.4 fit and 3.4 are unrelated by the rules, 6.0 and 2.6 with both jobs; 6
 students were better off, 4 the same and 2 worse. In one of the two, "cognitive
@@ -435,13 +471,18 @@ either way. Saved-search emails never count them.
 
 ## Ordering & pagination
 
-- Canonical order: `(-final_score, -evidence_rank, not names_topic,
-  opportunity_id)` — `canonical_sort_key` in the ranker. The unique id
+- Canonical order: `(-final_score, -evidence_rank, -text_sim, -major_tie,
+  not names_topic, opportunity_id)` — `canonical_sort_key` in the ranker. The unique id
   tie-break makes it a total order; the semantic rerank re-sorts with the same key.
   Evidence rank is 2 for bound email, 1 for a legacy email/nonempty application
   URL, and 0 for no actionable channel. This is not a live URL or mailbox check.
-  `names_topic` puts a page that names a topic before one that names only its
-  field; `OFE_RESEARCH_ROWS_PER_OTHER=0` leaves it out.
+  `text_sim` is the similarity of a research row's text to the student's words
+  that the upside score reads: a page with two topics in common and one with five
+  can score the same. It is left out for a page that names no topic, whose own
+  sentence is close to "research" or "computer science". `major_tie` puts the department of the student's major before
+  those of its group, which score the same. `names_topic` puts a page that names a
+  topic before one that names only its field. `OFE_RESEARCH_ROWS_PER_OTHER=0` leaves
+  all three out.
 - Served order (`served_order`): High Priority, Good Match, Reach; inside each,
   three research rows, then one row of each other type, until none is left. A
   type that runs out leaves its turns to the rest. Each type's rows are taken in

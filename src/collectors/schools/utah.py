@@ -82,6 +82,7 @@ SCHOOL: dict = {
                     opportunity_type="summer_program",
                     paid="stipend",
                     preferred_year=["freshman", "sophomore", "junior"],
+                    deadline_note="Applications are due January 24, 2027.",
                     keywords=["SPUR", "summer research", "research stipend",
                               "faculty mentor"],
                 ),

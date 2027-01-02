@@ -27,6 +27,7 @@ const MemoizedMatchCard = memo(MatchCard, (prev, next) => {
     // ordinary case, since `data.results` is stable between fetches — still
     // skips, which is the only thing this memo was ever for.
     prev.match === next.match &&
+    prev.addedTopics === next.addedTopics &&
     prev.detailHref === next.detailHref &&
     prev.isViewed === next.isViewed &&
     prev.onViewOpportunity === next.onViewOpportunity &&
@@ -61,6 +62,8 @@ export interface MatchListProps {
   viewedIds?: Set<string>;
   onViewOpportunity?: (id: string) => void;
   matches: MatchResult[];
+  /** The topics the small model added to the student's for this list. */
+  addedTopics?: readonly string[];
   profile: ProfileData | null;
   highlightSet: Set<string>;
   focusedIdx: number;
@@ -120,6 +123,7 @@ export interface MatchListProps {
 export function MatchList({
   sessionId, returnUrl, viewedIds, onViewOpportunity,
   matches,
+  addedTopics,
   profile,
   highlightSet,
   focusedIdx,
@@ -186,6 +190,7 @@ export function MatchList({
               >
                 <MemoizedMatchCard
                   match={match}
+                  addedTopics={addedTopics}
                   detailHref={`/opportunities/${encodeURIComponent(match.opportunity.id)}${returnUrl ? `?returnTo=${encodeURIComponent(returnUrl)}${sessionId ? `&returnSession=${encodeURIComponent(sessionId)}` : ''}` : ''}`}
                   isViewed={viewedIds?.has(match.opportunity.id)}
                   onViewOpportunity={onViewOpportunity}

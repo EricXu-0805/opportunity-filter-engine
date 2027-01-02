@@ -89,6 +89,10 @@ SCHOOL: dict = {
                 "https://ugresearch.ucsd.edu/programs/urh-academic-year/index.html",
                 "https://ugresearch.ucsd.edu/programs/urh-summer/index.html",
                 "https://ucsd-research.academicworks.com/opportunities/2368",
+                "https://ugresearch.ucsd.edu/programs/all-urh-programs/tyler-center/index.html",
+                "https://drc.ucsd.edu/fellowship/index.html",
+                "https://oasis.ucsd.edu/programs/USI-folder/tus-scholarships.html",
+                "https://aip.ucsd.edu/",
             ],
             "crawl": STATIC,
             "programs": [
@@ -218,6 +222,69 @@ SCHOOL: dict = {
                                   "The application portal lists November 20, 2026; it separately gives "
                                   "October 29, 2026 at 11:59 p.m. for the recommendation.",
                     keywords=["mcnair", "doctoral preparation", "TRIO", "mentored research"],
+                ),
+                program(
+                    "tyler_center",
+                    "Tyler Center Fellowship for Global Studies (UCSD)",
+                    "https://ugresearch.ucsd.edu/programs/all-urh-programs/tyler-center/index.html",
+                    "A summer fellowship for independent, faculty-mentored research or creative "
+                    "projects in international and global contexts, which can be carried out "
+                    "abroad. Applicants must be full-time undergraduates, at least 18, with "
+                    "demonstrable financial need; every field of study is eligible.",
+                    lab_or_program="Tyler Center Fellowship",
+                    opportunity_type="summer_program",
+                    paid="stipend",
+                    compensation="$5,000 summer stipend",
+                    preferred_year=[],
+                    international_friendly="yes",
+                    deadline_note="2026 applications were open January 16 to February 12, 2026; 2027 dates are not posted yet.",
+                    keywords=["global studies", "research abroad", "summer research", "faculty mentor"],
+                ),
+                program(
+                    "ahmadian_fellowship",
+                    "Maryam Ahmadian Memorial Summer Fellowship (UCSD)",
+                    "https://drc.ucsd.edu/fellowship/index.html",
+                    "Ten weeks of summer research on diabetes, obesity and metabolism in a UC San "
+                    "Diego or Salk Institute lab of the Diabetes Research Center. Open to UC San "
+                    "Diego undergraduates in good academic standing; prior lab experience and a "
+                    "transcript are not required.",
+                    department="UC San Diego Diabetes Research Center",
+                    lab_or_program="Ahmadian Fellowship",
+                    opportunity_type="summer_program",
+                    paid="stipend",
+                    compensation="Stipend for the ten weeks",
+                    preferred_year=[],
+                    international_friendly="yes",
+                    deadline_note="Summer 2026 applications were due March 9, 2026; dates for the next cycle are not posted yet.",
+                    keywords=["diabetes", "obesity", "metabolism", "summer research", "laboratory research"],
+                ),
+                program(
+                    "underground_scholars",
+                    "Triton Underground Scholars Research Program (UCSD)",
+                    "https://oasis.ucsd.edu/programs/USI-folder/tus-scholarships.html",
+                    "A fellowship for formerly incarcerated and system-impacted students to "
+                    "research a question where higher education meets the criminal justice system, "
+                    "with a faculty mentor and a report and presentation by the end of the "
+                    "quarter. Applicants must be in junior standing with a GPA of at least 2.5.",
+                    department="OASIS",
+                    lab_or_program="Triton Underground Scholars",
+                    opportunity_type="research",
+                    preferred_year=["junior"],
+                    keywords=["education", "criminal justice", "social justice", "faculty mentor"],
+                ),
+                program(
+                    "academic_internships",
+                    "Academic Internship Program (UCSD)",
+                    "https://aip.ucsd.edu/",
+                    "Students earn academic credit for an internship by enrolling in one of three "
+                    "internship courses (AIP 97, 197 or 197P) and working with a faculty advisor. "
+                    "The courses are open to undergraduates of all majors.",
+                    department="Teaching + Learning Commons",
+                    lab_or_program="Academic Internship Program",
+                    opportunity_type="internship",
+                    preferred_year=[],
+                    deadline_note="Enrollment in an internship course is by request, with deadlines given by the program.",
+                    keywords=["internship", "course credit", "career exploration"],
                 ),
             ],
         },

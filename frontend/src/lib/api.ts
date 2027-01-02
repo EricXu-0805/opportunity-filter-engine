@@ -541,8 +541,8 @@ export async function getMatches(
     signal?: AbortSignal;
   } = {},
 ): Promise<MatchesResponse> {
-  // Deterministic is the release default. Both source-controlled acceptance
-  // and an explicit user action are required before the request can opt in.
+  // Without it the server answers with the rules' order, and at once: the
+  // results page asks for both.
   const llm = RELEASE_SCOPE.matchAiRefine && options.llm === true;
   const params = new URLSearchParams({ llm: llm ? 'true' : 'false' });
   if (options.limit !== undefined) params.set('limit', String(options.limit));
@@ -860,8 +860,6 @@ export async function getMatchExplanation(
   opportunityId: string,
   options: { llm?: boolean } = {},
 ): Promise<MatchExplanationResponse> {
-  // Mirror getMatches so every surface reaches the same deterministic
-  // conclusion while AI refine remains outside the accepted release.
   const llm = RELEASE_SCOPE.matchAiRefine && options.llm === true;
   const qs = `?llm=${llm ? 'true' : 'false'}`;
   return request<MatchExplanationResponse>(

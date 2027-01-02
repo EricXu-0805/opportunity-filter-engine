@@ -15,7 +15,7 @@ import type { TFunc } from './types';
  */
 export function HowListIsBuilt({
   id, data, profile, homeSchool, shownSchools, schoolFreshness, citizensShown, onCitizensShownChange, citizensButtonRef,
-  onEditProfile, t, locale,
+  order, onAiChange, aiButtonRef, onEditProfile, t, locale,
 }: {
   id: string;
   data: MatchesResponse;
@@ -27,6 +27,12 @@ export function HowListIsBuilt({
   citizensShown: boolean;
   onCitizensShownChange: (next: boolean) => void;
   citizensButtonRef?: Ref<HTMLButtonElement>;
+  /** What put the list on screen in order: the small model and the rules, the
+   *  rules while the model reads, the rules while its order waits to be taken,
+   *  the rules because it gave no answer, or the rules because it is off. */
+  order: 'model' | 'reading' | 'waiting' | 'no-answer' | 'off';
+  onAiChange: (next: boolean) => void;
+  aiButtonRef?: Ref<HTMLButtonElement>;
   onEditProfile: () => void;
   t: TFunc;
   locale: string;
@@ -37,13 +43,27 @@ export function HowListIsBuilt({
   const selected = selectedSeekingTypes(profile);
   const notSelected = SEEKING_TYPES.filter((type) => !selected.includes(type));
   const school = bySlug(homeSchool);
+  const stated = !!profile.research_interests?.trim();
+  const topics = data.interest_topics ?? [];
   // Chinese sentences follow each other without a space.
   const gap = locale.startsWith('zh') ? '' : ' ';
   const linkClass = 'tap-area font-medium text-indigo-600 underline hover:text-indigo-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded';
   return (
     <div id={id} data-testid="results-list-notes" className="mt-2 rounded-xl bg-white p-4 shadow-[0_1px_4px_rgba(0,0,0,0.04)]">
       <ul className="list-disc space-y-1.5 pl-4 text-[13px] leading-relaxed text-gray-700 marker:text-gray-300">
-        <li>{t('results.scoreMeaning')}</li>
+        <li data-testid="results-order-basis">
+          {stated ? t(`results.built.order.${order}`) : t('results.built.order.noInterests')}
+          {order === 'model' && topics.length > 0 && `${gap}${t('results.built.order.topics', { topics: topics.join(', ') })}`}
+          {`${gap}${t('results.built.order.meaning')}`}
+          {RELEASE_SCOPE.matchAiRefine && stated && (
+            <>
+              {' '}
+              <button ref={aiButtonRef} type="button" className={linkClass} onClick={() => onAiChange(order === 'off')}>
+                {t(order === 'off' ? 'results.built.order.turnOn' : 'results.built.order.turnOff')}
+              </button>
+            </>
+          )}
+        </li>
         <li data-testid="results-tier-legend">{t('results.built.tiers')}</li>
         {selected.includes('research') && (
           <li>

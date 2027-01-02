@@ -7,6 +7,7 @@ import {
   makeProfileViewSnapshot,
   withRenderedProfile,
   type ProfileHydration,
+  type ProfileKey,
   readProfileView,
   RESULTS_WRITER,
   type ProfileViewSnapshot,
@@ -76,26 +77,32 @@ export function useAcceptedProfileView(): {
   return { accepted, accept, acceptHydration, clear };
 }
 
-/** A flip that did not take effect, kept WITH the view it was made against.
- *  Storing only the boolean would let Retry re-run one identity's click
+/** An edit that did not take effect, kept WITH the view it was made against.
+ *  Storing only the new value would let Retry re-run one identity's click
  *  against whatever view has been accepted since — including another's. */
-interface FailedFlip {
+interface FailedEdit {
   view: ProfileViewSnapshot;
-  next: boolean;
+  changes: Partial<ProfileData>;
+  conflict: boolean;
 }
 
-export function useCrossSchoolToggle(
+/** Saves a profile field or two from this page. One hook per control, so a
+ *  failure shows beside the control it belongs to. */
+export function useResultsProfileEdit(
   view: ProfileViewSnapshot | null,
   /** Runs only when the change actually took effect. */
-  onApplied: () => void,
+  onApplied?: () => void,
 ): {
   busy: boolean;
   failed: boolean;
-  toggle: (next: boolean) => void;
+  /** Another device changed the same fields. Trying again cannot help: the
+   *  profile form asks which version to keep. */
+  conflict: boolean;
+  save: (changes: Partial<ProfileData>) => void;
   retry: () => void;
   clear: () => void;
 } {
-  const [failure, setFailure] = useState<FailedFlip | null>(null);
+  const [failure, setFailure] = useState<FailedEdit | null>(null);
   const [busy, setBusy] = useState(false);
   // Every attempt gets an id, and only the CURRENT one may touch state.
   //
@@ -109,7 +116,7 @@ export function useCrossSchoolToggle(
   const opSeqRef = useRef(0);
   const activeOpRef = useRef<number | null>(null);
 
-  const apply = useCallback(async (against: ProfileViewSnapshot | null, next: boolean) => {
+  const apply = useCallback(async (against: ProfileViewSnapshot | null, changes: Partial<ProfileData>) => {
     // No accepted view means this page cannot say what the change was made
     // against. Fail closed rather than borrow the current revision.
     // A second click while one is in flight is the same click twice.
@@ -120,23 +127,19 @@ export function useCrossSchoolToggle(
     setBusy(true);
     setFailure(null);
     try {
-      // ONE key. This page holds a snapshot that may be older than the profile
-      // the user edited on another device — under the old blind full-row
-      // write, flipping this toggle re-uploaded that whole stale snapshot and
-      // undid, among other things, a résumé they had removed.
+      // ONLY the changed keys. This page holds a snapshot that may be older
+      // than the profile the user edited on another device — under the old
+      // blind full-row write, flipping the cross-school toggle re-uploaded
+      // that whole stale snapshot and undid, among other things, a résumé
+      // they had removed.
       //
-      // AWAITED, and the match set is dropped only once the change actually
-      // took effect. Durability is NOT success: a durably recorded operation
-      // still comes back conflict / abandoned / device-failed, and re-ranking
-      // under a setting the row does not have is exactly the lie this page
-      // told by clearing first and hoping.
+      // AWAITED. Durability is NOT success: a durably recorded operation still
+      // comes back conflict / abandoned / device-failed, and the control says
+      // so beside it.
       const outcome = await commitProfileAction({
-        keys: ['include_cross_school'],
+        keys: Object.keys(changes) as ProfileKey[],
         view: against,
-        desiredAfter: {
-          ...against.renderedProfile,
-          include_cross_school: next,
-        } as ProfileData,
+        desiredAfter: { ...against.renderedProfile, ...changes } as ProfileData,
         writer: RESULTS_WRITER,
       }).catch(() => null);
       if (activeOpRef.current !== op) return; // abandoned; someone else owns the UI
@@ -144,10 +147,10 @@ export function useCrossSchoolToggle(
       const landed = status === 'saved' || status === 'already-saved'
         || status === 'local-only' || status === 'staged-local';
       if (!landed) {
-        setFailure({ view: against, next });
+        setFailure({ view: against, changes, conflict: status === 'conflict' });
         return;
       }
-      onApplied();
+      onApplied?.();
     } finally {
       // Only this attempt's own guard. An abandoned attempt releasing the
       // flag would unlock a control the CURRENT attempt is still using.
@@ -158,12 +161,12 @@ export function useCrossSchoolToggle(
     }
   }, [onApplied]);
 
-  const toggle = useCallback((next: boolean) => { void apply(view, next); }, [apply, view]);
+  const save = useCallback((changes: Partial<ProfileData>) => { void apply(view, changes); }, [apply, view]);
   const retry = useCallback(() => {
     // The ORIGINAL view, never whatever is current: a retry is the same click
     // again. If its owner has moved on the coordinator refuses it outright
     // instead of re-aiming it at the new one.
-    if (failure) void apply(failure.view, failure.next);
+    if (failure) void apply(failure.view, failure.changes);
   }, [apply, failure]);
   const clear = useCallback(() => {
     opSeqRef.current += 1;   // every outstanding attempt is now abandoned
@@ -172,5 +175,5 @@ export function useCrossSchoolToggle(
     setBusy(false);
   }, []);
 
-  return { busy, failed: failure !== null, toggle, retry, clear };
+  return { busy, failed: failure !== null, conflict: failure?.conflict ?? false, save, retry, clear };
 }

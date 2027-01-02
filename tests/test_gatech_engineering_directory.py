@@ -141,11 +141,11 @@ def test_profile_enrichment_reads_one_typed_campus_field_for_the_roster_person(m
 def test_legacy_engineering_cards_still_bind_only_their_own_profile():
     for unit, card in (("AE", "node--type-dir-person"), ("CHBE", "views-row")):
         legacy = (
-            f'<div class="{card}"><a class="dir_link" href="/people/old">Legacy Faculty</a>'
+            f'<div class="{card}"><a class="dir_link" href="/people/old">Legacy Member</a>'
             '<div class="field--name-field-person-job-title-s-">Professor</div></div>'
         )
         [old] = _rows(unit, legacy)
-        assert old["pi_name"] == "Legacy Faculty"
+        assert old["pi_name"] == "Legacy Member"
         assert old["url"].endswith("/people/old")
 
 
@@ -162,9 +162,9 @@ def test_mechanical_roster_preserves_legacy_profiles_and_adds_only_confirmed_ran
     markup = (
         card("Old Chair", "/faculty/old", "Center Director")
         + card("Example Person", "/user/1086", "Assistant Professor")
-        + card("Second Faculty", "/second", "Associate Professor")
+        + card("Second Member", "/second", "Associate Professor")
         + card("Another Person", "/user/1198", "Financial Coordinator")
-        + card("Former Faculty", "/user/1199", "Professor Emeritus")
+        + card("Former Member", "/user/1199", "Professor Emeritus")
         + card("Former Visitor", "/user/1200", "Adjunct Assistant Professor")
         + card("Blank Title", "/user/1201", "")
     )
@@ -172,7 +172,7 @@ def test_mechanical_roster_preserves_legacy_profiles_and_adds_only_confirmed_ran
         BeautifulSoup(markup, "html.parser"), cfg["selectors"], cfg["url"],
         cfg["ladder_filter"], field_filter=cfg["field_filter"],
     )
-    assert [s["name"] for s in specs] == ["Old Chair", "Example Person", "Second Faculty"]
+    assert [s["name"] for s in specs] == ["Old Chair", "Example Person", "Second Member"]
 
 
 def test_mechanical_profile_requires_one_contact_field_with_one_consistent_address(monkeypatch):

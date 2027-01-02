@@ -3,12 +3,9 @@
 Curated seed records of UTK's undergraduate-research landscape, centered on the
 Office of Undergraduate Research & Fellowships (URF, studentsuccess.utk.edu/urf)
 — its office hub and its "how to get started in research" and "find
-opportunities" guides — plus two flagship URF-administered programs: the
-Exploration Grant (undergraduate research funding) and EURēCA, the university's
-annual Exhibition of Undergraduate Research and Creative Achievement. Every URL
-was curl-verified live (HTTP 200) on 2026-07-20; the EURēCA seed uses its current
-canonical path (``/urf/eureca/`` 301-redirects to
-``/urf/getting-started/share/eureca/``).
+opportunities" guides — plus the URF-administered Exploration Grant
+(undergraduate research funding). Every URL was curl-verified live (HTTP 200)
+on 2026-07-20.
 
 Emit buckets -> (source, school, audience), kept in lockstep with
 school_audience.SOURCE_DEFAULTS:
@@ -102,22 +99,6 @@ SCHOOL: dict = {
                     preferred_year=["freshman", "sophomore", "junior"],
                     keywords=["research funding", "undergraduate grant",
                               "faculty-mentored research", "student-driven project"],
-                ),
-                program(
-                    "utk_eureca",
-                    "EURēCA: Exhibition of Undergraduate Research and Creative Achievement (University of Tennessee, Knoxville)",
-                    "https://studentsuccess.utk.edu/urf/getting-started/share/eureca/",
-                    "EURēCA is UTK's annual Exhibition of Undergraduate Research and "
-                    "Creative Achievement, where undergraduates from every college "
-                    "present their mentored research, scholarship, and creative work "
-                    "to the university community. Students showcase projects, compete "
-                    "for awards, and share results developed with faculty mentors "
-                    "across disciplines.",
-                    lab_or_program="EURēCA",
-                    opportunity_type="research",
-                    preferred_year=["sophomore", "junior", "senior"],
-                    keywords=["research exhibition", "presenting research",
-                              "creative achievement", "faculty-mentored research"],
                 ),
             ],
         },

@@ -5,11 +5,12 @@ import { ChevronDown, Globe, GraduationCap } from 'lucide-react';
 import Card from '@/components/Card';
 import UniversitySwitcherModal from '@/components/UniversitySwitcherModal';
 import { SchoolFreshnessDot, SchoolFreshnessNote } from '@/components/SchoolFreshnessNote';
+import { TopicToggles } from '@/components/TopicToggles';
 import { useLocale } from '@/i18n/client';
 import type { ProfileData } from '@/lib/types';
 import { GRADES } from '@/lib/colleges';
 import { onLocalOwnerStateChange } from '@/lib/identity-owner';
-import { hasInterest, interestLabel, suggestInterests, toggleInterest } from '@/lib/interest-suggestions';
+import { suggestInterests } from '@/lib/interest-suggestions';
 import type { ProfileViewSnapshot } from '@/lib/profile-sync';
 import { isSchoolConfirmed, persistHomeSchool } from '@/lib/school-confirmation';
 import { bySlug } from '@/lib/schools';
@@ -272,25 +273,9 @@ export function AcademicProfileCard({
             </label>
             <span id="interests-hint" className="text-xs text-gray-500">{t('home.form.interestsHint')}</span>
           </div>
-          <div role="group" aria-label={t('home.form.interestSuggestLabel')} className="mb-3 flex flex-wrap gap-2">
-            {suggested.map((term) => {
-              const chosen = hasInterest(profile.research_interests, term);
-              return (
-                <button
-                  key={term}
-                  type="button"
-                  aria-pressed={chosen}
-                  onClick={() => update('research_interests', toggleInterest(profile.research_interests, term))}
-                  className={`min-h-11 rounded-full border px-3 text-xs transition-colors sm:min-h-8 ${
-                    chosen
-                      ? 'border-indigo-600 bg-indigo-600 text-white hover:bg-indigo-700'
-                      : 'border-indigo-100 bg-indigo-50 text-indigo-700 hover:bg-indigo-100'
-                  }`}
-                >
-                  {interestLabel(term, locale)}
-                </button>
-              );
-            })}
+          <div className="mb-3">
+            <TopicToggles topics={suggested} text={profile.research_interests} locale={locale}
+              onChange={(next) => update('research_interests', next)} label={t('home.form.interestSuggestLabel')} />
           </div>
           <textarea
             id="research_interests"

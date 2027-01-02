@@ -408,7 +408,7 @@
     },
     {
       "kind": "fit",
-      "english": "Potential for publication or long-term involvement",
+      "english": "Its description mentions publications, conferences or a thesis",
       "key": "publication_pathway",
       "params": {}
     },
@@ -497,6 +497,22 @@
       }
     },
     {
+      "kind": "fit",
+      "english": "Topics AI added to your interests align with Prof. Ada Lovelace's focus area",
+      "key": "added_lab_focus",
+      "params": {
+        "lab": "Prof. Ada Lovelace"
+      }
+    },
+    {
+      "kind": "fit",
+      "english": "Topics AI added to your interests align with topics we inferred for Prof. Ada Lovelace",
+      "key": "added_lab_ours",
+      "params": {
+        "lab": "Prof. Ada Lovelace"
+      }
+    },
+    {
       "kind": "gap",
       "english": "Research area looks different from your stated interests",
       "key": "topic_mismatch",
@@ -520,6 +536,12 @@
       "kind": "gap",
       "english": "This program's start date has passed — check whether a new cycle is open",
       "key": "start_passed",
+      "params": {}
+    },
+    {
+      "kind": "gap",
+      "english": "Its estimated deadline has passed — verify if still accepting applications",
+      "key": "estimate_passed",
       "params": {}
     },
     {

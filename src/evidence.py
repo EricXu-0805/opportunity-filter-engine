@@ -304,6 +304,27 @@ def is_retired_title(title: object) -> bool:
     return isinstance(title, str) and bool(_EMERITUS_OR_RETIRED_RE.search(title))
 
 
+# What a directory page holds beside its people, read as if it were one of
+# them: an office ("Fiscal Office"), a link to a list ("CLA Directory",
+# "Emeritus and Retired Faculty"), an empty search ("No Results for this filter
+# set"), a failed page ("Proxy Error", "Error establishing a database
+# connection"), a bare job title, a heading ("Research areas:"). The words and
+# the colon are matched where such labels end. None of the 129,000 people
+# stored on 2027-01-01 has a name that ends in one. "Center" does end people's
+# names, so that label is matched whole.
+_NOT_A_PERSON_RE = re.compile(
+    r"(?:\b(?:directory|faculty|library|office|payroll|outreach)|:)\s*$"
+    r"|^\s*(?:no\s+results\b.*|proxy\s+error|error\s+establishing\b.*|research\s+scientist|technology\s+center)\s*$",
+    re.IGNORECASE)
+
+NOT_A_PERSON_REASON = "not_a_person"
+
+
+def is_not_a_person(name: object) -> bool:
+    """True when a faculty card's name is an office's or a page's label."""
+    return isinstance(name, str) and bool(_NOT_A_PERSON_RE.search(name))
+
+
 # ---------------------------------------------------------------------------
 # 2. Stated vs inferred (field-level inference stamps)
 # ---------------------------------------------------------------------------

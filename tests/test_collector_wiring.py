@@ -49,6 +49,7 @@ KNOWN_UNWIRED = {
     "udel_materials_ranks",  # Delaware faculty reads named materials profiles through its school wrapper
     "ncsu_chass",  # faculty_graph invokes this parser through the NC State CHASS department config
     "vt_aoe",  # the registered Virginia Tech faculty collector reads and merges these AOE appointments
+    "ucb_sources",  # data registry consumed by ucb_campus
     "base",  # vestigial ABC interface; real convention is fetch_and_normalize/merge_into_processed
     # -- deliberately manual / CLI / API-driven (never on the weekly refresh) --
     "import_document",  # library behind the user URL-import route (backend/routes/import_url.py)
@@ -271,6 +272,7 @@ def test_refresh_all_status_keys_are_mapped_for_school_audience():
         "intl_reconciliation",
         "faculty_hygiene",  # post-processing pass (keyword clean + person dedup), not a source
         "campus_discovery_quarantine",  # scoped post-processing migration, not a source
+        "duplicate_programs",  # takes one of two rows for one program off the listings, not a source
         "faculty_joint_collapse",  # post-enrichment ucb joint-appointment collapse pass, not a source
         "professor_tracking",  # post-write tracking-ledger derivation (W8), not a source
         # Scope pass, not a source: it holds records of schools the product has
@@ -290,6 +292,9 @@ def test_refresh_all_status_keys_are_mapped_for_school_audience():
         # And for rows stored under an emeritus or retired title
         # (deactivate_retired_title_faculty).
         "retired_titles",
+        # And for rows whose name is an office's or a page label's
+        # (deactivate_not_a_person_faculty).
+        "not_a_person_rows",
         # Withdraws publication trust from records a superseded attribution
         # gate approved. It fetches nothing and emits no record — it edits the
         # trust stamp on records other collectors produced — so it has no

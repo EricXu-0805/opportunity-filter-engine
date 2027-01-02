@@ -58,7 +58,8 @@ def test_every_window_is_for_the_page_its_program_is_configured_at(school, key):
 def test_every_window_quotes_its_closing_date(school, key):
     window = WINDOWS[(school, key)]
     closes = window.closes_on
-    written = (f"{_MONTHS[closes.month - 1]} {closes.day}", f"{closes.month}/{closes.day}/{closes.year}")
+    written = (f"{_MONTHS[closes.month - 1]} {closes.day}", f"{_MONTHS[closes.month - 1][:3]} {closes.day},",
+               f"{closes.month}/{closes.day}/{closes.year}")
     assert any(text in window.closes_quote for text in written)
 
 
@@ -281,6 +282,31 @@ def test_caltechs_summer_programs_give_their_2027_award_and_deadline_in_the_page
 
     assert spec["compensation"] == _CALTECH_PAGE_WORDS[key]
     assert spec["deadline_note"] == WINDOWS[("caltech", key)].closes_quote
+
+
+@pytest.mark.parametrize(("school", "key", "closes"), [
+    ("duke", "prime_cancer", "2027-02-01"),
+    ("stanford", "beinecke", "2027-03-04"),
+    ("uw", "chem_summer_awards", "2027-01-15"),
+    ("uw", "memc_summer_reu", "2027-02-05"),
+    ("wisc", "holstrom_fellowship", "2027-02-14"),
+    ("caltech", "amgen_scholars_caltech", "2027-02-01"),
+    ("upenn", "mindcore_fellowship", "2027-01-10"),
+    ("upenn", "lrsm_reu", "2027-02-01"),
+    ("upenn", "sumr", "2027-02-01"),
+    ("bu", "surf", "2027-04-01"),
+    ("duke", "tunl_reu", "2027-01-28"),
+    ("rutgers", "dimacs_reu", "2027-01-31"),
+    ("rutgers", "aresty_rise", "2027-02-15"),
+    ("purdue", "iot4ag_reu", "2027-02-28"),
+    ("umn", "lssurp", "2027-02-01"),
+    ("utah", "utah_spur", "2027-01-24"),
+    ("ucla", "amgen_scholars_ucla", "2027-02-01"),
+    ("gatech", "sure_reu", "2027-02-15"),
+])
+def test_the_programs_read_on_new_years_day_2027_carry_their_stated_deadline(school, key, closes):
+    row = _row(school, key)
+    assert (row["deadline"], row["deadline_is_estimate"], row["is_rolling"]) == (closes, False, False)
 
 
 def test_jhu_summer_pura_gives_its_award_and_deadline_in_the_pages_words():

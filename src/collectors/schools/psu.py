@@ -2,7 +2,7 @@
 
 Curated seed records of Penn State's undergraduate-research landscape,
 centered on URFM (Undergraduate Research and Fellowships Mentoring — the
-central undergraduate research office) and its funding/presentation programs,
+central undergraduate research office) and its funding programs,
 plus the college-level research gateways (Eberly Science, Ag Sciences,
 Engineering), the MRSEC center, Millennium Scholars, Schreyer honors thesis,
 and the Multi-Campus REU. URLs verified live (HTTP 200) on 2026-07-18.
@@ -70,23 +70,6 @@ SCHOOL: dict = {
                     preferred_year=["freshman", "sophomore", "junior"],
                     keywords=["summer research funding", "student-initiated project",
                               "research grant", "creative work"],
-                ),
-                program(
-                    "undergraduate_exhibition",
-                    "Penn State Undergraduate Exhibition",
-                    "https://urfm.psu.edu/programs/undergraduate-exhibition",
-                    "Held annually each spring, the Undergraduate Exhibition "
-                    "offers virtual and in-person opportunities to present "
-                    "research through a poster, an oral presentation, or a "
-                    "performance. Posters are the most popular format, while oral "
-                    "presentations and performances serve disciplines like the "
-                    "visual and performing arts; awards and judging are part of "
-                    "the event.",
-                    lab_or_program="Undergraduate Exhibition",
-                    opportunity_type="research",
-                    preferred_year=["sophomore", "junior", "senior"],
-                    keywords=["research presentation", "poster session",
-                              "exhibition", "awards"],
                 ),
                 program(
                     "eberly_undergrad_research",

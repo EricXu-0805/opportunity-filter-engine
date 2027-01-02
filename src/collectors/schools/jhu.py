@@ -41,7 +41,6 @@ SCHOOL: dict = {
             "emit": "campus",
             "seeds": [
                 "https://hour.jhu.edu/",
-                "https://hour.jhu.edu/present/real/",
                 "https://krieger.jhu.edu/ursca/national-programs/",
             ],
             "crawl": STATIC,
@@ -70,27 +69,6 @@ SCHOOL: dict = {
                     international_friendly="yes",
                     deadline_note="Varies by program; PURA closes Sept 1, summer awards typically close in spring",
                     keywords=["undergraduate research", "funding", "HOUR", "ForagerOne", "research hub"],
-                ),
-                program(
-                    "real_showcase",
-                    "REAL Showcase (formerly DREAMS) \u2014 Johns Hopkins University",
-                    "https://hour.jhu.edu/present/real/",
-                    "Twice-yearly (fall and spring) university-wide showcase where any "
-                    "Hopkins undergraduate presents research, creative work, internships, "
-                    "study abroad, honors projects, or community initiatives. Successor to "
-                    "the long-running DREAMS undergraduate research day; runs virtually with "
-                    "posters, slide decks, recorded performances, and gallery formats. A key "
-                    "venue for networking and discovering labs that host undergraduates.",
-                    organization="Johns Hopkins University",
-                    department="Hopkins Office for Undergraduate Research",
-                    lab_or_program="REAL Showcase",
-                    paid="no",
-                    compensation="None (presentation venue)",
-                    eligibility_majors=["all"],
-                    preferred_year=["freshman", "sophomore", "junior", "senior"],
-                    international_friendly="yes",
-                    deadline_note="Registration each fall and spring semester via Symposium platform",
-                    keywords=["research symposium", "DREAMS", "poster session", "presentation", "showcase"],
                 ),
                 program(
                     "ursca_national_programs",

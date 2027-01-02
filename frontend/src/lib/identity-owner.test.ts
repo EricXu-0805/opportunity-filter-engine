@@ -74,6 +74,8 @@ function seedDeviceScopedValues(): Record<string, string> {
   const seeded: Record<string, string> = {
     [STORAGE_KEYS.LOCALE]: 'zh',
     [STORAGE_KEYS.ONBOARDING_SEEN]: '1',
+    // Switched off in this browser. Cleared, AI ordering would be on again.
+    [STORAGE_KEYS.SEMANTIC_RERANK]: '"0"',
     // M127: the school-confirmation prints outlive every identity switch.
     [STORAGE_KEYS.SCHOOL_CONFIRMED_PRINTS]: '["12345"]',
     // The way back to the order page is read on /auth/callback, after the
@@ -107,6 +109,7 @@ describe('registry sanity', () => {
     expect(USER_SCOPED_KEYS).not.toContain(STORAGE_KEYS.ORDER_RETURN);
     expect(USER_SCOPED_KEYS).not.toContain(STORAGE_KEYS.LOCALE);
     expect(USER_SCOPED_KEYS).not.toContain(STORAGE_KEYS.ONBOARDING_SEEN);
+    expect(USER_SCOPED_KEYS).not.toContain(STORAGE_KEYS.SEMANTIC_RERANK);
   });
 });
 

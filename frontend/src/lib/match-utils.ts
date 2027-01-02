@@ -249,6 +249,12 @@ export function matchesToCSV(matches: MatchResult[]): string {
   return [header, ...rows].map(r => r.map(escape).join(',')).join('\n');
 }
 
+/** With no interests, or for a student who wants a wide mix, the server has
+ *  nothing to ask the model and answers with the rules' own list. */
+export function modelReads(profile: { research_interests?: string; exploring?: boolean }): boolean {
+  return !!profile.research_interests?.trim() && !profile.exploring;
+}
+
 // EVERY profile field toProfileRequest sends to the matcher must participate
 // here (api.ts toProfileRequest is the source of truth): a field the matcher
 // scores but the hash omits means editing it silently serves the stale cached

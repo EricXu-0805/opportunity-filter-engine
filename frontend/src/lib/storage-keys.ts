@@ -44,8 +44,8 @@ export const STORAGE_KEYS = {
   // into a public description, reason, recent-work, or URL field. They are
   // regenerable and must not survive the stricter server projection.
   MATCH_RESULTS: 'ofe_match_results_v7',
-  // Versioned opt-in key: the legacy `ofe_semantic_rerank` defaulted on and
-  // cannot prove active consent under the deterministic-default contract.
+  // '0' once the student switched AI ordering off in this browser.
+  // DEVICE-scoped and kept across sign-out. Named when it was an opt-in.
   SEMANTIC_RERANK: 'ofe_semantic_rerank_opt_in_v1',
   FILTER_PRESETS: 'ofe_filter_presets',
   CUSTOM_IMPORTS: 'ofe_custom_imports',

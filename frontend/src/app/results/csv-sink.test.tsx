@@ -62,6 +62,7 @@ vi.mock('./use-saved-search-ack', () => ({ useSavedSearchAck: () => {} }));
 // same mocked getMatchView on mount, so it would consume the queued
 // mockResolvedValueOnce responses meant for the export — and the multi-page
 // cases would silently assert nothing. Export must be the only consumer.
+const onScreen = vi.hoisted(() => ({ refined: false }));
 vi.mock('./use-results-data', () => ({
   useResultsData: () => ({
     data: {
@@ -79,8 +80,7 @@ vi.mock('./use-results-data', () => ({
     showSlowHint: false,
     paginationReady: true,
     refining: false,
-    refined: false,
-    refineFailed: false,
+    refined: onScreen.refined,
   }),
 }));
 
@@ -92,7 +92,7 @@ vi.mock('./use-results-profile-view', () => ({
   useAcceptedProfileView: () => ({
     accepted: { profile: TEST_PROFILE, view: {} }, accept: vi.fn(), clear: vi.fn(),
   }),
-  useCrossSchoolToggle: () => ({ crossSchool: false, setCrossSchool: vi.fn(), clear: vi.fn() }),
+  useResultsProfileEdit: () => ({ busy: false, failed: false, save: vi.fn(), retry: vi.fn(), clear: vi.fn() }),
 }));
 vi.mock('./use-results-keyboard-nav', () => ({
   useResultsKeyboardNav: () => ({ focusedIdx: -1, setFocusedIdx: vi.fn() }),
@@ -233,6 +233,7 @@ beforeEach(() => {
   mockGetMatchView.mockReset();
   mockDownloadCSV.mockReset();
   captured.exportNow = null;
+  onScreen.refined = false;
   window.localStorage.clear();
   // handleExport reports failure through alert(); jsdom leaves it unimplemented.
   vi.spyOn(window, 'alert').mockImplementation(() => {});
@@ -254,6 +255,15 @@ describe('the CSV sink writes only pages it can vouch for', () => {
     // as ranking, and the server is the only thing that ranked anything.
     expect(csvTitles()).toEqual(['row-alpha', 'row-bravo', 'row-charlie']);
     expect(window.alert).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])('asks for the order that is on the screen (the model\'s: %s)', async (refined) => {
+    onScreen.refined = refined;
+    mockGetMatchView.mockResolvedValue(response([result('row-alpha', ACTIONABLE_TRUTH)]));
+
+    await (await exporter())();
+
+    expect(mockGetMatchView.mock.calls.map((call) => call[2].llm)).toEqual([refined]);
   });
 
   it('says so when the active view excludes every favorite, instead of doing nothing', async () => {

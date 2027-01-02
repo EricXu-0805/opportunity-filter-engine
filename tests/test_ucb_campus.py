@@ -299,29 +299,63 @@ class TestSeedNormalization:
         assert merged["metadata"]["last_verified"] != "2026-06-01T00:00:00"
         assert "(applications" not in merged["title"]
 
-    @pytest.mark.parametrize("stored", ["open", "closed"])
-    def test_a_discovery_whose_loaded_page_states_no_status_is_inactive(self, monkeypatch, processed, stored):
-        """campus_graph's rule for the registry: a stored "open" discovery
-        whose page loads and states no status leaves the listings, and a
-        stored "closed" one stays hidden."""
+    @pytest.mark.parametrize(("page", "status"), [
+        ("Applications are now open for undergraduate researchers.", "open"),
+        ("The application opens December 14, 2026.", "unknown"),
+    ])
+    @pytest.mark.parametrize("stored", [None, "open", "unknown", "closed"])
+    def test_a_page_found_by_a_link_is_stored_but_never_listed(self, monkeypatch, processed, stored, page, status):
+        """campus_graph's rule for the registry."""
         sources = _registry("kept")
         sources[0]["crawl"] = reg.RECURSIVE
         hub_url, page_url = sources[0]["seeds"][0], "https://example.berkeley.edu/lab/"
         anchor = "Summer Lab Research Fellowship"
-        before = ucb_campus._normalize_discovered(sources[0], anchor, page_url, anchor)
-        before["metadata"].update({"discovered_page_verified": True, "status": stored, "is_active": stored == "open"})
-        processed.write_text(json.dumps([before]), encoding="utf-8")
+        found = ucb_campus._normalize_discovered(sources[0], anchor, page_url, anchor)
+        if stored:
+            found["metadata"].update({"discovered_page_verified": True, "status": stored, "is_active": stored != "closed"})
+            found["metadata"].pop("deactivation_reason", None)
+            processed.write_text(json.dumps([found]), encoding="utf-8")
         hub = BeautifulSoup(f'<body><a href="{page_url}">{anchor}</a></body>', "html.parser")
-        monkeypatch.setattr(ucb_campus, "_fetch", lambda url: (
-            hub if url == hub_url else _StaticSoup("The application opens December 14, 2026.")))
+        monkeypatch.setattr(ucb_campus, "_fetch", lambda url: hub if url == hub_url else _StaticSoup(page))
 
         evidence = _refresh(monkeypatch, sources, deep=True, national=False)
 
         assert evidence["discovered_records"] == 1
-        merged = _stored(processed)[before["id"]]["metadata"]
-        assert merged["status"] == "unknown"
-        assert merged["is_active"] is False
-        assert "deactivation_reason" not in merged
+        merged = _stored(processed)[found["id"]]["metadata"]
+        assert (merged["status"], merged["is_active"], merged["deactivation_reason"]) == (
+            status, False, "found_by_link_only")
+
+    def test_a_program_wins_its_page_over_a_link_found_first(self, monkeypatch, processed):
+        """campus_graph's rule for the registry."""
+        sources = _registry("kept")
+        hub_url, page_url = "https://example.berkeley.edu/hub/", "https://example.berkeley.edu/kept/"
+        sources.insert(0, {**sources[0], "source_name": "ucb_fixture_hub", "crawl": reg.RECURSIVE,
+                           "seeds": [hub_url], "programs": []})
+        hub = BeautifulSoup(f'<body><a href="{page_url}">Kept Summer Research Fellowship</a></body>', "html.parser")
+        monkeypatch.setattr(ucb_campus, "_fetch", lambda url: hub if url == hub_url else _StaticSoup())
+
+        evidence = _refresh(monkeypatch, sources, deep=True)
+
+        assert evidence["discovered_records"] == 1
+        [row] = [row for row in _stored(processed).values() if row["url"] == page_url]
+        assert row["id"] == _program_id(reg.EMIT_CAMPUS, "kept")
+        assert row["metadata"]["is_active"] is True
+
+    @pytest.mark.parametrize("shared", ["url", "title"])
+    def test_a_stored_candidate_does_not_keep_its_program_out(self, monkeypatch, processed, shared):
+        """campus_graph's rule for the registry."""
+        sources = _registry("kept", "found")
+        url, title = "https://example.berkeley.edu/found/", "Found Fellowship"
+        candidate = ucb_campus._normalize_discovered(
+            sources[0], title if shared == "title" else "Click here to apply",
+            url if shared == "url" else "https://example.berkeley.edu/found-apply/", "")
+        processed.write_text(json.dumps([candidate]), encoding="utf-8")
+
+        _refresh(monkeypatch, sources)
+
+        saved = _stored(processed)
+        assert saved[_program_id(reg.EMIT_CAMPUS, "found")]["metadata"]["is_active"] is True
+        assert saved[candidate["id"]]["metadata"]["is_active"] is False
 
     @pytest.mark.parametrize(("final_url", "html", "loaded"), [
         pytest.param("https://example.berkeley.edu/", "<body><p>Office of Undergraduate Research home</p></body>",
@@ -406,84 +440,21 @@ class TestSeedNormalization:
         assert len(discovered) == 1
         assert discovered[0]["metadata"]["discovered_page_verified"] is True
         assert discovered[0]["metadata"]["status"] == "open"
-        assert discovered[0]["metadata"]["is_active"] is True
+        assert discovered[0]["metadata"]["is_active"] is False
 
-    def test_absent_discovery_retires_only_for_complete_recursive_source(
-        self,
-        monkeypatch,
-        tmp_path,
-    ):
-        recursive = [
-            source
-            for source in reg.UCB_SOURCES
-            if source["crawl"] == reg.RECURSIVE
-        ]
-        failed_source, complete_source = recursive[:2]
-        static_source = next(
-            source
-            for source in reg.UCB_SOURCES
-            if source["crawl"] == reg.STATIC
-        )
-
-        def old_discovery(source, suffix):
-            record = ucb_campus._normalize_discovered(
-                source,
-                f"Old {suffix} fellowship",
-                f"https://example.berkeley.edu/{suffix}",
-                suffix,
-            )
-            record["metadata"].update(
-                {
-                    "discovered_page_verified": True,
-                    "status": "open",
-                    "is_active": True,
-                }
-            )
-            return record
-
-        failed = old_discovery(failed_source, "failed")
-        complete = old_discovery(complete_source, "complete")
-        static = old_discovery(static_source, "static")
-        other_school = json.loads(json.dumps(complete))
-        other_school["id"] = "other-school-discovery"
-        other_school["school"] = "other"
-        processed = tmp_path / "opportunities.json"
-        processed.write_text(
-            json.dumps([failed, complete, static, other_school]),
-            encoding="utf-8",
-        )
-        monkeypatch.setattr(ucb_campus, "PROCESSED_FILE", processed)
-
+    def test_only_a_fully_read_recursive_source_is_reported_complete(self, monkeypatch):
+        failed_source, complete_source = [
+            source for source in reg.UCB_SOURCES if source["crawl"] == reg.RECURSIVE][:2]
+        static_source = next(source for source in reg.UCB_SOURCES if source["crawl"] == reg.STATIC)
         failed_url = failed_source["seeds"][0]
-        monkeypatch.setattr(
-            ucb_campus,
-            "_fetch",
-            lambda url: None if url == failed_url else _StaticSoup(),
-        )
-        records, evidence = ucb_campus.fetch_and_normalize_with_evidence(
-            deep=True
-        )
-        complete_sources = set(evidence["complete_recursive_sources"])
-        assert failed_source["source_name"] not in complete_sources
-        assert complete_source["source_name"] in complete_sources
-        assert static_source["source_name"] not in complete_sources
+        monkeypatch.setattr(ucb_campus, "_fetch", lambda url: None if url == failed_url else _StaticSoup())
 
-        ucb_campus.merge_into_processed(
-            records,
-            complete_recursive_sources=complete_sources,
-        )
+        _records, evidence = ucb_campus.fetch_and_normalize_with_evidence(deep=True)
 
-        saved = {
-            record["id"]: record
-            for record in json.loads(processed.read_text(encoding="utf-8"))
-        }
-        assert saved[failed["id"]]["metadata"]["is_active"] is True
-        assert saved[complete["id"]]["metadata"]["is_active"] is False
-        assert saved[complete["id"]]["metadata"]["deactivation_reason"] == (
-            "absent_from_complete_recursive_crawl"
-        )
-        assert saved[static["id"]]["metadata"]["is_active"] is True
-        assert saved[other_school["id"]]["metadata"]["is_active"] is True
+        complete = evidence["complete_recursive_sources"]
+        assert failed_source["source_name"] not in complete
+        assert complete_source["source_name"] in complete
+        assert static_source["source_name"] not in complete
 
     def test_closed_seed_is_not_active(self):
         source = reg.UCB_SOURCES[0]
@@ -532,7 +503,6 @@ def _refresh(monkeypatch, sources, deep=False, national=None):
     listed = evidence["listed_program_keys"]
     ucb_campus.merge_into_processed(
         records,
-        complete_recursive_sources=set(evidence["complete_recursive_sources"]),
         listed_program_keys=None if listed is None else set(listed),
         national=national,
     )
@@ -623,8 +593,7 @@ class TestDroppedProgramRetirement:
         assert closed["metadata"]["deactivation_reason"] == "no_longer_listed"
         assert saved[unsupported_id] == next(row for row in rows if row["id"] == unsupported_id)
         for row in (discovery, unminted, faculty):
-            assert saved[row["id"]]["metadata"]["is_active"] is True
-            assert "deactivation_reason" not in saved[row["id"]]["metadata"]
+            assert saved[row["id"]] == row
 
     @pytest.mark.parametrize("open_kept", [("open_kept",), ()], ids=["one_left", "none_left"])
     def test_the_national_day_retires_a_dropped_open_program_and_no_ucb_row(self, monkeypatch, processed, open_kept):

@@ -15,12 +15,13 @@ function seed(overrides = {}) {
   return writeResultSession({ ...first, page: 2, returnUrl: '/results?q=robotics', showDismissed: false,
     anchorId: 'robot', anchorOffset: 120, scrollY: 1800, viewedIds: ['robot'], ...overrides })!;
 }
-function useHarness({ arrivalId = null, ready = true, failed = false, currentProfile = profile, currentView = view }:
-  { arrivalId?: string | null; ready?: boolean; failed?: boolean; currentProfile?: ProfileData; currentView?: MatchViewRequestState }) {
+const onOpenedByItself = vi.fn();
+function useHarness({ arrivalId = null, ready = true, failed = false, currentProfile = profile, currentView = view, openedByItself = false }:
+  { arrivalId?: string | null; ready?: boolean; failed?: boolean; currentProfile?: ProfileData; currentView?: MatchViewRequestState; openedByItself?: boolean }) {
   const [page, setPage] = useState(1);
   const [showDismissed, setShowDismissed] = useState(false);
   const session = useResultsSession({ arrivalId, profile: currentProfile, semantic: false, view: { ...currentView, show_dismissed: showDismissed }, ready, failed,
-    publicUrl: '/results?q=robotics', page, setPage, setShowDismissed });
+    publicUrl: '/results?q=robotics', page, setPage, setShowDismissed, openedByItself, onOpenedByItself });
   return { ...session, page, showDismissed, setPage };
 }
 let frames: FrameRequestCallback[];
@@ -48,6 +49,22 @@ describe('results session hydration and accepted request lifetime', () => {
     expect(result.current.viewedIds.has('robot')).toBe(true);
     expect(window.scrollTo).not.toHaveBeenCalled();
     expect(result.current).not.toHaveProperty('data');
+  });
+
+  it('says on the way back whether the list had opened on its tab by itself', () => {
+    const ticket = (openedByItself: boolean) => {
+      const { result, unmount } = renderHook(useHarness, { initialProps: { openedByItself } });
+      act(() => result.current.onValidated(first));
+      // Opening a result and leaving the page write it again.
+      act(() => result.current.rememberOpportunity('robot'));
+      const id = result.current.sessionId;
+      unmount();
+      return id;
+    };
+    renderHook(useHarness, { initialProps: { arrivalId: ticket(false) } });
+    expect(onOpenedByItself).not.toHaveBeenCalled();
+    renderHook(useHarness, { initialProps: { arrivalId: ticket(true) } });
+    expect(onOpenedByItself).toHaveBeenCalledTimes(1);
   });
 
   it('does not mistake failed reads for successfully empty private collections', () => {

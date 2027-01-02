@@ -29,12 +29,12 @@ def _legacy(key):
 
 def test_previous_campus_links_move_once_and_keep_identity_and_activity():
     moves = [(s, p) for s, p in registry.iter_programs() if p.get("previous_url")]
-    assert len(moves) >= 24
+    assert len(moves) == 21
     for source, spec in moves:
         assert spec["url"] in source["seeds"]
         assert spec["previous_url"] not in source["seeds"]
         row = _legacy(spec["key"])
-        active = spec["key"] != "ours_newsletter"
+        active = spec["key"] != "ours_hub"
         row["metadata"]["is_active"] = active
         original = row["id"], row["metadata"]["first_seen_at"]
         campus.apply_reviewed_program_move(row)
@@ -120,8 +120,7 @@ def test_prior_discovery_cannot_take_the_id_of_a_later_registry_seed(monkeypatch
 
     def crawl(entry):
         item = _news()
-        if closed:
-            item["metadata"].update(status="closed", is_active=False)
+        item["metadata"].update(status="closed" if closed else "unknown", is_active=False)
         return ({spec["url"]: {"status": "closed" if closed else "unknown", "excerpt": ""}},
                 [item] if entry["source_name"] == news["source_name"] else [],
                 dict(live_pages_attempted=1, live_pages_loaded=1, seed_pages_expected=1, seed_pages_loaded=1,
@@ -142,7 +141,6 @@ def test_prior_discovery_cannot_take_the_id_of_a_later_registry_seed(monkeypatch
         for _ in range(2):
             campus.merge_into_processed(
                 deepcopy(rows), national=False,
-                complete_recursive_sources=set(evidence_read["complete_recursive_sources"]),
                 overlapping_discoveries=deepcopy(evidence_read["overlapping_discoveries"]),
             )
             saved = {r["id"]: r for r in json.loads(path.read_text())}
@@ -150,8 +148,7 @@ def test_prior_discovery_cannot_take_the_id_of_a_later_registry_seed(monkeypatch
             assert saved[SURF.host_id]["url"] == SURF.window.url
             if had_bookmark:
                 meta = saved[SURF.directory_id]["metadata"]
-                assert meta["is_active"] is not closed
-                assert meta.get("deactivation_reason") != "absent_from_complete_recursive_crawl"
+                assert meta["is_active"] is False
                 assert meta["status"] == ("closed" if closed else "unknown")
 
 

@@ -96,7 +96,13 @@ SCHOOL: dict = {
             "source_name": "uw_research_programs",
             "source_type": PROGRAM,
             "emit": "campus",
-            "seeds": ["https://www.washington.edu/undergradresearch/academic-year-programs/"],
+            "seeds": [
+                "https://www.washington.edu/undergradresearch/academic-year-programs/",
+                "https://www.washington.edu/undergradresearch/undergraduate-research-collective/",
+                "https://chem.washington.edu/scholarships-and-financial-support",
+                "https://mem-c.washington.edu/undergraduates/ayra-reu/",
+                "https://www.cs.washington.edu/academics/undergraduate/student-resources/scholarships-awards/",
+            ],
             "crawl": STATIC,
             "programs": [
                 program(
@@ -187,6 +193,81 @@ SCHOOL: dict = {
                     international_friendly="yes",
                     keywords=["conference", "travel funding", "research"],
                 ),
+                program(
+                    "research_collective",
+                    "Undergraduate Research Collective (UW)",
+                    "https://www.washington.edu/undergradresearch/undergraduate-research-collective/",
+                    "A two-year program for first- and second-year students and first-year "
+                    "transfers who have done no faculty-mentored research outside a course: a "
+                    "two-quarter seminar, then 5 to 10 hours of research a week with a matched "
+                    "faculty mentor. Participants must study full time for a bachelor's degree at "
+                    "UW Seattle.",
+                    lab_or_program="Undergraduate Research Collective",
+                    opportunity_type="research",
+                    paid="stipend",
+                    compensation="$8,000 scholarship over the two years ($1,600 in each of five quarters)",
+                    preferred_year=["freshman", "sophomore"],
+                    deadline_note="The last application closed July 21, 2025; the office hopes to open the next one in spring 2027.",
+                    keywords=["first research experience", "research seminar", "faculty mentor", "scholarship"],
+                ),
+                program(
+                    "chem_summer_awards",
+                    "Department of Chemistry Summer Research Awards (UW)",
+                    "https://chem.washington.edu/scholarships-and-financial-support",
+                    "Awards for full-time research in the lab of a UW chemistry faculty member for "
+                    "9 or 10 weeks in summer 2027. They are for current or aspiring chemistry and "
+                    "biochemistry majors at an earlier stage of their education who show financial "
+                    "need; research experience is not required.",
+                    organization="Department of Chemistry, University of Washington",
+                    department="Chemistry",
+                    lab_or_program="Summer Research Awards",
+                    opportunity_type="summer_program",
+                    paid="stipend",
+                    compensation="$6,000 award",
+                    eligibility_majors=["Chemistry", "Biochemistry"],
+                    preferred_year=[],
+                    work_auth_notes="For international students, the department verifies eligibility to work on campus before awarding funds.",
+                    deadline_note="Applications for summer 2027 are due January 15, 2027 at 11:59 p.m. Pacific time.",
+                    keywords=["chemistry", "biochemistry", "summer research", "research award"],
+                ),
+                program(
+                    "allen_school_scholarships",
+                    "Allen School Scholarships (UW Computer Science & Engineering)",
+                    "https://www.cs.washington.edu/academics/undergraduate/student-resources/scholarships-awards/",
+                    "The Allen School's own undergraduate scholarships, which come from more than "
+                    "25 funds and go by academic merit, financial need or both; students apply "
+                    "through the College of Engineering's online application. Only current "
+                    "Computer Science and Computer Engineering majors are eligible; pre-majors are "
+                    "referred to the College of Engineering.",
+                    organization="Paul G. Allen School of Computer Science & Engineering, University of Washington",
+                    department="Computer Science & Engineering",
+                    lab_or_program="Allen School Scholarships",
+                    opportunity_type="fellowship",
+                    compensation="Scholarship; the amount depends on the fund",
+                    eligibility_majors=["Computer Science", "Computer Engineering"],
+                    preferred_year=[],
+                    deadline_note="For 2027-28 the application is planned to be open May 21 to June 4, 2027; the school calls its dates tentative.",
+                    keywords=["scholarship", "computer science", "computer engineering"],
+                ),
+                program(
+                    "memc_ayra_reu",
+                    "MEM-C Academic-Year Research Accelerator (UW AYRA REU)",
+                    "https://mem-c.washington.edu/undergraduates/ayra-reu/",
+                    "Paid research for one to three quarters, 10 to 19 hours a week, in a lab of "
+                    "UW's Molecular Engineering Materials Center, with seminars and professional "
+                    "development. Students present a poster at the UW Undergraduate Research "
+                    "Symposium in the spring.",
+                    department="Molecular Engineering Materials Center",
+                    lab_or_program="AYRA REU",
+                    opportunity_type="research",
+                    paid="stipend",
+                    compensation="$2,500 per quarter",
+                    preferred_year=[],
+                    international_friendly="no",
+                    work_auth_notes="Only U.S. citizens, nationals, or permanent residents are eligible to apply.",
+                    deadline_note="2026-27 applications were due October 4, 2026; dates for the next cycle are not posted yet.",
+                    keywords=["materials science", "molecular engineering", "academic-year research"],
+                ),
             ],
         },
         # ---- National / open programs (recruit from other schools) --------
@@ -194,7 +275,10 @@ SCHOOL: dict = {
             "source_name": "uw_external_programs",
             "source_type": PROGRAM,
             "emit": "open",
-            "seeds": ["https://www.ipd.uw.edu/undergraduate-research/"],
+            "seeds": [
+                "https://www.ipd.uw.edu/undergraduate-research/",
+                "https://mem-c.washington.edu/undergraduates/reu/",
+            ],
             "crawl": STATIC,
             "programs": [
                 program(
@@ -218,6 +302,28 @@ SCHOOL: dict = {
                     international_friendly="yes",
                     deadline_note="Annual summer cycle; applications typically due in winter.",
                     keywords=["protein design", "computational biology", "summer research", "REU", "biochemistry"],
+                ),
+                program(
+                    "memc_summer_reu",
+                    "MEM-C Summer Research Experience for Undergraduates (UW)",
+                    "https://mem-c.washington.edu/undergraduates/reu/",
+                    "Nine weeks of materials research in a lab of UW's Molecular Engineering "
+                    "Materials Center, June 21 to August 20, 2027, ending in a poster session. "
+                    "Students of other institutions can apply, two-year colleges included; "
+                    "applicants need one year of college-level STEM coursework and must be 18 by "
+                    "the start of the program.",
+                    organization="Molecular Engineering Materials Center, University of Washington",
+                    department="Molecular Engineering Materials Center",
+                    lab_or_program="MEM-C Summer REU",
+                    opportunity_type="summer_program",
+                    paid="stipend",
+                    compensation="$6,550 stipend, on-campus housing, and allowances for food and travel",
+                    eligibility_majors=["Mathematics", "Chemistry", "Physics", "Electrical Engineering", "Materials Science", "Computer Science"],
+                    preferred_year=[],
+                    international_friendly="no",
+                    work_auth_notes="Applicants must be U.S. citizens, U.S. nationals, or permanent residents of the United States.",
+                    deadline_note="Summer 2027 applications opened December 16, 2026 and are due February 5, 2027.",
+                    keywords=["materials science", "quantum materials", "nanoscale materials", "summer research", "REU"],
                 ),
             ],
         },

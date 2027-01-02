@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { translate } from '@/i18n/translate';
-import { facultyBasis, facultyReason, researchAreasText, splitAreas, studentTopics } from './match-basis';
+import { facultyBasis, facultyReason, isMajorsDepartment, type ModelRead, researchAreasText, splitAreas, studentTopics } from './match-basis';
 
 const basis = (
   researchAreas: string | null, topics: string[], keywords: string[] = [], keywordsAttribution?: 'inferred',
@@ -8,8 +8,9 @@ const basis = (
 // The profile form's own example text, in both languages.
 const SENTENCE = "I'm interested in machine learning applications in healthcare, particularly medical image analysis using deep learning...";
 const SENTENCE_ZH = '我对机器学习在医疗中的应用感兴趣，尤其是利用深度学习进行医学影像分析...';
-const written = (researchAreas: string | null, interests: string, keywords: string[] = [], keywordsAttribution?: 'inferred') =>
-  facultyBasis({ researchAreas, keywords, keywordsAttribution }, studentTopics(interests));
+const written = (
+  researchAreas: string | null, interests: string, keywords: string[] = [], keywordsAttribution?: 'inferred', model?: ModelRead,
+) => facultyBasis({ researchAreas, keywords, keywordsAttribution }, studentTopics(interests), model);
 
 describe('splitAreas', () => {
   it('keeps the page’s own wording and the commas inside parentheses', () => {
@@ -307,47 +308,112 @@ describe('facultyBasis', () => {
     expect(basis('', ['computer vision'], ['history'], 'inferred')).toEqual({ kind: 'none' });
   });
 
+  it('names a topic the small model added when the page names none of the student’s', () => {
+    const topics = ['dough fermentation', 'fermentation', 'food chemistry'];
+    expect(written('Synthetic Biology, Yeast Fermentation', 'baking', [], undefined, { topics })).toEqual({
+      kind: 'added', areas: ['Yeast Fermentation'], topics: ['fermentation'],
+    });
+    // Text we cannot compare with a list, such as Chinese.
+    expect(written('Robotics, Computer Vision', '计算机视觉', [], undefined, { topics: ['computer vision'] })).toEqual({
+      kind: 'added', areas: ['Computer Vision'], topics: ['computer vision'],
+    });
+    // "machines" is in "Machine Learning", and says less than the whole topic.
+    expect(written('Machine Learning, Computer Vision', 'teaching machines to see', [], undefined, { topics: ['computer vision'] })).toMatchObject({
+      kind: 'added', areas: ['Computer Vision'],
+    });
+    expect(written('Synthetic Biology, Baking', 'baking', [], undefined, { topics, placed: true })).toMatchObject({ kind: 'names', topics: ['baking'] });
+    // One word of an added topic picks what is quoted and explains nothing.
+    expect(written('Synthetic Biology, Genomics, Physical Chemistry', 'baking', [], undefined, { topics })).toEqual({
+      kind: 'other', areas: ['Physical Chemistry'], partial: false,
+    });
+  });
+
+  it('says the small model chose a professor whose page names no topic', () => {
+    const model = { topics: ['fermentation', 'food chemistry'], placed: true };
+    expect(written('Synthetic Biology, Genomics, Physical Chemistry', 'baking', [], undefined, model)).toEqual({ kind: 'judged', areas: ['Physical Chemistry'] });
+    expect(written('Machine Learning, Robotics', 'teaching machines to see', [], undefined, { placed: true })).toEqual({ kind: 'judged', areas: ['Machine Learning'] });
+    expect(written('Artificial Intelligence', 'teaching machines to see', [], undefined, { placed: true })).toEqual({ kind: 'judged', areas: ['Artificial Intelligence'] });
+    expect(written(null, 'baking', [], undefined, model)).toEqual({ kind: 'judged', areas: [] });
+    expect(written(null, 'baking', ['genomics'], 'inferred', model)).toEqual({ kind: 'inferred', topics: ['genomics'], judged: true });
+  });
+
+  it('puts the inferred topics that meet the student\'s first, then those that meet the model\'s', () => {
+    const tags = ['Genomics', 'Food Chemistry', 'Baking', 'Polymers'];
+    const model = { topics: ['food chemistry'], placed: true };
+    expect(written(null, 'baking', tags, 'inferred', model)).toEqual({ kind: 'inferred', topics: ['Baking', 'Food Chemistry', 'Genomics'] });
+    expect(written(null, 'baking', tags.slice(0, 2), 'inferred', model)).toEqual({ kind: 'inferred', topics: ['Food Chemistry', 'Genomics'] });
+  });
+
+  it('does not take half of a topic that is one word twice for the topic', () => {
+    const model = { topics: ['difference-in-differences'], placed: true };
+    expect(written('Sex Differences, Labor Markets', 'causal inference', [], undefined, model)).toEqual({ kind: 'judged', areas: ['Sex Differences'] });
+    expect(written('Labor Markets, Difference-in-Differences', 'causal inference', [], undefined, model)).toMatchObject({
+      kind: 'added', areas: ['Difference-in-Differences'],
+    });
+  });
+
+  it('never quotes a line that held an address', () => {
+    expect(written('[email redacted], Compilers', 'baking', [], undefined, { placed: true })).toEqual({ kind: 'judged', areas: ['Compilers'] });
+  });
+
   it('only quotes when the student gave no topics', () => {
     expect(basis('Databases, Compilers, Networks', [])).toEqual({ kind: 'listed', areas: ['Databases', 'Compilers'] });
   });
 });
 
 describe('facultyReason', () => {
-  const say = (b: Parameters<typeof facultyReason>[0], close = false, locale: 'en' | 'zh' = 'en') =>
-    facultyReason(b, close, (path, vars) => translate(locale, path, vars));
+  const say = (b: Parameters<typeof facultyReason>[0], department: Parameters<typeof facultyReason>[1] = null, locale: 'en' | 'zh' = 'en') =>
+    facultyReason(b, department, (path, vars) => translate(locale, path, vars));
 
   it.each([
-    [{ kind: 'names', areas: ['Robotics'], topics: ['robotics'] }, false,
+    [{ kind: 'names', areas: ['Robotics'], topics: ['robotics'] }, null,
       'Lists “Robotics” on their page. It is one of your topics.'],
-    [{ kind: 'names', areas: ['Computer Vision', 'Robotics'], topics: ['computer vision', 'robotics'] }, true,
+    [{ kind: 'names', areas: ['Computer Vision', 'Robotics'], topics: ['computer vision', 'robotics'] }, 'department',
       'Lists “Computer Vision” and “Robotics” on their page. Both are your topics.'],
-    [{ kind: 'names', areas: ['Adaptive signal processing'], topics: ['signal processing'] }, false,
+    [{ kind: 'names', areas: ['Adaptive signal processing'], topics: ['signal processing'] }, null,
       'Lists “Adaptive signal processing” on their page. You listed signal processing.'],
-    [{ kind: 'narrower', areas: ['Embodied AI'], topics: ['AI'] }, false,
+    [{ kind: 'narrower', areas: ['Embodied AI'], topics: ['AI'] }, null,
       'Lists “Embodied AI” on their page. That is narrower than your topic, AI.'],
-    [{ kind: 'near', areas: ['Signal Processing'], topics: ['neural signal processing'] }, true,
+    [{ kind: 'near', areas: ['Signal Processing'], topics: ['neural signal processing'] }, 'department',
       'Lists “Signal Processing” on their page. You listed neural signal processing.'],
-    [{ kind: 'department', areas: ['Crime'], topics: ['Sociology'] }, true,
+    [{ kind: 'department', areas: ['Crime'], topics: ['Sociology'] }, 'department',
       'Lists “Crime” on their page. You listed Sociology, and that is their department.'],
-    [{ kind: 'broad', areas: ['Artificial Intelligence'] }, true,
+    [{ kind: 'broad', areas: ['Artificial Intelligence'] }, 'department',
       'Lists only “Artificial Intelligence” on their page. That is too broad to tell if it covers your topics. Read their page before you email.'],
-    [{ kind: 'other', areas: ['Juries'], partial: false }, true,
+    [{ kind: 'other', areas: ['Juries'], partial: false }, 'department',
       'Lists “Juries” on their page. None of your topics is on the list. Their department is close to your major.'],
-    [{ kind: 'inferred', topics: ['graph theory', 'networks'] }, true,
+    [{ kind: 'inferred', topics: ['graph theory', 'networks'] }, 'department',
       'Topics we inferred: graph theory, networks. We found no list of research areas on their page.'],
-    [{ kind: 'none' }, true, 'We found no list of research areas on their page. Their department is close to your major.'],
-    [{ kind: 'none' }, false, 'We found no list of research areas on their page. Read their page before you email.'],
-  ] as const)('says %j', (b, close, line) => {
-    expect(say(b as unknown as Parameters<typeof facultyReason>[0], close)).toBe(line);
+    [{ kind: 'none' }, 'department', 'We found no list of research areas on their page. Their department is close to your major.'],
+    [{ kind: 'none' }, null, 'We found no list of research areas on their page. Read their page before you email.'],
+    [{ kind: 'listed', areas: ['Juries'] }, 'majorDepartment', 'Lists “Juries” on their page. They are in your major’s department.'],
+    [{ kind: 'added', areas: ['Food Microbiology'], topics: ['fermentation'] }, 'department',
+      'Lists “Food Microbiology” on their page. AI added fermentation to your topics.'],
+    [{ kind: 'judged', areas: ['Juries'] }, 'department', 'Lists “Juries” on their page. AI judged their work close to what you wrote.'],
+    [{ kind: 'judged', areas: [] }, null, 'We found no list of research areas on their page. AI judged their work close to what you wrote.'],
+  ] as const)('says %j, %s', (b, department, line) => {
+    expect(say(b as unknown as Parameters<typeof facultyReason>[0], department)).toBe(line);
+  });
+
+  it.each([
+    ['Department of Psychology', 'Psychology', true],
+    ['Physics and Astronomy', 'Physics', true],
+    ['School of Art & Art History', 'Art History', true],
+    ['Department of Art History', 'History', false],
+    ['Electrical and Computer Engineering', 'Computer Science', false],
+    ['Department of Statistics', '', false],
+    [null, 'Statistics', false],
+  ])('reads %s as the department of %s: %s', (department, major, own) => {
+    expect(isMajorsDepartment(department, major)).toBe(own);
   });
 
   it('tells a student who wrote in Chinese what the page lists, and nothing about a topic it cannot compare', () => {
-    expect(say(written('Computer Vision, Object Recognition', '计算机视觉，机器人'), true, 'zh'))
+    expect(say(written('Computer Vision, Object Recognition', '计算机视觉，机器人'), 'department', 'zh'))
       .toBe('主页列出了「Computer Vision」和「Object Recognition」。所在院系和你的专业相近。');
   });
 
   it('quotes the page as it is in Chinese', () => {
-    expect(say({ kind: 'names', areas: ['Robotics'], topics: ['robotics'] }, false, 'zh'))
+    expect(say({ kind: 'names', areas: ['Robotics'], topics: ['robotics'] }, null, 'zh'))
       .toBe('主页列出了「Robotics」，正是你填的方向。');
   });
 });

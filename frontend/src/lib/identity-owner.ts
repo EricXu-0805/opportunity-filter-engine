@@ -32,7 +32,6 @@ export const USER_SCOPED_KEYS: readonly string[] = [
   STORAGE_KEYS.PROFILE, // local mirror of the user's profile (school, interests, background)
   STORAGE_KEYS.PROFILE_SYNC, // that mirror's cloud revision + any unsent edit — same data, and a revision from one account must never be presented as another's
   STORAGE_KEYS.MATCH_RESULTS, // cached match set — derived entirely from the profile
-  STORAGE_KEYS.SEMANTIC_RERANK, // AI-rerank opt-in — an account-level choice, not a device setting
   STORAGE_KEYS.FILTER_PRESETS, // saved result filters — reflect the account's search intent
   STORAGE_KEYS.CUSTOM_IMPORTS, // user-imported opportunities — localStorage is their ONLY copy
   // Remembered email address (PII). Nothing writes this any more — the digest
@@ -66,6 +65,9 @@ export const USER_SCOPED_PREFIXES: readonly string[] = [
 
 // Deliberately NOT cleared (device-scoped, or owned by another flow):
 //   LOCALE             — language is a device preference, not private data
+//   SEMANTIC_RERANK    — AI ordering is on unless it was switched off in this
+//                        browser, as the privacy page says. Clearing the
+//                        switch would turn it on again
 //   ONBOARDING_SEEN    — says only that this browser did the old first-visit
 //                        tour
 //   SCHOOL_CONFIRMED_PRINTS — fingerprints only, no uid and no school, so an

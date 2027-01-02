@@ -3,7 +3,7 @@
 Curated seed records of UGA's undergraduate-research landscape, centered on
 CURO (the Center for Undergraduate Research Opportunities, run by the Morehead
 Honors College) — its Research Award / Summer Fellowship / Honors Scholarship
-funding routes and the annual CURO Symposium — plus the Foundation Fellowship's
+funding routes — plus the Foundation Fellowship's
 research grants and the NSF Population Biology of Infectious Diseases REU at
 the Odum School / CEID. URLs verified live (HTTP 200) on 2026-07-18.
 
@@ -101,25 +101,6 @@ SCHOOL: dict = {
                     preferred_year=["freshman"],
                     keywords=["honors scholarship", "first-year",
                               "undergraduate research", "renewable award"],
-                ),
-                program(
-                    "curo_symposium",
-                    "CURO Symposium — University of Georgia",
-                    "https://curo.uga.edu/symposium/",
-                    "The annual campus-wide CURO Symposium is where UGA "
-                    "undergraduates present faculty-mentored research as oral "
-                    "or poster presentations, with Best Paper Awards across "
-                    "disciplines. Presenting here also completes the "
-                    "Experiential Learning requirement attached to the CURO "
-                    "Research Award and counts toward the CURO Graduation "
-                    "Distinction — the natural endpoint for a semester of "
-                    "campus research.",
-                    lab_or_program="Center for Undergraduate Research Opportunities (CURO)",
-                    opportunity_type="research",
-                    preferred_year=["sophomore", "junior", "senior"],
-                    deadline_note="Annual; presenter application opens early January",
-                    keywords=["research symposium", "poster presentation",
-                              "oral presentation", "best paper award"],
                 ),
                 program(
                     "curo_graduation_distinction",

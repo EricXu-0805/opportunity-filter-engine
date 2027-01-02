@@ -15,7 +15,7 @@ import type { MatchResult, ProfileData } from '@/lib/types';
 import type { InteractionType } from '@/lib/supabase';
 import type { MatchVerdict, MatchFeedbackContext } from '@/lib/match-feedback';
 import { useT } from '@/i18n/client';
-import { facultyBasis, facultyReason, isTopic, studentTopics } from '@/lib/match-basis';
+import { facultyBasis, facultyReason, isMajorsDepartment, isTopic, studentTopics } from '@/lib/match-basis';
 import { localizeMatchReasons } from '@/lib/match-reasons';
 import { deadlineTerm, internationalTerm, listedBy, payTerm, type TermTone } from '@/lib/program-terms';
 import { typeLabel } from '@/app/results/types';
@@ -44,6 +44,8 @@ export interface MatchCardProps {
   isViewed?: boolean;
   onViewOpportunity?: (id: string) => void;
   match: MatchResult;
+  /** The topics the small model added to the student's for this list. */
+  addedTopics?: readonly string[];
   profile?: ProfileData | null;
   onDraftEmail: (opportunityId: string) => void;
   /** True only while the page would open a draft for a Draft email click (see
@@ -168,6 +170,7 @@ const TERM_CLASS: Record<TermTone, string> = {
 // topics and work first, then skills, then the major.
 const WHY_KEYS = [
   'interest_lab_work', 'interest_their_work', 'interests_match', 'interests_match_ours', 'interests_lab_focus', 'interests_lab_ours',
+  'interests_added', 'interests_added_ours', 'added_lab_ours', 'added_lab_focus',
   'experience_topic_method', 'experience_method', 'skills_fit_required', 'skills_fit', 'skills_preferred', 'skills_mentioned',
   'major_direct', 'major_close', 'major_may_fit', 'major_may_relate', 'major_field_may_fit', 'major_field_may_relate', 'major_all', 'major_all_listing',
   'year_accepts', 'year_may_fit',
@@ -177,7 +180,7 @@ const CLOSE_DEPARTMENT_KEYS = new Set(['major_department_aligns', 'major_departm
 const PRIMARY = 'inline-flex items-center justify-center gap-1.5 min-h-11 sm:min-h-9 px-2.5 sm:px-3.5 text-[13px] font-semibold text-white rounded-lg shadow-sm disabled:opacity-50 disabled:cursor-wait focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-1 focus-visible:ring-indigo-500 transition-colors';
 const SECONDARY = 'inline-flex items-center justify-center gap-1.5 min-h-11 sm:min-h-9 px-2.5 sm:px-3 text-[13px] font-medium text-gray-700 bg-black/[0.04] rounded-lg hover:bg-black/[0.08] disabled:opacity-50 disabled:cursor-wait focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 transition-colors';
 
-export default function MatchCard({ detailHref, isViewed, onViewOpportunity, match, profile, onDraftEmail, draftEmailReady = false, onOpenResume, isFavorited, onToggleFavorite, favoritePending, favSaveError, onRetryFavSave, interaction, onTrackInteraction, trackPending, trackSaveError, onRetryTrackSave, ownerReady = false, ownerScopeKey = null, isNew, feedbackVerdict, onFeedback, position, showTier }: MatchCardProps) {
+export default function MatchCard({ detailHref, isViewed, onViewOpportunity, match, addedTopics, profile, onDraftEmail, draftEmailReady = false, onOpenResume, isFavorited, onToggleFavorite, favoritePending, favSaveError, onRetryFavSave, interaction, onTrackInteraction, trackPending, trackSaveError, onRetryTrackSave, ownerReady = false, ownerScopeKey = null, isNew, feedbackVerdict, onFeedback, position, showTier }: MatchCardProps) {
   const [expanded, setExpanded] = useState(false);
   const detailsId = useId();
   // R71 PR-2: local tailor-modal state — parent doesn't need to know.
@@ -282,14 +285,16 @@ export default function MatchCard({ detailHref, isViewed, onViewOpportunity, mat
     ? facultyBasis({
       researchAreas: opp.research_areas, keywords: opp.keywords, keywordsAttribution: opp.keywords_attribution,
       department: opp.department, name: opp.pi_name,
-    }, studentTopics(profile?.research_interests))
+    }, studentTopics(profile?.research_interests), { topics: addedTopics, placed: match.model_placed })
     : null;
+  const department = !fitKeys.some((line) => !!line && CLOSE_DEPARTMENT_KEYS.has(line.key)) ? null
+    : isMajorsDepartment(opp.department, profile?.major) ? 'majorDepartment' : 'department';
   // The matcher names the interest it met as the student typed it, and that
   // can be a whole sentence.
   const whyKey = WHY_KEYS.find((key) => fitKeys.some((line) => line?.key === key
     && (line.params?.terms ?? line.params?.interest ?? '').split(', ').every((text) => !text || isTopic(text))));
   const reason = basis
-    ? facultyReason(basis, fitKeys.some((line) => !!line && CLOSE_DEPARTMENT_KEYS.has(line.key)), t)
+    ? facultyReason(basis, department, t)
     : whyKey
       ? localizeMatchReasons(locale, match.reasons_fit, match.reasons_fit_keys)[fitKeys.findIndex((line) => line?.key === whyKey)]
       // The class years are the list's word, like the terms below them.
@@ -403,15 +408,10 @@ export default function MatchCard({ detailHref, isViewed, onViewOpportunity, mat
               {scopeChip && scopeChip.kind !== 'open' && (
                 <span className="text-gray-600">{scopeChipText(scopeChip, t)}</span>
               )}
-              {!match.ai_reason && reasonLine}
+              {reasonLine}
             </p>
           )}
-          {match.ai_reason ? (
-            <p className="flex items-start gap-1.5 text-[13px] leading-snug text-indigo-900/80">
-              <Sparkles className="mt-0.5 w-3.5 h-3.5 shrink-0 text-indigo-400" aria-hidden="true" />
-              <span>{match.ai_reason}</span>
-            </p>
-          ) : !isCurrentListing && reasonLine}
+          {!isCurrentListing && reasonLine}
         </div>
       </div>
 
@@ -560,7 +560,7 @@ export default function MatchCard({ detailHref, isViewed, onViewOpportunity, mat
           profile={profile}
           tier={tier}
           namesTopic={basis?.kind === 'names'}
-          reasonOnRow={match.ai_reason || basis ? undefined : whyKey}
+          reasonOnRow={!basis ? whyKey : basis.kind === 'added' ? 'interests_added' : undefined}
         />
       )}
     </div>

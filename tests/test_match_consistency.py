@@ -2612,9 +2612,11 @@ class TestTheSmallModelsPartInAList:
         ("?llm=true&limit=5", _profile()),
         ("/view?llm=true", {"profile": _profile(), "view": {"tab": "all", "today": date.today().isoformat()}, "page_size": 5}),
     ])
-    def test_the_next_page_of_a_rule_list_is_of_that_list(self, snapshot_env, monkeypatch, path, body):
+    @pytest.mark.parametrize("kept", [True, False])
+    def test_the_next_page_of_a_rule_list_is_of_that_list(self, snapshot_env, monkeypatch, path, body, kept):
         """The model was busy for page 1 and is free for page 2: a list in its
-        order would refuse the cursor and send the student back to the top."""
+        order would refuse the cursor and send the student back to the top.
+        Eight other students' lists later the store no longer has the list."""
         def page(cursor=None):
             sent = {**body, "cursor": cursor} if "view" in body else body
             query = f"&cursor={cursor}" if cursor and "view" not in body else ""
@@ -2625,6 +2627,8 @@ class TestTheSmallModelsPartInAList:
         with monkeypatch.context() as busy:
             busy.setattr(m_module, "_refine_capacity", SimpleNamespace(acquire=lambda **_: False))
             first = page()
+        if not kept:
+            m_module._match_snapshots.clear()
         second = page(first["next_cursor"])
         assert (first["ai_refined"], second["ai_refined"]) == (False, False)
         assert first["result_set_id"] == second["result_set_id"]
@@ -2633,6 +2637,15 @@ class TestTheSmallModelsPartInAList:
         # A new visit gets the model's order, and keeps it from page to page.
         again = page()
         assert again["ai_refined"] is True and page(again["next_cursor"])["result_set_id"] == again["result_set_id"]
+
+    def test_a_cursor_of_another_list_asks_the_model_nothing(self, snapshot_env):
+        """It is refused, and the model's list stays the one it was."""
+        self._ask()
+        asked = dict(snapshot_env["calls"])
+        cursor = client.post("/api/matches?llm=false&limit=2", json=_profile(research_interests_text="optics")).json()["next_cursor"]
+        assert cursor
+        assert client.post(f"/api/matches?llm=true&limit=2&cursor={cursor}", json=_profile()).status_code == 409
+        assert snapshot_env["calls"] == asked
 
     def test_it_waits_for_room_to_rank(self, snapshot_env, monkeypatch):
         full = threading.BoundedSemaphore(1)

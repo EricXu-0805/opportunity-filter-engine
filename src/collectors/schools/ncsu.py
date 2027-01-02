@@ -3,7 +3,7 @@
 Curated seed records of NC State's undergraduate-research landscape, centered
 on the Office of Undergraduate Research (OUR, undergradresearch.dasa.ncsu.edu)
 and its funding programs (supply grants, travel awards, Federal Work-Study
-research assistantships, the campus symposium series), plus the flagship
+research assistantships), plus the flagship
 scholar cohorts (Park, Goodnight, Caldwell Fellows, University Honors) and the
 NASA-funded North Carolina Space Grant headquartered on campus. URLs
 curl-verified live (HTTP 200) on 2026-07-18.
@@ -94,23 +94,6 @@ SCHOOL: dict = {
                     preferred_year=["junior", "senior"],
                     deadline_note="Rolling applications year-round",
                     keywords=["conference travel", "research presentation", "travel award"],
-                ),
-                program(
-                    "spring_research_symposium",
-                    "Spring Undergraduate Research & Creativity Symposium (NC State)",
-                    "https://undergradresearch.dasa.ncsu.edu/symposium/",
-                    "Campus-wide symposium where undergraduate researchers "
-                    "from across NC State share their work at any stage in "
-                    "the process through poster and oral presentations, "
-                    "performances, and exhibits. All fields are represented "
-                    "and everyone is welcome — it is explicitly pitched at "
-                    "students curious about getting involved in research. OUR "
-                    "also runs Fall Sidewalk and Summer symposium editions.",
-                    lab_or_program="Undergraduate Research & Creativity Symposium",
-                    opportunity_type="research",
-                    preferred_year=["freshman", "sophomore", "junior", "senior"],
-                    keywords=["research symposium", "poster presentation",
-                              "undergraduate research", "creativity"],
                 ),
                 program(
                     "our_fws_research_assistant",

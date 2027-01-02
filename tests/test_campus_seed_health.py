@@ -261,11 +261,9 @@ class TestSeedInventory:
         "SOURCE is piloting hosting open undergraduate research opportunities
         on our site", and the symposium page kept its slug one level up, at
         research-symposium/.
-        That page lists the SOURCE Spring Showcase and other units' research
-        days; it names no Fall Expo and no Summer Symposium, so the record's
-        title stops naming them. The keys stay, so the stored rows
-        syracuse-bc89f2a14633 and syracuse-5533bfb47b70 move in place on the
-        next Syracuse refresh.
+        That page lists research days, which nobody applies to, so its entry
+        was dropped on 2027-01-01. The other key stays, so the stored row
+        syracuse-bc89f2a14633 moves in place on the next Syracuse refresh.
         """
         from src.collectors.schools import SCHOOL_CONFIGS
 
@@ -284,9 +282,6 @@ class TestSeedInventory:
         assert specs[("syracuse", "syracuse_source_opportunities")]["url"] == (
             "https://undergraduateresearch.syracuse.edu/for-students/open-opportunities/"
         )
-        symposia = specs[("syracuse", "syracuse_source_symposia")]
-        assert symposia["url"] == "https://undergraduateresearch.syracuse.edu/research-symposium/"
-        assert "Fall" not in symposia["title"] + symposia["description"]
 
     def test_northwestern_circumnavigator_record_is_the_global_research_grant(self):
         """campus-seed-health run 42507442114 (2026-11-08) found this seed gone.

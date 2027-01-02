@@ -3134,6 +3134,64 @@ class TestFacultyWithNoDepartmentGetNoLabType:
         assert _detect_lab_type(self._faculty("", source_type="research_program")) == "dry"
 
 
+class TestAnEngineerIsNotTheHumanities:
+    """852 professors in departments named for engineering or a physical science
+    were labelled humanities (2027-01-02), and the guidelines beside their
+    email said to highlight qualitative coding and archives. The words were
+    "design", "education" and "communication" in engineering topics, and
+    "labor" inside "laboratory"."""
+
+    @staticmethod
+    def _label(department, keywords=(), title="Prof. Ada Example", source_type="faculty_research"):
+        from src.recommender.cold_email import _detect_lab_type
+
+        opp = TestFacultyWithNoDepartmentGetNoLabType._faculty(department, keywords, source_type)
+        opp["title"] = title
+        return _detect_lab_type(opp)
+
+    @pytest.mark.parametrize("department, keywords", [
+        ("Department of Mechanical Engineering", ["machine design", "computational mechanics"]),
+        ("Department of Civil and Environmental Engineering", ["structural design", "numerical simulation"]),
+        ("School of Electrical, Computer and Energy Engineering", []),
+    ])
+    def test_engineering_words_in_an_engineering_department_read_dry(self, department, keywords):
+        assert self._label(department, keywords) == "dry"
+
+    def test_bench_work_in_an_engineering_department_stays_wet(self):
+        assert self._label("Department of Biomedical Engineering", ["tissue engineering", "curriculum design"]) == "wet"
+
+    @pytest.mark.parametrize("department, keywords", [
+        ("Department of Engineering Education", ["design thinking"]),
+        ("Department of Engineering & Public Policy", ["survey design"]),
+        ("Department of Civil and Environmental Engineering", ["engineering education", "pedagogy", "online learning in higher education"]),
+        ("Department of Communication", ["media effects"]),
+        ("School of Labor and Employment Relations", ["labor history"]),
+    ])
+    def test_a_humanities_department_or_someone_who_studies_teaching_keeps_the_label(self, department, keywords):
+        assert self._label(department, keywords) == "humanities"
+
+    @pytest.mark.parametrize("department, keywords", [
+        ("Department of Physics", ["fiction", "english language/literature"]),
+        ("School of Computing", ["ethnography", "anthropology", "sociology"]),
+        ("School of Engineering", ["film and media history"]),
+        ("Department of Mathematics", ["mathematics education", "interdisciplinarity"]),
+        ("Department of Mathematics", ["ergodic geometry", "knot theory", "mathematics education"]),
+        ("Electrical & Computer Engineering", ["beamforming", "wireless communication", "improving education in stem disciplines"]),
+        # Nothing says code or bench either: no GitHub advice for a bridge designer.
+        ("Department of Civil and Environmental Engineering", ["bridge design"]),
+        ("Civil and Environmental Engineering", ["policy analysis", "behavioral research", "environment impact assessment"]),
+    ])
+    def test_without_a_clear_sign_there_is_no_label_and_no_lab_advice(self, department, keywords):
+        assert self._label(department, keywords) is None
+
+    @pytest.mark.parametrize("title, label", [
+        ("SAR Laboratory Intern", "dry"), ("Multimedia Infrastructure Intern", "dry"),
+        ("Media Intern", "humanities"), ("Labor Policy Intern", "humanities"),
+    ])
+    def test_a_posting_is_read_by_whole_words(self, title, label):
+        assert self._label("", title=title, source_type="internship") == label
+
+
 class TestTheModuleAppliesItsOwnEvidenceRuleEverywhere:
     """#826 taught `_stated_keywords` that a keyword stamped
     ``derived:openalex_topics`` came from an author entity matched by surname

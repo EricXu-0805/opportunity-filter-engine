@@ -3,7 +3,7 @@
 Curated seed records of the UMass Amherst undergraduate-research landscape,
 centered on OURS (the centralized Office of Undergraduate Research and
 Studies), the PROPEL opportunity-rounds platform, the Commonwealth Honors
-College thesis/MassURC track, and the college-level research entry points
+College thesis track, and the college-level research entry points
 (CNS Lee SIP, CICS, Engineering, Biology). URLs verified live (HTTP 200) on
 2026-07-17.
 
@@ -138,23 +138,6 @@ SCHOOL: dict = {
                     keywords=["honors thesis", "capstone research",
                               "faculty mentor", "original research",
                               "creative project"],
-                ),
-                program(
-                    "massurc",
-                    "Massachusetts Undergraduate Research Conference (MassURC)",
-                    "https://www.umass.edu/honors/organizations/massachusetts-undergraduate-research-conference",
-                    "MassURC is an annual statewide undergraduate research "
-                    "conference hosted at UMass Amherst by the Commonwealth "
-                    "Honors College (MassURC 2026 is April 17, 2026). It brings "
-                    "together undergraduates from across the commonwealth to "
-                    "present research and creative work through posters and "
-                    "talks, giving students a venue to share findings and build "
-                    "presentation experience.",
-                    lab_or_program="Commonwealth Honors College",
-                    opportunity_type="research",
-                    preferred_year=["sophomore", "junior", "senior"],
-                    keywords=["research conference", "poster presentation",
-                              "statewide", "undergraduate research showcase"],
                 ),
                 program(
                     "eng_undergrad_research",

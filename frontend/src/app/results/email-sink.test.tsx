@@ -63,7 +63,7 @@ vi.mock('./use-results-profile-view', () => ({
   useAcceptedProfileView: () => ({
     accepted: { profile: TEST_PROFILE, view: {} }, accept: vi.fn(), clear: vi.fn(),
   }),
-  useCrossSchoolToggle: () => ({ crossSchool: false, setCrossSchool: vi.fn(), clear: vi.fn() }),
+  useResultsProfileEdit: () => ({ busy: false, failed: false, save: vi.fn(), retry: vi.fn(), clear: vi.fn() }),
 }));
 vi.mock('./use-results-keyboard-nav', () => ({
   useResultsKeyboardNav: () => ({ focusedIdx: -1, setFocusedIdx: vi.fn() }),
@@ -85,6 +85,11 @@ vi.mock('./use-results-interactions', () => ({
   }),
 }));
 vi.mock('./MatchList', () => ({ MatchList: () => <div data-testid="mock-match-list" /> }));
+// The page's own list is stubbed out: only the loader asks the server here.
+const onScreen = vi.hoisted(() => ({ refined: false }));
+vi.mock('./use-results-data', () => ({
+  useResultsData: () => ({ data: null, setData: vi.fn(), loading: false, error: null, refined: onScreen.refined }),
+}));
 
 // Captures the loader the page hands its header, so the guard can be driven
 // directly without depending on the header's markup.
@@ -171,6 +176,7 @@ async function loader() {
 beforeEach(() => {
   vi.clearAllMocks();
   captured.load = null;
+  onScreen.refined = false;
   window.localStorage.clear();
 });
 
@@ -220,6 +226,13 @@ describe('the email loader refuses a page it cannot vouch for', () => {
     ));
     const load = await loader();
     await expect(load()).resolves.toHaveLength(1);
+  });
+
+  it.each([true, false])('asks for the order that is on the screen (the model\'s: %s)', async (refined) => {
+    onScreen.refined = refined;
+    mockGetMatchView.mockResolvedValue(response([result('ok-1', ACTIONABLE_TRUTH)]));
+    await (await loader())();
+    expect(mockGetMatchView.mock.calls.map((call) => call[2].llm)).toEqual([refined]);
   });
 
   it.each(BAD_PAGES)('rejects rather than returning %s', async (_label, build) => {
