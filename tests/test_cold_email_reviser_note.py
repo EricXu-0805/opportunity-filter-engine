@@ -6,6 +6,7 @@ the experience paragraphs of the final drafts of the 10/18 production replays
 student is fictional and every model call is a local stub."""
 import json
 import re
+import time
 
 import pytest
 from fastapi import FastAPI
@@ -276,8 +277,11 @@ def _sentence_span(text, clause):
 def follow_note(messages):
     """A reviser that does what the note says and nothing else."""
     user = messages[1]["content"]
-    text = user.split("CURRENT EMAIL:\n", 1)[1].split("\n\nFix exactly these issues", 1)[0]
-    for line in user.splitlines():
+    return _followed(user.split("CURRENT EMAIL:\n", 1)[1].split("\n\nFix exactly these issues", 1)[0], user)
+
+
+def _followed(text, notes):
+    for line in notes.splitlines():
         replace = re.match(r'- Replace the sentence containing "(.+?)"(?: and ".+?")* with this confirmed sentence: '
                            r'(".+")$', line)
         remove = re.match(r'- Remove the (?:claims?|sentence containing) "(.+?)"', line)
@@ -466,10 +470,107 @@ def test_the_scope_rule_is_only_in_the_whole_body_refine_prompt(client, monkeypa
         response = client.post("/api/cold-email/refine", json={
             **base, "current_body": body, "subject": "Research inquiry", "instruction": "Make the ask warmer.", **extra})
         assert response.status_code == 200, response.text
-    rule = "Change only what the edit instruction asks for and keep every other sentence exactly as it is"
+    rules = ("Change only what the edit instruction asks for and keep every other sentence exactly as it is",
+             "keep each sentence about what the student did word for word")
     stages = ("You are judging", "You are a strict reviewer", "You are revising", "Edit only the selected text",
               "You are an email editor")
     for stage in stages:
         assert any(system.startswith(stage) for system in systems), stage
-    assert [system.startswith("You are an email editor") for system in systems if rule in system] == [True]
+    for rule in rules:
+        assert [system.startswith("You are an email editor") for system in systems if rule in system] == [True]
     assert sum(system.startswith("You are an email editor") for system in systems) == 1
+
+
+EDITED_DRAFT = email(f"{PITCH} {FILTER} {COURSES}")
+
+
+def refine(client, monkeypatch, answers, instruction="More formal", draft=EDITED_DRAFT):
+    """One whole-email edit of a draft the checks accept; each provider call takes the next answer."""
+    calls = []
+
+    def provider(messages, **_kwargs):
+        calls.append(messages)
+        answer = answers[len(calls) - 1]
+        return answer(messages) if callable(answer) else answer
+
+    monkeypatch.setattr(ce, "chat_completion", provider)
+    response = client.post("/api/cold-email/refine", json={
+        "profile": PROFILE, "opportunity_id": OPP["id"], "experience_evidence": evidence(),
+        "current_body": draft, "subject": "Research inquiry", "instruction": instruction})
+    assert response.status_code == 200, response.text
+    return response.json(), calls
+
+
+def follow_edit_note(messages):
+    """An editor that does to its own last answer what the note says and nothing else."""
+    return _followed(messages[-2]["content"], messages[-1]["content"])
+
+
+@pytest.mark.parametrize("case", sorted(RECORDED))
+def test_an_edit_that_reworded_an_experience_is_asked_once_more_with_the_sentence_to_copy(client, monkeypatch, case):
+    out, calls = refine(client, monkeypatch, [email(RECORDED[case][0]), follow_edit_note])
+    assert (out["method"], out.get("fallback_reason"), len(calls)) == ("llm", None, 2)
+    assert out["body"] == email(COPIED[case])
+    # The second try sees the whole first exchange, and its rules.
+    assert calls[1][:-2] == calls[0]
+    assert calls[1][-2] == {"role": "assistant", "content": email(RECORDED[case][0])}
+
+
+def test_an_edit_that_passes_is_never_asked_again(client, monkeypatch):
+    out, calls = refine(client, monkeypatch, [email(f"{PITCH} {FILTER}")])
+    assert (out["method"], out["body"], len(calls)) == ("llm", email(f"{PITCH} {FILTER}"), 1)
+
+
+@pytest.mark.parametrize("second", [
+    pytest.param(email(RECORDED["E5"][0]), id="reworded again"),
+    pytest.param(email(f"{FILTER} {PITCH} I built a cochlear implant at Apple."), id="another claim"),
+    pytest.param(email(f"{FILTER} {PITCH}").replace("Pat Lee", "Sam Ray"), id="another recipient"),
+    pytest.param(EDITED_DRAFT, id="the draft again"),
+    pytest.param(None, id="no answer"),
+])
+def test_a_second_try_passes_the_same_checks_or_the_students_draft_stands(client, monkeypatch, second):
+    once, _ = refine(client, monkeypatch, [email(RECORDED["E5"][0]), None])
+    out, calls = refine(client, monkeypatch, [email(RECORDED["E5"][0]), second])
+    assert (out["method"], out["fallback_reason"], len(calls)) == ("local", "fabrication", 2)
+    assert out["body"] == once["body"]
+    assert FILTER in out["body"] and "Apple" not in out["body"] and "Sam Ray" not in out["body"]
+
+
+def test_no_second_try_without_time_for_one(client, monkeypatch):
+    monkeypatch.setattr(ce, "SINGLE_LLM_TIMEOUT_SECONDS", ce._SECOND_EDIT_MIN_SECONDS)
+    out, calls = refine(client, monkeypatch, [email(RECORDED["E5"][0])])
+    assert (out["method"], out["fallback_reason"], len(calls)) == ("local", "fabrication", 1)
+
+
+def test_the_greeting_the_server_sets_does_not_make_the_draft_an_edit(client, monkeypatch):
+    draft = EDITED_DRAFT.replace("Dear Pat Lee,", "Hello,")
+    out, calls = refine(client, monkeypatch, [email(RECORDED["E5"][0]), draft], draft=draft)
+    assert (out["method"], out["fallback_reason"], len(calls)) == ("local", "fabrication", 2)
+
+
+def test_the_draft_these_edits_start_from_passes_the_checks():
+    found = findings(EDITED_DRAFT)
+    assert (found["unsupported"], found["borrowed_competence"]) == ([], [])
+
+
+def test_a_second_prompt_over_the_limit_leaves_the_draft_as_one_refused_answer_does(client, monkeypatch):
+    once, calls = refine(client, monkeypatch, [email(RECORDED["E5"][0]), None])
+    sizes = [len(json.dumps(messages, ensure_ascii=False, separators=(",", ":"))) for messages in calls]
+    monkeypatch.setattr(ce, "EMAIL_PROMPT_MAX_CHARACTERS", sizes[0])
+    assert sizes[0] < sizes[1]
+    out, calls = refine(client, monkeypatch, [email(RECORDED["E5"][0])])
+    assert (out["method"], out["fallback_reason"], out["body"], len(calls)) == ("local", "fabrication", once["body"], 1)
+
+
+def test_both_tries_end_at_the_one_deadline(client, monkeypatch):
+    """A request that outlives it is paid for and read by nobody."""
+    deadlines = []
+    answers = iter([email(RECORDED["E5"][0]), email(f"{FILTER} {PITCH}")])
+    monkeypatch.setattr(ce, "chat_completion", lambda _messages, **kwargs: deadlines.append(kwargs["deadline"]) or next(answers))
+    started = time.monotonic()
+    response = client.post("/api/cold-email/refine", json={
+        "profile": PROFILE, "opportunity_id": OPP["id"], "experience_evidence": evidence(),
+        "current_body": EDITED_DRAFT, "subject": "Research inquiry", "instruction": "Shorter"})
+    assert response.json()["method"] == "llm"
+    assert len(deadlines) == 2 and len(set(deadlines)) == 1
+    assert started < deadlines[0] <= time.monotonic() + ce.SINGLE_LLM_TIMEOUT_SECONDS
