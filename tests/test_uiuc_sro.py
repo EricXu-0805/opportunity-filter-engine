@@ -139,11 +139,13 @@ def _fixture(name):
 
 
 class _Page:
-    def __init__(self, url, html):
-        self.url, self.text = url, html
+    def __init__(self, url, html, status=200, headers=()):
+        self.url, self.text, self.content = url, html, html.encode()
+        self.status_code, self.headers = status, dict(headers)
 
     def raise_for_status(self):
-        pass
+        if self.status_code >= 400:
+            raise requests.HTTPError(response=self)
 
 
 def test_the_listing_stops_at_the_page_its_pager_marks_last(monkeypatch):
@@ -173,7 +175,7 @@ def test_a_page_past_the_end_still_is_not_a_listing(monkeypatch):
     """If the pager is ever unreadable, reading past the end stays a failure."""
     page = _fixture("sro_list_page12.html")
     monkeypatch.setattr(uiuc_sro.requests, "get", lambda url, *_a, **_k: _Page(url, page))
-    collector = UIUCSROCollector(config={"rate_limit_delay": 0})
+    collector = UIUCSROCollector(config={"rate_limit_delay": 0}, sleep=lambda _seconds: None)
     assert collector.collect() == []
     assert collector.evidence["list_complete"] is False
     assert collector.evidence["list_errors"] == [
@@ -187,9 +189,9 @@ def test_a_failed_list_page_logs_why(monkeypatch, caplog):
 
     import requests
 
-    refused = requests.Response()
-    refused.status_code = 403
-    answers = iter([requests.HTTPError("403 Client Error: Forbidden", response=refused),
+    gone = requests.Response()
+    gone.status_code = 404
+    answers = iter([requests.HTTPError("404 Client Error: Not Found", response=gone),
                     requests.ConnectionError("connection reset"),
                     lambda url: _Page(url, _fixture("sro_list_page12.html"))])
 
@@ -205,10 +207,12 @@ def test_a_failed_list_page_logs_why(monkeypatch, caplog):
         assert collector.collect() == []
     base = UIUCSROCollector.BASE_URL
     assert [(record.levelname, record.getMessage()) for record in caplog.records] == [
-        ("WARNING", f"SRO list page {base}?page=0 failed (fetch_failed): HTTPError, HTTP 403"),
+        ("WARNING", f"SRO list page {base}?page=0 failed (fetch_failed): HTTPError, HTTP 404"),
         ("WARNING", f"SRO list page {base}?page=1 failed (fetch_failed): ConnectionError, no HTTP response"),
-        # A page that loaded without the table: a reason, and no exception to name.
-        ("WARNING", f"SRO list page {base}?page=2 failed (unsupported_list)"),
+        # A page that loaded without the table: no exception to name, so what came instead.
+        ("WARNING", f"SRO list page {base}?page=2 failed (unsupported_list): HTTP 200, "
+                    f"{len(_fixture('sro_list_page12.html').encode())} bytes, "
+                    "title 'Undergraduate Summer Research Opportunities Database | University of Illinois at'"),
     ]
 
 
@@ -298,15 +302,64 @@ def test_a_list_that_never_answers_is_recorded_as_it_was(monkeypatch):
 @pytest.mark.parametrize("answer, reason", [
     (lambda url: _Page("https://researchops.web.illinois.edu/maintenance", _fixture("sro_list_page10.html")),
      "redirect_mismatch"),
-    ("sro_list_page12.html", "unsupported_list"),
     (_http_error(404), "fetch_failed"),
-], ids=["redirect", "no-table", "404"])
+    (lambda url: _Page(url, "", 202, {"x-amzn-waf-action": "challenge"}), "challenge_page"),
+    (lambda url: _Page(url, "<title>One moment, please...</title><body></body>"), "challenge_page"),
+    (lambda url: _Page(url, "<h1>Forbidden</h1>", 403), "fetch_failed"),
+], ids=["redirect", "404", "challenge", "the site's own bot check", "403"])
 def test_a_page_that_answered_is_not_asked_for_again(monkeypatch, answer, reason):
     collector, records, requested, waits = _collect(monkeypatch, [answer], max_pages=1)
     url = UIUCSROCollector.BASE_URL + "?page=0"
     assert requested == [url] and waits == []
     assert records == [] and collector.evidence["list_pages_failed"] == 1
     assert collector.evidence["list_errors"][0] == {"reason": reason, "source_url": url}
+
+
+def test_an_answer_without_the_listing_is_asked_for_again(monkeypatch):
+    answers = ["sro_list_page12.html"] + ["sro_list_page10.html"] * 11 + ["sro_list_page11.html"]
+    collector, records, requested, waits = _collect(monkeypatch, answers)
+    assert requested[:3] == [UIUCSROCollector.BASE_URL + f"?page={n}" for n in (0, 0, 1)] and waits == [10]
+    assert collector.evidence["list_complete"] is True and len(records) == 11 * 2 + 4
+    collector, records, requested, waits = _collect(monkeypatch, ["sro_list_page12.html"])
+    first = UIUCSROCollector.BASE_URL + "?page=0"
+    assert requested == [first] * 3 and waits == [10, 20] and records == []
+    assert collector.evidence["list_errors"] == [{"reason": "unsupported_list", "source_url": first}]
+
+
+@pytest.mark.parametrize("answer, reason, asked_for", [
+    (lambda url: _Page(url, "", 202, {"x-amzn-waf-action": "challenge"}), "challenge_page", 3),
+    (lambda url: _Page(url, "<title>One moment, please...</title><body></body>"), "challenge_page", 3),
+    (_http_error(403), "fetch_failed", 15),
+], ids=["challenge", "the site's own bot check", "403"])
+def test_three_challenges_in_a_row_end_the_walk(monkeypatch, answer, reason, asked_for):
+    collector, records, requested, waits = _collect(monkeypatch, [answer])
+    assert len(requested) == asked_for and records == [] and waits == []
+    assert {error["reason"] for error in collector.evidence["list_errors"]} - {"page_limit"} == {reason}
+
+
+def test_a_page_with_the_list_starts_the_count_of_challenges_again(monkeypatch):
+    shut = {f"{UIUCSROCollector.BASE_URL}?page={n}" for n in (0, 1, 3, 4)}
+    collector, records, requested, waits = _collect(monkeypatch, [
+        lambda url: _Page(url, "", 202, {"x-amzn-waf-action": "challenge"}) if url in shut
+        else _Page(url, _fixture("sro_list_page10.html"))], max_pages=6)
+    assert len(requested) == 6 and len(records) == 4 and collector.evidence["list_pages_failed"] == 4
+
+
+@pytest.mark.parametrize("status, headers, reason", [
+    (202, {"x-amzn-waf-action": "challenge"}, "challenge_page"), (403, {}, "fetch_failed"),
+])
+def test_one_page_that_fails_does_not_end_the_walk(monkeypatch, status, headers, reason):
+    asked_for, read = 5, 8
+
+    def answer(url):
+        return _Page(url, "", status, headers) if url.endswith("page=2") else _Page(
+            url, _fixture("sro_list_page10.html"))
+
+    collector, records, requested, waits = _collect(monkeypatch, [answer], max_pages=5)
+    assert len(requested) == asked_for and len(records) == read and waits == []
+    assert collector.evidence["list_complete"] is False
+    assert collector.evidence["list_errors"][0] == {
+        "reason": reason, "source_url": UIUCSROCollector.BASE_URL + "?page=2"}
 
 
 def test_majors_inferred_from_a_research_area_come_in_one_order():

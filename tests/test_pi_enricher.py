@@ -260,6 +260,95 @@ def test_partially_recovered_directory_reaches_even_its_last_profile(monkeypatch
     assert all(not row.get("contact_email") for row in rows[:-1])
 
 
+def test_a_directory_that_is_sampled_stays_sampled_when_its_refusal_is_a_challenge(monkeypatch):
+    monkeypatch.setattr(pi_enricher, "_contact_probe_phase", lambda: 1)
+    asked = _answers(monkeypatch, lambda url: (403, {"cf-mitigated": "challenge"}, b""))
+    rows = [_fac("colby_faculty", f"https://www.colby.edu/people/people-directory/person-{i}/") for i in range(12)]
+    assert enrich_opportunities(rows)["skipped_forbidden"] == 7
+    assert asked == [rows[i]["url"] for i in (0, 1, 2, 5, 9)]
+
+
+def _answers(monkeypatch, answer):
+    """The contact step's own requests, each answered with ``answer(url)``: a status, headers, a body and,
+    where the page sent the request on, the address that answered."""
+    from requests import Response
+
+    asked = []
+
+    def get(url, **kwargs):
+        asked.append(url)
+        response = Response()
+        response.status_code, headers, response._content, *moved = answer(url)
+        response.url = moved[0] if moved else url
+        response.headers.update(headers)
+        return response
+
+    monkeypatch.setattr(pi_enricher.requests, "get", get)
+    monkeypatch.setattr(pi_enricher, "DELAY", 0)
+    return asked
+
+
+@pytest.mark.parametrize("answer, asked_for", [
+    # www.amherst.edu gave the first to 273 pages on 2026-12-28.
+    ((405, {"x-amzn-waf-action": "captcha"}, b"<title>Human Verification</title>"), 3),
+    ((202, {"x-amzn-waf-action": "challenge"}, b""), 3),
+    ((403, {"cf-mitigated": "challenge"}, b""), 3),
+    ((200, {}, b"<title>Just a moment...</title>"), 3),
+    # These can be one page's own answer.
+    ((403, {}, b"Forbidden"), 5),
+    ((404, {}, b"Not found"), 5),
+    # A page that is served can load Cloudflare's script.
+    ((200, {}, b"<script src='/cdn-cgi/challenge-platform/scripts/jsd/main.js'></script><p>Faculty</p>"), 5),
+], ids=["aws-waf 405", "aws-waf 202", "cloudflare 403", "challenge page", "bare 403", "dead link", "script"])
+def test_a_site_that_challenges_is_not_asked_for_its_other_pages(monkeypatch, answer, asked_for):
+    site = "https://www.amherst.edu/people/facstaff/"
+    asked = _answers(monkeypatch, lambda url: answer if url.startswith(site) else (200, {}, b"<p>roe@amherst.edu</p>"))
+    rows = [_fac("amherst_faculty", site + name) for name in "abcde"]
+    elsewhere = _fac("amherst_faculty", "https://roelab.sites.amherst.edu/")
+    stats = enrich_opportunities([*rows, elsewhere], max_scrapes=6)
+    assert asked == [row["url"] for row in rows[:asked_for]] + [elsewhere["url"]], "another host is its own question"
+    assert (stats["scraped"], stats["skipped_forbidden"], stats["skipped_budget"]) == (asked_for + 1, 5 - asked_for, 0)
+    assert elsewhere["contact_email"] == "roe@amherst.edu" and not any(row.get("contact_email") for row in rows)
+
+
+def test_a_site_that_challenges_some_pages_is_read_to_its_end(monkeypatch):
+    """Two challenges in a row at most, among pages that are served."""
+    site = "https://www.amherst.edu/people/facstaff/"
+    asked = _answers(monkeypatch, lambda url: (405, {"x-amzn-waf-action": "captcha"}, b"") if url[-1] in "abdeg"
+                     else (200, {}, f"<p>{url[-1]}roe@amherst.edu</p>".encode()))
+    rows = [_fac("amherst_faculty", site + name) for name in "abcdefgh"]
+    assert enrich_opportunities(rows)["skipped_forbidden"] == 0 and asked == [row["url"] for row in rows]
+    assert [row["url"][-1] for row in rows if row.get("contact_email")] == ["c", "f", "h"]
+
+
+def test_a_challenge_is_of_the_host_that_answered(monkeypatch):
+    signs_in, serves = [f"https://www.amherst.edu/a{n}" for n in range(3)], "https://www.amherst.edu/b"
+    login = "https://login.amherst.edu/"
+    asked = _answers(monkeypatch, lambda url: (403, {"cf-mitigated": "challenge"}, b"", login + url[-2:]) if url in signs_in
+                     else (200, {}, b"<p>roe@amherst.edu</p>"))
+    rows = [_fac("amherst_faculty", url) for url in (*signs_in, serves, login + "c")]
+    stats = enrich_opportunities(rows)
+    assert asked == [*signs_in, serves] and rows[3]["contact_email"] == "roe@amherst.edu"
+    assert stats["skipped_forbidden"] == 1
+
+
+def test_a_challenge_to_another_step_says_nothing_of_this_one(monkeypatch):
+    """www.amherst.edu served its rosters on the day it challenged this step."""
+    from types import SimpleNamespace
+
+    from src.collectors import ucb_common
+
+    page = "https://www.amherst.edu/people/facstaff/jroe"
+    asked = _answers(monkeypatch, lambda url: (200, {}, b"<p>roe@amherst.edu</p>"))
+    ucb_common.remember_refusal(page, "challenge_page", challenge=True)
+    for n in range(3):
+        ucb_common.note_challenge("condition", SimpleNamespace(
+            status_code=202, headers={"x-amzn-waf-action": "challenge"}, content=b"", url=page + str(n)))
+    row = _fac("amherst_faculty", page)
+    enrich_opportunities([row])
+    assert asked == [page] and row["contact_email"] == "roe@amherst.edu"
+
+
 def test_profile_fetch_completes_the_incommon_chain(monkeypatch):
     """Georgia Tech's department sites omit their InCommon intermediate.
 

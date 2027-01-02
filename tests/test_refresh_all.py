@@ -1899,9 +1899,10 @@ _SIX_DEPARTMENTS = {f"Department of {name}": 2 for name in ["Tides", "Kites", "M
 def test_uiuc_publishes_when_the_sites_of_its_empty_departments_turned_the_run_away(
         monkeypatch, tmp_path, caplog):
     refused = sorted(_SIX_DEPARTMENTS)[2:]
+    monkeypatch.setattr(refresh_all, "html_refused_units", lambda: {"School of Sails": "challenge_page"})
     with caplog.at_level("ERROR"):
         summary, rows, tracking = _uiuc_run_with_empty_departments(
-            monkeypatch, tmp_path, _SIX_DEPARTMENTS, empty=sorted(_SIX_DEPARTMENTS),
+            monkeypatch, tmp_path, {**_SIX_DEPARTMENTS, "School of Sails": 3}, empty=sorted(_SIX_DEPARTMENTS),
             refused=[*refused, "Department of Elsewhere"])
     messages = [record.getMessage() for record in caplog.records]
     for department in _SIX_DEPARTMENTS:
@@ -1912,6 +1913,10 @@ def test_uiuc_publishes_when_the_sites_of_its_empty_departments_turned_the_run_a
     release = summary["release"]
     assert faculty["status"] == "ok" and "error" not in faculty
     assert faculty["empty_departments_refused"] == refused
+    # One that no list declares is named for the health report, and its
+    # people's pages are not asked for, like those of an empty department.
+    assert faculty["refused_units"] == {"School of Sails": "challenge_page"}
+    assert faculty["profile_gone"]["kept"] == {"department_unread": 15}
     assert release["publishable"] == ["uiuc"] and release["status"] == "degraded"
     assert sorted(item["detail"] for item in release["degradations"]
                   if item["kind"] == "empty_department") == sorted(
@@ -3566,7 +3571,8 @@ def test_b55_real_sro_evidence_flows_to_health_and_safe_publish(monkeypatch, tmp
     table = '<table class="views-table"><tbody><tr><td class="views-field-title"><a href="/audit-program">Audit program</a><br>Study sensors</td></tr></tbody></table>'
     empty = '<table class="views-table"><tbody></tbody></table>'
     class Response:
-        def __init__(self, requested, html): self.url, self.text = requested, html
+        status_code, headers = 200, {}
+        def __init__(self, requested, html): self.url, self.text, self.content = requested, html, html.encode()
         def raise_for_status(self): pass
     def get(requested, **kwargs):
         if "?page=" in requested:
@@ -3783,7 +3789,7 @@ def test_a_complete_sro_listing_retires_only_unlisted_programs_whose_page_is_gon
 
     class Response:
         def __init__(self, requested, html="", status=200, location=None):
-            self.url, self.text, self.status_code = requested, html, status
+            self.url, self.text, self.content, self.status_code = requested, html, html.encode(), status
             self.headers = {"Location": location} if location else {}
 
         def raise_for_status(self): pass

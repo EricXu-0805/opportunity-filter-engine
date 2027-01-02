@@ -1816,6 +1816,41 @@ def test_a_403_on_a_page_that_is_no_directory_names_no_department(monkeypatch):
     assert f.refused_departments() == []
 
 
+def _challenging(monkeypatch, status, headers):
+    """Every address of the Illinois reader answers with a challenge; what it asked for."""
+    import src.collectors.uiuc_faculty as f
+
+    asked = []
+
+    def get(url, **_kwargs):
+        asked.append(url)
+        response = _answer(status)(url)
+        response.headers.update(headers)
+        return response
+
+    monkeypatch.setattr(f.requests, "get", get)
+    return f, asked
+
+
+def test_a_challenge_is_the_whole_sites_refusal(monkeypatch):
+    """It comes with a 202 and an empty page, which read as a directory that
+    lists nobody. No department is named for it: the release check lets any
+    number of departments be empty that answered 403."""
+    f, asked = _challenging(monkeypatch, 202, {"x-amzn-waf-action": "challenge"})
+    assert f.fetch_and_normalize(departments=["matse"], enrich=False) == []
+    profiles = [DEPARTMENTS["matse"]["url"].rstrip("/") + f"/profile/sample{n}" for n in range(4)]
+    assert not any(map(f._fetch_soup, profiles))
+    assert asked == [DEPARTMENTS["matse"]["url"], *profiles[:2]] and f.refused_departments() == []
+
+
+def test_a_directory_left_out_for_its_sites_403_challenge_is_named_as_refused_too(monkeypatch):
+    f, asked = _challenging(monkeypatch, 403, {"cf-mitigated": "challenge"})
+    elsewhere = [DEPARTMENTS["matse"]["url"].split(".edu/")[0] + f".edu/news{n}" for n in range(3)]
+    assert not any(map(f._fetch_soup, elsewhere))
+    f.fetch_and_normalize(departments=["matse"], enrich=False)
+    assert asked == elsewhere and f.refused_departments() == [DEPARTMENTS["matse"]["name"]]
+
+
 def test_a_refusal_does_not_outlive_the_run_that_met_it(monkeypatch):
     import src.collectors.uiuc_faculty as f
 

@@ -35,6 +35,7 @@ def soup(html=HTML, final=URL, requested=URL):
 
 def response(html, url=URL):
     class Response:
+        status_code, headers = 200, {}
         text = html
         content = html.encode()
         def raise_for_status(self): pass
@@ -143,7 +144,7 @@ def test_sro_detail_failure_has_receipt_not_false_success(monkeypatch, mode, exp
 ])
 def test_sro_distinguishes_real_empty_list_from_parse_failure(monkeypatch, html, complete, failed):
     monkeypatch.setattr(sro.requests, 'get', lambda url, **k: response(html, url))
-    collector = sro.UIUCSROCollector(deep=False)
+    collector = sro.UIUCSROCollector(deep=False, sleep=lambda _seconds: None)
     collector.MAX_PAGES = 1
     assert collector.collect() == []
     assert collector.evidence['list_complete'] is complete

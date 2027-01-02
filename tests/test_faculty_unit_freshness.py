@@ -2,6 +2,8 @@ import json
 import subprocess
 from datetime import UTC, datetime, timedelta
 
+import pytest
+
 from src.collectors import faculty_graph as fg
 from src.collectors import source_health as sh
 
@@ -323,6 +325,49 @@ def test_each_unread_unit_carries_the_ledgers_reason(monkeypatch):
         "uiuc/Anthropology": ("no_rows", None),
         "uiuc/Communication": ("fetch_failed", "http_403"),
     }
+
+
+@pytest.mark.parametrize("deep, named", [
+    (True, {"uiuc/Labor": ("no_rows", None), "uiuc/Media": ("fetch_failed", "challenge_page")}),
+    # A quick run reads the declared departments alone.
+    (False, {}),
+])
+def test_an_illinois_unit_no_list_declares_is_missing_from_a_deep_run(monkeypatch, deep, named):
+    """Labor and the three Media units read nobody in late December 2026 and no
+    report said so: the run names the declared departments that came back empty."""
+    health = _health(monkeypatch, "uiuc_faculty")
+    old = MONDAY - timedelta(days=20)
+    rows = [{"id": f"faculty-x-{n:08x}", "source": "uiuc_faculty", "department": dept,
+             "metadata": {"is_active": True, "last_seen_at": old.isoformat()}}
+            for dept in ("Labor", "Media", "Law") for n in range(3)]
+    # Law was read before its site began to refuse.
+    report = {"status": "ok", "fetched": 3, "stale_unit_ledger": {"Law": 3}, "enriched": deep,
+              "refused_units": {"Media": "challenge_page", "Law": "challenge_page"} if deep else {}}
+    for n in range(2):
+        sh.record_faculty_unit_reads(health, {"uiuc_faculty": report}, rows, MONDAY + timedelta(days=7 * n))
+    listed = _listed(health, MONDAY + timedelta(days=7))
+    assert {name: (u["reason"], u["detail"]) for name, u in listed.items()} == named
+
+
+def test_a_quick_illinois_run_leaves_the_count_of_the_units_it_does_not_read(monkeypatch):
+    """It reads the declared departments alone, so it neither counts against
+    the others nor starts their count again between two weekly runs."""
+    health = _health(monkeypatch, "uiuc_faculty")
+    rows = [{"id": f"faculty-x-{n:08x}", "source": "uiuc_faculty", "department": "Labor",
+             "metadata": {"is_active": True, "last_seen_at": (MONDAY - timedelta(days=20)).isoformat()}} for n in range(3)]
+    deep = {"status": "ok", "fetched": 3, "stale_unit_ledger": {"Math": 3}, "enriched": True}
+
+    def unread(report, day):
+        sh.record_faculty_unit_reads(health, {"uiuc_faculty": report}, rows, MONDAY + timedelta(days=day))
+        return health["sources"]["uiuc_faculty"]["faculty_unit_reads"]["unread"]
+
+    first = unread(deep, 0)["Labor"]
+    assert first["runs"] == 1
+    assert unread({**deep, "enriched": False}, 3) == {"Labor": first}
+    second = unread(deep, 7)["Labor"]
+    assert (second["runs"], second["since"]) == (2, first["since"])
+    assert unread({**deep, "stale_unit_ledger": {"Math": 3, "Labor": 3}}, 14) == {}
+    assert unread({**deep, "enriched": False}, 17) == {}
 
 
 def test_file_rosters_are_reported_as_not_rereadable_and_never_as_unread(monkeypatch):

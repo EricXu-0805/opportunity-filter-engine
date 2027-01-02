@@ -3,6 +3,7 @@ import json
 import time
 from copy import deepcopy
 from datetime import UTC, datetime, timedelta
+from itertools import cycle
 
 import pytest
 import requests
@@ -163,6 +164,54 @@ def test_a_redirect_onto_an_address_robots_txt_shuts_out_is_not_followed(transpo
     for row in rows:
         receipt = row['metadata']['contact_instruction_capture']
         assert (receipt['status'], receipt['reason']) == ('failed', 'robots_disallowed')
+
+
+@pytest.mark.parametrize('status, headers, page, asked_for', [
+    (202, {'x-amzn-waf-action': 'challenge'}, '', 3), (405, {'x-amzn-waf-action': 'captcha'}, '', 3),
+    (403, {'cf-mitigated': 'challenge'}, '', 3), (200, {}, '<title>Just a moment...</title>', 3),
+    (403, {}, '', 4), (404, {}, '', 4),
+])
+def test_a_host_that_challenges_keeps_its_other_pages_for_a_later_run(transport, status, headers, page, asked_for):
+    """The pages left are deferred, not failed: no attempt is stored, so they
+    keep their place in the queue, and the budget goes to other hosts."""
+    from src.collectors import refresh_contract
+
+    rows = records(5)
+    open_page = rows[4]['url'] = rows[4]['source_url'] = 'https://open.example.edu/profile-4'
+    calls = transport(lambda url: Response(url, html(rows[4]['pi_name'])) if url == open_page
+                      else Response(url, page, status=status, headers=headers))
+    stats = refresh_faculty_condition_sources(rows, max_requests=10)
+    assert open_page in calls and len(calls) == asked_for + 1
+    assert stats['attempted'] == stats['requests'] == asked_for + 1 and stats['stop_reason'] is None
+    assert stats['deferred'] == 4 - asked_for
+    assert sum(CAPTURE_KEY in row['metadata'] for row in rows[:4]) == asked_for
+    assert rows[4]['metadata'][CAPTURE_KEY]['status'] == 'captured'
+    report = {'version': 1, 'status': 'partial', 'records_in_scope': 5, **stats}
+    assert refresh_contract._condition_report_issues(report, {'example'}, national=False, deep=True)[0] == []
+
+
+def test_a_host_that_challenges_some_pages_is_read_to_its_end(transport):
+    """A served page between them starts the count again, and a challenge that
+    its header names is counted once, before and after its body is read."""
+    rows = records(8)
+    challenge = cycle([True, True, False])
+    calls = transport(lambda url: Response(url, '', status=405, headers={'x-amzn-waf-action': 'captcha'}) if next(challenge)
+                      else Response(url, html(next(row['pi_name'] for row in rows if row['url'] == url))))
+    stats = refresh_faculty_condition_sources(rows, max_requests=10)
+    assert sorted(calls) == sorted(row['url'] for row in rows) and stats['deferred'] == 0
+    assert sum(row['metadata'][CAPTURE_KEY]['status'] == 'captured' for row in rows) == 2
+
+
+def test_a_challenge_to_another_step_says_nothing_of_this_one(transport):
+    from src.collectors import ucb_common
+
+    rows = records(1)
+    ucb_common.remember_refusal('https://example.edu/faculty', 'challenge_page', challenge=True)
+    for n in range(3):
+        ucb_common.note_challenge('contact', Response(rows[0]['url'] + str(n), status=403, headers={'cf-mitigated': 'challenge'}))
+    calls = transport(lambda url: Response(url, html(rows[0]['pi_name'])))
+    assert refresh_faculty_condition_sources(rows, max_requests=10)['attempted'] == 1
+    assert calls == [rows[0]['url']] and rows[0]['metadata'][CAPTURE_KEY]['status'] == 'captured'
 
 
 @pytest.mark.parametrize('age, expected', [(0,0),(13,0),(14,1),(61,1)])

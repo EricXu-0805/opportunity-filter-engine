@@ -940,12 +940,20 @@ def challenge_page(soup) -> bool:
 def challenge_shell(soup) -> bool:
     """True for the marks of ``challenge_page`` that a served page does not
     carry: the interstitial's title, the element Cloudflare runs it in, and
-    Anubis's data. The rest are scripts a site can load on its own pages."""
+    Anubis's data. The rest are scripts a site can load on its own pages.
+    CrowdSec's page has its title alone (classics.ucla.edu, read 2027-01-02)."""
     title = (soup.title.get_text() if soup.title else "").strip().lower()
-    if "just a moment" in title or "attention required" in title or (
+    if re.fullmatch(r"just a moment\W*|attention required\W*(?:cloudflare)?|crowdsec challenge", title) or (
             "making sure you" in title and "not a bot" in title):
         return True
     return bool(soup.select_one("#challenge-running, #cf-challenge-running, script#anubis_challenge"))
+
+
+def _can_be_challenge(content: bytes) -> bool:
+    """Whether a page is worth parsing for that: a challenge page is a few
+    kilobytes, and a roster is not parsed twice for it. CrowdSec's carries its
+    whole script, 320 KB, under its title."""
+    return len(content) <= 65536 or b"<title>CrowdSec Challenge" in content[:2048]
 
 
 #: The failure reasons that are a site refusing the request.
@@ -1048,13 +1056,57 @@ def plain_request_refused(url: str) -> str | None:
         return None
     refused = refusal_headers(resp.status_code, resp.headers)
     challenge = challenge_headers(resp.headers)
-    # A challenge page is a few kilobytes; a roster is not parsed twice for this.
-    if refused is None and len(resp.content) <= 65536 and challenge_page(BeautifulSoup(resp.content, "html.parser")):
+    if refused is None and _can_be_challenge(resp.content) and challenge_page(BeautifulSoup(resp.content, "html.parser")):
         refused, challenge = "challenge_page", True
     if refused is None:
         _plain_answers[host] = None
     else:
         remember_refusal(url, refused, challenge=challenge)
+    return refused
+
+
+# The pages for which a host has given a bot challenge, one after the other, to
+# a step that asks for pages with requests of its own: {(step, host): {page:
+# refusal}}, for the rest of the run. One step's answer says nothing of
+# another's: they send different client names and ask for different pages, and
+# on 2026-12-28 www.amherst.edu served its rosters and its program pages and
+# challenged the contact step.
+_challenged_pages: dict[tuple[str, str], dict[str, str]] = {}
+# One challenged page can be that page's own affair, on a site that serves the
+# next one.
+CHALLENGES_IN_A_ROW = 3
+
+
+def challenged(step: str, url: str) -> str | None:
+    """The refusal the page's host has given ``step`` this run, once it has
+    challenged three pages in a row; the step then asks it for nothing more."""
+    try:
+        host = (urlsplit(url).hostname or "").lower()
+    except ValueError:  # "http://[bad/people/x" in a directory's link
+        return None
+    pages = _challenged_pages.get((step, host), {})
+    return list(pages.values())[-1] if len(pages) >= CHALLENGES_IN_A_ROW else None
+
+
+def note_challenge(step: str, resp, *, text: bool = True) -> str | None:
+    """The refusal an answer to ``step`` is, if it is a bot challenge, kept for
+    ``challenged``; None for any other answer, which starts that host's count
+    again.
+
+    www.amherst.edu challenged 273 of the 274 pages the contact step asked it
+    for on 2026-12-28. The host is the one that answered, after redirects. A
+    bare 401 or 403 can be one page's own (a profile taken down) and is no
+    challenge. ``text`` is False for an answer whose body has not been read:
+    without the header it says nothing yet.
+    """
+    answered = step, (urlsplit(resp.url).hostname or "").lower()
+    if not challenge_headers(resp.headers) and not (
+            text and _can_be_challenge(resp.content) and challenge_shell(BeautifulSoup(resp.content, "html.parser"))):
+        if text:
+            _challenged_pages.pop(answered, None)
+        return None
+    refused = refusal_headers(resp.status_code, resp.headers) or "challenge_page"
+    _challenged_pages.setdefault(answered, {})[resp.url] = refused
     return refused
 
 

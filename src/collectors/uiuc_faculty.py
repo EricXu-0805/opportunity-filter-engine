@@ -58,8 +58,10 @@ from .ucb_common import (
     _RETIRED_TITLE_RE,
     KEYWORD_BANK,
     apply_record_contact_claim,
+    challenged,
     clear_contact_claim,
     clear_contact_evidence,
+    note_challenge,
     record_contact_claim,
     robots_disallowed,
 )
@@ -389,9 +391,10 @@ DEPARTMENTS = {
 }
 
 
-# URLs answered 403 since the last fetch_and_normalize began. The host turned
-# the request away; that says nothing about the page's layout.
-_REFUSED_URLS: set[str] = set()
+# URLs answered 401 or 403, or challenged, since the last fetch_and_normalize
+# began, with the refusal. The host turned the request away; that says nothing
+# about the page's layout.
+_REFUSED_URLS: dict[str, str] = {}
 
 
 def _fetch_soup(url: str, ca_bundle: str | None = None) -> BeautifulSoup | None:
@@ -399,18 +402,30 @@ def _fetch_soup(url: str, ca_bundle: str | None = None) -> BeautifulSoup | None:
 
     ``ca_bundle`` names the CA file the server's certificate is verified
     against in place of the default one; verification is on either way.
-    Nothing is asked of an address its host's robots.txt shuts out."""
+    Nothing is asked of an address its host's robots.txt shuts out, nor of a
+    host that has challenged this reader three times in a row. A challenge can
+    come with a 202 and an empty page, which read as a directory that lists
+    nobody."""
     if robots_disallowed(url):
         return None
-    try:
-        resp = requests.get(url, timeout=20, headers=HEADERS, verify=ca_bundle)
-        resp.raise_for_status()
-        return BeautifulSoup(resp.text, "html.parser")
-    except Exception as e:
-        if getattr(getattr(e, "response", None), "status_code", None) == 403:
-            _REFUSED_URLS.add(url)
-        logger.warning(f"Failed to fetch {url}: {e}")
-        return None
+    cause: object = "its site has challenged three pages in a row"
+    refused = challenged("illinois", url)
+    if refused is None:
+        try:
+            resp = requests.get(url, timeout=20, headers=HEADERS, verify=ca_bundle)
+            refused = note_challenge("illinois", resp)
+            if refused is None:
+                resp.raise_for_status()
+                return BeautifulSoup(resp.text, "html.parser")
+            cause = f"{resp.status_code}, a bot challenge"
+        except Exception as e:
+            cause = e
+            status = getattr(getattr(e, "response", None), "status_code", None)
+            refused = f"http_{status}" if status in (401, 403) else None
+    if refused:
+        _REFUSED_URLS[url] = refused
+    logger.warning(f"Failed to fetch {url}: {cause}")
+    return None
 
 
 def _extract_emails_from_text(text: str) -> list[str]:
@@ -1310,7 +1325,7 @@ def missing_departments(opps: list[dict], departments: list[str] = None) -> list
 def refused_departments() -> list[str]:
     """Declared departments whose directory URL was answered 403 since the
     last ``fetch_and_normalize`` began (``DEPARTMENTS[key]['name']`` of each)."""
-    return [cfg["name"] for cfg in DEPARTMENTS.values() if cfg["url"] in _REFUSED_URLS]
+    return [cfg["name"] for cfg in DEPARTMENTS.values() if _REFUSED_URLS.get(cfg["url"]) == "http_403"]
 
 
 # Faculty profiles are sometimes scraped under two spellings of one person at

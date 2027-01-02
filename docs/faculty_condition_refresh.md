@@ -18,6 +18,7 @@ The old `_apply_profile_enrich` remains a field-enrichment pass. The new pass up
 - `max_requests` counts actual GET starts, including each redirect hop. `max_pages` also bounds zero-HTTP failures such as rejected URLs. Zero budget sends no requests.
 - The shared `_safe_fetch` retains its URL/DNS checks, manual redirects, byte limit and timeout. The pass adds per-request budget/deadline hooks. It does not use models, automatic field enrichment, retries, CAP API calls or headless browsers.
 - A 429 stops new requests for the pass. Every completed HTML source still needs the real final URL, timezone-aware fetch time, and the expected professor identity. Login pages, wrong identities and different-page redirects cannot become successful sources.
+- A host that answers three pages in a row with a bot challenge is asked for nothing more by this pass. A page left out for that is no attempt and keeps its place in the queue. A 401 or 403 without one is that page's failed attempt, as before.
 - Deadline checks stop new requests. They do not cancel a request already reading its bounded response; this is not a hard real-time network deadline.
 - `now` provides a deterministic scheduling/failure-time reference for offline tests. Successful source time remains the actual transport observation; it is never replaced with the run's start time.
 

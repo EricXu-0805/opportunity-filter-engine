@@ -710,6 +710,8 @@ UNIT_NO_CARDS = "no_cards"
 UNIT_NONE_KEPT = "none_kept"
 UNIT_NOT_ATTEMPTED = "not_attempted"
 UNIT_NO_ROWS = "no_rows"
+#: The run read no list this unit could be on, which is no answer.
+UNIT_NOT_IN_RUN = "not_in_run"
 
 #: A unit is reported once this many consecutive runs of its source read nobody.
 UNREAD_UNIT_MIN_RUNS = 2
@@ -733,14 +735,19 @@ def _unit_reads(source: str, info: dict) -> tuple[dict, tuple | None] | None:
         return None if fetched is None else ({}, None if fetched else (UNIT_NO_ROWS, None))
     if source == "uiuc_faculty":
         # Counts by department name; an empty department is only named, and
-        # one whose directory answered 403 is named as that.
-        units: dict = {unit: None for unit, n in ledger.items() if (_count(n) or 0) > 0}
+        # one whose directory answered 403 is named as that. Only the declared
+        # departments are: one of another list (Labor, Media, Law) is missing
+        # from the counts of a deep run that read nobody for it.
+        named = info.get("refused_units")
+        units: dict = {unit: (UNIT_FETCH_FAILED, reason)
+                       for unit, reason in (named if isinstance(named, dict) else {}).items()}
+        units.update({unit: None for unit, n in ledger.items() if (_count(n) or 0) > 0})
         empty = info.get("empty_departments")
         refused = info.get("empty_departments_refused")
         refused = refused if isinstance(refused, list) else ()
         units.update({unit: (UNIT_FETCH_FAILED, "http_403") if unit in refused else (UNIT_NO_ROWS, None)
                       for unit in (empty if isinstance(empty, list) else ()) if isinstance(unit, str)})
-        return units, None
+        return units, (UNIT_NO_ROWS if info.get("enriched") is True else UNIT_NOT_IN_RUN, None)
     units = {}
     for unit, entry in ledger.items():
         if not isinstance(entry, dict):
@@ -842,6 +849,10 @@ def record_faculty_unit_reads(ledger: dict, sources: dict, opps: list[dict], att
             if answer is None or 2 * sum(seen.date() >= day for seen in sightings) >= active:
                 continue
             before = previous.get(unit)
+            if answer[0] == UNIT_NOT_IN_RUN:
+                if before is not None:
+                    unread[unit] = before
+                continue
             since = _parse(before.get("since")) if isinstance(before, dict) else None
             began = since.astimezone(UTC).date() if since is not None else day
             carried = since is not None and 2 * sum(seen.date() >= began for seen in sightings) < active

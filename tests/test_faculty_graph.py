@@ -6502,7 +6502,7 @@ def test_a_unit_read_notes_which_gate_left_each_card_out(monkeypatch):
             + '<div class="c"><a class="n" href="https://www.x.edu/people/pair/">Ida Iota</a>'
               '<span class="t">Professor</span><span class="k"></span></div>'
             + "<h2>Faculty</h2>" + card("kept", "Ann Alpha", "Professor")
-            + card("retired", "Ben Beta", "Professor Emeritus",
+            + card("retired", "Ben Beta", "Professor Emeritus", path="index%2ephp/people",
                    more='<a href="http://[bad">site</a>')
             + card("blank", "Cy Gamma", "")
             + card("office", "Di Delta", "Professor", path="staff")

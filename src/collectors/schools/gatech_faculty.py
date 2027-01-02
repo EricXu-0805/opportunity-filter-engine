@@ -165,9 +165,6 @@ SCHOOL: dict = {
                 "selectors": {"card": ".directory-person",
                               "name": ".field--name-field-person-name .field__item",
                               "link": "a.directory-person-wrapper-link",
-                              # Five of the 219 cards link /index%2ephp/directory/…,
-                              # the same page under another spelling.
-                              "link_sub": (r"(?i)(?:/index%(?:25)?2ephp)+/", "/"),
                               "title": ".field--name-field-person-official-job-title .field__item"},
                 # The rank field abbreviates: "Principal Acad Professional", and "RBW" for
                 # a retired member of the faculty who still works part of the year.

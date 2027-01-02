@@ -1116,6 +1116,7 @@ def _sro_list_html(deadline="Anticipated 3/2/27", timing="Summer") -> str:
 
 def _sro_response(html: str, url: str):
     class Response:
+        status_code, headers = 200, {}
         text = html
         content = html.encode()
 

@@ -78,6 +78,7 @@ def no_plain_request_before_a_render(monkeypatch):
     monkeypatch.setattr(ucb_common, "_plain_answers", {})
     monkeypatch.setattr(ucb_common, "_plain_silences", {})
     monkeypatch.setattr(ucb_common, "_page_refusals", {})
+    monkeypatch.setattr(ucb_common, "_challenged_pages", {})
 
 
 @pytest.fixture(autouse=True)

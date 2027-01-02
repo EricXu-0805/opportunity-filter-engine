@@ -73,9 +73,39 @@ def test_a_profile_link_is_stored_in_the_plain_spelling(monkeypatch, unit, link)
     assert [(s["name"], s["url"]) for s in faculty_graph._scrape_directory(dept)] == [("Avery Sample", stored)]
 
 
+def test_the_rule_is_no_units_own(monkeypatch):
+    # Houston's electrical engineers were stored as /index%2Ephp/index%252Ephp/faculty/…, a 404.
+    # "/index.php/" is a real part of other sites' profile addresses (Penn Medicine's faculty app).
+    monkeypatch.setattr(faculty_graph, "_PROFILE_ENRICH", False)
+    dept = {"short": "EX", "name": "Department of Examples", "majors": ["Physics"],
+            "directory_url": "https://ex.example.edu/people",
+            "scrape": {"url": "https://ex.example.edu/people",
+                       "selectors": {"card": "li", "name": "a", "link": "a", "title": "i"}}}
+    links = {
+        "/index%2Ephp/index%252Ephp/faculty/avery-sample": "/faculty/avery-sample",
+        "https://ex.example.edu/index%2ephp/faculty/blake-example?tab=1": "/faculty/blake-example?tab=1",
+        "/apps/index.php/g1/p2": "/apps/index.php/g1/p2",
+        "/faculty/reindex%2ephp-notes/casey-person": "/faculty/reindex%2ephp-notes/casey-person",
+        "/faculty/index%2ephp": "/faculty/index%2ephp",
+    }
+    page = "<ul>" + "".join(
+        f'<li><a href="{link}">{name}</a><i>Professor</i></li>' for link, name in zip(
+            links, ["Avery Sample", "Blake Example", "Casey Person", "Dana Person", "Eden Person"], strict=True)) + "</ul>"
+    monkeypatch.setattr(ucb_common, "fetch_soup", lambda url, **_kwargs: (
+        BeautifulSoup(page, "html.parser") if url == dept["directory_url"] else None))
+    assert [s["url"] for s in faculty_graph._scrape_directory(dept)] == [
+        "https://ex.example.edu" + link for link in links.values()]
+
+
+def test_a_listing_read_for_its_links_alone_gives_the_plain_spelling(monkeypatch):
+    page = '<a href="/index%2ephp/people/avery-sample">Avery Sample</a><a href="/people/avery-sample">More</a>'
+    monkeypatch.setattr(ucb_common, "fetch_soup", lambda url, **_kwargs: BeautifulSoup(page, "html.parser"))
+    assert faculty_graph._sitemap_collect({"list_pages": ["https://ex.example.edu/people"], "include": "/people/"}) == [
+        "https://ex.example.edu/people/avery-sample"]
+
+
 def test_a_path_that_only_contains_the_words_is_left_alone(monkeypatch):
-    # "/index.php/" is a real part of other sites' profile addresses (Penn Medicine's
-    # faculty app); the rule belongs to the units that carry it and reads whole segments.
+    # UCSB Music's own rule takes a plain /index.php/ off as well; it reads whole segments.
     monkeypatch.setattr(faculty_graph, "_PROFILE_ENRICH", False)
     school, short, card, _stored = _UNITS["music"]
     dept = next(d for d in school.SCHOOL["departments"] if d["short"] == short)

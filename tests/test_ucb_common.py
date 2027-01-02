@@ -1355,6 +1355,80 @@ class _Plain:
         self.status_code, self.headers, self.content = status, headers or {}, body.encode()
 
 
+class TestChallengeToAStepsOwnRequests:
+    PAGE = "https://people.example.edu/a"
+
+    @staticmethod
+    def _answer(status, headers, body="", url=PAGE):
+        answer = _Plain(status, headers, body)
+        answer.url = url
+        return answer
+
+    @pytest.mark.parametrize("status, headers, body, reason", [
+        (403, {"cf-mitigated": "challenge"}, "", "http_403"),
+        (405, {"x-amzn-waf-action": "captcha"}, "", "challenge_page"),
+        (202, {"x-amzn-waf-action": "challenge"}, "", "challenge_page"),
+        (200, {}, _CLOUDFLARE_SHELL, "challenge_page"),
+        (200, {}, _ANUBIS_SHELL, "challenge_page"),
+        (403, {}, _CLOUDFLARE_SHELL, "http_403"),
+        (403, {}, "Forbidden", None),
+        (401, {}, "", None),
+        (404, {}, _ORDINARY, None),
+        (200, {}, _ORDINARY, None),
+        (200, {}, _AWS_WAF_INTEGRATED, None),
+        (200, {}, "<script src='/cdn-cgi/challenge-platform/scripts/jsd/main.js'></script><h1>Faculty</h1>", None),
+    ])
+    def test_three_challenges_in_a_row_close_their_host_for_the_step_that_got_them(self, status, headers, body, reason):
+        for n in range(3):
+            assert ucb_common.challenged("contact", "https://people.example.edu/b") is None
+            assert ucb_common.note_challenge("contact", self._answer(status, headers, body, self.PAGE + str(n))) == reason
+        assert ucb_common.challenged("contact", "https://PEOPLE.example.edu/b") == reason
+        assert ucb_common.challenged("condition", self.PAGE) is None
+        assert ucb_common.challenged("contact", "https://www.example.edu/a") is None
+        # The gate before a browser keeps its own record.
+        assert not ucb_common._plain_answers and not ucb_common._page_refusals
+
+    def test_one_page_is_counted_once_and_a_served_one_starts_the_count_again(self):
+        challenge = {"x-amzn-waf-action": "challenge"}
+        for page in ("a", "a", "a", "b"):
+            ucb_common.note_challenge("contact", self._answer(202, challenge, url=self.PAGE + page))
+        assert ucb_common.challenged("contact", self.PAGE) is None
+        # Judged by its headers alone, an answer does not say that its page was served.
+        ucb_common.note_challenge("contact", self._answer(200, {}, _ORDINARY), text=False)
+        ucb_common.note_challenge("contact", self._answer(202, challenge, url=self.PAGE + "c"))
+        assert ucb_common.challenged("contact", self.PAGE) == "challenge_page"
+        ucb_common.note_challenge("contact", self._answer(200, {}, _ORDINARY))
+        assert ucb_common.challenged("contact", self.PAGE) is None
+
+    @pytest.mark.parametrize("title, challenge", [
+        ("Just a moment...", True), ("Just a moment\u2026", True), ("Attention Required! | Cloudflare", True),
+        ("CrowdSec Challenge", True), ("Just a Moment: Time Perception Lab", False),
+        ("Attention Required: Cognitive Load in Classrooms", False), ("Jordan Sample | CrowdSec Challenge Team", False),
+    ])
+    def test_only_the_whole_title_of_a_challenge_says_so(self, title, challenge):
+        assert bool(ucb_common.note_challenge("contact", self._answer(200, {}, f"<title>{title}</title>"))) is challenge
+
+    def test_a_link_that_is_no_address_has_no_host(self):
+        assert ucb_common.challenged("contact", "http://[bad/people/x") is None
+
+    def test_the_host_is_the_one_that_answered(self):
+        for n in range(3):
+            ucb_common.note_challenge("contact", self._answer(
+                202, {"x-amzn-waf-action": "challenge"}, url=f"https://SSO.example.edu/start{n}"))
+        assert ucb_common.challenged("contact", "https://sso.example.edu/x") == "challenge_page"
+        assert ucb_common.challenged("contact", self.PAGE) is None
+
+    def test_an_answer_whose_body_was_not_read_is_judged_by_its_headers(self):
+        class Unread:
+            status_code, headers, url = 200, {}, self.PAGE
+
+            @property
+            def content(self):
+                pytest.fail("the body was read past the caller's byte limit")
+
+        assert ucb_common.note_challenge("condition", Unread(), text=False) is None
+
+
 class TestPlainRequestBeforeARender:
     @pytest.mark.parametrize("html, challenge", [
         (_CLOUDFLARE_SHELL, True), (_AWS_WAF_SHELL, True), (_ANUBIS_SHELL, True), (_ANUBIS_TITLE, True),
@@ -1459,6 +1533,15 @@ class TestPlainRequestBeforeARender:
     def test_a_large_page_is_not_parsed_for_a_challenge(self, monkeypatch):
         self._answers(monkeypatch, _Plain(200, {}, _CLOUDFLARE_SHELL + "<p>x</p>" * 10000))
         assert ucb_common.plain_request_refused("https://people.example.edu/faculty") is None
+
+    def test_crowdsecs_page_is_a_challenge_whatever_its_size(self, monkeypatch):
+        """It answers 200, without a header, with 320 KB (classics.ucla.edu, 2027-01-02)."""
+        shell = "<!DOCTYPE html><html><head><title>CrowdSec Challenge</title><script>" + "x" * 320_000 + "</script></head></html>"
+        self._answers(monkeypatch, _Plain(200, {}, shell))
+        assert ucb_common.plain_request_refused("https://people.example.edu/faculty") == "challenge_page"
+        posting = "<html><head><title>Research with the CrowdSec challenge data set</title></head><p>x</p></html>"
+        self._answers(monkeypatch, _Plain(200, {}, posting))
+        assert ucb_common.plain_request_refused("https://www.example.edu/faculty") is None
 
     def test_nothing_is_asked_of_a_shut_or_rate_limited_host(self, monkeypatch):
         asked = self._answers(monkeypatch, _Plain(200, {}, _ORDINARY))

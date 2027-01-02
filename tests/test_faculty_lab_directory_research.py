@@ -47,6 +47,10 @@ def test_identity_requires_same_link_and_name_and_projects_the_source_only_on_re
     assert field["research_content"]["explicit"]["research_areas"] == "Cell shape and development"
     assert field["research_content"]["provenance"] == {"source_url": INDEX, "observed_at": OBSERVED}
     assert field["department"]["provenance"]["source_url"] == PROFILE
+    capture(monkeypatch, card("Avery Sample", "/index%2ephp/people/avery-sample", "Cell shape"))
+    other_spelling = person()
+    fg._apply_research_join(DEPT, [other_spelling])
+    assert other_spelling["research_areas"] == "Cell shape"
     for invalid in (card("Casey Sample", "/people/avery-sample", "Other person"),
                     card("Avery Sample", "/people/other", "Other profile"),
                     card("Avery Sample", "https://other.example/people/avery-sample", "Different host"),
