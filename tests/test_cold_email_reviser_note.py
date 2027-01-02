@@ -481,10 +481,10 @@ def test_the_scope_rule_is_only_in_the_whole_body_refine_prompt(client, monkeypa
     assert sum(system.startswith("You are an email editor") for system in systems) == 1
 
 
-EDITED_DRAFT = email(f"{COURSES} {FILTER} {PITCH}")
+EDITED_DRAFT = email(f"{PITCH} {FILTER} {COURSES}")
 
 
-def refine(client, monkeypatch, answers, instruction="More formal"):
+def refine(client, monkeypatch, answers, instruction="More formal", draft=EDITED_DRAFT):
     """One whole-email edit of a draft the checks accept; each provider call takes the next answer."""
     calls = []
 
@@ -496,7 +496,7 @@ def refine(client, monkeypatch, answers, instruction="More formal"):
     monkeypatch.setattr(ce, "chat_completion", provider)
     response = client.post("/api/cold-email/refine", json={
         "profile": PROFILE, "opportunity_id": OPP["id"], "experience_evidence": evidence(),
-        "current_body": EDITED_DRAFT, "subject": "Research inquiry", "instruction": instruction})
+        "current_body": draft, "subject": "Research inquiry", "instruction": instruction})
     assert response.status_code == 200, response.text
     return response.json(), calls
 
@@ -540,6 +540,17 @@ def test_no_second_try_without_time_for_one(client, monkeypatch):
     monkeypatch.setattr(ce, "SINGLE_LLM_TIMEOUT_SECONDS", ce._SECOND_EDIT_MIN_SECONDS)
     out, calls = refine(client, monkeypatch, [email(RECORDED["E5"][0])])
     assert (out["method"], out["fallback_reason"], len(calls)) == ("local", "fabrication", 1)
+
+
+def test_the_greeting_the_server_sets_does_not_make_the_draft_an_edit(client, monkeypatch):
+    draft = EDITED_DRAFT.replace("Dear Pat Lee,", "Hello,")
+    out, calls = refine(client, monkeypatch, [email(RECORDED["E5"][0]), draft], draft=draft)
+    assert (out["method"], out["fallback_reason"], len(calls)) == ("local", "fabrication", 2)
+
+
+def test_the_draft_these_edits_start_from_passes_the_checks():
+    found = findings(EDITED_DRAFT)
+    assert (found["unsupported"], found["borrowed_competence"]) == ([], [])
 
 
 def test_a_second_prompt_over_the_limit_leaves_the_draft_as_one_refused_answer_does(client, monkeypatch):

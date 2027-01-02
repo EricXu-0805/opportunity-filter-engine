@@ -3248,8 +3248,11 @@ async def _second_edit(
         _email_grounding_findings, second, parts, safe_opp, corpus=context["corpus"])
     if fabricated or borrowed:
         return None
-    # Back at the draft, the edit was refused, and the student is told so.
-    return None if second.split() == request.current_body.split() else second
+    # Back at the draft, the edit was refused, and the student is told so. The
+    # greeting the server sets is no edit either.
+    draft = redact_embedded_emails(request.current_body)
+    drafts = [draft, _enforce_brief_greeting(draft, context["prof_brief"]) or draft]
+    return None if second.split() in [text.split() for text in drafts] else second
 
 
 async def _refine_email_snapshot(request: EmailRefineRequest, opp: dict):
