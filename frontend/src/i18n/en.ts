@@ -113,7 +113,7 @@ export const en = {
         headline: 'Pick up where you left off,',
         headlineAccent: 'anywhere',
         subline: 'Sign in to sync your profile, favorites, and application progress across phone and laptop.',
-        sublineAi: 'AI writing needs an account with a confirmed email address. Every account gets some for free each month.',
+        sublineAi: 'AI writing needs an account with a confirmed email address. Every account gets 3 email drafts and 1 tailored résumé free each month, each with 3 AI edits.',
         emailLabel: 'Email',
         emailPlaceholder: 'you@illinois.edu',
         submitting: 'Sending...',

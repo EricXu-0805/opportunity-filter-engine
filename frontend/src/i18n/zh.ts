@@ -103,7 +103,7 @@ export const zh = {
         headline: '在任何设备，',
         headlineAccent: '接着上次继续',
         subline: '登录后，你的资料、收藏与申请进度在手机、电脑间无缝同步。',
-        sublineAi: 'AI 写作需要登录，并且邮箱已经确认。每个账号每月都有免费次数。',
+        sublineAi: 'AI 写作需要登录，并且邮箱已经确认。每个账号每月免费写 3 封邮件、1 份简历，每份还可以让 AI 修改 3 次。',
         emailLabel: '邮箱',
         emailPlaceholder: 'you@illinois.edu',
         submitting: '发送中...',
