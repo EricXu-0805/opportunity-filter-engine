@@ -6,6 +6,7 @@ import json
 import logging
 import os
 import re
+import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
@@ -2213,7 +2214,8 @@ async def generate_email(
 # response so a cached client draft is traceable to the code that made it
 # (W12 draft provenance; the corpus side is covered by corpus_version()).
 # w12.27 writes one draft by default instead of two and a judge's pick.
-COLD_EMAIL_PIPELINE_VERSION = "w12.27"
+# w12.28 gives a whole-email edit the fact checks refused one more try.
+COLD_EMAIL_PIPELINE_VERSION = "w12.28"
 
 # Claims about the professor's research made when the record carries NO
 # research signal at all. The vocabulary-level fabrication gate can't see a
@@ -2839,7 +2841,8 @@ EMAIL_REFINE_TEXT_LIMITS = {"current_body": 5000, "instruction": 500, "subject":
 _REFINE_SCOPE_RULE = (
     " Change only what the edit instruction asks for and keep every other sentence exactly as it is, "
     "unless the instruction asks for a rewrite of the whole email (for example shorter, more formal, "
-    "warmer or simpler)."
+    "warmer or simpler). Even then, keep each sentence about what the student did word for word or leave it "
+    "out; reword one only when the instruction is about that sentence."
 )
 
 
@@ -3180,6 +3183,64 @@ def _preserve_refine_draft_after_condition_failure(
             "pipeline_version": COLD_EMAIL_PIPELINE_VERSION}
 
 
+async def _provider_edit(messages: list[dict], deadline: float) -> str | None:
+    try:
+        return await run_blocking(
+            _email_chat_completion,
+            messages,
+            max_tokens=6000,
+            temperature=0.7,
+            require_complete=True,
+            safe_error_logging=True,
+            timeout_seconds=deadline - time.monotonic(),
+            **model_for("cold_email"),
+        )
+    except BlockingWorkTimeout:
+        logger.warning("cold-email refine: model call timed out; using local edit")
+        return None
+
+
+# Less time than this left for an edit is too little for a model to answer in.
+_SECOND_EDIT_MIN_SECONDS = 10
+
+
+async def _second_edit(
+    request: EmailRefineRequest, context: dict, messages: list[dict], edited: str, findings: dict, deadline: float,
+) -> str | None:
+    """One more try at an edit the fact checks refused, told what they found.
+
+    The draft pipeline's reviser note names the confirmed sentence each flagged
+    sentence restates. The answer passes every check the first one had to, or
+    it is None and the student's own draft stands. Both tries share the
+    deadline a single one had.
+    """
+    if deadline - time.monotonic() < _SECOND_EDIT_MIN_SECONDS:
+        return None
+    parts, safe_opp = context["parts"], context["safe_opp"]
+    notes = _revision_notes(
+        {key: findings[key] for key in ("unsupported", "borrowed_competence", "attribution_clauses", "attribution_sources")},
+        opportunity_contact=_is_opportunity_contact_brief(context["prof_brief"]),
+    )
+    second = await _provider_edit([
+        *messages,
+        {"role": "assistant", "content": edited},
+        {"role": "user", "content": "Fix exactly these issues in the email you returned, changing nothing else "
+         f"unnecessarily and keeping the edit the instruction asked for:\n{notes}\n\nReturn ONLY the corrected email body."},
+    ], deadline)
+    if second is None:
+        return None
+    second = redact_embedded_emails(second)
+    if _email_condition_findings(f"{request.subject}\n{second}", parts, safe_opp):
+        return None
+    second = _enforce_brief_greeting(second, context["prof_brief"])
+    if second is None:
+        return None
+    second = _one_blank_line_between_paragraphs(second, parts)
+    fabricated, borrowed = await run_request_work(
+        _email_grounding_findings, second, parts, safe_opp, corpus=context["corpus"])
+    return None if fabricated or borrowed else second
+
+
 async def _refine_email_snapshot(request: EmailRefineRequest, opp: dict):
     if request.selection is not None:
         return await _refine_selection_snapshot(request, opp)
@@ -3241,20 +3302,8 @@ async def _refine_email_snapshot(request: EmailRefineRequest, opp: dict):
         {"role": "user", "content": f"{evidence}\nEditing inputs (not evidence):\n"
          + json.dumps(inputs, ensure_ascii=False)},
     ]
-    try:
-        edited = await run_blocking(
-            _email_chat_completion,
-            messages,
-            max_tokens=6000,
-            temperature=0.7,
-            require_complete=True,
-            safe_error_logging=True,
-            timeout_seconds=SINGLE_LLM_TIMEOUT_SECONDS,
-            **model_for("cold_email"),
-        )
-    except BlockingWorkTimeout:
-        logger.warning("cold-email refine: model call timed out; using local edit")
-        edited = None
+    deadline = time.monotonic() + SINGLE_LLM_TIMEOUT_SECONDS
+    edited = await _provider_edit(messages, deadline)
     if edited is None:
         return await run_request_work(_local_refine_fallback, request, safe_body, context)
 
@@ -3275,11 +3324,14 @@ async def _refine_email_snapshot(request: EmailRefineRequest, opp: dict):
             )
     edited = _one_blank_line_between_paragraphs(edited, context["parts"] if context is not None else {})
     corpus = context["corpus"] if context is not None else ""
-    fabricated, borrowed = await run_request_work(
-        _email_grounding_findings, edited, context["parts"] if context is not None else {},
-        context["safe_opp"] if context is not None else {}, corpus=corpus,
+    findings = await run_request_work(
+        _deterministic_findings, edited, corpus, context["parts"] if context is not None else {},
+        context["safe_opp"] if context is not None else {},
     )
-    if fabricated or borrowed:
+    if findings["unsupported"] or findings["borrowed_competence"]:
+        edited = (await _second_edit(request, context, messages, edited, findings, deadline)
+                  if context is not None else None)
+    if edited is None:
         return await run_request_work(
             _local_refine_fallback,
             request,

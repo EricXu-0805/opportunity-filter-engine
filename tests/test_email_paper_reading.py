@@ -292,7 +292,8 @@ def test_ai_prompt_cites_a_paper_only_when_the_student_chose_it(writing_client, 
     for messages in calls:
         text = "\n".join(m["content"] for m in messages)
         assert not _CITE_MOST_RELEVANT.search(text), text
-        assert clause in messages[-1]["content"]
+        # A second try at an edit repeats the whole first exchange before its own note.
+        assert clause in messages[1]["content"]
     drafting = [s for s in systems if "Write the body in this order" in s]
     assert len(drafting) == len(ce._DRAFT_ANGLES)
     assert all("If no paper was chosen, name, quote or cite no paper" in s for s in drafting)
