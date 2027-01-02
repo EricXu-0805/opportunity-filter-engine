@@ -1440,6 +1440,19 @@ def _ladder_miss(title: str, lf: dict | None) -> str:
     return "other_title"
 
 
+# In some weeks and on some cards a Drupal site writes its own links under an
+# encoded index.php, twice over where it met that spelling before
+# (/index%2Ephp/index%252Ephp/people/<slug>). The page is at the path without
+# it; with it the site shows the same page, redirects there or answers 404. A
+# plain /index.php/ is a real part of other sites' addresses and stays.
+_ENCODED_INDEX = re.compile(r"(?i)(?:/index%(?:25)*2ephp)+(?=/)")
+
+
+def _page_link(page_url: str, href: str) -> str:
+    """The address a page links to, in the one spelling it is stored in."""
+    return _ENCODED_INDEX.sub("", urljoin(page_url, href))
+
+
 def _note_left_out(card, sel: dict, base_url: str, gate: str) -> None:
     """Remember the profile link of a card this unit leaves out, and the gate
     that left it out. finalize_unit_ledger reads them to say why a stored
@@ -1458,7 +1471,7 @@ def _note_left_out(card, sel: dict, base_url: str, gate: str) -> None:
         href = (link_el.get("href") or "").strip(" \t\r\n\f") if link_el is not None else ""
         if not href:
             return
-        href = urljoin(base_url, href)
+        href = _page_link(base_url, href)
         if sel.get("link_sub"):
             href = re.sub(*sel["link_sub"], href)
     except Exception:  # noqa: BLE001
@@ -1606,7 +1619,7 @@ def _parse_cards(soup, sel: dict, base_url: str, ladder_filter: dict | None = No
             link_sub = sel.get("link_sub")
             _ACTIVE_COVERAGE["_document_hrefs"].update(
                 re.sub(*link_sub, href) if link_sub else href
-                for href in (urljoin(base_url, a["href"]) for a in soup.select("a[href]"))
+                for href in (_page_link(base_url, a["href"]) for a in soup.select("a[href]"))
             )
             _ACTIVE_COVERAGE.setdefault("_page_people", set()).update(
                 _page_people(soup))
@@ -1698,7 +1711,7 @@ def _parse_cards(soup, sel: dict, base_url: str, ladder_filter: dict | None = No
         # crashed URL canonicalization corpus-wide).
         if re.match(r"(?i)\s*(tel|mailto|javascript|fax|sms):", href or ""):
             href = ""
-        href = urljoin(base_url, href) if href else base_url
+        href = _page_link(base_url, href) if href else base_url
         if sel.get("link_sub"):
             # A listing that spells one profile's link two ways from week to
             # week (MIT Architecture) stores it one way: the link is how
@@ -5775,7 +5788,7 @@ def _join_lab_cards(cfg: dict, specs: list[dict]) -> None:
         description = card.select_one(cfg["lab_description"])
         if len(persons) != 1 or description is None:
             continue
-        target = urljoin(source, persons[0].get("href") or "")
+        target = _page_link(source, persons[0].get("href") or "")
         area = " ".join(description.stripped_strings)
         target_key = canonical_profile_url(target)
         name = _identity(persons[0].get_text(" ", strip=True))
@@ -6238,7 +6251,6 @@ def _sitemap_collect(cfg: dict) -> list[str]:
         tmpl, start, end = lp_pages
         list_pages = list(list_pages) + [tmpl.format(n=n) for n in range(start, end + 1)]
     if list_pages:
-        from urllib.parse import urljoin
         lp_render = cfg.get("list_render", render)
         for lp in list_pages:
             if lp_render:
@@ -6254,7 +6266,7 @@ def _sitemap_collect(cfg: dict) -> list[str]:
             if s is None:
                 continue
             for a in s.select("a[href]"):
-                full = urljoin(lp, a.get("href", ""))
+                full = _page_link(lp, a.get("href", ""))
                 full = full.split("#")[0]
                 if include and not include.search(full):
                     continue
