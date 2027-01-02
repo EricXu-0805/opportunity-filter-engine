@@ -41,6 +41,7 @@ from ..contact_instructions import (
 from ..evidence import INFERRED_FIELDS_KEY, leave_sro_citizenship_conflict_unknown
 from .base import BaseCollector, RawOpportunity
 from .import_document import ImportDocumentError, parse_import_html
+from .ucb_common import CHALLENGES_IN_A_ROW, note_challenge
 
 logger = logging.getLogger(__name__)
 
@@ -100,21 +101,31 @@ class UIUCSROCollector(BaseCollector):
         """Scrape all paginated pages."""
         opportunities = []
         self.evidence = self._new_evidence()
+        in_a_row = 0
         for page in range(self.MAX_PAGES):
             url = f"{self.BASE_URL}?page={page}"
             self.evidence["list_pages_attempted"] += 1
             try:
-                resp = self._get_list_page(url)
+                resp, refused = self._get_list_page(url)
             except Exception:
                 self._list_failure(url, "fetch_failed")
                 continue
+            if refused:
+                self._list_failure(url, refused, f"HTTP {resp.status_code}")
+                in_a_row += 1
+                if in_a_row == CHALLENGES_IN_A_ROW:  # as it would the pages after them
+                    break
+                continue
+            in_a_row = 0
             if not same_source_page(url, getattr(resp, "url", None)):
                 self._list_failure(url, "redirect_mismatch" if isinstance(getattr(resp, "url", None), str) else "fetch_metadata_missing")
                 continue
             soup = BeautifulSoup(resp.text, "html.parser")
             table = soup.select_one("table.views-table")
             if table is None or table.select_one("tbody") is None:
-                self._list_failure(url, "unsupported_list")
+                title = soup.title.get_text(" ", strip=True)[:80] if soup.title else ""
+                self._list_failure(
+                    url, "unsupported_list", f"HTTP {resp.status_code}, {len(resp.content)} bytes, title {title!r}")
                 break
             rows = table.select("tbody tr")
             page_opps = [opp for opp in self._parse_page(resp.text, url) if opp.title and opp.url]
@@ -143,9 +154,12 @@ class UIUCSROCollector(BaseCollector):
         """One list page, tried again after a failure that may pass.
 
         As fetch_soup (ucb_common) does: a connection error, a timeout, a 5xx
-        or a 429 is tried again, and any other failure is final. Once a page
-        has failed, the list is incomplete whatever follows, so the pages
-        after it get one try, as before.
+        or a 429 is tried again. So is an answer without the listing: on
+        2026-12-27 the first page's had none, half a second after it was asked
+        for, and the run read no program at all. Any other failure is final,
+        as is a challenge, which is returned beside the answer. Once a page has
+        failed, the list is incomplete whatever follows, so the pages after it
+        get one try, as before.
         """
         attempts = 1 if self.evidence["list_pages_failed"] else LIST_FETCH_ATTEMPTS
         for attempt in range(1, attempts + 1):
@@ -153,25 +167,36 @@ class UIUCSROCollector(BaseCollector):
                 resp = requests.get(url, timeout=30, headers={
                     "User-Agent": "OpportunityFilterEngine/1.0 (educational project)"
                 })
+                if refused := note_challenge("uiuc_sro", resp):
+                    return resp, refused
                 resp.raise_for_status()
-                return resp
+                soup = BeautifulSoup(resp.text, "html.parser")
+                if soup.select_one("table.views-table tbody"):
+                    return resp, None
+                # This site's own bot check answers 200 under this title (read 2026-09-30).
+                if soup.title and re.fullmatch(r"one moment,? please[.…]*", soup.title.get_text(strip=True), re.I):
+                    return resp, "challenge_page"
+                if attempt == attempts:
+                    return resp, None
+                failure = "no listing in the answer"
             except Exception as error:
                 if attempt == attempts or not _may_pass_on_retry(error):
                     raise
-                delay = LIST_RETRY_BACKOFF * 2 ** (attempt - 1)
-                self.logger.warning(
-                    f"SRO list page {url} failed on attempt {attempt}/{attempts} "
-                    f"({error}); retrying in {delay}s"
-                )
-                self._sleep(delay)
+                failure = error
+            delay = LIST_RETRY_BACKOFF * 2 ** (attempt - 1)
+            self.logger.warning(
+                f"SRO list page {url} failed on attempt {attempt}/{attempts} "
+                f"({failure}); retrying in {delay}s"
+            )
+            self._sleep(delay)
 
-    def _list_failure(self, url: str, reason: str) -> None:
+    def _list_failure(self, url: str, reason: str, answer: str = "") -> None:
         self.evidence["list_pages_failed"] += 1
         self.evidence["list_errors"].append({"reason": reason, "source_url": url})
         # The evidence keeps the reason alone, and a run with no publishable
         # shard uploads none of it: on 2026-11-15 nothing said why every page
         # failed. A fetch failure is recorded while its exception is handled.
-        cause = ""
+        cause = f": {answer}" if answer else ""
         error = sys.exception()
         if error is not None:
             status = getattr(getattr(error, "response", None), "status_code", None)
