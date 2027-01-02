@@ -3499,8 +3499,8 @@ export const en = {
       deleteError: 'Could not delete this preset. Please retry.',
     },
     offTopic: {
-      leftOut: '{count} professors in other research areas are not listed.',
-      leftOutOne: '1 professor in another research area is not listed.',
+      leftOut: '{count} professors are not listed: they work in other areas, or their page names none.',
+      leftOutOne: '1 professor is not listed: they work in another area, or their page names none.',
       showAll: 'List them too',
       allListed: 'Professors are not narrowed to your interests.',
       showOnTopic: 'Only my interests',

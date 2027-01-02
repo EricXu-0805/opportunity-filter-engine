@@ -1,4 +1,6 @@
 import { describe, it, expect } from 'vitest';
+import { unstable_getResponseFromNextConfig as respond, getRedirectUrl } from 'next/experimental/testing/server';
+import nextConfig from '../../next.config.js';
 import sitemap from './sitemap';
 import robots from './robots';
 import { SITE_URL } from '@/lib/site';
@@ -6,6 +8,27 @@ import { SITE_URL } from '@/lib/site';
 describe('SITE_URL', () => {
   it('is an absolute https origin with no trailing slash', () => {
     expect(SITE_URL).toMatch(/^https:\/\/[^/]+$/);
+  });
+});
+
+describe('the first address of the site', () => {
+  const at = (host: string, path: string) =>
+    respond({ url: `https://${host}${path}`, headers: { host }, nextConfig });
+
+  it.each(['/', '/results?tab=starred', '/opportunities/faculty-cs-1', '/apiary'])('sends %s to joinalab.com', async (path) => {
+    const response = await at('opportunity-filter-engine.vercel.app', path);
+    expect(response.status).toBe(307);
+    expect(getRedirectUrl(response)).toBe(`https://joinalab.com${path}`);
+  });
+
+  it.each([
+    ['opportunity-filter-engine.vercel.app', '/api/health'],
+    ['opportunity-filter-engine.vercel.app', '/_next/static/chunks/main.js'],
+    ['opportunity-filter-engine-git-feat-x-team.vercel.app', '/results'],
+    ['joinalab.com', '/results'],
+    ['localhost', '/results'],
+  ])('leaves %s%s alone', async (host, path) => {
+    expect(getRedirectUrl(await at(host, path))).toBeNull();
   });
 });
 

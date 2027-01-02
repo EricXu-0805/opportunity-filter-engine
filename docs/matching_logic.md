@@ -207,17 +207,45 @@ labelled as its own type labels it, except for the shared shortlist below.
   of the major's name first, then who names the major, then its group, each with the
   pages that name a topic first. Between the major's own departments and its group come
   the professors elsewhere who scored a `good_match` on a word in common: chemists with
-  "chemical biology" for a biology student who typed "marine biology". Not for an
-  explorer, for one who typed nothing, or for one who does not seek research.
+  "chemical biology" for a biology student who typed "marine biology". A department with
+  a joint name stands among those, by score, and so does a professor of the group with a
+  word in common. Last are the professors elsewhere whose department's name alone has
+  the word. Not for an explorer, for one who typed nothing, or for one who does not seek
+  research.
 
   Why the own department goes first: read by a small model for what was typed, 12 of
   100 of its professors in such lists were on the topic and 13 in another field
   altogether (1,712 professors, 148 lists). Of the 577 elsewhere with a word in common
   it was 11 and 62, and nothing we could measure told the 11 from the 62.
+
+  In 331 of the 4,920 pairs of school and major with a professor of the major, none of
+  them is in a department of the major's own name or lists the major (biology at Michigan
+  State, whose department is "Integrative Biology"), so who has a word in common comes
+  first there. Judged by the words on their pages, 3.9 of the first 20 were on the topic
+  in the lists this changes, against 3.3, for an interest inside the major, and 5.9
+  against 4.5 for one outside it.
 - `OFE_RESEARCH_ROWS_PER_OTHER=0` switches off the turns, the topic question and
   the last rule: one score order, and 70 for a High Priority place of any type.
 
-`low_fit` results are counted but never returned by `/matches`.
+`low_fit` results are counted but never returned by `/matches`. (A row scored only when
+it is shown, see below, is a `reach` row at any score.)
+
+**A list over every school** (`include_cross_school`) meets about 130,000 professors of
+other schools, and scoring them all kept the one ranking worker for about 20 s on the
+server. `rank_visible_universe` scores those of the student's major or a related one and
+those with a word of the student's on their page (`_nothing_in_common`). The others, 61
+to 99 of 100, are `reach` rows marked `unscored`: last in the list, counted as the
+lowest scores of their type, and left out by `professors: "on_topic"`. In 16 lists put
+beside the full ranking, `high_priority` was the same, and `good_match` kept its order
+and lost 34 rows to these, the first at place 7,283. In 40 lists 1,329 of 3.9 million
+had been a `good_match`, none on the topic. `reach` takes a share of the rows, so with
+these at its foot it takes in more of the scored ones: up to 9,699 that had been
+`low_fit`, the best at 54 points. Whatever shows one, a page or an explanation, scores it
+first (`score_unscored`) and gives the numbers a full ranking would. A lowest score
+chosen on the results page (`min_score`) leaves them out; whom a search finds is scored
+first and held to it (`_score_found`). Everyone is scored for an explorer, for a student
+who named neither a topic nor a major, and where `min_match_threshold` is above the 25
+every profile comes with.
 
 For 100 equal scores of 75 that may all be shortlisted, exactly 20 are high and 80 are good. Reordering the
 source corpus cannot change those 20 ids. Semantic reranking reapplies
@@ -393,9 +421,7 @@ yet"); only a text in another script, which the rules cannot read, is sent to fi
 and `model_placed` on a row that the second job put it there. An answer is kept until
 the process restarts, so the same student meeting the same professors is one call. With
 `OFE_RESEARCH_ROWS_PER_OTHER=0` a list is in score order and only the first job runs.
-Over every school only the second runs, unless the rules cannot read what was typed: one
-such ranking keeps the only ranking worker for about 20 s, and the first job needs a
-second one. A request waits 45 s for this list and is then served the rules' own. These
+A request waits 45 s for this list and is then served the rules' own. These
 rankings take one place in the ranking queue at a time, and wait for it when the queue is
 full.
 

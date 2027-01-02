@@ -3453,8 +3453,8 @@ export const zh = {
       deleteError: '删除预设失败，请重试。',
     },
     offTopic: {
-      leftOut: '另有 {count} 位教授的研究方向和你的兴趣不同，没有列出。',
-      leftOutOne: '另有 1 位教授的研究方向和你的兴趣不同，没有列出。',
+      leftOut: '另有 {count} 位教授没有列出：研究方向不同，或主页没写方向。',
+      leftOutOne: '另有 1 位教授没有列出：研究方向不同，或主页没写方向。',
       showAll: '也列出来',
       allListed: '现在不按你的兴趣筛教授。',
       showOnTopic: '只看对口的',

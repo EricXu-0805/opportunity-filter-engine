@@ -34,6 +34,20 @@ const nextConfig = {
     // bounded multipart envelope; the backend independently enforces limits.
     proxyClientMaxBodySize: 50_000_000 + 65536,
   },
+  // The site's first address still serves every deployment. Pages opened there
+  // go to joinalab.com. /api and /_next do not, so that a page somebody already
+  // has open works until the next one is opened. Not permanent: a browser would
+  // go on following it after we take it back.
+  async redirects() {
+    return [
+      {
+        source: "/:path((?!api/|_next/).*)",
+        has: [{ type: "host", value: "opportunity-filter-engine\\.vercel\\.app" }],
+        destination: "https://joinalab.com/:path",
+        permanent: false,
+      },
+    ];
+  },
   async rewrites() {
     const isProduction = process.env.VERCEL_ENV === "production"
       || process.env.NODE_ENV === "production";

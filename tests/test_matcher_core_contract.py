@@ -108,6 +108,14 @@ def pin_scores(monkeypatch):
     return table
 
 
+@pytest.fixture(autouse=True)
+def no_words_of_an_earlier_corpus(monkeypatch):
+    """Equal scores go by text similarity. A test that reads the committed
+    corpus leaves its word weights behind, and made these orders its own."""
+    monkeypatch.setattr(embeddings, "_tfidf_vectorizer", None)
+    monkeypatch.setattr(embeddings, "_tfidf_fitted", False)
+
+
 @pytest.fixture
 def pinned_scores(monkeypatch):
     return pin_scores(monkeypatch)
@@ -241,7 +249,7 @@ class TestHighPriorityIsAStrictStableShortlist:
         ]
         selections = []
         for order in (rows, list(reversed(rows))):
-            monkeypatch.setattr(ranker, "_iter_scored_results", lambda *args, order=order: iter(map(replace, order)))
+            monkeypatch.setattr(ranker, "_iter_scored_results", lambda *args, order=order, **_kwargs: iter(map(replace, order)))
             ranked = ranker.rank_all(_profile(), [])
             selections.append([r.opportunity_id for r in ranked if r.bucket == "high_priority"])
             assert [r.opportunity_id for r in ranked if r.bucket == "good_match"] == ["z-bound", "a-legacy"]
@@ -266,7 +274,7 @@ class TestHighPriorityIsAStrictStableShortlist:
         rows = [_result(f"row-{i:03}", 75.0, i % 3) for i in range(100)]
         rows += [_result("low", 10.0), _result("reach", 45.0), _result("good", 65.0)]
         for order in (rows, list(reversed(rows))):
-            monkeypatch.setattr(ranker, "_iter_scored_results", lambda *args, order=order: iter(map(replace, order)))
+            monkeypatch.setattr(ranker, "_iter_scored_results", lambda *args, order=order, **_kwargs: iter(map(replace, order)))
             full = ranker.rank_all(_profile(), [])
             compact = ranker.rank_visible_universe(_profile(), [])
             assert [asdict(r) for r in compact.visible] == [asdict(r) for r in full if r.bucket != "low_fit"]
@@ -998,13 +1006,18 @@ class TestWhenFewProfessorsMatchWhatWasTyped:
         rows = [
             waits("group", 1), waits("group-word", 1, 0.1), waits("group-reach", 1, 0.1), waits("group-untold", 1, 0.1, names_topic=False),
             waits("elsewhere", 0, 0.12), waits("by-department", 0, 0.2, names_topic=False), waits("names-it", 2, 0.1), waits("own", 3),
+            waits("joint-name", 1.5, 0.11),
         ]
         rows[2].bucket = "reach"
         ranker._list_own_major(_profile(**self.TYPED), [], None, rows)
         assert [(row.opportunity_id, row.own_major) for row in ranker.served_order(rows)] == [
-            ("own", 3), ("names-it", 2), ("elsewhere", 1.5), ("group-word", 1.5),
+            ("own", 3), ("names-it", 2), ("elsewhere", 1.5), ("joint-name", 1.5), ("group-word", 1.5),
             ("group-reach", 1), ("group", 1), ("group-untold", 1), ("by-department", 0.5)]
         assert {row.bucket for row in rows} == {"good_match"}
+        # A school without a department of the major's own name.
+        rows = [waits("group", 1), waits("elsewhere", 0, 0.12)]
+        ranker._list_own_major(_profile(**self.TYPED), [], None, rows)
+        assert [row.opportunity_id for row in ranker.served_order(rows)] == ["elsewhere", "group"]
 
     @pytest.mark.parametrize("change", [
         {"exploring": True}, {"seeking_type": ["summer_program"]}, {"major": "Theatre"},

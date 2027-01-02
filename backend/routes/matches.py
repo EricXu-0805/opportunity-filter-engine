@@ -106,6 +106,7 @@ from src.matcher.ranker import (
     rank_visible_universe,
     registered_corpus_identity,
     registered_corpus_identity_nowait,
+    score_unscored,
     search_texts,
     search_title_words,
     searched_fit_reason,
@@ -629,6 +630,9 @@ class _MatchSnapshot:
     # Cards projected for rows this snapshot has served (_snapshot_cards),
     # so a card stays the same for the snapshot's life.
     cards: dict[str, dict] = field(default_factory=dict)
+    # The rows the ranking left unscored, once one is shown (_with_scores).
+    # `visible` keeps the bare ones, and so its order.
+    late_scores: dict[str, MatchResult] = field(default_factory=dict)
     # One ordered list of references at most. A new snapshot drops its old
     # view even when identical profile and filter values yield the same id.
     last_view: _PageableMatchView | None = None
@@ -640,7 +644,7 @@ class _MatchSnapshot:
     @cached_property
     def with_citizens_only(self) -> list[MatchResult]:
         """The whole list with those programs in it. Over every school this
-        takes seconds, so a route asks for it off the event loop first."""
+        takes seconds; the view that needs it is cut off the event loop."""
         return _with_citizens_only(self.visible, self.citizens_only.results, self.citizens_only, self.view_rows)
 
     @cached_property
@@ -700,9 +704,12 @@ _refine_capacity = threading.BoundedSemaphore(8)
 # for students who have no list yet.
 _refined_ranking_turn = threading.Lock()
 # How long a request waits for one before it is served the rule order. Its
-# model calls and its ranking take 35 s at most with an empty queue, and the
-# browser gives up at 70 s.
+# model calls take 33 s at most, its ranking a few seconds or, over every
+# school, some ten with an empty queue, and the browser gives up at 70 s.
 _REFINE_TIMEOUT_SECONDS = 45.0
+# Scoring a row as it is shown waits for a ranking under way, which holds the
+# corpus. On the shared threads a few of those kept every other request waiting.
+_late_score_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="ofe-late-score")
 
 
 class _MatchGenerationChanged(RuntimeError):
@@ -1379,7 +1386,8 @@ def _professors_to_order(snap: _MatchSnapshot) -> list[dict]:
     those lack is words in common with the student, and at many schools that is
     nearly every professor."""
     records = (
-        snap.view_rows[row.opportunity_id].record for row in snap.visible if row.opportunity_type == "research"
+        snap.view_rows[row.opportunity_id].record for row in snap.visible
+        if row.opportunity_type == "research" and not row.unscored
     )
     return list(islice(filter(match_ai.says_research, records), match_ai.PROFESSORS_SHOWN))
 
@@ -1398,11 +1406,7 @@ def _compute_refined_snapshot(
     model order the first professors (match_ai). Whatever it does not answer
     leaves the rules' own ranking in place."""
     give_up = time.monotonic() + _REFINE_TIMEOUT_SECONDS
-    # A list over every school keeps the one ranking worker for about 20 s on
-    # the server. It is ranked once, by the rules, and the model orders that,
-    # unless the rules cannot read what was typed.
-    once = profile_dict.get("include_cross_school") and _names_a_topic(profile_dict)
-    topics = () if once else match_ai.interest_topics(profile_dict, visitor)
+    topics = match_ai.interest_topics(profile_dict, visitor)
     ranked_profile = match_ai.with_topics(profile_dict, topics) if topics else profile_dict
     rule_key = _snapshot_key(ranked_profile, False, corpus_generation)
     with _refined_ranking_turn:
@@ -1532,6 +1536,42 @@ async def _get_or_compute_snapshot(
         responsiveness,
         ranked_with,
     )
+
+
+async def _with_scores(
+    snap: _MatchSnapshot, results: list[MatchResult], profile_dict: dict,
+) -> list[MatchResult]:
+    """``results`` as a response shows them: with the scores and reasons of
+    those the ranking left unscored."""
+    bare = [row.opportunity_id for row in results if row.unscored and row.opportunity_id not in snap.late_scores]
+    if bare:
+        profile = match_ai.with_topics(profile_dict, snap.interest_topics) if snap.interest_topics else profile_dict
+        rows = ChainMap(snap.view_rows, snap.citizens_only.rows if snap.citizens_only else {})
+        records = [rows[opportunity_id].record for opportunity_id in bare]
+        responsiveness = await _responsiveness_for_matching()
+        scored = await asyncio.get_running_loop().run_in_executor(
+            _late_score_executor, score_unscored, profile, records, responsiveness,
+        )
+        snap.late_scores.update((row.opportunity_id, row) for row in scored)
+    return [snap.late_scores.get(row.opportunity_id, row) if row.unscored else row for row in results]
+
+
+def _holds_found_to_a_score(view: MatchViewState) -> bool:
+    return view.min_score > 0 and bool(view.search_query.strip())
+
+
+async def _score_found(snap: _MatchSnapshot, view: MatchViewState, home_school: str, profile_dict: dict) -> None:
+    """Score whom the view's search finds among those the ranking left
+    unscored, for its lowest score to be asked of them."""
+    left_out = snap.citizens_only
+    bare = [
+        row for row in itertools.chain(snap.visible, left_out.results if left_out else ())
+        if row.unscored and row.opportunity_id not in snap.late_scores
+    ]
+    rows = ChainMap(snap.view_rows, left_out.rows) if left_out else snap.view_rows
+    everyone = view.model_copy(update={"min_score": 0, "tab": "all", "opportunity_type": ""})
+    found = (await asyncio.to_thread(_apply_match_view_rows, bare, rows, everyone, home_school))[0]
+    await _with_scores(snap, found, profile_dict)
 
 
 def _match_result_response(
@@ -1820,6 +1860,7 @@ def _apply_match_view_rows(
     home_school: str,
     *,
     pairs: tuple[program_pairs.ProgramPair, ...] | None = None,
+    late_scores: Mapping[str, MatchResult] | None = None,
 ) -> tuple[
     list[MatchResult],
     dict[str, int],
@@ -1827,7 +1868,10 @@ def _apply_match_view_rows(
     bool,
     dict[str, int],
 ]:
-    """Apply the former browser predicates to the complete snapshot exactly."""
+    """Apply the former browser predicates to the complete snapshot exactly.
+
+    ``late_scores`` holds the scores of those the ranking left unscored and the
+    search finds (_score_found). Any other reaches no lowest score."""
     favorite_ids = set(view.favorite_ids)
     dismissed_ids = set(view.dismissed_ids)
     today = date.fromisoformat(view.today)
@@ -1901,6 +1945,8 @@ def _apply_match_view_rows(
     member_ids.update(aliases.values())
     program_positions: dict[str, int] = {}
     for result in results:
+        if late_scores and result.unscored:
+            result = late_scores.get(result.opportunity_id, result)
         row = rows.get(result.opportunity_id, _EMPTY_VIEW_ROW)
         source = row.source
         if isinstance(source, str) and source and result.opportunity_id not in aliases:
@@ -2168,12 +2214,15 @@ def _pageable_match_view(
     if left_out is not None and view.intl == "no":
         rows = {**rows, **left_out.rows}
         visible = snapshot.with_citizens_only
-    results, counts, sources, scope_available, deadlines = _apply_match_view_rows(visible, rows, view, home_school)
+    late_scores = snapshot.late_scores if _holds_found_to_a_score(view) else None
+    results, counts, sources, scope_available, deadlines = _apply_match_view_rows(
+        visible, rows, view, home_school, late_scores=late_scores,
+    )
     if left_out is not None:
         # How many the switch adds under the other filters, whatever the tab.
         everything = view.model_copy(update={"intl": "no", "tab": "all"})
         counts["citizens_only"] = _apply_match_view_rows(
-            left_out.results, left_out.rows, everything, home_school,
+            left_out.results, left_out.rows, everything, home_school, late_scores=late_scores,
         )[1]["all"]
         # A star is the student's own: hiding the set keeps it in Starred.
         favorite_ids = set(view.favorite_ids)
@@ -2183,7 +2232,9 @@ def _pageable_match_view(
                 left_out, rows,
             )
             starred_view = view.model_copy(update={"tab": "starred"})
-            starred = _apply_match_view_rows(mine, {**rows, **left_out.rows}, starred_view, home_school)[0]
+            starred = _apply_match_view_rows(
+                mine, {**rows, **left_out.rows}, starred_view, home_school, late_scores=late_scores,
+            )[0]
             counts["starred"] = len(starred)
             if view.tab == "starred":
                 results = starred
@@ -2299,6 +2350,7 @@ async def get_matches(
     for index in reversed(snap.duplicate_program_indices):
         if raw_offset <= index < raw_end:
             page.pop(index - raw_offset)
+    page = await _with_scores(snap, page, profile_dict)
     cards = _snapshot_cards(snap, page)
     page_response = [_match_result_response(r, cards, snap.view_rows) for r in page]
     next_offset = page_offset + len(page_response)
@@ -2390,10 +2442,12 @@ async def get_match_view(
             )
 
     left_out = snap.citizens_only
-    if left_out is not None and body.view.intl == "no":
-        await asyncio.to_thread(getattr, snap, "with_citizens_only")
-    pageable = _pageable_match_view(snap, body.view, view_id, profile_dict.get("home_school") or "uiuc")
-    page = pageable.results[page_offset:page_offset + body.page_size]
+    home_school = profile_dict.get("home_school") or "uiuc"
+    if _holds_found_to_a_score(body.view) and (snap.last_view is None or snap.last_view.view_id != view_id):
+        await _score_found(snap, body.view, home_school, profile_dict)
+    # Over every school a name search reads 130,000 rows for a second.
+    pageable = await asyncio.to_thread(_pageable_match_view, snap, body.view, view_id, home_school)
+    page = await _with_scores(snap, pageable.results[page_offset:page_offset + body.page_size], profile_dict)
     cards = _snapshot_cards(snap, page)
     rows = ChainMap(snap.view_rows, left_out.rows) if left_out is not None else snap.view_rows
     page_response = [_match_result_response(result, cards, rows) for result in page]
@@ -2682,6 +2736,7 @@ async def get_match_explanation(
         if row is not None and row.record is not None:
             record = row.record
         opp = _snapshot_cards(snap, [result]).get(opportunity_id, opp)
+        [result] = await _with_scores(snap, [result], profile_dict)
     else:
         # Not in the profile's result universe. Same shared hard filter the
         # list applied — never a re-derivation — plus an informational

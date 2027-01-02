@@ -465,7 +465,10 @@ RESPONSIVENESS_BONUS = _env_float("OFE_RESPONSIVENESS_BONUS", 2.0)
 # shares a part of it. "Literary" meets "literature", "wars" and "warfare" meet
 # "war". A professor of another department who has only a word of what was typed
 # waits behind the student's own, before the rest of its group.
-_MATCHER_VERSION_BASE = "52"
+# 53: in a list over every school, a professor elsewhere who is not of the
+# student's major and has no word of theirs on the page is the last of the Reach
+# rows, unscored until one is shown.
+_MATCHER_VERSION_BASE = "53"
 
 
 def _matcher_fingerprint() -> str:

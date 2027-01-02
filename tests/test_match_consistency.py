@@ -44,6 +44,7 @@ from src import evidence as evidence_module
 from src.collectors.simplify_internships import normalize_listing as simplify_listing
 from src.matcher import ranker
 from src.matcher.config import MATCHER_VERSION
+from tests.test_matcher_core_contract import pin_scores
 from tests.test_responsiveness import (
     _WINDOW_START,
     _Clock,
@@ -1300,9 +1301,9 @@ class TestServerMatchView:
         scans = []
         apply_view = m_module._apply_match_view_rows
 
-        def record_scan(results, rows, view, home_school):
+        def record_scan(results, rows, view, home_school, **late):
             scans.append(view)
-            return apply_view(results, rows, view, home_school)
+            return apply_view(results, rows, view, home_school, **late)
 
         monkeypatch.setattr(m_module, "_apply_match_view_rows", record_scan)
         request = self._request(_profile())
@@ -2500,17 +2501,15 @@ class TestTheSmallModelsPartInAList:
         self._ask(llm="false")
         assert ranked[1:] == [("machine learning", None)]
 
-    @pytest.mark.parametrize("text, rankings, topics", [("machine learning", 1, 0), ("\u673a\u5668\u5b66\u4e60", 2, 1)])
-    def test_a_list_over_every_school_is_ranked_once_unless_the_rules_cannot_read_the_text(
-        self, snapshot_env, monkeypatch, text, rankings, topics,
-    ):
-        ranked = []
-        rank = m_module._compute_rule_snapshot
-        monkeypatch.setattr(m_module, "_compute_rule_snapshot", lambda *args: ranked.append(args) or rank(*args))
-        for llm in ("false", "true"):
-            listed = self._ask(llm, include_cross_school=True, research_interests_text=text, desired_fields=[])
-        assert (len(ranked), snapshot_env["calls"]) == (rankings, {"topics": topics, "order": 1})
-        assert listed["ai_refined"] is True
+    def test_it_is_not_shown_professors_nobody_scored(self, monkeypatch):
+        records = {ident: {"opportunity_type": "research", "keywords": ["optics"]} for ident in ("scored", "bare")}
+        snap = SimpleNamespace(
+            visible=[
+                SimpleNamespace(opportunity_id=ident, opportunity_type="research", unscored=ident == "bare") for ident in records
+            ],
+            view_rows={ident: SimpleNamespace(record=record) for ident, record in records.items()},
+        )
+        assert m_module._professors_to_order(snap) == [records["scored"]]
 
     def test_the_students_own_list_stays_when_the_model_adds_no_topic(self, snapshot_env, monkeypatch):
         monkeypatch.setattr(match_ai, "interest_topics", lambda *_args: ())
@@ -2543,7 +2542,10 @@ class TestTheSmallModelsPartInAList:
             "area": {"opportunity_type": "research", "metadata": {"research_areas_raw": "Photonics"}},
         }
         snap = SimpleNamespace(
-            visible=[SimpleNamespace(opportunity_id=ident, opportunity_type=record["opportunity_type"]) for ident, record in records.items()],
+            visible=[
+                SimpleNamespace(opportunity_id=ident, opportunity_type=record["opportunity_type"], unscored=False)
+                for ident, record in records.items()
+            ],
             view_rows={ident: SimpleNamespace(record=record) for ident, record in records.items()},
         )
         assert m_module._professors_to_order(snap) == [records["topic"], records["area"]]
@@ -2686,6 +2688,202 @@ class TestTheSmallModelsPartInAList:
             finish.set()
             assert all(list_.result(timeout=20)["ai_refined"] for list_ in asked)
         assert taken == 1
+
+
+class TestAListOverEverySchool:
+    """Of the professors at other schools it scores those who have a word of the
+    student's on their page or are of the major or a related one. The others
+    are the last Reach rows, scored when one is shown."""
+
+    PROFESSORS = {
+        # id: (school, department, keywords)
+        "home-silent": ("uiuc", "Department of History", []),
+        "home-other": ("uiuc", "Department of Music", ["opera"]),
+        "far-topic": ("ucb", "Department of Linguistics", ["machine learning"]),
+        "far-major": ("ucb", "Department of Computer Science", []),
+        "far-related": ("ucb", "Department of Statistics", []),
+        "far-silent": ("ucb", "Department of History", []),
+        "far-other": ("mit", "Department of Music", ["opera"]),
+    }
+
+    @pytest.fixture
+    def professors(self, snapshot_env):
+        rows = []
+        for ident, (school, department, keywords) in self.PROFESSORS.items():
+            title = f"Dana {ident.title().replace('-', ' ')}"
+            rows.append(_opp(
+                ident, source_type="faculty_research", title=title, pi_name=title, school=school, department=department,
+                keywords=keywords, description_clean="",
+                description_raw=f"Faculty research profile for {title} in {department}. Contact this faculty member to ask "
+                "whether undergraduate research opportunities are currently available.",
+                eligibility={"majors": [department.removeprefix("Department of ")]}, application={},
+            ))
+        snapshot_env["corpus"].extend(rows)
+        snapshot_env["by_id"].update((row["id"], row) for row in rows)
+        ranker.register_corpus(snapshot_env["corpus"])
+        return rows
+
+    @staticmethod
+    def _student(**overrides):
+        return {**_profile(research_interests_text="machine learning", desired_fields=[], include_cross_school=True), **overrides}
+
+    @pytest.mark.parametrize("overrides, unscored", [
+        ({}, {"far-silent", "far-other"}),
+        ({"major": "History"}, {"far-major", "far-related", "far-other"}),
+        ({"research_interests_text": "opera"}, {"far-topic", "far-silent"}),
+        # "Whether" is in the text every professor comes with.
+        ({"research_interests_text": "whether an opera is moral"}, {"far-topic", "far-silent"}),
+        # Nothing typed, or no more than the major: the list goes by that.
+        ({"research_interests_text": ""}, {"far-silent", "far-other"}),
+        ({"research_interests_text": "Music", "major": "Music"}, {"far-topic", "far-major", "far-related", "far-silent"}),
+        # A phrase the small model added counts whole.
+        ({"research_interests_text": "robots", "added_topics": ["opera"]}, {"far-topic", "far-silent"}),
+        ({"include_cross_school": False}, set()),
+        ({"exploring": True}, set()),
+        # A student who set a lowest score wants every one of them scored, and
+        # one who named neither a topic nor a major has nothing to share.
+        ({"preferences": {"min_match_threshold": 30}}, set()),
+        ({"preferences": {"min_match_threshold": 25}}, {"far-silent", "far-other"}),
+        ({"research_interests_text": "", "major": ""}, set()),
+        ({"research_interests_text": "", "major": "Undeclared"}, set()),
+    ])
+    def test_who_is_listed_without_a_score(self, professors, snapshot_env, overrides, unscored):
+        student = self._student(**overrides)
+        listed = ranker.rank_visible_universe(student, snapshot_env["corpus"]).visible
+        assert {row.opportunity_id for row in listed if row.unscored} == unscored
+        tail = listed[len(listed) - len(unscored):]
+        assert all(row.unscored and row.off_topic and (row.bucket, row.final_score) == ("reach", 0) for row in tail)
+        # The others stand where they did, with the labels and scores they had.
+        everyone = [row for row in ranker.rank_all(student, snapshot_env["corpus"]) if row.bucket != "low_fit"]
+        assert [row for row in listed if not row.unscored] == [row for row in everyone if row.opportunity_id not in unscored]
+
+    @pytest.mark.parametrize("student, page, scored", [
+        # A topic's other names, as the scoring knows them.
+        ("AI", {"keywords": ["artificial intelligence"]}, True),
+        ("CV", {"keywords": ["computer vision"]}, True),
+        ("machine learning", {"keywords": ["ML systems"]}, True),
+        ({"desired_fields": ["computer vision"]}, {"keywords": ["image processing"]}, True),
+        ("AI", {"keywords": ["artificial reefs"]}, False),
+        ("AI", {"keywords": ["trustworthy A.I."]}, True),
+        # A short word with a digit before it, which the scoring reads alone.
+        ("20th c. art", {"keywords": ["music in the 20th century"]}, True),
+        # No topic the rules can read, and one the page lists.
+        ({"research_interests_text": "well-being", "desired_fields": ["well-being"]}, {"keywords": ["well-being"]}, True),
+        # The letters a family of words begins with: "migraine" is none of migration's.
+        ("biology", {"keywords": ["evolutionary biologists"]}, True),
+        ("migration", {"keywords": ["migraine headaches"]}, False),
+        # The department's name, where the page lists no topic.
+        ("opera", {"department": "Opera Program", "eligibility": {"majors": ["Voice"]}}, True),
+        # A department of the major that names none of the majors it lists.
+        ({"major": "Music"}, {"department": "School of Music", "eligibility": {"majors": ["Music Technology"]}}, True),
+    ])
+    def test_what_a_page_is_met_by(self, professors, snapshot_env, student, page, scored):
+        [row] = [row for row in professors if row["id"] == "far-silent"]
+        row.update(page)
+        student = {"research_interests_text": student} if isinstance(student, str) else student
+        listed = ranker.rank_visible_universe(self._student(**student), snapshot_env["corpus"]).visible
+        assert [not row.unscored for row in listed if row.opportunity_id == "far-silent"] == [scored]
+
+    def test_a_short_word_counts_in_each_of_its_forms(self, professors, snapshot_env):
+        pages = {"far-silent": ["world wars history"], "far-other": ["military history and warfare"], "far-topic": ["warm-water fish"]}
+        for row in professors:
+            row["keywords"] = pages.get(row["id"], row["keywords"])
+        ranker.register_corpus(snapshot_env["corpus"])
+        listed = ranker.rank_visible_universe(self._student(research_interests_text="war"), snapshot_env["corpus"]).visible
+        assert {row.opportunity_id for row in listed if row.unscored} == {"far-topic"}
+
+    def test_the_page_leaves_them_out_and_counts_them(self, professors, snapshot_env):
+        def view(**overrides):
+            request = TestServerMatchView._request(self._student(), **overrides)
+            return client.post("/api/matches/view", json={**request, "page_size": 50}).json()
+
+        default = view(professors="on_topic")
+        assert not {"far-silent", "far-other"} & {row["opportunity_id"] for row in default["results"]}
+        assert default["view_counts"]["off_topic_professors"] >= 2
+        assert [row["opportunity_id"] for row in view()["results"]][-2:] == ["far-silent", "far-other"]
+        assert [row["opportunity_id"] for row in view(professors="on_topic", search_query="far other")["results"]] == ["far-other"]
+
+    def test_a_row_is_scored_when_it_is_shown(self, professors, snapshot_env, monkeypatch):
+        asked, score = [], m_module.score_unscored
+        monkeypatch.setattr(
+            m_module, "score_unscored",
+            lambda profile, records, signals: asked.append([record["id"] for record in records]) or score(profile, records, signals),
+        )
+        student = self._student()
+        expected = ranker.rank_opportunity(student, snapshot_env["by_id"]["far-other"], precomputed_sim=0.0)
+        request = TestServerMatchView._request(student, search_query="far other")
+        for _ in range(2):
+            [row] = client.post("/api/matches/view", json=request).json()["results"]
+            assert (row["bucket"], row["final_score"], row["reasons_fit"]) == ("reach", expected.final_score, expected.reasons_fit)
+        listed = client.post("/api/matches?limit=100", json=student).json()["results"]
+        assert listed[-1]["opportunity_id"] == "far-other" and listed[-1]["final_score"] == expected.final_score
+        explained = client.post("/api/matches/far-other/explain", json=student).json()
+        assert (explained["in_results"], explained["bucket"], explained["final_score"]) == (True, "reach", expected.final_score)
+        # Once each: the page, then the one the whole list had not shown yet.
+        assert asked == [["far-other"], ["far-silent"]]
+
+    @pytest.mark.parametrize("score", [11.0, 88.0])
+    def test_a_shown_row_keeps_its_place_whatever_it_scores(self, professors, snapshot_env, monkeypatch, score):
+        """A ranking would have dropped it under the 25 every profile asks for,
+        and made it a Good Match from 62."""
+        pin_scores(monkeypatch).update({row["id"]: (63.0, 1) for row in snapshot_env["corpus"]} | {"far-other": (score, 1)})
+        student = self._student(preferences={"min_match_threshold": 25})
+        request = TestServerMatchView._request(student, search_query="far other")
+        [row] = client.post("/api/matches/view", json=request).json()["results"]
+        assert (row["opportunity_id"], row["bucket"], row["final_score"]) == ("far-other", "reach", score)
+
+    def test_a_search_holds_them_to_a_lowest_score(self, professors, snapshot_env, monkeypatch):
+        """They reach none without a score, so whom a search finds is scored
+        first. Let through instead, 745 of them stood under the 23 professors
+        with 60 points or more for "robotics"."""
+        asked, score = [], m_module.score_unscored
+        monkeypatch.setattr(
+            m_module, "score_unscored",
+            lambda profile, records, signals: asked.append([record["id"] for record in records]) or score(profile, records, signals),
+        )
+
+        def far(**overrides):
+            request = TestServerMatchView._request(self._student(), **overrides)
+            page = client.post("/api/matches/view", json={**request, "page_size": 50}).json()
+            listed = {row["opportunity_id"]: row["final_score"] for row in page["results"]}
+            return {ident: points for ident, points in listed.items() if ident.startswith("far-")}, page["view_counts"]["reach"]
+
+        assert "far-other" not in far(min_score=1)[0] and asked == []
+        [(ident, points)] = far(min_score=1, search_query="far other")[0].items()
+        assert ident == "far-other" and points >= 1
+        # Counted for its own label whichever one is open.
+        reached = int(points + 0.5)
+        assert far(min_score=reached, search_query="far other", tab="high_priority") == ({}, 1)
+        assert far(min_score=reached + 1, search_query="far other", tab="high_priority") == ({}, 0)
+        assert asked == [["far-other"]]
+
+    def test_one_for_citizens_only_is_scored_when_it_is_shown(self, professors, snapshot_env):
+        [row] = [row for row in professors if row["id"] == "far-other"]
+        row["eligibility"] = {**row["eligibility"], "international_friendly": "no", "citizenship_required": True}
+        row["metadata"] = {"faculty_citizenship_restriction_stated": True}
+        for filters in ({"search_query": "far other", "min_score": 1}, {}):
+            request = TestServerMatchView._request(self._student(international_student=True), intl="no", **filters)
+            response = client.post("/api/matches/view", json={**request, "page_size": 50})
+            assert response.status_code == 200
+            [listed] = [row for row in response.json()["results"] if row["opportunity_id"] == "far-other"]
+            assert listed["final_score"] > 0
+
+    def test_scoring_one_to_show_leaves_the_shared_threads_free(self, professors, snapshot_env, monkeypatch):
+        """It waits for the corpus while a ranking runs, and every other request
+        waited for a thread."""
+        threads, score = [], m_module.score_unscored
+        monkeypatch.setattr(
+            m_module, "score_unscored", lambda *args: threads.append(threading.current_thread().name) or score(*args))
+        client.post("/api/matches/view", json=TestServerMatchView._request(self._student(), search_query="far other"))
+        assert [name.startswith("ofe-late-score") for name in threads] == [True]
+
+    def test_a_row_is_scored_with_the_topics_the_list_was_ranked_by(self, professors, snapshot_env, monkeypatch):
+        asked, score = [], m_module.score_unscored
+        monkeypatch.setattr(m_module, "score_unscored", lambda profile, *rest: asked.append(profile) or score(profile, *rest))
+        request = TestServerMatchView._request(self._student(), search_query="far other")
+        for llm in ("false", "true"):
+            assert client.post(f"/api/matches/view?llm={llm}", json=request).status_code == 200
+        assert [profile.get("added_topics") for profile in asked] == [None, ["statistical learning"]]
 
 
 class TestOpportunitiesSurfaceConsistency:
