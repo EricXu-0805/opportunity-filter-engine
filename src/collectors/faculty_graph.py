@@ -99,6 +99,7 @@ from ..contact_instructions import (
 from ..evidence import (
     DEPARTMENT_FIELD_METHOD,
     FACULTY_MAJOR_LABELS_MARKER,
+    _faculty_not_accepting_undergraduates,
     faculty_positive_major_labels,
     inferred_method,
     is_deceased_listing,
@@ -614,10 +615,13 @@ _RESEARCH_HALF_RE = re.compile(
 
 def _research_text(person: dict) -> str:
     """The stated research areas without page furniture. Of a block that says
-    "Research: ... Teaching: ...", in either order, only one half is research."""
+    "Research: ... Teaching: ...", in either order, only one half is research,
+    unless the rest says that undergraduates are not taken."""
     text = _strip_nav_furniture(person.get("research_areas", ""))
     half = _RESEARCH_HALF_RE.fullmatch(text)
-    return half[1] if half else text
+    if half and _faculty_not_accepting_undergraduates(text) == _faculty_not_accepting_undergraduates(half[1]):
+        return half[1]
+    return text
 
 
 def _clean_keywords(person: dict) -> list[str]:
@@ -692,6 +696,7 @@ _RESEARCH_LABEL_RE = re.compile(
     r"^\s*(?:research\s+(?:interests?|areas?|focus|topics?)"
     r"|areas?\s+of\s+(?:interest|expertise|research|specialization|study)"
     r"|fields?\s+of\s+(?:interest|study|research)"
+    r"|(?:research|current)\s+projects?|research\s+focus\s+areas?|specialt(?:y|ies)"
     r"|specializations?|expertise|interests?|keywords?|topics?)\s*[:：\-–—]\s*",
     re.I,
 )
@@ -2871,7 +2876,8 @@ def _research_by_label(soup, pattern: str) -> tuple[list[str], str]:
 _HEADING_TAGS = ("h2", "h3", "h4", "h5", "h6")
 _LINE_TAGS = ("li", "p", "div", "dd", "td", *_HEADING_TAGS)
 # A line that goes on with the one before it, and one that begins a sentence.
-_LINE_GOES_ON_RE = re.compile(r"(?:of|and|or|in|the|for|to|with|on|from|by|as|that|which)\s")
+_LINE_GOES_ON_RE = re.compile(
+    r"(?:of|and|or|in(?!\s+(?:vivo|vitro|situ|silico)\b)|the|for|to|with|on|from|by|as|that|which)\s")
 _SENTENCE_LINE_RE = re.compile(r"(?:I|We|My|Our)\s+[a-z]")
 
 
@@ -2905,8 +2911,11 @@ def _block_text(block) -> str:
         if out and (new or label or bullet or is_bullet) and not out.endswith(":"):
             out = out.rstrip(" ;,.") + (":" if label else ";")
         out, bullet, heading = f"{out} {text}".strip(), is_bullet, is_heading
-        sentence = (sentence or bool(_SENTENCE_LINE_RE.match(text))) and not text.endswith((".", "!", "?"))
-    return out
+        begins = not is_heading and _SENTENCE_LINE_RE.match(text) is not None
+        sentence = (sentence or begins) and not text.endswith((".", "!", "?", ":"))
+    # A ";" in the middle of "not accepting / undergraduate students" hides it.
+    flat = " ".join(text for text, *_ in lines)
+    return flat if _faculty_not_accepting_undergraduates(flat) and not _faculty_not_accepting_undergraduates(out) else out
 
 
 def _research_html_text(fragment: str) -> str:
@@ -3431,7 +3440,8 @@ def _enrich_profile(
             # The block often embeds its own heading ("Research Summary
             # Geochemical investigations…") — strip the label, keep the prose.
             kw = re.sub(r"^(?:(?:research\s+(?:summary|interests?|areas?|fields?)"
-                        r"|(?:areas?|fields?)\s+of\s+(?:interest|expertise))\s*[:;]?|interests?\s*[:;])\s*",
+                        r"|(?:areas?|fields?)\s+of\s+(?:interest|expertise))\b"
+                        r"(?!\s+(?:include|are|is|in|range|span)\b)\s*[:;]?|interests?\s*[:;])\s*",
                         "", kw, flags=re.I)
     if not items and not kw and enrich.get("research_label_re"):
         items, kw = _research_by_label(soup, enrich["research_label_re"])
