@@ -30,6 +30,8 @@ from .contact_pages import ambiguous_contact_pages, contact_page, is_faculty_row
 from .ucb_common import (
     _ca_bundle,
     _is_person_name,
+    challenged,
+    note_challenge,
     note_rejected_certificate,
     robots_disallowed,
     skip_rejected_certificate,
@@ -252,6 +254,9 @@ def _fetch_soup(url: str) -> BeautifulSoup | Literal[HTTPStatus.FORBIDDEN] | Non
         resp = requests.get(
             url, timeout=12, headers=HEADERS, verify=_ca_bundle()
         )
+        if note_challenge("contact", resp):
+            logger.warning(f"Failed to fetch {url}: {resp.status_code}, a bot challenge")
+            return HTTPStatus.FORBIDDEN if resp.status_code == 403 else None
         resp.raise_for_status()
         return BeautifulSoup(resp.text, "html.parser")
     except Exception as e:
@@ -530,7 +535,8 @@ def enrich_opportunities(opps: list[dict], save: bool = False,
             # The host's robots.txt asks for a longer pause than DELAY: the
             # unit that lists the page reads it, at the host's own pace.
             stats["skipped_crawl_delay"] += 1
-        elif scrapeable and limited and len(refused_profiles[directory]) >= 3 and position % 4 != probe_phase:
+        elif scrapeable and (len(refused_profiles[directory]) >= 3 and position % 4 != probe_phase
+                             if limited else challenged("contact", url)):
             stats["skipped_forbidden"] += 1
         elif scrapeable and max_scrapes is not None and stats["scraped"] >= max_scrapes:
             stats["skipped_budget"] += 1

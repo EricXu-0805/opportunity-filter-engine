@@ -25,7 +25,7 @@ from src.contact_instructions import (
 )
 from src.normalizers.school_audience import SOURCE_DEFAULTS
 
-from .ucb_common import robots_disallowed, stated_crawl_delay
+from .ucb_common import challenged, note_challenge, robots_disallowed, stated_crawl_delay
 
 
 def _timestamp(value: object) -> datetime | None:
@@ -248,6 +248,8 @@ def refresh_faculty_condition_sources(
             rate_limited = True
             stats["stop_reason"] = "rate_limited"
             next_retry_at = _retry_after(response.headers.get("Retry-After"), clock())
+        else:
+            note_challenge("condition", response, text=False)
 
     for item in _ordered_due_pages(due, candidates):
         if rate_limited or (deadline is not None and time.monotonic() >= deadline) or stats["requests"] >= max_requests:
@@ -256,6 +258,8 @@ def refresh_faculty_condition_sources(
         if stats["attempted"] >= max_pages:
             stats["stop_reason"] = "page_budget"
             break
+        if challenged("condition", item["target"]):
+            continue  # By an earlier page of this pass: no attempt, so the page keeps its place.
         page_blocked = None
         hop_shut = False
         before = stats["requests"]
@@ -274,6 +278,7 @@ def refresh_faculty_condition_sources(
             result = capture_failure(**binding, reason=reason, checked_at=clock().isoformat(),
                                      next_retry_at=next_retry_at.isoformat() if next_retry_at else None)
         else:
+            note_challenge("condition", response)
             result = capture_profile_condition_response(response, requested_url=item["target"],
                                                         record_source_url=page["record_source_url"],
                                                         expected_name=record["pi_name"])
