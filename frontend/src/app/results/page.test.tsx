@@ -157,7 +157,12 @@ const TEST_PROFILE = {
 // null), then the next account's profile is accepted and the data hook
 // re-requests. Reset in beforeEach.
 const acceptedProfile = vi.hoisted(() => ({ current: null as unknown, cleared: false }));
-const profileEdit = vi.hoisted(() => ({ saved: [] as unknown[], applied: [] as Array<() => void> }));
+// The page edits the profile in two places and asks for them in this order on
+// every render: search at other schools, then the topics.
+const profileEdit = vi.hoisted(() => ({
+  saved: [] as unknown[], applied: [] as Array<() => void>, retry: vi.fn(), calls: 0,
+  state: [{ busy: false, failed: false }, { busy: false, failed: false }],
+}));
 vi.mock('./use-results-profile-view', () => ({
   useAcceptedProfileView: () => ({
     accepted: acceptedProfile.cleared
@@ -167,7 +172,7 @@ vi.mock('./use-results-profile-view', () => ({
     clear: () => { acceptedProfile.cleared = true; },
   }),
   useResultsProfileEdit: (_view: unknown, onApplied: () => void) => ({
-    busy: false, failed: false, retry: vi.fn(), clear: vi.fn(),
+    ...profileEdit.state[profileEdit.calls++ % 2], retry: profileEdit.retry, clear: vi.fn(),
     save: (changes: unknown) => { profileEdit.saved.push(changes); profileEdit.applied.push(onApplied); },
   }),
 }));
@@ -176,15 +181,20 @@ vi.mock('./use-results-keyboard-nav', () => ({
   useResultsKeyboardNav: () => ({ focusedIdx: -1, setFocusedIdx: vi.fn() }),
 }));
 
+// What this browser keeps of the switch for AI ordering.
+const aiSwitch = vi.hoisted(() => ({ key: 'ofe_semantic_rerank_opt_in_v1', stored: null as unknown }));
 vi.mock('@/lib/use-local-storage-json', () => ({
   useHasLocalStorageKey: () => true,
   // page.tsx calls this twice with different shapes: bare (rawStoredProfile,
   // fine as null) and with a transformer (presets, needs its EMPTY-array
   // shape — parsePresetsArray's own contract — not a bare null ResultsSearch
   // can't call .length on).
-  useLocalStorageJSON: (_key: string, transform?: (raw: unknown) => unknown) =>
-    transform ? transform(null) : null,
-  writeLocalStorageJSON: vi.fn().mockReturnValue(true),
+  useLocalStorageJSON: (key: string, transform?: (raw: unknown) => unknown) =>
+    transform ? transform(null) : key === aiSwitch.key ? aiSwitch.stored : null,
+  writeLocalStorageJSON: (key: string, value: unknown) => {
+    if (key === aiSwitch.key) aiSwitch.stored = value;
+    return true;
+  },
 }));
 
 // The one hook whose return this test controls directly — mirrors
@@ -240,8 +250,12 @@ beforeEach(() => {
   lastMatchListProps = null;
   acceptedProfile.current = null;
   acceptedProfile.cleared = false;
+  aiSwitch.stored = null;
   profileEdit.saved = [];
   profileEdit.applied = [];
+  profileEdit.retry.mockReset();
+  profileEdit.calls = 0;
+  profileEdit.state = [{ busy: false, failed: false }, { busy: false, failed: false }];
   arrival.params = new URLSearchParams('');
   // Calls from an earlier test must not satisfy this test's waitFor: a
   // "was called" that is already true lets a deferred mock go unconsumed and
@@ -558,65 +572,147 @@ describe('ResultsPage — an empty High Priority list', () => {
 
 
 describe('ResultsPage — the small model\'s order', () => {
-  type Options = { llm: boolean };
-  const list = (id: string, high_priority: number, good_match: number, ai_refined = false) => ({
-    ...MATCH_VIEW_RESPONSE, result_set_id: id, ai_refined,
-    results: MATCH_VIEW_RESPONSE.results.map((row) => ({ ...row, opportunity_id: id, opportunity: { ...TEST_OPPORTUNITY, id } })),
-    view_counts: { ...MATCH_VIEW_RESPONSE.view_counts, high_priority, good_match },
+  type View = { tab: string; search_query: string; opportunity_type?: string; favorite_ids: string[] };
+  // `ids` are the rows, in order.
+  const list = (ids: string, high_priority: number, good_match: number, ai_refined = false) => ({
+    ...MATCH_VIEW_RESPONSE, result_set_id: ids, ai_refined,
+    results: ids.split(' ').map((id) => ({
+      ...MATCH_VIEW_RESPONSE.results[0], opportunity_id: id, opportunity: { ...TEST_OPPORTUNITY, id },
+    })),
+    returned_count: ids.split(' ').length, filtered_total: ids.split(' ').length,
+    view_counts: { ...MATCH_VIEW_RESPONSE.view_counts, high_priority, good_match, summer_programs: 1 },
   });
-  const shownIds = () => (lastMatchListProps?.matches as Array<{ opportunity_id: string }>).map((row) => row.opportunity_id);
-  let answer: Array<(value: unknown) => void>;
-  beforeEach(() => { answer = []; });
-  const slowModel = (rules: unknown) => mockGetMatchView.mockImplementation((_profile, _view, options: Options) => (
-    options.llm ? new Promise((resolve) => { answer.push(resolve); }) : Promise.resolve(rules)));
+  const shownIds = () => (lastMatchListProps?.matches as Array<{ opportunity_id: string }>).map((row) => row.opportunity_id).join(' ');
+  const lastView = () => mockGetMatchView.mock.calls.at(-1)?.[1] as View;
+  const openTab = () => screen.getByRole('tab', { selected: true }).textContent;
+  const showIt = () => screen.findByRole('button', { name: /results\.order\.show/ });
+  const reading = () => waitFor(
+    () => expect(screen.getByTestId('results-order-status')).toHaveTextContent('results.order.reading'), { timeout: 4000 });
+  // The rules answer at once. A request for the model's order waits until the
+  // model has answered, and is then answered like any other.
+  const server = (rules: (view: View) => unknown, model: (view: View) => unknown) => {
+    let answered = false;
+    const waiting: Array<() => void> = [];
+    mockGetMatchView.mockImplementation((_profile, view: View, options: { llm: boolean }) => {
+      if (!options.llm) return Promise.resolve(rules(view));
+      return answered ? Promise.resolve(model(view)) : new Promise((resolve) => { waiting.push(() => resolve(model(view))); });
+    });
+    return () => act(async () => { answered = true; waiting.forEach((answer) => answer()); });
+  };
 
   it('waits behind a button once the student uses the quick list, and comes when they press it', async () => {
-    slowModel(list('rules', 1, 0));
+    const modelAnswers = server(() => list('rules', 1, 0), () => list('model', 1, 0, true));
     render(<ResultsPage />);
-    await waitFor(() => expect(screen.getByTestId('results-order-status')).toHaveTextContent('results.order.reading'), { timeout: 4000 });
+    await reading();
     fireEvent.pointerDown(window);
-    await act(async () => { answer.at(-1)?.(list('model', 1, 0, true)); });
-    const button = await screen.findByRole('button', { name: /results\.order\.show/ });
-    expect(shownIds()).toEqual(['rules']);
+    await modelAnswers();
+    const button = await showIt();
+    expect(shownIds()).toBe('rules');
     fireEvent.click(button);
-    await waitFor(() => expect(shownIds()).toEqual(['model']));
+    await waitFor(() => expect(shownIds()).toBe('model'));
     expect(screen.queryByRole('button', { name: /results\.order\.show/ })).toBeNull();
     expect(document.activeElement).toBe(screen.getByRole('tabpanel'));
   });
 
+  it.each(['has answered', 'is still reading'])('leaves the rows in place when the student stars one and the model %s', async (when) => {
+    const modelAnswers = server(() => list('r1 r2 r3', 3, 0), () => list('m1 m2 r1', 3, 0, true));
+    const { rerender } = render(<ResultsPage />);
+    await reading();
+    fireEvent.pointerDown(window);
+    if (when === 'has answered') await modelAnswers();
+    mockUseResultsInteractions.mockReturnValue(baseInteractions({ favs: new Set(['r2']) }));
+    rerender(<ResultsPage />);
+    await waitFor(() => expect(lastView().favorite_ids).toEqual(['r2']));
+    await modelAnswers();
+    await showIt();
+    expect(shownIds()).toBe('r1 r2 r3');
+  });
+
   it('opens on High Priority after all when the model finds professors for it', async () => {
-    slowModel(list('rules', 0, 7));
+    const modelAnswers = server(() => list('rules', 0, 7), () => list('model', 5, 7, true));
     render(<ResultsPage />);
-    const lastTab = () => mockGetMatchView.mock.calls.at(-1)?.[1].tab;
-    await waitFor(() => expect(lastTab()).toBe('good_match'), { timeout: 4000 });
-    await waitFor(() => expect(screen.getByTestId('results-order-status')).toHaveTextContent('results.order.reading'), { timeout: 4000 });
-    mockGetMatchView.mockResolvedValue(list('model', 5, 7, true));
-    await act(async () => { answer.at(-1)?.(list('model', 5, 7, true)); });
-    await waitFor(() => expect(lastTab()).toBe('high_priority'));
-    await waitFor(() => expect(screen.getByRole('tab', { name: /results\.tabs\.highPriority/ })).toHaveAttribute('aria-selected', 'true'));
+    await waitFor(() => expect(lastView().tab).toBe('good_match'), { timeout: 4000 });
+    await reading();
+    await modelAnswers();
+    await waitFor(() => expect(lastView().tab).toBe('high_priority'));
+    await waitFor(() => expect(openTab()).toContain('results.tabs.highPriority'));
+  });
+
+  it.each([
+    ['used the list', () => fireEvent.pointerDown(window), () => true],
+    ['searched in it',
+      () => fireEvent.change(document.getElementById('results-search-input')!, { target: { value: 'chen' } }),
+      () => lastView().search_query === 'chen'],
+  ])('stays on the tab it opened on for a student who %s', async (_what, act_, asked) => {
+    const modelAnswers = server(() => list('g1 g2', 0, 2), (view) => list(view.tab === 'good_match' ? 'g1 g2' : 'h1', 4, 2, true));
+    render(<ResultsPage />);
+    await waitFor(() => expect(lastView().tab).toBe('good_match'), { timeout: 4000 });
+    await reading();
+    act_();
+    await waitFor(() => expect(asked()).toBe(true));
+    await modelAnswers();
+    await waitFor(() => expect(screen.getByTestId('results-order-status')).not.toHaveTextContent('results.order.reading'));
+    await act(async () => {});
+    expect(openTab()).toContain('results.tabs.goodMatch');
+    expect(shownIds()).toBe('g1 g2');
+  });
+
+  it('stays on that tab when a type is chosen while the new order waits', async () => {
+    const modelAnswers = server(() => list('g1 g2', 0, 2), () => list('g2 g1', 4, 2, true));
+    render(<ResultsPage />);
+    await waitFor(() => expect(lastView().tab).toBe('good_match'), { timeout: 4000 });
+    await reading();
+    fireEvent.pointerDown(window);
+    await modelAnswers();
+    await showIt();
+    fireEvent.click(screen.getByRole('button', { name: 'results.kinds.summer_program' }));
+    await waitFor(() => expect(lastView().opportunity_type).toBe('summer_program'));
+    await screen.findByTestId('mock-match-list');
+    expect(openTab()).toContain('results.tabs.goodMatch');
+  });
+
+  it('hands the list the topics that the model added', async () => {
+    mockGetMatchView.mockResolvedValue({ ...list('model', 1, 0, true), interest_topics: ['robot learning'] });
+    render(<ResultsPage />);
+    await screen.findByTestId('mock-match-list');
+    expect(lastMatchListProps?.addedTopics).toEqual(['robot learning']);
+  });
+
+  it('gives the keyboard back to its switch when the list has loaded without it', async () => {
+    render(<ResultsPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'results.built.title' }));
+    const turnOff = screen.getByRole('button', { name: 'results.built.order.turnOff' });
+    turnOff.focus();
+    fireEvent.click(turnOff);
+    expect(turnOff).not.toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'results.built.order.turnOn' })).toHaveFocus();
+    expect(mockGetMatchView.mock.calls.at(-1)?.[2]).toMatchObject({ llm: false });
   });
 });
 
 describe('ResultsPage — a student who gave no interests', () => {
   const blank = { ...TEST_PROFILE, research_interests: '' };
   const picks = () => screen.queryByTestId('topic-picks');
+  const pick = (topic: string) => within(picks()!).getByRole('button', { name: topic });
 
-  it('is asked for topics over the list, and the new list opens like a first one', async () => {
+  it.each([['high_priority', 4], ['good_match', 0]])('is asked for topics over the list, and the new list opens like a first one (%s)', async (opensOn, high_priority) => {
     acceptedProfile.current = blank;
     arrival.params = new URLSearchParams('tab=reach');
     const { rerender } = render(<ResultsPage />);
     await screen.findByTestId('mock-match-list');
     // One thing asked at a time.
     expect(screen.queryByText(/results\.completeness\.summary/)).toBeNull();
-    fireEvent.click(within(picks()!).getByRole('button', { name: 'Robotics' }));
-    fireEvent.click(within(picks()!).getByRole('button', { name: 'results.picks.apply' }));
+    fireEvent.click(pick('Robotics'));
+    fireEvent.click(pick('results.picks.apply'));
     expect(profileEdit.saved).toEqual([{ research_interests: 'Robotics' }]);
-    mockGetMatchView.mockClear();
+    mockGetMatchView.mockClear().mockResolvedValue({
+      ...MATCH_VIEW_RESPONSE, view_counts: { ...MATCH_VIEW_RESPONSE.view_counts, high_priority, good_match: 7 },
+    });
     acceptedProfile.current = { ...blank, research_interests: 'Robotics' };
     act(() => profileEdit.applied[0]());
     rerender(<ResultsPage />);
+    await waitFor(() => expect(mockGetMatchView.mock.calls.at(-1)?.[1].tab).toBe(opensOn));
     await screen.findByTestId('mock-match-list');
-    expect(mockGetMatchView.mock.calls.at(-1)?.[1].tab).toBe('high_priority');
     expect(picks()).toBeNull();
     expect(document.activeElement).toBe(screen.getByRole('tabpanel'));
   });
@@ -632,6 +728,60 @@ describe('ResultsPage — a student who gave no interests', () => {
     render(<ResultsPage />);
     await screen.findByTestId('mock-match-list');
     expect(picks()).toBeNull();
+  });
+
+  it('is not asked again on the second page', async () => {
+    acceptedProfile.current = blank;
+    render(<ResultsPage />);
+    await screen.findByTestId('mock-match-list');
+    expect(picks()).not.toBeNull();
+    act(() => (lastMatchListProps?.onPageChange as (page: number) => void)(2));
+    expect(picks()).toBeNull();
+  });
+
+  it('is asked again when the account refused the topics, and can send the same ones or others', async () => {
+    // This browser has them already.
+    acceptedProfile.current = { ...blank, research_interests: 'Robotics' };
+    profileEdit.state[1].failed = true;
+    const { rerender } = render(<ResultsPage />);
+    await screen.findByTestId('mock-match-list');
+    expect(within(picks()!).getByRole('alert')).toHaveTextContent('results.picks.failed');
+    fireEvent.click(pick('Robotics'));
+    fireEvent.click(pick('results.picks.apply'));
+    expect(profileEdit.retry).toHaveBeenCalledTimes(1);
+    fireEvent.change(within(picks()!).getByRole('textbox'), { target: { value: 'soft robots' } });
+    rerender(<ResultsPage />);
+    fireEvent.click(pick('results.picks.apply'));
+    expect(profileEdit.saved).toEqual([{ research_interests: 'soft robots' }]);
+  });
+
+  it('does not hand what one account picked to the next', async () => {
+    acceptedProfile.current = blank;
+    const { rerender } = render(<ResultsPage />);
+    await screen.findByTestId('mock-match-list');
+    fireEvent.click(pick('Robotics'));
+    expect(pick('Robotics')).toHaveAttribute('aria-pressed', 'true');
+    act(() => mockUseResultsInteractions.mock.calls.at(-1)?.[0]());
+    acceptedProfile.cleared = false;
+    mockUseResultsInteractions.mockReturnValue(baseInteractions({ identityGeneration: 1, ownerScopeKey: 'next-uid' }));
+    rerender(<ResultsPage />);
+    await screen.findByTestId('mock-match-list');
+    expect(pick('Robotics')).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it.each([['the topics', 1], ['the schools', 0]])('saves one change to the profile at a time: %s', async (_what, saving) => {
+    acceptedProfile.current = blank;
+    const { rerender } = render(<ResultsPage />);
+    await screen.findByTestId('mock-match-list');
+    fireEvent.click(pick('Robotics'));
+    fireEvent.click(screen.getByRole('button', { name: /results\.filtersMobileExpandAria/ }));
+    const schools = screen.getByRole('button', { name: 'results.filters.crossSchool' });
+    expect(schools).toBeEnabled();
+    expect(pick('results.picks.apply')).toBeEnabled();
+    profileEdit.state[saving].busy = true;
+    rerender(<ResultsPage />);
+    expect(schools).toBeDisabled();
+    expect(pick(saving ? 'results.picks.applying' : 'results.picks.apply')).toBeDisabled();
   });
 });
 

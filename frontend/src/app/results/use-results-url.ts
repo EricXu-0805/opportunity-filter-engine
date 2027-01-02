@@ -75,8 +75,8 @@ export function readInitialFiltersFromUrl(
 //
 //   urlPin      — ?ai=1 / ?ai=0, or null when the URL says nothing. A share
 //                 link has to reproduce what the sender saw.
-//   prefExists  — TRI-state from useHasLocalStorageKey: `undefined` means local
-//                 ownership is not confirmed yet, which is NOT "no preference".
+//   prefExists  — TRI-state from useHasLocalStorageKey: `undefined` means it
+//                 could not be read (yet), which is NOT "no preference".
 //   prefValue   — the stored preference, JSON-decoded.
 //
 // The small model's two jobs are on unless the student switched them off
@@ -84,10 +84,9 @@ export function readInitialFiltersFromUrl(
 // ceilings on the server, and the rules' list is served when a model does not
 // answer. A stored `1` is an older release's opt-in and means the same.
 //
-// An UNREADABLE preference resolves to off, not on. Ownership is established
-// asynchronously (supabase.ts's ensureAnonSession), so the first render
-// genuinely cannot read it, and treating that as "nothing stored" would send
-// the interests of a student who had switched the model off.
+// An UNREADABLE preference resolves to off, not on. The first render cannot
+// read it, and treating that as "nothing stored" would send the interests of a
+// student who had switched the model off.
 export function resolveSemanticRerank(
   urlPin: boolean | null,
   prefExists: boolean | undefined,

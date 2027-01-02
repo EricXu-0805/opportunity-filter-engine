@@ -15,7 +15,7 @@ import type { TFunc } from './types';
  */
 export function HowListIsBuilt({
   id, data, profile, homeSchool, shownSchools, schoolFreshness, citizensShown, onCitizensShownChange, citizensButtonRef,
-  order, onAiChange, onEditProfile, t, locale,
+  order, onAiChange, aiButtonRef, onEditProfile, t, locale,
 }: {
   id: string;
   data: MatchesResponse;
@@ -28,10 +28,11 @@ export function HowListIsBuilt({
   onCitizensShownChange: (next: boolean) => void;
   citizensButtonRef?: Ref<HTMLButtonElement>;
   /** What put the list on screen in order: the small model and the rules, the
-   *  rules while the model reads, the rules because it gave no answer, or the
-   *  rules because the student switched it off. */
-  order: 'model' | 'reading' | 'no-answer' | 'off';
+   *  rules while the model reads, the rules while its order waits to be taken,
+   *  the rules because it gave no answer, or the rules because it is off. */
+  order: 'model' | 'reading' | 'waiting' | 'no-answer' | 'off';
   onAiChange: (next: boolean) => void;
+  aiButtonRef?: Ref<HTMLButtonElement>;
   onEditProfile: () => void;
   t: TFunc;
   locale: string;
@@ -57,7 +58,7 @@ export function HowListIsBuilt({
           {RELEASE_SCOPE.matchAiRefine && stated && (
             <>
               {' '}
-              <button type="button" className={linkClass} onClick={() => onAiChange(order === 'off')}>
+              <button ref={aiButtonRef} type="button" className={linkClass} onClick={() => onAiChange(order === 'off')}>
                 {t(order === 'off' ? 'results.built.order.turnOn' : 'results.built.order.turnOff')}
               </button>
             </>

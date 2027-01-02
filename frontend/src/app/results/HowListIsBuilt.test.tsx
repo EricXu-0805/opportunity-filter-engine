@@ -64,7 +64,7 @@ describe('How this list is built', () => {
   it('says that a model read the interests and which words it added, and lets the student switch it off', () => {
     const { onAiChange } = show({ data: { interest_topics: ['robot manipulation', 'motion planning'] } });
     expect(screen.getByTestId('results-order-basis')).toHaveTextContent(
-      'A small AI model read your research interests and put the professors who fit them first. The rest of the order comes from rules that compare your profile with each page. It also looked for: robot manipulation, motion planning. The order does not predict admission or a reply.');
+      'A small AI model read your research interests. Its reading and our rules, which compare your profile with each page, put this list in order. It also looked for: robot manipulation, motion planning. The order does not predict admission or a reply.');
     fireEvent.click(screen.getByRole('button', { name: 'Turn AI ordering off' }));
     expect(onAiChange).toHaveBeenCalledWith(false);
   });
@@ -72,13 +72,14 @@ describe('How this list is built', () => {
   it.each([
     ['no-answer', 'AI did not help with this list.', 'Turn AI ordering off', false],
     ['reading', 'A small AI model is reading your research interests and may change it.', 'Turn AI ordering off', false],
-    ['off', 'You turned AI ordering off.', 'Turn AI ordering on', true],
+    ['waiting', 'its order is ready.', 'Turn AI ordering off', false],
+    ['off', 'AI ordering is off.', 'Turn AI ordering on', true],
   ] as const)('claims no model for a list in the rules\' own order (%s)', (order, text, button, next) => {
     // The added words are the model's, and it has no part in this list.
     const { onAiChange } = show({ order, data: { interest_topics: ['motion planning'] } });
     const line = screen.getByTestId('results-order-basis');
     expect(line).toHaveTextContent(text);
-    expect(line).not.toHaveTextContent(/put the professors who fit them first|motion planning/);
+    expect(line).not.toHaveTextContent(/put this list in order|motion planning/);
     fireEvent.click(screen.getByRole('button', { name: button }));
     expect(onAiChange).toHaveBeenCalledWith(next);
   });

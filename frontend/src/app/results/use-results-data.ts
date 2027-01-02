@@ -11,7 +11,7 @@ import {
 import { trackOnce } from '@/lib/analytics';
 import { RELEASE_SCOPE } from '@/lib/release-scope';
 import { captureOwnerToken, isOwnerTokenValid, type OwnerToken } from '@/lib/identity-owner';
-import { resultRequestKey, sessionBelongsToOwner, type ResultCursorState, type ResultSession } from '@/lib/result-session';
+import { resultListKey, resultRequestKey, sessionBelongsToOwner, type ResultCursorState, type ResultSession } from '@/lib/result-session';
 import {
   clearMatchCache,
   isTrustedMatchViewPage,
@@ -51,8 +51,9 @@ interface UseResultsDataResult {
   paginationReady: boolean;
   /** A rule-ranked list is on screen and the model is still reading. */
   refining: boolean;
-  /** The refined list is here and waits: the student was already using the
-   *  list on screen. showRefined puts it there. */
+  /** The model's order is here and waits: the student was already using the
+   *  rules' list, and keeps it in every view until showRefined. That one is for
+   *  page one, where the caller has to be by then. */
   refinedWaiting: boolean;
   showRefined: () => void;
   /** The list on screen came back from a refine that succeeded. Not the same
@@ -60,19 +61,22 @@ interface UseResultsDataResult {
    *  failed refine both leave this false, and the AI badge is a claim about
    *  the list, not about the toggle. */
   refined: boolean;
-  /** The refine failed but a rule-ranked list is on screen. Deliberately not
-   *  `error`: the page hides the list whenever `error` is set, and hiding a
-   *  list that loaded because an enhancement to it did not is worse than what
-   *  the student had before the enhancement existed. */
-  refineFailed: boolean;
 }
 
 interface CursorState {
   requestKey: string;
   ownerKey: string;
   byPage: Map<number, string | null>;
-  /** The refine failed, so this list and its later pages are the rules' own. */
-  rulesOnly?: boolean;
+}
+
+/** The student is on the rules' list of a profile the model reads. Rows never
+ *  move under them, so a star, another view and the next page are the rules'
+ *  own too, until they take the model's order. */
+interface KeptOrder {
+  list: string;
+  /** The model's order is here to be taken. Before that the first page asks
+   *  for it each time it is loaded. */
+  ready: boolean;
 }
 
 function isAbort(error: unknown): boolean {
@@ -82,10 +86,13 @@ function isAbort(error: unknown): boolean {
 /** Scrolled this far, the student is reading the list. */
 const READING_PX = 80;
 
-/** Same rows under the same labels: nothing would move. */
+/** Same rows under the same labels, and as many under each label: nothing
+ *  would move, and the page would not open on another tab. */
 function sameList(a: MatchesResponse, b: MatchesResponse): boolean {
-  const rows = (list: MatchesResponse) => list.results.map((row) => `${row.opportunity_id} ${row.bucket}`).join('\n');
-  return rows(a) === rows(b);
+  const facts = ({ results, view_counts: counts }: MatchesResponse) => JSON.stringify([
+    results.map((row) => [row.opportunity_id, row.bucket]), counts?.high_priority, counts?.good_match, counts?.reach,
+  ]);
+  return facts(a) === facts(b);
 }
 
 function isCompleteView(result: MatchesResponse): boolean {
@@ -135,18 +142,24 @@ export function useResultsData(
   const [paginationReady, setPaginationReady] = useState(false);
   const [refining, setRefining] = useState(false);
   const [refined, setRefined] = useState(false);
-  const [refineFailed, setRefineFailed] = useState(false);
   const [refinedWaiting, setRefinedWaiting] = useState(false);
   const waitingRef = useRef<(() => void) | null>(null);
-  const showRefined = useCallback(() => {
-    const show = waitingRef.current;
-    waitingRef.current = null;
-    setRefinedWaiting(false);
-    show?.();
-  }, []);
-  const refinedProfileRef = useRef('');
+  const keptRef = useRef<KeptOrder | null>(null);
+  const ticketRef = useRef<ResultSession | null>(null);
+  const [taken, setTaken] = useState(0);
   // Whether the student has touched the page since the quick list painted.
   const touchedRef = useRef(false);
+  const showRefined = useCallback(() => {
+    if (!keptRef.current?.ready) return;
+    const show = waitingRef.current;
+    waitingRef.current = null;
+    keptRef.current = null;
+    touchedRef.current = false;
+    setRefinedWaiting(false);
+    if (show) show();
+    else setTaken((times) => times + 1);
+  }, []);
+  const refinedProfileRef = useRef('');
   useEffect(() => {
     if (!refining) return;
     touchedRef.current = false;
@@ -163,8 +176,8 @@ export function useResultsData(
     };
   }, [refining]);
   // Empty until the AI-refine preference is readable, which suppresses the
-  // fetch below. `semanticRerank` is part of this key, and local ownership is
-  // established asynchronously, so firing before it settles sends one request
+  // fetch below. `semanticRerank` is part of this key, and the first render
+  // cannot read the preference, so firing before it settles sends one request
   // under the wrong answer and a second one the moment the right answer
   // arrives — two full rankings per page load, server-side, for one page.
   const requestKey = useMemo(
@@ -180,8 +193,11 @@ export function useResultsData(
     response: MatchesResponse;
     state: ResultCursorState;
     owner: ReturnType<typeof captureOwnerToken>;
-    interim?: boolean;
   } | null>(null);
+  // The list and page on screen, its stars and dismissals left out.
+  const shownRef = useRef('');
+  const dataRef = useRef<MatchesResponse | null>(null);
+  useLayoutEffect(() => { dataRef.current = data; }, [data]);
   const navigationRef = useRef(navigation);
   useLayoutEffect(() => { navigationRef.current = navigation; }, [navigation]);
   const cursorsRef = useRef<CursorState>({
@@ -190,7 +206,7 @@ export function useResultsData(
   });
   useLayoutEffect(() => {
     const pending = pendingCommitRef.current;
-    if (!pending || loading || error || (!paginationReady && !pending.interim) || pending.response !== data
+    if (!pending || loading || error || !paginationReady || pending.response !== data
       || pending.state.requestKey !== requestKey || pending.state.page !== page
       || !isOwnerTokenValid(pending.owner, pending.owner.uid)) return;
     pendingCommitRef.current = null;
@@ -243,6 +259,8 @@ export function useResultsData(
     if (!requestKey || !requestOwner || !isOwnerTokenValid(requestOwner, requestOwner.uid)) return;
     const { profile: reqProfile, view: reqView } = payloadRef.current;
     if (!reqProfile) return;
+    const list = `${acceptedOwnerKey}:${semanticRerank}:${hashProfile(reqProfile)}`;
+    if (keptRef.current?.list !== list) keptRef.current = null;
     if (cursorsRef.current.requestKey !== requestKey || cursorsRef.current.ownerKey !== acceptedOwnerKey) {
       const saved = navigationRef.current?.restore;
       const mayRestore = saved && saved.requestKey === requestKey
@@ -251,6 +269,10 @@ export function useResultsData(
         requestKey, ownerKey: acceptedOwnerKey,
         byPage: new Map(mayRestore ? saved.cursors : [[1, null]]),
       };
+      if (mayRestore && ticketRef.current !== saved) {
+        ticketRef.current = saved;
+        if (saved.rules) keptRef.current = { list, ready: false };
+      }
     }
     const cursor = cursorsRef.current.byPage.get(page);
     const ticket = navigationRef.current?.restore;
@@ -275,8 +297,8 @@ export function useResultsData(
 
     // With no interests, or for a student who wants a wide mix, the server has
     // nothing to ask the model and answers with the rules' own list.
-    const refine = semanticRerank && !cursorsRef.current.rulesOnly
-      && !!reqProfile.research_interests?.trim() && !reqProfile.exploring;
+    const refine = semanticRerank && !!reqProfile.research_interests?.trim() && !reqProfile.exploring;
+    const kept = refine ? keptRef.current : null;
     const controller = new AbortController();
     let active = true;
     const cacheKey = requestKey;
@@ -294,15 +316,20 @@ export function useResultsData(
     // second gate would only hide that contract.
     const painting = () => active && isOwnerTokenValid(cacheToken, cacheToken.uid);
 
-    /* eslint-disable react-hooks/set-state-in-effect -- page/profile/view changes intentionally enter a new request state */
-    setLoading(true);
+    // A star or "Not interested" is pressed in the list it changes. The rows
+    // stay until the new page is here: they came from this visit, not from
+    // the cache spoken of below.
+    const shown = `${acceptedOwnerKey}:${resultListKey(requestKey)}:${page}`;
+    const inPlace = dataRef.current !== null && shownRef.current === shown;
+
+    setLoading(!inPlace);
     setError(null);
     setErrorCode(null);
     setPaginationReady(false);
-    setRefining(false);
-    setRefined(false);
-    setRefineFailed(false);
-    setRefinedWaiting(false);
+    // In place, the list on screen still is what these two say of it.
+    if (kept || !inPlace) setRefining(!!kept && !kept.ready && page === 1);
+    if (!inPlace) setRefined(false);
+    setRefinedWaiting(!!kept?.ready);
     waitingRef.current = null;
     // Nothing reaches the page until THIS request cycle produces it. The
     // stored page is good for seven days; a listing closes in one. Painting it
@@ -315,35 +342,70 @@ export function useResultsData(
     // whether one exists to decide where "Find Matches" goes, and Compare
     // reads its matcher_version to keep two generations off one screen. What
     // is gone is only the paint — this hook no longer reads it.
-    if (page === 1) setData(null);
-    /* eslint-enable react-hooks/set-state-in-effect */
-    // A refine that fails AFTER the interim rule list painted keeps that list
-    // rather than replacing it with an error: the interim came from this same
-    // request cycle, so unlike the cache it cannot be a stale generation.
-    let interim: MatchesResponse | null = null;
+    if (page === 1 && !inPlace) setData(null);
+    // The rules' list, while it is what this request has on screen and the
+    // model's may follow. A refine that fails AFTER it painted keeps it rather
+    // than replacing it with an error: it came from this same request cycle, so
+    // unlike the cache it cannot be a stale generation.
+    let rules = null as MatchesResponse | null;
 
     (async () => {
       // The funnel event below fires after the request settles; it belongs to
       // the account this request was issued for.
       const owner = requestOwner;
       let requestSettled = false;
+      const ask = (cursor: string | null, llm: boolean) => getMatchView(reqProfile, reqView, {
+        cursor, pageSize: MATCH_VIEW_PAGE_SIZE, llm, signal: controller.signal,
+      });
+      const complete = (response: MatchesResponse) => {
+        if (isCompleteView(response)) return response;
+        // Drop any stored page too: whatever made this response unshowable
+        // (an old contract, a row without truth) is at least as likely to be
+        // sitting in the cache written by an earlier response.
+        clearMatchCache(cacheToken);
+        throw new ApiError(502, 'MATCH_CONTRACT_MISMATCH', 'Match results need to be refreshed. Please retry.', true);
+      };
+      // Puts a page on screen, and the cursor its next page is asked with.
+      const put = (response: MatchesResponse) => {
+        setData(response);
+        // What the server says happened, not what this request asked for. The
+        // two differ whenever the provider was unconfigured, the day's calls
+        // were used up or the answer was unusable — and each of those still
+        // returns a complete rule ranking, so nothing else in the response
+        // distinguishes them.
+        const refined = response.ai_refined === true;
+        setRefined(refined);
+        const { byPage } = cursorsRef.current;
+        if (response.has_more && response.next_cursor) byPage.set(page + 1, response.next_cursor);
+        else byPage.delete(page + 1);
+        setPaginationReady(true);
+        setLoading(false);
+        shownRef.current = shown;
+        rules = refine && !refined ? response : null;
+        pendingCommitRef.current = {
+          response,
+          state: { requestKey, page, cursors: [...byPage.entries()], ...(rules && { rules: true as const }) },
+          owner: cacheToken,
+        };
+      };
+      // A generation switch can keep uid/epoch unchanged. The original
+      // capability must authorize ALL visible state and cursor metadata,
+      // not just the cache primitive or the response's card array.
+      const finish = (response: MatchesResponse) => {
+        if (page === 1) writeMatchCache(cacheKey, semanticRerank, response, cacheToken);
+        if (!painting()) return false;
+        trackOnce('matches_generated', { llm: semanticRerank, page, validated: true }, owner);
+        return true;
+      };
 
       try {
         // Mint this view's cursors page by page; nothing walked through is
         // painted. A list that no longer reaches the saved page resets to
         // page one with notice, the same as a dead cursor.
         for (let hop = 1; rebuild && hop < page; hop += 1) {
-          const walked = await getMatchView(reqProfile, reqView, {
-            cursor: cursorsRef.current.byPage.get(hop) ?? null,
-            pageSize: MATCH_VIEW_PAGE_SIZE,
-            llm: refine,
-            signal: controller.signal,
-          });
+          const walked = await ask(cursorsRef.current.byPage.get(hop) ?? null, refine && !kept);
           if (!painting()) return;
-          if (!isCompleteView(walked)) {
-            clearMatchCache(cacheToken);
-            throw new ApiError(502, 'MATCH_CONTRACT_MISMATCH', 'Match results need to be refreshed. Please retry.', true);
-          }
+          complete(walked);
           if (!walked.has_more || !walked.next_cursor) {
             cursorsRef.current.byPage = new Map([[1, null]]);
             onCursorReset?.();
@@ -351,12 +413,17 @@ export function useResultsData(
           }
           cursorsRef.current.byPage.set(hop + 1, walked.next_cursor);
         }
-        const request = getMatchView(reqProfile, reqView, {
-          cursor: cursorsRef.current.byPage.get(page) ?? null,
-          pageSize: MATCH_VIEW_PAGE_SIZE,
-          llm: refine,
-          signal: controller.signal,
-        });
+        const from = cursorsRef.current.byPage.get(page) ?? null;
+        if (!refine || kept) {
+          const own = await ask(from, false);
+          if (!active) return;
+          complete(own);
+          const last = !kept || kept.ready || page > 1;
+          if (last ? !finish(own) : !painting()) return;
+          put(own);
+          if (last) return;
+        }
+        const request = ask(from, true);
         const markSettled = () => { requestSettled = true; };
         request.then(markSettled, markSettled);
 
@@ -372,11 +439,12 @@ export function useResultsData(
         // first and the interim only follows if it is still outstanding.
         //
         // Skipped past page one, where the refined snapshot owns the cursor
-        // chain. Deliberately NOT skipped for a cache hit any more: the cache
+        // chain, and while the rows of the last request are still on screen.
+        // Deliberately NOT skipped for a cache hit any more: the cache
         // no longer paints, so a stored page is no longer something the
         // student is waiting in front of — it is nothing on screen, and the
         // interim is the only thing that can fill that wait honestly.
-        if (refine && page === 1) {
+        if (!kept && page === 1) {
           // Race, don't sleep. Awaiting the timer outright would delay every
           // warm load by the full interval as well — the timer exists for the
           // cold case only — and would leave a live timer plus this whole
@@ -392,30 +460,15 @@ export function useResultsData(
           ]);
           clearTimeout(timer);
           if (!painting()) return;
-          if (!requestSettled) {
+          if (!requestSettled && inPlace) setRefining(true);
+          else if (!requestSettled) {
             try {
-              const ruleOnly = await getMatchView(reqProfile, reqView, {
-                cursor: null,
-                pageSize: MATCH_VIEW_PAGE_SIZE,
-                llm: false,
-                signal: controller.signal,
-              });
+              const own = await ask(null, false);
               // Re-check: the refine can land while the interim is in flight,
               // and the refined list must never be overwritten by the rule one.
-              if (painting() && !requestSettled && isCompleteView(ruleOnly)) {
-                setData(ruleOnly);
-                setLoading(false);
+              if (painting() && !requestSettled && isCompleteView(own)) {
+                put(own);
                 setRefining(true);
-                interim = ruleOnly;
-                // A complete page of this request cycle, so its cards' writing
-                // actions are live. Its cursor belongs to the rule snapshot,
-                // not the refined chain, so none is published.
-                pendingCommitRef.current = {
-                  response: ruleOnly,
-                  state: { requestKey, page, cursors: [[1, null]] },
-                  owner: cacheToken,
-                  interim: true,
-                };
               }
             } catch {
               // An optimization the student never asked for. Say nothing and
@@ -426,59 +479,21 @@ export function useResultsData(
 
         const result = await request;
         if (!active) return;
-        if (!isCompleteView(result)) {
-          // Drop any stored page too: whatever made this response unshowable
-          // (an old contract, a row without truth) is at least as likely to be
-          // sitting in the cache written by an earlier response.
-          clearMatchCache(cacheToken);
-          throw new ApiError(
-            502,
-            'MATCH_CONTRACT_MISMATCH',
-            'Match results need to be refreshed. Please retry.',
-            true,
-          );
-        }
-        if (page === 1) {
-          writeMatchCache(cacheKey, semanticRerank, result, cacheToken);
-        }
-        // A generation switch can keep uid/epoch unchanged. The original
-        // capability must authorize ALL visible state and cursor metadata,
-        // not just the cache primitive or the response's card array.
-        if (!painting()) return;
-        if (refine) refinedProfileRef.current = hashProfile(reqProfile);
-        const show = () => {
-          if (!painting()) return;
-          setData(result);
-          // What the server says happened, not what this request asked for. The
-          // two differ whenever the provider was unconfigured, the day's calls
-          // were used up or the answer was unusable — and each of those still
-          // returns a complete rule ranking, so nothing else in the response
-          // distinguishes them.
-          setRefined(result.ai_refined === true);
-          if (result.has_more && result.next_cursor) {
-            cursorsRef.current.byPage.set(page + 1, result.next_cursor);
-          } else {
-            cursorsRef.current.byPage.delete(page + 1);
-          }
-          setPaginationReady(true);
-          pendingCommitRef.current = {
-            response: result,
-            state: { requestKey, page, cursors: [...cursorsRef.current.byPage.entries()] },
-            owner: cacheToken,
-          };
-        };
-        if (interim && touchedRef.current && !sameList(interim, result)) {
+        complete(result);
+        if (!finish(result)) return;
+        refinedProfileRef.current = hashProfile(reqProfile);
+        if (!result.ai_refined) {
+          if (!rules) put(result);
+          keptRef.current = { list, ready: false };
+        } else if (rules && (kept || touchedRef.current) && !sameList(rules, result)) {
           // Rows must not move under a student who is reading them.
-          waitingRef.current = show;
+          keptRef.current = { list, ready: true };
+          waitingRef.current = () => { if (painting()) put(result); };
           setRefinedWaiting(true);
         } else {
-          show();
+          keptRef.current = null;
+          put(result);
         }
-        trackOnce('matches_generated', {
-          llm: semanticRerank,
-          page,
-          validated: true,
-        }, owner);
       } catch (caught) {
         if (!painting() || isAbort(caught)) return;
         // A dead cursor is recoverable exactly once, and only from a later
@@ -497,20 +512,13 @@ export function useResultsData(
           onCursorReset?.();
           return;
         }
-        if (interim) {
-          setRefineFailed(true);
-          // The list on screen is the whole answer now, its next page included.
-          const cursors = cursorsRef.current;
-          cursors.rulesOnly = true;
-          if (interim.has_more && interim.next_cursor) cursors.byPage.set(2, interim.next_cursor);
-          setPaginationReady(true);
-          pendingCommitRef.current = {
-            response: interim,
-            state: { requestKey, page, cursors: [...cursors.byPage.entries()] },
-            owner: cacheToken,
-          };
+        if (rules) {
+          // The list on screen is the whole answer now. Not an error: the
+          // page hides the list whenever there is one.
+          keptRef.current = { list, ready: false };
         } else {
           const code = caught instanceof ApiError || caught && typeof caught === 'object' && 'code' in caught && (caught.code === 'PROFILE_INPUT_LIMIT_EXCEEDED' || caught.code === 'PROFILE_INPUT_INVALID') ? caught.code : null;
+          shownRef.current = '';
           setErrorCode(typeof code === 'string' ? code : null);
           setError(
             profileInputMessage(caught, t) ?? (code === 'MATCH_TYPE_REQUIRED'
@@ -530,6 +538,8 @@ export function useResultsData(
 
     return () => {
       active = false;
+      // The student used the rules' list before the model's was here.
+      if (rules && touchedRef.current && !keptRef.current) keptRef.current = { list, ready: false };
       if (pendingCommitRef.current?.owner === cacheToken) pendingCommitRef.current = null;
       controller.abort();
     };
@@ -537,13 +547,13 @@ export function useResultsData(
     // captures whichever instance existed at mount, which is the classic stale
     // closure. Callers pass a stable (useCallback) reference, so listing it
     // does not cause a refetch.
-  }, [semanticRerank, page, requestKey, acceptedOwnerKey, t, onCursorReset]);
+  }, [semanticRerank, page, requestKey, acceptedOwnerKey, taken, t, onCursorReset]);
 
   return {
     data, setData, loading, error, errorCode, showSlowHint,
     // Not the bare state: it is reset in an effect, one render after the
     // request settles or stops being cross-school.
     showCrossSchoolHint: showCrossSchoolHint && loading && crossSchoolFirstPage,
-    paginationReady, refining, refinedWaiting, showRefined, refined, refineFailed,
+    paginationReady, refining, refinedWaiting, showRefined, refined,
   };
 }

@@ -198,12 +198,11 @@ function ResultsContent() {
   const debouncedQuery = useDebounce(searchQuery, 250);
   const [filters, setFilters] = useState<Filters>(initialUrl.filters);
   const [sortBy, setSortBy] = useState<SortKey>(initialUrl.sortBy);
-  // Derived, not pinned in state. Local ownership is established asynchronously,
-  // so the stored preference is unreadable on the first render — a useState
-  // initializer would freeze that "unreadable" into an off for the whole visit,
-  // and the on-by-default would never reach anyone. These two hooks resettle
-  // when ownership lands (and when the toggle below writes), so the value
-  // follows.
+  // Derived, not pinned in state. The stored preference is unreadable on the
+  // first render — a useState initializer would freeze that "unreadable" into
+  // an off for the whole visit, and the on-by-default would never reach anyone.
+  // These two hooks resettle right after it (and when the toggle below writes),
+  // so the value follows.
   const [semanticUrlPin, setSemanticUrlPin] = useState<boolean | null>(() =>
     readSemanticRerankUrlPin(searchParams),
   );
@@ -503,6 +502,8 @@ function ResultsContent() {
   const panelFocus = useRef(false);
   const resultsPanelRef = useRef<HTMLDivElement | null>(null);
   const attachResultsPanel = useCallback((panel: HTMLDivElement | null) => {
+    // A list that is replaced at once, for the tab it opens on, hands it on.
+    if (!panel && resultsPanelRef.current === document.activeElement) panelFocus.current = true;
     resultsPanelRef.current = panel;
     if (!panel || !panelFocus.current) return;
     panelFocus.current = false;
@@ -511,13 +512,16 @@ function ResultsContent() {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [notesOpen, setNotesOpen] = useState(false);
   // The notes leave the page while the list they describe loads, and took the
-  // keyboard focus with them. Their button asks for it back when it returns.
-  const citizensFocus = useRef(false);
-  const citizensButtonRef = useCallback((button: HTMLButtonElement | null) => {
-    if (!button || !citizensFocus.current) return;
-    citizensFocus.current = false;
+  // keyboard focus with them. The button pressed in them asks for it back when
+  // it returns.
+  const pressedNote = useRef<'citizens' | 'ai' | null>(null);
+  const focusPressedNote = useCallback((note: 'citizens' | 'ai', button: HTMLButtonElement | null) => {
+    if (!button || pressedNote.current !== note) return;
+    pressedNote.current = null;
     if (document.activeElement === document.body) button.focus({ preventScroll: true });
   }, []);
+  const citizensButtonRef = useCallback((button: HTMLButtonElement | null) => focusPressedNote('citizens', button), [focusPressedNote]);
+  const aiButtonRef = useCallback((button: HTMLButtonElement | null) => focusPressedNote('ai', button), [focusPressedNote]);
 
   // Match-accuracy thumbs (Phase 9.6). Optimistic like favorites; the card
   // passes bucket + final_score along so the persisted row stays
@@ -606,6 +610,7 @@ function ResultsContent() {
     busy: topicsBusy,
     failed: topicsFailed,
     save: saveTopics,
+    retry: retryTopics,
     clear: clearTopicsEdit,
   } = useResultsProfileEdit(view, onTopicsApplied);
   useEffect(() => {
@@ -707,8 +712,9 @@ function ResultsContent() {
     (filters.minScore > 0 ? 1 : 0) +
     (filters.scope ? 1 : 0);
 
-  // Not of a student who wants a wide mix, or while one looks for a name.
-  const asksForTopics = !!profile && !profile.research_interests?.trim() && !profile.exploring
+  // Not of a student who wants a wide mix, or while one looks for a name. This
+  // browser can have topics that the account refused: then it asks again.
+  const asksForTopics = !!profile && (topicsFailed || !profile.research_interests?.trim()) && !profile.exploring
     && activeTab !== 'starred' && page === 1 && !debouncedQuery;
   const selectedTypes = profile ? selectedSeekingTypes(profile) : [];
   const pillTypes = RESULT_TYPES.filter((type) => {
@@ -729,11 +735,12 @@ function ResultsContent() {
   // tab: the address did not, and no filter or search is what emptied it.
   if (chosenTab === null && data !== null && !loading
     && (openingTab === null || (openingMayChange && !refining && !refinedWaiting))) {
-    const first = debouncedQuery || activeFilterCount > 0
-      ? undefined
+    const narrowed = !!debouncedQuery || activeFilterCount > 0;
+    const first = narrowed
+      ? openingTab
       : (['high_priority', 'good_match', 'reach'] as const).find((label) => counts[label] > 0);
     setOpeningTab(first ?? 'high_priority');
-    setOpeningMayChange(refining);
+    setOpeningMayChange(refining && !narrowed);
   }
   const handleSearchQueryChange = useCallback((next: string) => {
     setPage(1);
@@ -904,7 +911,7 @@ function ResultsContent() {
       const response = await getMatchView(profile, requestedView, {
         cursor,
         pageSize: 100,
-        llm: semanticRerank,
+        llm: refined,
       });
       // Every page, before its rows join the accumulator. The export is the
       // furthest a row travels from this session — a spreadsheet is read
@@ -942,11 +949,11 @@ function ResultsContent() {
       cursor = response.next_cursor;
     }
     throw new Error('match view exceeded page safety limit');
-  }, [profile, semanticRerank]);
+  }, [profile, refined]);
 
   const loadEmailMatches = useCallback(async () => {
     if (!profile) return [];
-    const response = await getMatchView(profile, matchView, { pageSize: 50, llm: semanticRerank });
+    const response = await getMatchView(profile, matchView, { pageSize: 50, llm: refined });
     // This is a second, independent fetch — it does not pass through
     // useResultsData's validation — so it repeats the same three checks here.
     // Without them a page that the results view would refuse can still be
@@ -963,7 +970,7 @@ function ResultsContent() {
       );
     }
     return response.results;
-  }, [profile, matchView, semanticRerank]);
+  }, [profile, matchView, refined]);
 
   const handleExport = useCallback(async () => {
     // Several pages of network round-trips: the file must not be built and
@@ -1074,12 +1081,16 @@ function ResultsContent() {
             schoolFreshness={schoolFreshness}
             citizensShown={filters.intl === 'no'}
             onCitizensShownChange={(next) => {
-              citizensFocus.current = true;
+              pressedNote.current = 'citizens';
               handleFiltersChange({ ...filters, intl: next ? 'no' : '' });
             }}
             citizensButtonRef={citizensButtonRef}
-            order={refined ? 'model' : refining || refinedWaiting ? 'reading' : semanticRerank ? 'no-answer' : 'off'}
-            onAiChange={toggleSemantic}
+            order={refined ? 'model' : refinedWaiting ? 'waiting' : refining ? 'reading' : semanticRerank ? 'no-answer' : 'off'}
+            onAiChange={(next) => {
+              pressedNote.current = 'ai';
+              toggleSemantic(next);
+            }}
+            aiButtonRef={aiButtonRef}
             onEditProfile={() => router.push('/')}
             t={t}
             locale={locale}
@@ -1208,7 +1219,9 @@ function ResultsContent() {
           <button
             type="button"
             onClick={() => {
+              panelFocus.current = true;
               showRefined();
+              setPage(1);
               resultsPanelRef.current?.focus({ preventScroll: true });
               window.scrollTo({ top: 0 });
             }}
@@ -1223,7 +1236,8 @@ function ResultsContent() {
       {asksForTopics && !loading && !error && data && (
         <TopicPicks major={profile?.major} college={profile?.college} text={topicText} onTextChange={setTopicText}
           busy={topicsBusy} failed={topicsFailed} disabled={!view || crossSchoolBusy}
-          onApply={(interests) => saveTopics({ research_interests: interests })} locale={locale} t={t} />
+          onApply={(interests) => (topicsFailed && interests === profile?.research_interests?.trim()
+            ? retryTopics() : saveTopics({ research_interests: interests }))} locale={locale} t={t} />
       )}
 
       {!loading && !error && data && (

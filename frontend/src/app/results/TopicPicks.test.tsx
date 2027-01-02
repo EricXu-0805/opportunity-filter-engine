@@ -49,18 +49,22 @@ describe('Topics for a student who gave none', () => {
     expect(onApply).toHaveBeenCalledExactlyOnceWith('Computer Vision');
   });
 
-  it('shows six topics on a phone, and the rest on request', () => {
+  it('is one sentence and a button on a phone until it is opened', () => {
     show();
-    const hidden = () => screen.getByRole('group', { name: 'Suggested topics' }).querySelectorAll('.max-sm\\:hidden').length;
-    expect(hidden()).toBeGreaterThan(0);
-    fireEvent.click(screen.getByRole('button', { name: 'More topics' }));
-    expect(hidden()).toBe(0);
-    expect(screen.queryByRole('button', { name: 'More topics' })).toBeNull();
+    const folded = () => screen.getByRole('group', { name: 'Suggested topics' }).closest('.max-sm\\:hidden');
+    expect(folded()).toContainElement(box());
+    fireEvent.click(screen.getByRole('button', { name: 'Pick topics' }));
+    expect(folded()).toBeNull();
+    // The button is gone, and the first topic has the keyboard focus it held.
+    expect(screen.queryByRole('button', { name: 'Pick topics' })).toBeNull();
+    expect(screen.getByRole('group', { name: 'Suggested topics' }).firstElementChild).toHaveFocus();
   });
 
-  it('keeps what was written when it could not be saved, and says so', () => {
+  it('keeps what was written when it could not be saved, and says so in place of the question', () => {
     const onApply = show({ text: 'Robotics', failed: true });
-    expect(screen.getByRole('status')).toHaveTextContent('Your topics were not saved.');
+    expect(screen.getByRole('alert')).toHaveTextContent('Your topics were not saved.');
+    expect(screen.queryByText(/You gave no research interests/)).toBeNull();
+    expect(box().closest('.max-sm\\:hidden')).toBeNull();
     fireEvent.click(update());
     expect(onApply).toHaveBeenCalledExactlyOnceWith('Robotics');
   });

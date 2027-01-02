@@ -334,7 +334,26 @@ describe('facultyBasis', () => {
     expect(written('Machine Learning, Robotics', 'teaching machines to see', [], undefined, { placed: true })).toEqual({ kind: 'judged', areas: ['Machine Learning'] });
     expect(written('Artificial Intelligence', 'teaching machines to see', [], undefined, { placed: true })).toEqual({ kind: 'judged', areas: ['Artificial Intelligence'] });
     expect(written(null, 'baking', [], undefined, model)).toEqual({ kind: 'judged', areas: [] });
-    expect(written(null, 'baking', ['genomics'], 'inferred', model)).toEqual({ kind: 'inferred', topics: ['genomics'] });
+    expect(written(null, 'baking', ['genomics'], 'inferred', model)).toEqual({ kind: 'inferred', topics: ['genomics'], judged: true });
+  });
+
+  it('puts the inferred topics that meet the student\'s first, then those that meet the model\'s', () => {
+    const tags = ['Genomics', 'Food Chemistry', 'Baking', 'Polymers'];
+    const model = { topics: ['food chemistry'], placed: true };
+    expect(written(null, 'baking', tags, 'inferred', model)).toEqual({ kind: 'inferred', topics: ['Baking', 'Food Chemistry', 'Genomics'] });
+    expect(written(null, 'baking', tags.slice(0, 2), 'inferred', model)).toEqual({ kind: 'inferred', topics: ['Food Chemistry', 'Genomics'] });
+  });
+
+  it('does not take half of a topic that is one word twice for the topic', () => {
+    const model = { topics: ['difference-in-differences'], placed: true };
+    expect(written('Sex Differences, Labor Markets', 'causal inference', [], undefined, model)).toEqual({ kind: 'judged', areas: ['Sex Differences'] });
+    expect(written('Labor Markets, Difference-in-Differences', 'causal inference', [], undefined, model)).toMatchObject({
+      kind: 'added', areas: ['Difference-in-Differences'],
+    });
+  });
+
+  it('never quotes a line that held an address', () => {
+    expect(written('[email redacted], Compilers', 'baking', [], undefined, { placed: true })).toEqual({ kind: 'judged', areas: ['Compilers'] });
   });
 
   it('only quotes when the student gave no topics', () => {

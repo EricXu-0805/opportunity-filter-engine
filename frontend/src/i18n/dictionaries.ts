@@ -3283,10 +3283,11 @@ export const en = {
     built: {
       title: 'How this list is built',
       order: {
-        model: 'A small AI model read your research interests and put the professors who fit them first. The rest of the order comes from rules that compare your profile with each page.',
+        model: 'A small AI model read your research interests. Its reading and our rules, which compare your profile with each page, put this list in order.',
         reading: 'The order comes from rules that compare your profile with each page. A small AI model is reading your research interests and may change it.',
+        waiting: 'The order comes from rules that compare your profile with each page. A small AI model has read your research interests, and its order is ready.',
         'no-answer': 'AI did not help with this list. The order comes from rules that compare your profile with each page.',
-        off: 'You turned AI ordering off. The order comes from rules that compare your profile with each page.',
+        off: 'AI ordering is off. The order comes from rules that compare your profile with each page.',
         noInterests: 'You gave no research interests, so the order goes by your major.',
         topics: 'It also looked for: {topics}.',
         meaning: 'The order does not predict admission or a reply.',
@@ -3314,7 +3315,7 @@ export const en = {
     picks: {
       title: 'You gave no research interests, so this list goes by your major.',
       hint: 'Pick a few topics to put closer matches first.',
-      more: 'More topics',
+      open: 'Pick topics',
       placeholder: 'Or type your own',
       apply: 'Update list',
       applying: 'Updating…',
@@ -9135,10 +9136,11 @@ export const zh = {
     built: {
       title: '这份列表是怎么来的',
       order: {
-        model: 'AI 小模型读了你写的研究兴趣，把对口的教授排在前面。其余的顺序来自规则：把你的资料和每个页面作比较。',
+        model: 'AI 小模型读了你写的研究兴趣，和我们的规则一起排出这份列表。规则把你的资料和每个页面作比较。',
         reading: '顺序来自规则：把你的资料和每个页面作比较。AI 小模型正在读你写的研究兴趣，顺序可能会变。',
+        waiting: '顺序来自规则：把你的资料和每个页面作比较。AI 小模型已经读完你写的研究兴趣，它的顺序排好了。',
         'no-answer': '这份列表没有用上 AI。顺序来自规则：把你的资料和每个页面作比较。',
-        off: '你关掉了 AI 排序。顺序来自规则：把你的资料和每个页面作比较。',
+        off: 'AI 排序已关闭。顺序来自规则：把你的资料和每个页面作比较。',
         noInterests: '你没填研究兴趣，所以按专业排。',
         topics: '它还找了这些方向：{topics}。',
         meaning: '顺序不代表录取或收到回复的概率。',
@@ -9166,7 +9168,7 @@ export const zh = {
     picks: {
       title: '你没填研究兴趣，这份列表是按专业排的。',
       hint: '点几个方向，更对口的会排到前面。',
-      more: '更多方向',
+      open: '选方向',
       placeholder: '也可以自己写',
       apply: '更新列表',
       applying: '正在更新…',

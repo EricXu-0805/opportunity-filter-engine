@@ -34,8 +34,10 @@ export type FacultyBasis =
   /** The page lists areas; the student gave no topics, or wrote them in a way
    *  we cannot compare with a list. */
   | { kind: 'listed'; areas: string[] }
-  /** The page has no list of areas; these are topics we inferred. */
-  | { kind: 'inferred'; topics: string[] }
+  /** The page has no list of areas; these are topics we inferred. `judged`:
+   *  the small model put the professor among the first, and none of them says
+   *  why. */
+  | { kind: 'inferred'; topics: string[]; judged?: true }
   | { kind: 'none' };
 
 /** The server keeps this much of the source's text (`faculty_profile_summary_fields`). */
@@ -108,7 +110,7 @@ const NOT_AN_AREA = new RegExp([
   String.raw`\b(ph\.?d|m\.?s|b\.?s|m\.?a|b\.?a)\.?(?=\s|,|$).*\b(university|college|institute)\b`,
   // "Ph.D., Cambridge University, 2010" arrives in pieces.
   String.raw`^ph\.?\s?d\b|^(university|college) of\b|\buniversity(\s+\d{4})?$|\bmembership\b`,
-  String.raw`\bdean'?s\b|\bcabinet\b|\bcommittee\b`,
+  String.raw`\bdean'?s\b|\bcabinet\b|\bcommittee\b|\[email redacted\]`,
   String.raw`\((19|20)\d{2}\)\s*$`,
 ].join('|'), 'i');
 
@@ -292,6 +294,8 @@ function fit(area: string, topic: string): Fit {
   const want = words(topic);
   const have = words(area);
   while (want.length > 2 && TAILS.has(want[want.length - 1])) want.pop();
+  // "difference-in-differences" is one word twice, and that word is no topic.
+  if (want.length > 1 && new Set(want).size === 1) return have.join(' ') === want.join(' ') ? 'names' : null;
   const wanted = want.join(' ');
   if (!wanted) return null;
   if (have.join(' ') === wanted) return 'names';
@@ -376,6 +380,17 @@ export function facultyBasis(listed: ListedAreas, student: StudentTopics, { topi
   switch (stated.kind) {
     case 'none':
       return placed ? { kind: 'judged', areas: [] } : stated;
+    case 'inferred': {
+      // What meets a topic comes first, the student's own before the model's.
+      const nearest = (tag: string) => [student.topics, topics].findIndex((list) => list.some((topic) => fit(tag, topic) !== null));
+      const own = stated.topics.filter((tag) => nearest(tag) === 0);
+      const added = stated.topics.filter((tag) => nearest(tag) === 1);
+      const rest = stated.topics.filter((tag) => nearest(tag) < 0);
+      return {
+        kind: 'inferred', topics: [...own, ...added, ...rest].slice(0, 3),
+        ...(placed && own.length + added.length === 0 && { judged: true as const }),
+      };
+    }
     // Part of a topic ("Machine Learning" for "teaching machines to see") says
     // less than a whole one of the model's, or than that the model chose the row.
     case 'near':
@@ -423,9 +438,7 @@ function statedBasis(listed: ListedAreas, { topics, sentences, unread }: Student
     const inferred = [...new Map(inferredKeywords
       .filter((word) => word.trim() && !BROAD.has(key(word)))
       .map((word) => [key(word), word.trim()])).values()];
-    if (inferred.length === 0) return { kind: 'none' };
-    const meets = (word: string) => topics.some((topic) => fit(word, topic) !== null);
-    return { kind: 'inferred', topics: [...inferred.filter(meets), ...inferred.filter((w) => !meets(w))].slice(0, 3) };
+    return inferred.length > 0 ? { kind: 'inferred', topics: inferred } : { kind: 'none' };
   };
   if (areas.length === 0) return unlisted();
   // The last entry of text the server cut is not the page's whole entry.
@@ -525,7 +538,7 @@ function reasonSentences(basis: FacultyBasis, department: DepartmentTie | null, 
     case 'listed':
       return say('listed', { areas: quote(basis.areas) }) + also;
     case 'inferred':
-      return say('inferred', { topics: basis.topics.join(', ') });
+      return say('inferred', { topics: basis.topics.join(', ') }) + (basis.judged ? ` ${say('judged')}` : '');
     case 'none':
       return say('none') + (also || ` ${say('readPage')}`);
   }

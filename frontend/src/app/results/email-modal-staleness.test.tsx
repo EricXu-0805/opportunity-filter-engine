@@ -79,7 +79,6 @@ vi.mock('./use-results-data', () => ({
     paginationReady: true,
     refining: false,
     refined: false,
-    refineFailed: false,
   }; },
 }));
 
