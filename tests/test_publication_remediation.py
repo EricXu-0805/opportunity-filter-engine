@@ -903,21 +903,24 @@ class TestNamesakes:
         assert record["title"] == "A Example — Politics (two, other, words)"
 
     def test_the_same_author_under_the_long_form_of_the_id(self, monkeypatch):
-        record = self._listed(monkeypatch, {"author": "A1", "papers": [], "topics": []}, author_id="https://openalex.org/A1")
+        """And an entry that names no paper and no topic: nothing was kept."""
+        record = self._listed(monkeypatch, {"author": "A1"}, author_id="https://openalex.org/A1")
         assert verified_recent_works(record) == []
         assert take_off_namesakes([record]) == {"professors": 1, "papers_removed": 3, "topics_removed": 4}
 
-    def test_papers_that_come_after_only_topics_were_read_wait_for_a_reader(self, monkeypatch):
-        record = self._listed(monkeypatch, {"topics": ["gender politics"]})
+    @pytest.mark.parametrize("kept, left", [(["gender politics"], {"inferred_fields"}), ([], set())])
+    def test_papers_that_come_after_only_topics_were_read_wait_for_a_reader(self, monkeypatch, kept, left):
+        record = self._listed(monkeypatch, {"topics": kept})
         assert verified_recent_works(record) == []
-        assert take_off_namesakes([record]) == {"professors": 1, "papers_removed": 3, "topics_removed": 3}
+        assert take_off_namesakes([record]) == {"professors": 1, "papers_removed": 3, "topics_removed": 4 - len(kept)}
         # Nobody has read this author, so nothing is said about them.
-        assert set(record["metadata"]) == {"is_active", "works_gate", "inferred_fields"}
+        assert set(record["metadata"]) == {"is_active", "works_gate"} | left
 
     def test_right_topics_stay_when_no_paper_is_left(self, monkeypatch):
         record = self._listed(monkeypatch, {"author": "A1", "papers": [], "topics": ["gender politics"]})
+        title = record["title"]
         take_off_namesakes([record])
-        assert record["keywords"] == ["gender politics"]
+        assert record["keywords"] == ["gender politics"] and record["title"] == title
         # No verdict on the author, who is partly this professor.
         assert set(record["metadata"]) == {"is_active", "works_gate", "inferred_fields"}
 

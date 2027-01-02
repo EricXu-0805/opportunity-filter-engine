@@ -231,20 +231,27 @@ stricter reading went over the 1,634 it had called wrong, mixed or unsure. In
 | `papers` | the titles that may be shown; absent or `[]` is none |
 | `topics` | the topics from the index that may stay; absent or `[]` is none |
 
-- What an entry does not name has not been read, so it is not shown: the
-  author's new papers, the topics a later harvest finds, and, where the entry
-  names no author, the papers of whomever a harvest finds.
-- An entry holds while the record names its author or none. A record that is
-  matched to another author later is no longer covered.
+- What an entry does not name is another person's or has not been read, so it is
+  not shown: the author's new papers, the topics a later harvest finds, and,
+  where the entry names no author, the papers of whomever a harvest finds.
+- An entry goes by the record's id, and holds while the record names its author
+  or none. A record that is matched to another author later is no longer
+  covered, nor is one whose id changes or whose author gets a new id in the
+  index: the namesake can come back there. So can topics on a record that names
+  another author by then, because that harvest asks by name.
 - `exclude_reviewed_works` serves the kept titles and no others.
   `take_off_namesakes` takes the rest off the stored records on every refresh.
   Where nothing was kept of an author, the author is revoked, and a later
   harvest of papers leaves it alone. Topics stated by the professor's own page
   are never touched.
 - To show more of a listed professor, read it, then add the titles, the topics
-  and the author to the entry. The next harvest brings them; for a revoked
-  author, only once `metadata.publication_remediation.revoked_author_id` is off
-  the record.
+  and the author to the entry. A harvest brings them where the record shows no
+  paper, or no topic, and for a revoked author only once
+  `metadata.publication_remediation.revoked_author_id` is off the record. A
+  record that shows one is not harvested: write the title or the topic there too.
+- A harvest stores the three newest papers it finds of an author. After a raised
+  `CURRENT_WORKS_GATE` a newer one of the namesake can take the place of one
+  that was kept, and the record then shows fewer.
 
 128 entries picked at random were read again, 60 of them by a second reader,
 and none took off something that was the professor's as far as the record tells.

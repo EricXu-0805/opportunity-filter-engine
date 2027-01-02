@@ -501,7 +501,7 @@ def take_off_namesakes(records: Iterable[dict]) -> dict:
         topics += len(keywords) - len(kept_topics)
         if kept_works:
             md["recent_works"] = kept_works
-        elif works and "author" in review and not (review["papers"] or review.get("topics")):
+        elif works and "author" in review and not (review.get("papers") or review.get("topics")):
             author = md.get("publication_author_id")
             apply_disposition(record, DISPOSITION_REMOVED)
             # What a harvest reads to leave this author alone.
