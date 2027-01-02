@@ -204,17 +204,19 @@ _SHORT_ENTRY_PATTERNS: dict[str, re.Pattern[str]] = {}
 # "remodeling", which is chromatin, bone or cardiac tissue biology.
 _OWN_PATTERN_ENTRIES = {"bio": r"(?<!\w)bio", "modeling": r"(?<!re)modeling"}
 
-# A department that names one of these and no humanities field is not the
-# humanities, whatever its people write about: "design", "education" and
-# "communication" in an engineer's research areas are engineering design,
-# teaching and wireless communication, and "labor" was found in "laboratory".
-# Some 800 such professors got the humanities advice (qualitative coding,
-# surveys, archives), measured 2027-01-02.
+# In a department that names one of these and no humanities field, the words
+# below are engineering design, teaching and wireless communication, and
+# "labor" was found in "laboratory". They made some 850 such professors
+# humanities and gave them its advice (qualitative coding, surveys, archives),
+# measured 2027-01-02. Any other humanities word there may be meant: a physics
+# department lists a scholar of fiction, a computing school an ethnographer.
 _STEM_DEPARTMENT = re.compile(
-    r"\b(?:engineering|computer science|computing|physics|astronomy|mathematics|mathematical|statistics|chemistry|materials)\b"
+    r"\b(?:engineering|aeronautics|computer science|computing|physics|astronomy|mathematics|mathematical|statistics|"
+    r"chemistry|materials)\b"
 )
-# The exception: someone most of whose topics are teaching itself does run surveys and interviews.
-_EDUCATION_TOPIC = re.compile(r"educat|teach|pedagog|curricul|instruction", re.I)
+_ENGINEERING_SENSE = frozenset({"design", "education", "communication", "media", "labor"})
+_EDUCATION_TOPIC = re.compile(
+    r"educat|teach|pedagog|curricul|instruction|classroom|student learning|learning (?:scien|theor)", re.I)
 # A posting names no department as often as not. There a "laboratory", a
 # "collaborative research" award or a "multimedia" team is no humanities signal.
 _INSIDE_A_LONGER_WORD = re.compile(r"(?<=\w)(?:labor|media)|(?:labor|media)(?=\w)")
@@ -348,11 +350,16 @@ def _detect_lab_type(opportunity: dict) -> LabType | None:
     # Pick the leader. Ties resolve in order: wet > humanities > dry,
     # which prevents a wet-lab posting with one "machine learning"
     # buzzword from being misrouted to the dry-lab tone.
-    topics = opportunity.get("keywords", []) or []
-    studies_teaching = 2 * sum(bool(_EDUCATION_TOPIC.search(topic)) for topic in topics) > len(topics)
-    if (_STEM_DEPARTMENT.search(department) and not _score(department, _HUMANITIES_KEYWORDS)
-            and not studies_teaching):
-        hum = 0
+    if hum > wet and hum >= dry and _STEM_DEPARTMENT.search(department) and not _score(department, _HUMANITIES_KEYWORDS):
+        topics = opportunity.get("keywords", []) or []
+        teaching = sum(bool(_EDUCATION_TOPIC.search(topic)) for topic in topics)
+        if 2 * teaching <= len(topics):
+            # Not someone who mostly studies teaching, who does run surveys and interviews.
+            text = " | ".join((title, lab, keywords_text, desc))
+            if (_score(own(text), _HUMANITIES_KEYWORDS - _ENGINEERING_SENSE)
+                    or (2 * teaching == len(topics) and _EDUCATION_TOPIC.search(text))):
+                return None
+            hum = 0
     best = max(wet, dry, hum)
     if best == 0:
         return "dry"

@@ -3135,11 +3135,11 @@ class TestFacultyWithNoDepartmentGetNoLabType:
 
 
 class TestAnEngineerIsNotTheHumanities:
-    """1,097 of about 40,000 professors in departments named for engineering or
-    a physical science were labelled humanities (2027-01-02), and the guidelines
-    beside their email said to highlight qualitative coding and archives. The
-    words were "design", "education" and "communication" in engineering topics,
-    and "labor" inside "laboratory"."""
+    """852 professors in departments named for engineering or a physical science
+    were labelled humanities (2027-01-02), and the guidelines beside their
+    email said to highlight qualitative coding and archives. The words were
+    "design", "education" and "communication" in engineering topics, and
+    "labor" inside "laboratory"."""
 
     @staticmethod
     def _label(department, keywords=(), title="Prof. Ada Example", source_type="faculty_research"):
@@ -3152,7 +3152,7 @@ class TestAnEngineerIsNotTheHumanities:
     @pytest.mark.parametrize("department, keywords", [
         ("Electrical & Computer Engineering", ["beamforming", "wireless communication", "improving education in stem disciplines"]),
         ("Department of Mechanical Engineering", ["machine design", "knowledge management"]),
-        ("Department of Mathematics", ["ergodic geometry", "mathematics education"]),
+        ("Department of Mathematics", ["ergodic geometry", "knot theory", "mathematics education"]),
         ("School of Electrical, Computer and Energy Engineering", []),
     ])
     def test_engineering_words_in_an_engineering_department_read_dry(self, department, keywords):
@@ -3170,6 +3170,16 @@ class TestAnEngineerIsNotTheHumanities:
     ])
     def test_a_humanities_department_or_someone_who_studies_teaching_keeps_the_label(self, department, keywords):
         assert self._label(department, keywords) == "humanities"
+
+    @pytest.mark.parametrize("department, keywords", [
+        ("Department of Physics", ["fiction", "english language/literature"]),
+        ("School of Computing", ["ethnography", "anthropology", "sociology"]),
+        ("School of Engineering", ["film and media history"]),
+        ("Department of Mathematics", ["mathematics education", "interdisciplinarity"]),
+        ("Civil and Environmental Engineering", ["policy analysis", "behavioral research", "environment impact assessment"]),
+    ])
+    def test_a_scholar_who_may_be_one_gets_no_label_and_no_lab_advice(self, department, keywords):
+        assert self._label(department, keywords) is None
 
     @pytest.mark.parametrize("title, label", [
         ("SAR Laboratory Intern", "dry"), ("Multimedia Infrastructure Intern", "dry"),
