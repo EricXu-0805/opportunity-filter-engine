@@ -327,6 +327,8 @@ describe('a guest', () => {
     mocks.read.mockRejectedValue(refusal('SIGN_IN_REQUIRED', 401));
     const view = await open();
     expect(view.ai().draftLine()).toBe('Sign in to use AI writing. If you have written anything here, copy it first; we try to bring it along.');
+    // Signing in alone brings no edits: they belong to an AI draft.
+    expect(view.ai().editLine).toBe('AI edits come with AI drafts made in your account. Sign in first; if you have written anything here, copy it before that. Editing by hand is always free.');
     act(() => { expect(view.ai().signInFirst()).toBe(true); });
     expect(mocks.open).toHaveBeenCalledWith({ reason: 'ai-writing', phase: 'signin' });
     act(() => mocks.auth!({ user: { id: 'u' }, isAnonymous: true }));
@@ -461,6 +463,20 @@ describe('edits', () => {
     const refused = vi.fn();
     expect(await begin(view, { edit: 'shorter', onRefused: refused })).toBeNull();
     expect(refused).toHaveBeenCalledWith('To use AI edits here, generate a new AI draft. Editing by hand is always free.');
+  });
+  // The button of a tone that has its AI draft shows that draft and makes no new one, until the window is opened again.
+  it.each([['used up', 3, 'The 3 included edits are used. For 3 more, generate a new AI draft in a tone you have not used yet, or close and reopen this window to use this one again. Editing by hand is always free.'],
+    ['never counted', null, 'To use AI edits here, generate a new AI draft in a tone you have not used yet, or close and reopen this window to use this one again. Editing by hand is always free.'],
+  ] as const)('edits %s in a tone that already has its draft: points to an unused tone or a reopened window', async (_name, editsUsed, text) => {
+    const id = `opp-${n += 1}`, refused = vi.fn();
+    mocks.read.mockResolvedValue(usage({ actions: editsUsed === null ? [] : [row({ opportunityId: id, editsUsed })] }));
+    const view = renderHook(({ slotTaken }) => useAiWriting({ active: true, kind: 'email', opportunityId: id, locale: 'en', slot: 'warm', slotTaken }), { initialProps: { slotTaken: true } });
+    await act(async () => {});
+    expect(view.result.current.editLine).toBe(text);
+    await act(async () => { expect(await view.result.current.begin({ edit: 'shorter', onRefused: refused })).toBeNull(); });
+    expect(refused).toHaveBeenCalledWith(text);
+    view.rerender({ slotTaken: false });
+    expect(view.result.current.editLine).not.toContain('reopen');
   });
   it.each(['email', 'resume'] as const)('without a counted %s and with none left, never asks for a new one', async (kind) => {
     mocks.read.mockResolvedValue(usage({ gift: gift(0, 0) }));

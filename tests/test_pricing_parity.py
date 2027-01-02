@@ -5,7 +5,8 @@ backend/lib/payments.py PACKAGE_CATALOG is what POST /api/orders writes and
 what the operator's confirm step checks. Nothing at run time compares the two,
 so this does. The same goes for the note: the order page stops the student at
 the length the server refuses, and takes out of a pasted note the characters
-the server refuses.
+the server refuses. And for what an account gets free each month, which the
+sign-in window states and backend/lib/ai_pricing.py decides.
 """
 
 from __future__ import annotations
@@ -13,7 +14,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from backend.lib import payments
+from backend.lib import ai_pricing, payments
 from backend.routes import orders
 
 FRONTEND = Path(__file__).resolve().parents[1] / "frontend" / "src"
@@ -79,3 +80,15 @@ def test_the_order_page_takes_out_of_a_note_exactly_what_the_server_refuses():
     # What the page writes in their place is itself accepted.
     assert not orders._NOTE_CONTROL_RE.search("\n")
     assert "note.replace(NOTE_BREAKS, '\\n').replace(NOTE_CONTROLS, '')" in source
+
+
+def test_the_sign_in_window_states_the_free_allowance_the_server_gives():
+    emails, resumes, edits = ai_pricing.GIFT_EMAILS_PER_MONTH, ai_pricing.GIFT_RESUMES_PER_MONTH, ai_pricing.INCLUDED_EDITS
+    stated = {
+        "en": f"{emails} email drafts, each with {edits} AI edits, and {resumes} tailored résumé free every month.",
+        "zh": f"每月免费写 {emails} 封邮件（每封可让 AI 修改 {edits} 次）和 {resumes} 份简历。",
+    }
+    for locale, allowance in stated.items():
+        source = (FRONTEND / "i18n" / f"{locale}.ts").read_text(encoding="utf-8")
+        line, = re.findall(r"sublineAi: '([^']+)'", source)
+        assert line.endswith(allowance), locale

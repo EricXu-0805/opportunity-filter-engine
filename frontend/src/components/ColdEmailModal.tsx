@@ -535,12 +535,15 @@ export default function ColdEmailModal({
   // the next Generate click uses.
   const [selectedStyle, setSelectedStyle] = useState<EmailStyle>('professional');
   const [recommendedStyle, setRecommendedStyle] = useState<EmailStyle | null>(null);
+  // The pill switches to an AI draft that already exists in the chosen tone;
+  // otherwise it is the Generate control.
+  const aiDraftForTone = aiVariant?.method === 'ai' && aiVariant.style === selectedStyle;
+  const ai = useAiWriting({ active: isOpen && !privateMode, kind: 'email', opportunityId, locale, slot: selectedStyle, slotTaken: aiDraftForTone });
+  const { begin: beginAi, reused: aiReused } = ai;
   // The tone of the body in the editor, which a version records when the draft
   // is replaced. An AI draft, a restored version or a reopened draft brings its
   // own, kept while the body is unchanged, so a subject edit keeps it; an edited
   // body has none, like a template.
-  const ai = useAiWriting({ active: isOpen && !privateMode, kind: 'email', opportunityId, locale, slot: selectedStyle });
-  const { begin: beginAi, reused: aiReused } = ai;
   const [draftTone, setDraftTone] = useState<{ style: EmailStyle; body: string } | null>(null);
   const toneOf = (text: string) => draftTone && draftTone.body === text ? draftTone.style : null;
 
@@ -1795,10 +1798,6 @@ export default function ColdEmailModal({
       }
     }
   }, [locale, contactPolicyBlock, paperReadingCurrent, profileChanged, profileRegenerating, missingStudentName, variants.length, requestProfile, requestContactContext, contactFingerprint, opportunityId, expectedTargetVersion, targetVersionError, labType, t, captureDraftSession, reportTargetVersionFailure, reportReadingChange, clearEmailRevisions, beginAi, aiReused]);
-
-  // The pill switches to an AI draft that already exists in the chosen tone;
-  // otherwise it is the Generate control.
-  const aiDraftForTone = aiVariant?.method === 'ai' && aiVariant.style === selectedStyle;
 
   function handleAiPillClick() {
     if (metadataRefreshingRef.current || versionBusyRef.current || aiLoading || action.busy) return;

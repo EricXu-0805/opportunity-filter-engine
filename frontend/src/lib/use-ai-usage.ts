@@ -150,8 +150,10 @@ interface BeginOptions {
  * One writing window's side of the ledger: what the next click uses, and the
  * action id each request carries. `slot` tells apart drafts that count apart.
  */
-export function useAiWriting({ active, kind, opportunityId, locale, slot = '', guestLine = 'guest' }: {
+export function useAiWriting({ active, kind, opportunityId, locale, slot = '', slotTaken = false, guestLine = 'guest' }: {
   active: boolean; kind: AiKind; opportunityId: string; locale: Locale; slot?: string;
+  /** The button of this slot shows the AI draft it already has and makes no new one. */
+  slotTaken?: boolean;
   /** 'guestSave' where a sign-in brings along only what was saved. */
   guestLine?: 'guest' | 'guestSave';
 }) {
@@ -201,16 +203,17 @@ export function useAiWriting({ active, kind, opportunityId, locale, slot = '', g
     return t(`${kind}.usedUp`, { date: resets(usage) });
   };
   // An AI draft made before counting began has no edits either: the line asks for a new one, while one can be had.
-  const noDraftText = (usage: AiUsage): string => draftQuote(usage).from === 'none' ? draftText(usage) : t('edit.noDraft');
+  const noDraftText = (usage: AiUsage): string => draftQuote(usage).from === 'none' ? draftText(usage) : t(slotTaken ? 'edit.noDraftOtherTone' : 'edit.noDraft');
   const editText = (usage: AiUsage, quote = quoteEdit(usage, kind, opportunityId)): string => {
     const total = usage.includedEdits;
     if (quote.from === 'included') return t('edit.left', { n: quote.left, total });
     if (quote.from === 'balance') return t('edit.price', { total, price: formatCents(quote.cents), balance: formatCents(usage.balanceCents) });
     if (quote.from === 'no-draft') return noDraftText(usage);
-    return quoteDraft(usage, kind).from === 'none' ? t('edit.usedUp', { total, date: resets(usage) }) : t('edit.usedNewDraft', { total });
+    return quoteDraft(usage, kind).from === 'none' ? t('edit.usedUp', { total, date: resets(usage) }) : t(slotTaken ? 'edit.usedOtherTone' : 'edit.usedNewDraft', { total });
   };
-  const stateText = (now: AiUsageState): string | null =>
-    now.status === 'guest' ? t(guestLine) : now.status === 'unavailable' ? t('unavailable') : null;
+  const guestText = (edit: boolean) => t(edit ? 'edit.guest' : guestLine);
+  const stateText = (now: AiUsageState, edit = false): string | null =>
+    now.status === 'guest' ? guestText(edit) : now.status === 'unavailable' ? t('unavailable') : null;
 
   /** True when a guest was sent to sign in; nothing is asked for before that. */
   const signInFirst = (): boolean => {
@@ -235,7 +238,7 @@ export function useAiWriting({ active, kind, opportunityId, locale, slot = '', g
       if (!aiRefusal(error)) return null;
       // It is on after all, and the server ran nothing for a page that showed no price.
       await readAgain();
-      if (activeRef.current && signInFirst()) return t(guestLine);
+      if (activeRef.current && signInFirst()) return guestText(edit !== undefined);
       if (current().status === 'off') set({ status: 'unavailable' });
       const now = current();
       const setNotice = edit === undefined ? setDraftNotice : setEditNotice;
@@ -265,7 +268,7 @@ export function useAiWriting({ active, kind, opportunityId, locale, slot = '', g
     if (!activeRef.current) return null;
     if (now.status !== 'on') {
       if (!signInFirst()) say(t('unavailable'), true);
-      onRefused?.(stateText(now) ?? t('unavailable'));
+      onRefused?.(stateText(now, edit !== undefined) ?? t('unavailable'));
       return null;
     }
     const quote = quoteNow()!;
@@ -374,7 +377,7 @@ export function useAiWriting({ active, kind, opportunityId, locale, slot = '', g
         const after = current();
         if (refusal === 'SIGN_IN_REQUIRED') {
           if (after.status === 'guest' && activeRef.current) signInFirst();
-          return after.status === 'guest' ? t(guestLine) : say(t('again'));
+          return after.status === 'guest' ? guestText(edit !== undefined) : say(t('again'));
         }
         if (after.status !== 'on') return say(t('unavailable'), true);
         if (refusal === 'AI_EDIT_PARENT_REQUIRED') return say(noDraftText(after.usage), true);
@@ -394,7 +397,7 @@ export function useAiWriting({ active, kind, opportunityId, locale, slot = '', g
     draftLine: (idle = false) => line(draftNotice, idle ? null : on ? draftText(on) : stateText(value)),
     /** For a step that is never counted but cannot run with nothing left. */
     quietLine: line(draftNotice, !on ? stateText(value) : ['none', 'held'].includes(draftQuote(on).from) ? draftText(on) : t('resume.planFree')),
-    editLine: line(editNotice, on ? editText(on) : stateText(value)),
+    editLine: line(editNotice, on ? editText(on) : stateText(value, true)),
     signInFirst,
     /** A draft already made is shown again. */
     reused: () => { if (current().status === 'on') setDraftNotice({ scope, text: t('reused'), alone: true }); },
