@@ -1815,6 +1815,110 @@ class TestRejectedCertificateHost:
         assert all("_verification_scope" not in person for person in enriched)
 
 
+class TestResearchBlockText:
+    """A block of topics keeps its lines apart: run together, "Ecology Disease
+    Ecology Conservation" names nothing. Prose stays prose."""
+
+    PROSE = "The water that moves through old wells carries microbes from soil to town."
+
+    @pytest.mark.parametrize("html,text", [
+        ("<ul><li>Ecology</li><li> Disease\n Ecology. </li></ul>", "Ecology; Disease Ecology."),
+        ("Ecology<br>Disease ecology<br/>Conservation", "Ecology; Disease ecology; Conservation"),
+        ("<p>• Ecology</p><p>• Conservation</p>", "Ecology; Conservation"),
+        ("<p><span>•</span> Ecology</p><p><span>•</span> Wells</p>", "Ecology; Wells"),
+        (f"<p>• {PROSE}<br>• {PROSE}</p>", f"{PROSE.rstrip('.')}; {PROSE}"),
+        ("<p>Ecology of <em>Vibrio</em> species</p><p>Wells</p>", "Ecology of Vibrio species; Wells"),
+        (f"<p>{PROSE}</p><p>{PROSE}</p>", f"{PROSE} {PROSE}"),
+        (f"<p>{PROSE}</p><ul><li>Ecology</li><li>Wells</li></ul>", f"{PROSE.rstrip('.')}; Ecology; Wells"),
+        (f"<ul><li><p>{PROSE}</p></li><li><p>{PROSE}</p></li></ul>", f"{PROSE.rstrip('.')}; {PROSE}"),
+        ("<p>Topics:</p><ul><li>Ecology</li><li>Wells</li></ul>", "Topics: Ecology; Wells"),
+        ("<table><tr><td>Ecology</td><td>Wells</td></tr></table>", "Ecology; Wells"),
+        ("<dl><dd>Ecology</dd><dd>Wells</dd></dl>", "Ecology; Wells"),
+        ("<p>Ecology, wells</p>", "Ecology, wells"),
+        ("<!-- note --><p> </p>", ""),
+        # A heading names what follows it; one after another they are a list.
+        ("<h3>Current projects</h3><ul><li>Ecology</li><li>Wells</li></ul>", "Current projects: Ecology; Wells"),
+        (f"<h4>Wells</h4><p>{PROSE}</p><h4>Towns</h4><p>{PROSE}</p>", f"Wells: {PROSE} Towns: {PROSE}"),
+        ("<h4>Ecology</h4><h4>Wells</h4>", "Ecology; Wells"),
+        ("<h2>Soil</h2><p>Ecology</p><h5>Water</h5><p>Wells</p><h6>Towns</h6><p>Roads</p>",
+         "Soil: Ecology; Water: Wells; Towns: Roads"),
+        # A sentence that runs over several short lines.
+        ("Ecology<br>I study the history<br>of the early modern<br>Atlantic world.<br>Wells",
+         "Ecology; I study the history of the early modern Atlantic world; Wells"),
+        ("The history<br>of wells", "The history of wells"),
+        ("Electrophysiology<br>in vivo imaging<br>Optogenetics", "Electrophysiology; in vivo imaging; Optogenetics"),
+        ("My research interests are:<br>Ecology<br>Wells", "My research interests are: Ecology; Wells"),
+        ("<h3>My research interests</h3><p>Ecology</p><p>Wells</p>", "My research interests: Ecology; Wells"),
+    ])
+    def test_lines_and_bullets_are_kept_apart(self, html, text):
+        from bs4 import BeautifulSoup
+        assert fg._block_text(BeautifulSoup(f"<div>{html}</div>", "html.parser").div) == text
+
+    @staticmethod
+    def _enriched(monkeypatch, html):
+        from bs4 import BeautifulSoup
+
+        from src.collectors import ucb_common
+        page = BeautifulSoup(f"<h1>Avery Sample</h1><div id='r'>{html}</div>", "html.parser")
+        monkeypatch.setattr(ucb_common, "fetch_soup", lambda *_args, **_kwargs: page)
+        _title, text, items, _mail, _read = fg._enrich_profile(
+            "https://example.edu/avery", {"research_selector": "#r"}, expected_name="Avery Sample")
+        return {"keywords": items, "research_areas": text}
+
+    @pytest.mark.parametrize("html,topics", [
+        ("<h3>Areas of Interest</h3><ul><li>Distributed computing</li><li>Wells</li></ul>", ["Distributed computing", "Wells"]),
+        ("<p>Research Fields</p><p>Courts, Elections, Parties, Public opinion, Political behavior, Legislatures</p>",
+         ["Courts", "Elections", "Parties", "Public opinion", "Political behavior", "Legislatures"]),
+        ("<p>Interests</p><p>Courts</p><p>Elections</p>", ["Courts", "Elections"]),
+        ("<p>Areas of Expertise</p><p>Courts</p><p>Elections</p>", ["Courts", "Elections"]),
+        ("<p>Fields of Interest</p><p>Courts</p><p>Elections</p>", ["Courts", "Elections"]),
+        ("<h3>Research Projects</h3><ul><li>Courts</li><li>Elections</li></ul>", ["Courts", "Elections"]),
+        ("Courts • \u200b\u200b\u200b • Elections", ["Courts", "Elections"]),
+    ])
+    def test_the_heading_of_the_block_is_no_topic(self, monkeypatch, html, topics):
+        person = self._enriched(monkeypatch, html)
+        assert person["research_areas"].startswith((topics[0], "Research Projects:"))
+        assert fg._clean_keywords(person) == topics
+
+    @pytest.mark.parametrize("text", [
+        "Areas of interest include courts, elections, and parties.",
+        "Research fieldwork in river towns, courts, elections",
+    ])
+    def test_a_sentence_that_begins_like_a_heading_keeps_its_first_words(self, monkeypatch, text):
+        assert self._enriched(monkeypatch, f"<p>{text}</p>")["research_areas"] == text
+
+    @pytest.mark.parametrize("html", [
+        "Wells.<br>Dr. Sample is not accepting<br>new undergraduate students",
+        "<p>Wells</p><p>Not accepting new</p><p>undergraduate students this year</p>",
+        "<p>Wells</p><h4>Not accepting</h4><p>undergraduate students</p>",
+        "<h3>Research</h3><p>Wells</p><h3>Teaching</h3><p>Statistics</p>"
+        "<h3>Prospective students</h3><p>I am not accepting undergraduate students.</p>",
+        "<h3>Teaching</h3><p>Statistics. I am not taking undergraduate students in my lab.</p><h3>Research</h3><p>Wells</p>",
+    ])
+    def test_that_undergraduates_are_not_taken_is_read_however_it_is_laid_out(self, monkeypatch, html):
+        from src.evidence import faculty_availability_status
+        person = {"name": "Avery Sample", "url": "https://example.edu/avery", **self._enriched(monkeypatch, html)}
+        row = fg._normalize(SCHOOL, SCHOOL["departments"][0], person)
+        assert faculty_availability_status(row) == "not_accepting_undergraduates"
+
+    @pytest.mark.parametrize("text", [
+        "Research: Courts; Elections; Teaching: American government, statistics",
+        "Teaching: American government, statistics; Research: Courts; Elections",
+    ])
+    def test_of_a_research_and_teaching_block_only_the_research_is_read(self, text):
+        person = {"name": "Avery Sample", "url": "https://example.edu/avery", "research_areas": text}
+        row = fg._normalize(SCHOOL, SCHOOL["departments"][0], person)
+        assert (row["metadata"]["research_areas_raw"], row["keywords"]) == ("Courts; Elections", ["Courts", "Elections"])
+
+    @pytest.mark.parametrize("text", [
+        "The teaching of history; research methods",
+        "Language teaching: theory and practice; second language acquisition",
+    ])
+    def test_teaching_as_a_subject_stays(self, text):
+        assert fg._research_text({"research_areas": text}) == text
+        assert fg._research_text({"research_areas": f"Research: {text}"}) == text
+
+
 class TestCuratedKeywordHygiene:
     """Curated/taxonomy keyword lists get the same hygiene the derived branch
     already applies (regression: the 6 multi-school configs shipped trailing

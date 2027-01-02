@@ -99,6 +99,7 @@ from ..contact_instructions import (
 from ..evidence import (
     DEPARTMENT_FIELD_METHOD,
     FACULTY_MAJOR_LABELS_MARKER,
+    _faculty_not_accepting_undergraduates,
     faculty_positive_major_labels,
     inferred_method,
     is_deceased_listing,
@@ -222,7 +223,8 @@ _RUN_START_PROFILES: dict[tuple[str | None, str], frozenset[str]] = {}
 # The keys _enrich_profile reads research with; keep the two in step.
 _PROFILE_RESEARCH_KEYS = (
     "research_selector", "research_items_selector", "stated_research_items_selector",
-    "research_label_re", "research_html_re", "research_re", "cap_keywords", "digitalmeasures",
+    "research_topics_selector", "research_label_re", "research_html_re", "research_re",
+    "cap_keywords", "digitalmeasures",
 )
 
 
@@ -528,9 +530,10 @@ _PROFILE_AWARD_RE = re.compile(
 
 
 def without_profile_residue(keyword: str) -> str | None:
-    """The keyword without a trailing link label, or ``None`` when nothing but a
-    link label, a contact line, an education date or an award is left."""
-    kept = keyword.strip()
+    """The keyword without a leading "Research:" or a trailing link label, or
+    ``None`` when nothing but a link label, a contact line, an education date or
+    an award is left."""
+    kept = re.sub(r"^research:\s*", "", keyword.strip(), flags=re.IGNORECASE)
     topic = _PROFILE_LINK_TAIL_RE.sub("", kept)
     if topic != kept:
         kept = topic.strip(" .,;:-–—•*/|")
@@ -606,6 +609,21 @@ def _hygiene_keywords(kws: list[str]) -> list[str]:
     return out
 
 
+_RESEARCH_HALF_RE = re.compile(
+    r"(?:Teaching\s*:.*?\W)?\bResearch\s*:\s*(.+?)(?:\W*\bTeaching\s*:.*)?", re.S)
+
+
+def _research_text(person: dict) -> str:
+    """The stated research areas without page furniture. Of a block that says
+    "Research: ... Teaching: ...", in either order, only one half is research,
+    unless the rest says that undergraduates are not taken."""
+    text = _strip_nav_furniture(person.get("research_areas", ""))
+    half = _RESEARCH_HALF_RE.fullmatch(text)
+    if half and _faculty_not_accepting_undergraduates(text) == _faculty_not_accepting_undergraduates(half[1]):
+        return half[1]
+    return text
+
+
 def _clean_keywords(person: dict) -> list[str]:
     """Curated keywords win; otherwise derive a couple from research areas.
 
@@ -628,14 +646,14 @@ def _clean_keywords(person: dict) -> list[str]:
         # order-preserving. Previously only the derived fallback below cleaned,
         # so a curated list shipped its junk verbatim.
         return _hygiene_keywords(kws)[:8]
-    raw = _strip_nav_furniture(person.get("research_areas", ""))
+    raw = _research_text(person)
     if person.get("_research_areas_source_url"):
         # A lab card supplies one complete description. Splitting its prose
         # can turn a dependent clause into an unrelated matching keyword.
         return _hygiene_keywords([raw]) if 2 <= len(raw) <= 70 and len(raw.split()) <= 8 else []
-    # Split on ; | and , — directories delimit a research list with any of them
+    # Split on ; | • and , — directories delimit a research list with any of them
     # (Stanford Education uses " | " between areas; most use commas/semicolons).
-    parts = [p.strip() for chunk in re.split(r"[;|]", raw) for p in chunk.split(",")]
+    parts = [p.strip() for chunk in re.split(r"[;|•]", raw) for p in chunk.split(",")]
     # Oxford-comma tails ("X, Y, and Wireless power transfer") split into a
     # clause led by a connective — strip it so the real topic stands alone and
     # the keyword clears the DQ junk filter.
@@ -653,7 +671,7 @@ def _clean_keywords(person: dict) -> list[str]:
     # interactions" tail left dangling when a parenthetical itself got comma-split.
     # Bullet markers count: a research block written as a list flattens to text
     # with them still attached ("- Synthesis, processing…").
-    parts = [p.strip(" .,:;-–—•*") for p in parts]
+    parts = [p.strip(" .,:;-–—•*\u200b\ufeff") for p in parts]
     parts = [p for p in parts if p.count("(") == p.count(")")]
     # A research-area keyword is a short noun phrase; a part that runs long or to
     # many words is a prose bio fragment (some directories put free text in the
@@ -678,6 +696,7 @@ _RESEARCH_LABEL_RE = re.compile(
     r"^\s*(?:research\s+(?:interests?|areas?|focus|topics?)"
     r"|areas?\s+of\s+(?:interest|expertise|research|specialization|study)"
     r"|fields?\s+of\s+(?:interest|study|research)"
+    r"|(?:research|current)\s+projects?|research\s+focus\s+areas?|specialt(?:y|ies)"
     r"|specializations?|expertise|interests?|keywords?|topics?)\s*[:：\-–—]\s*",
     re.I,
 )
@@ -832,7 +851,7 @@ def _normalize(school: dict, dept: dict, person: dict) -> dict | None:
     email = ((person.get("email") or "").strip().lower() or None)
     if email and "@" not in email:
         email = None
-    research_areas = _strip_nav_furniture(person.get("research_areas", ""))
+    research_areas = _research_text(person)
     keywords = _clean_keywords(person)
     if is_directory_discipline(school["source"], dept_name, research_areas):
         research_areas = ""
@@ -2854,6 +2873,51 @@ def _research_by_label(soup, pattern: str) -> tuple[list[str], str]:
     return ([], "")
 
 
+_HEADING_TAGS = ("h2", "h3", "h4", "h5", "h6")
+_LINE_TAGS = ("li", "p", "div", "dd", "td", *_HEADING_TAGS)
+# A line that goes on with the one before it, and one that begins a sentence.
+_LINE_GOES_ON_RE = re.compile(
+    r"(?:of|and|or|in(?!\s+(?:vivo|vitro|situ|silico)\b)|the|for|to|with|on|from|by|as|that|which)\s")
+_SENTENCE_LINE_RE = re.compile(r"(?:I|We|My|Our)\s+[a-z]")
+
+
+def _block_text(block) -> str:
+    """A research block's text on one line. Bullets are kept apart, and so are
+    lines when each is short enough to be a topic: run together, "Ecology
+    Disease Ecology Conservation" is one keyword that names nothing. A heading
+    is followed by a colon, by which its readers tell a label from a topic."""
+    from bs4 import CData, NavigableString
+    lines: list[list] = []  # [text, whether it is a bullet, whether it is a heading]
+    line = None
+    for node in block.descendants:
+        if node.name == "br":
+            line = None
+        if node.name or type(node) not in (NavigableString, CData) or not node.strip():
+            continue
+        home = node.find_parent(_LINE_TAGS) or block
+        raw = " ".join(node.split())
+        text = raw.lstrip("• ")
+        if home is not line or text != raw:
+            lines.append(["", text != raw or "li" in (home.name, getattr(home.parent, "name", None)),
+                          home.name in _HEADING_TAGS])
+        lines[-1][0] = f"{lines[-1][0]} {text}".strip()
+        line = home
+    lines = [line for line in lines if line[0]]
+    short = all(len(text) <= 70 for text, *_ in lines)
+    out, bullet, heading, sentence = "", False, False, False
+    for text, is_bullet, is_heading in lines:
+        label = heading and not is_heading
+        new = short and not sentence and not _LINE_GOES_ON_RE.match(text)
+        if out and (new or label or bullet or is_bullet) and not out.endswith(":"):
+            out = out.rstrip(" ;,.") + (":" if label else ";")
+        out, bullet, heading = f"{out} {text}".strip(), is_bullet, is_heading
+        begins = not is_heading and _SENTENCE_LINE_RE.match(text) is not None
+        sentence = (sentence or begins) and not text.endswith((".", "!", "?", ":"))
+    # A ";" in the middle of "not accepting / undergraduate students" hides it.
+    flat = " ".join(text for text, *_ in lines)
+    return flat if _faculty_not_accepting_undergraduates(flat) and not _faculty_not_accepting_undergraduates(out) else out
+
+
 def _research_html_text(fragment: str) -> str:
     # The regex captured serialized markup. Keep line-break delimiters and
     # decode once after stripping tags, just as readers see the text.
@@ -3261,6 +3325,9 @@ def _enrich_profile(
     ``research_items_selector`` (taxonomy-links markup); ``research-text`` is a
     labelled HTML block to be comma/semicolon-split downstream. A config uses one
     or the other depending on how the site stores research areas.
+    ``research_topics_selector`` names a block of topics that stands beside the
+    prose: it gives the keywords when the page has no list, and the prose stays
+    the text.
     """
     def result(values, capture=None, *, reason="fetch_failed", status="failed"):
         capture = capture or capture_failure(source_url=url, identity_name=expected_name, reason=reason, status=status)
@@ -3346,6 +3413,9 @@ def _enrich_profile(
         items = _clean_selector_items(soup, stated_items)
     elif enrich.get("research_items_selector"):
         items = _clean_selector_items(soup, enrich["research_items_selector"])
+    if not items and enrich.get("research_topics_selector"):
+        t_el = soup.select_one(enrich["research_topics_selector"])
+        items = _clean_keywords({"research_areas": _block_text(t_el)}) if t_el is not None else []
     if enrich.get("research_selector"):
         # Profiles that keep research areas as a prose block in a stable
         # element (Caltech's div.field__research_summary) — a CSS selector
@@ -3365,11 +3435,14 @@ def _enrich_profile(
                 text = "; ".join(li.get_text(" ", strip=True) for li in r_el.find_all("li", recursive=False))
                 items = _clean_selector_items(r_el, ":scope > li")
             else:
-                text = r_el.get_text(" ", strip=True)
+                text = _block_text(r_el)
             kw = re.sub(r"\s+", " ", text).strip()
             # The block often embeds its own heading ("Research Summary
             # Geochemical investigations…") — strip the label, keep the prose.
-            kw = re.sub(r"^research\s+(summary|interests?|areas?)\s*:?\s*", "", kw, flags=re.I)
+            kw = re.sub(r"^(?:(?:research\s+(?:summary|interests?|areas?|fields?)"
+                        r"|(?:areas?|fields?)\s+of\s+(?:interest|expertise))\b"
+                        r"(?!\s+(?:include|are|is|in|range|span)\b)\s*[:;]?|interests?\s*[:;])\s*",
+                        "", kw, flags=re.I)
     if not items and not kw and enrich.get("research_label_re"):
         items, kw = _research_by_label(soup, enrich["research_label_re"])
     if not kw and enrich.get("research_html_re"):
