@@ -1557,3 +1557,15 @@ class TestPublicationTrust:
             f"superseded works gate. First 3: "
             f"{[u['professor_id'] for u in remediation_population(data)[:3]]}"
         )
+
+    def test_what_a_reader_found_to_be_a_namesakes_is_not_stored(self):
+        """A harvest asks the index the same question and gets the same two
+        people. Fix a failure with `python3 scripts/remediate_publications.py
+        namesakes --save`."""
+        from copy import deepcopy
+
+        from src.publication_remediation import take_off_namesakes
+        from src.publication_trust import NAMESAKES
+
+        listed = [deepcopy(o) for o in _load_data() if o.get("id") in NAMESAKES]
+        assert take_off_namesakes(listed) == {"professors": 0, "papers_removed": 0, "topics_removed": 0}

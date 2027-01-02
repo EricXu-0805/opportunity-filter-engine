@@ -39,8 +39,12 @@ const KEY = STORAGE_KEYS.MATCH_RESULTS;
 // Bumped with attribution-v1: a page cached before it dropped every
 // `*_attribution` flag, so a restored card printed an inferred stipend as a
 // plain "Stipend" and a host-school city as the listing's location.
+//
+// Bumped with namesakes-v1, for the reason of pubtrust-v3: a page cached before
+// it cites papers of another person of the same name, which the server no
+// longer serves.
 const CACHE_VERSION =
-  'mvp-core-close-v1-contact-trust-v1-target-truth-v2-pubtrust-v3-attribution-v1-project-deadline-v2-row-terms-v1';
+  'mvp-core-close-v1-contact-trust-v1-target-truth-v2-pubtrust-v3-attribution-v1-project-deadline-v2-row-terms-v1-namesakes-v1';
 // Exactly the wire this backend speaks — `MATCH_VIEW_CONTRACT_VERSION` in
 // backend/routes/matches.py — and nothing else. A version string nobody
 // emits is not forward compatibility; it is a promise accepted in advance

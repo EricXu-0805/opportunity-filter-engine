@@ -38,7 +38,9 @@ to write them.
 """
 from __future__ import annotations
 
+import json
 from datetime import UTC, date, datetime
+from pathlib import Path
 
 VERIFIED_AUTHOR_ID = "verified_author_id"
 NAME_MATCH = "name_match"
@@ -115,13 +117,48 @@ _REVIEWED_EXCLUSIONS = {
 }
 
 
+# Professors whose papers, or whose topics from the same index, were read and
+# found to be in whole or in part another person's of that name: record id ->
+# what was kept (docs/publication_remediation.md). Read on import, so that a
+# missing file stops a deployment and not every page of a professor with papers.
+NAMESAKES: dict[str, dict] = json.loads(
+    (Path(__file__).resolve().parents[1] / "data" / "audits" / "publication_namesakes.json").read_text(encoding="utf-8")
+)["professors"]
+
+
+def namesake_review(opp: dict) -> dict | None:
+    """What a reader kept of this professor's papers and index-made topics, or
+    None when there is no such verdict or the record names another author than
+    the one that was read. The index holds two people as one there, so whatever
+    it adds later is as likely the other one's: what the verdict does not name
+    has not been read."""
+    review = NAMESAKES.get(opp.get("id"))
+    author = (opp.get("metadata") or {}).get("publication_author_id")
+    # The index writes an author as A901 or as https://openalex.org/A901.
+    if review and author and "author" in review and author.rsplit("/", 1)[-1] != review["author"].rsplit("/", 1)[-1]:
+        return None
+    return review
+
+
 def _title_words(title: str) -> str:
     return "".join(c for c in title.casefold() if c.isalnum())
 
 
 def exclude_reviewed_works(opp: dict, works: list) -> list:
+    """``works`` without what a reader found to be another person's."""
+    if not isinstance(works, list):
+        return works
+    review = namesake_review(opp)
+    # A record that names no author is about to be matched, perhaps to another
+    # one than was read.
+    if review and ("author" not in review or (opp.get("metadata") or {}).get("publication_author_id")):
+        kept = {_title_words(title) for title in review.get("papers", ())}
+        works = [
+            work for work in works
+            if isinstance(work, dict) and _title_words(str(work.get("title") or "")) in kept
+        ]
     excluded = _REVIEWED_EXCLUSIONS.get(opp.get("id"))
-    if not excluded or not isinstance(works, list):
+    if not excluded:
         return works
     titles = {_title_words(title) for title in excluded.values()}
     return [
