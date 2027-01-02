@@ -187,7 +187,8 @@ test('on: with the edits used up, the same tone takes a new draft once the windo
   await ui.openEmail();
   await expect(ui.line).toHaveText(ui.say(aiUsage.email.gift, { n: 2 }));
   await ui.generate.click();
-  await expect(ui.edits).toHaveText(ui.say(aiUsage.edit.left, { n: 3, total: 3 }));
+  // Said once the draft is in the editor.
+  await expect(ui.line).toHaveText(ui.say(aiUsage.email.used, { n: 1 }));
   for (const left of [2, 1]) {
     await ui.ask(`Edit, ${left} left`);
     await expect(ui.edits).toHaveText(ui.say(aiUsage.edit.left, { n: left, total: 3 }));
