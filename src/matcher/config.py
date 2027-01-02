@@ -462,8 +462,9 @@ RESPONSIVENESS_BONUS = _env_float("OFE_RESPONSIVENESS_BONUS", 2.0)
 # professor whose page names none of them is compared with the typed text alone.
 # A program is compared with the typed text too. A department named after someone
 # is known by its field, and one that has the whole major goes before one that
-# shares a part of it. "Literary" meets "literature". A professor of another
-# department who has only a word of what was typed waits behind the student's own.
+# shares a part of it. "Literary" meets "literature", "wars" and "warfare" meet
+# "war". A professor of another department who has only a word of what was typed
+# waits behind the student's own, before the rest of its group.
 _MATCHER_VERSION_BASE = "52"
 
 

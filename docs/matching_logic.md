@@ -205,10 +205,15 @@ labelled as its own type labels it, except for the shared shortlist below.
   whose text is close to it (`OWN_MAJOR_TEXT_SIM`). The professors of the major are
   then `good_match` at any score, and the view does not leave them out: the department
   of the major's name first, then who names the major, then its group, each with the
-  pages that name a topic first. Last come the professors of other departments who
-  scored a `good_match` on a word in common: chemists with "chemical biology" for a
-  biology student who typed "marine biology". Not for an explorer, for one who typed
-  nothing, or for one who does not seek research.
+  pages that name a topic first. Between the major's own departments and its group come
+  the professors elsewhere who scored a `good_match` on a word in common: chemists with
+  "chemical biology" for a biology student who typed "marine biology". Not for an
+  explorer, for one who typed nothing, or for one who does not seek research.
+
+  Why the own department goes first: read by a small model for what was typed, 12 of
+  100 of its professors in such lists were on the topic and 13 in another field
+  altogether (1,712 professors, 148 lists). Of the 577 elsewhere with a word in common
+  it was 11 and 62, and nothing we could measure told the 11 from the 62.
 - `OFE_RESEARCH_ROWS_PER_OTHER=0` switches off the turns, the topic question and
   the last rule: one score order, and 70 for a High Priority place of any type.
 

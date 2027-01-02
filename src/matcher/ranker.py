@@ -239,8 +239,9 @@ class MatchResult:
     # is read as a program is, by its text.
     professor: str = ""
     # A professor listed for the student's major, since what the student typed
-    # meets too few (_list_own_major): how close, as _major_tie counts it. Under
-    # 1 is one of no such department who has a word in common, listed after them.
+    # meets too few (_list_own_major): how close, as _major_tie counts it. 1.5
+    # is one of another department who has a word in common, 0.5 one whose
+    # department's name has it.
     own_major: float = 0
     # A professor whose page has what the student typed only in part, or in
     # pieces: "signal processing" and "neural engineering" for "neural signal
@@ -3474,6 +3475,14 @@ TOPIC_MISMATCH_GAP = "Research area looks different from your stated interests"
 
 _IES_TOPICS = frozenset({"batterie", "galaxie", "injurie", "documentarie"})
 
+# The plurals of three-letter words that are folded too. Folding them all would
+# make "aids" "aid", "news" "new", and "hyperbolic conservation laws" "law".
+_SHORT_PLURALS = frozenset({
+    "ants", "bats", "bees", "bcis", "cats", "cows", "dams", "dogs", "dots", "gels", "gpus", "ions", "jets", "llms",
+    "ngos", "oils", "pdes", "rnas", "uavs", "wars",
+})
+_SAME_WORD = {"literary": "literature", "warfare": "war"}
+
 
 def _stem_align_token(t: str) -> str:
     """Fold a word to its family for alignment comparisons so "robotics" meets
@@ -3485,13 +3494,13 @@ def _stem_align_token(t: str) -> str:
     "robot perception" did not meet "robotics", "genome organization" did not
     meet "genomics", "electrochemistry" did not meet "electrochemical",
     "adolescents" did not meet "adolescence", "literary" did not meet
-    "literature", and "batteries" folded to "batterie", which is not
-    "battery". Only the plurals
+    "literature", a student who typed "war" did not meet "world wars", and
+    "batteries" folded to "batterie", which is not "battery". Only the plurals
     in _IES_TOPICS are folded that way: "communities", "families" and "cities"
     are everyday words in a student's text, and "securities" is not
     "security". "chemical" alone stays apart from "chemistry", as in "chemical
     dependency"."""
-    if len(t) > 4 and t.endswith("s") and not t.endswith("ss"):
+    if t in _SHORT_PLURALS or len(t) > 4 and t.endswith("s") and not t.endswith("ss"):
         t = t[:-1]
     if t in _IES_TOPICS:
         t = t[:-2] + "y"
@@ -3504,7 +3513,7 @@ def _stem_align_token(t: str) -> str:
         return t[:-8] + "chemistry"
     if t.endswith("scent"):
         return t[:-1] + "ce"
-    return "literature" if t == "literary" else t
+    return _SAME_WORD.get(t, t)
 
 
 def _topic_alignment_penalty(
@@ -5812,10 +5821,17 @@ def _list_own_major(
     student typed to fill the research places of the first
     HIGH_PRIORITY_TARGET_COUNT, make the professors of the student's major a
     Good Match too, after those (_stream_key). Programs about other things had
-    those places. Last come those of other departments who scored a Good Match
-    on a word in common: chemists with "chemical biology" stood before the
-    biologists for "marine biology". Labels only; adds the rows that scored
-    below the Reach floor where ``results`` left them out."""
+    those places. Labels only; adds the rows that scored below the Reach floor
+    where ``results`` left them out.
+
+    Those of other departments who scored a Good Match on a word in common wait
+    between the student's own department and the rest of its group: chemists
+    with "chemical biology" stood before the biologists for "marine biology".
+    One shared word of several says little: read by a small model, 11 of 100
+    such professors were on the topic and 62 in another field altogether (577
+    in 129 lists), against 12 and 13 of the student's own department (1,712).
+    Nothing measured told the 11 from the 62: not the similarity, nor how many
+    of the typed words, how rare or which ones."""
     ctx = _filter_context(profile)
     if (
         RESEARCH_ROWS_PER_OTHER <= 0 or profile.get("exploring") or not _names_a_topic(profile)
@@ -5840,10 +5856,11 @@ def _list_own_major(
     for r in results:
         if r.opportunity_id in met:
             continue
-        if r.major_tie:
+        shares_a_word = r.professor and r.bucket == "good_match" and not r.off_topic and (not r.major_tie or r.text_sim > 0)
+        if r.major_tie > 1 or r.major_tie and not (shares_a_word and r.names_topic):
             r.bucket, r.off_topic, r.own_major = "good_match", False, r.major_tie
-        elif r.professor and r.bucket == "good_match" and not r.off_topic:
-            r.own_major = 0.5
+        elif shares_a_word:
+            r.own_major = 1.5 if r.names_topic else 0.5
 
 
 def rank_all(

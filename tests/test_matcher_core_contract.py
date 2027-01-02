@@ -973,7 +973,8 @@ class TestWhenFewProfessorsMatchWhatWasTyped:
         """"Chemical biology" is no marine biology, and Florida State's chemists
         who name it stood before its biologists, whose pages name no topic. So
         did its economists before the finance department of a student who typed
-        something else."""
+        something else. Before the other departments of the major's group,
+        though, which have as little to do with what was typed."""
         closeness = {"close": 0.15, "one-word": 0.14, "by-department": 0.2}
         monkeypatch.setattr(ranker, "_chunk_similarities", lambda _text, rows, *_: [closeness.get(row["id"], 0.0) for row in rows])
         corpus = [
@@ -986,8 +987,24 @@ class TestWhenFewProfessorsMatchWhatWasTyped:
         pinned_scores.update({
             "by-department": (68.0, 1), "one-word": (67.0, 1), "neighbour": (64.0, 1), "close": (63.0, 1), "own": (40.0, 1)})
         ranked = ranker.rank_all(_profile(major="Finance", research_interests_text="medieval poetry", desired_fields=["medieval poetry"]), corpus)
-        assert [row.opportunity_id for row in ranked] == ["close", "own", "neighbour", "one-word", "by-department"]
+        assert [row.opportunity_id for row in ranked] == ["close", "own", "one-word", "neighbour", "by-department"]
         assert {row.bucket for row in ranked} == {"good_match"}
+
+    def test_the_groups_own_professors_with_a_word_in_common_stand_with_the_others_who_have_one(self):
+        def waits(ident, major_tie, text_sim=0.0, **more):
+            return _program(ident, 60.0, kind="research", professor=f"uiuc {ident}", bucket="good_match", on_topic=False,
+                            major_tie=major_tie, text_sim=text_sim, **{"names_topic": True, **more})
+
+        rows = [
+            waits("group", 1), waits("group-word", 1, 0.1), waits("group-reach", 1, 0.1), waits("group-untold", 1, 0.1, names_topic=False),
+            waits("elsewhere", 0, 0.12), waits("by-department", 0, 0.2, names_topic=False), waits("names-it", 2, 0.1), waits("own", 3),
+        ]
+        rows[2].bucket = "reach"
+        ranker._list_own_major(_profile(**self.TYPED), [], None, rows)
+        assert [(row.opportunity_id, row.own_major) for row in ranker.served_order(rows)] == [
+            ("own", 3), ("names-it", 2), ("elsewhere", 1.5), ("group-word", 1.5),
+            ("group-reach", 1), ("group", 1), ("group-untold", 1), ("by-department", 0.5)]
+        assert {row.bucket for row in rows} == {"good_match"}
 
     @pytest.mark.parametrize("change", [
         {"exploring": True}, {"seeking_type": ["summer_program"]}, {"major": "Theatre"},

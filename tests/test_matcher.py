@@ -1167,6 +1167,10 @@ class TestAlignmentWordFamilies:
         assert stem("electrochemistry") == stem("electrochemical") == stem("electrochemicals")
         assert stem("adolescence") == stem("adolescent") == stem("adolescents")
         assert stem("literary") == stem("literature") == stem("literatures")
+        # A word of three letters too, where its plural is the same topic.
+        assert stem("wars") == stem("warfare") == stem("war")
+        assert (stem("uavs"), stem("gpus"), stem("pdes")) == ("uav", "gpu", "pde")
+        assert (stem("aids"), stem("news"), stem("laws"), stem("sars"), stem("arts")) == ("aids", "news", "laws", "sars", "arts")
 
     def test_what_stays_apart(self):
         """Each beside the family its ending would put it in."""
