@@ -98,6 +98,40 @@ def _cola(short: str, name: str, majors: list[str], division: str) -> dict:
                      "ladder_filter": {"require": "profess", "drop": _COLA_DROP}}}
 
 
+_EUE_MAJORS = ["French", "Italian", "French Studies", "Italian Studies",
+               "German", "Germanic Studies", "Scandinavian Studies",
+               "Russian", "Slavic Languages", "Russian, East European & Eurasian Studies"]
+
+
+def _eue(short: str) -> dict:
+    """One of the three units (French and Italian, Germanic, Slavic) the people
+    of the Department of European and Eurasian Studies are stored under. They
+    merged into it, and nothing in its feed says which of them a person is of,
+    so each carries its name and all its majors. The department's page lists its
+    own faculty, its affiliates and its emeriti under three categories of the
+    same API; only the first is read."""
+    home = "https://liberalarts.utexas.edu/eue"
+    return {"short": short, "name": "Department of European and Eurasian Studies", "majors": _EUE_MAJORS,
+            "directory_url": f"{home}/faculty-research/",
+            "json_dir": {
+                "url": f"{_COLA_BASE}/persons?filter[division]=eue&filter[role_name]=faculty",
+                # The category stands in for a page number: only a paged read
+                # is split between units, and the API refuses ``page``.
+                "paginate": {"param": "filter[categoryitem_id]", "start": 2551, "max": 2551},
+                "report_page_failures": True,
+                "records_key": "data",
+                "id_namespaces": ["FRIT", "GERMANIC", "SLAVIC"],
+                "name_fields": ["attributes.first", "attributes.last"],
+                "title_field": "attributes.display_title",
+                "email_field": "attributes.email",
+                "research_field": "attributes.interests",
+                "link_template": home + "/faculty/{attributes.eid}",
+                # A professor here can also name a program they are an
+                # affiliate of.
+                "ladder_filter": {"require": "profess", "drop": _COLA_DROP.removesuffix("|affiliat")},
+            }}
+
+
 SCHOOL: dict = {
     "school_slug": "utexas",
     "source": "utexas_faculty",
@@ -204,10 +238,10 @@ SCHOOL: dict = {
         },
         _cola("CLASSICS", "Department of Classics", ['Classics', 'Classical Languages', 'Classical Civilization'], "classics"),
         _cola("RS", "Department of Religious Studies", ['Religious Studies'], "rs"),
-        _cola("FRIT", "Department of French & Italian", ['French', 'Italian', 'French Studies', 'Italian Studies'], "frenchitalian"),
-        _cola("GERMANIC", "Department of Germanic Studies", ['German', 'Germanic Studies', 'Scandinavian Studies'], "germanic"),
+        _eue("FRIT"),
+        _eue("GERMANIC"),
         _cola("SPANPORT", "Department of Spanish & Portuguese", ['Spanish', 'Portuguese', 'Latin American Studies'], "spanish"),
-        _cola("SLAVIC", "Department of Slavic & Eurasian Studies", ['Russian', 'Slavic Languages', 'Russian, East European & Eurasian Studies'], "slavic"),
+        _eue("SLAVIC"),
         _cola("ASIAN", "Department of Asian Studies", ['Asian Studies', 'Asian Cultures and Languages', 'Chinese', 'Japanese', 'Hindi/Urdu'], "asianstudies"),
         _cola("MES", "Department of Middle Eastern Studies", ['Middle Eastern Studies', 'Arabic', 'Hebrew', 'Persian', 'Turkish'], "mes"),
         # --- Other colleges (per-department directories, live-scraped) ---
