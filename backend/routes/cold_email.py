@@ -3193,6 +3193,8 @@ async def _provider_edit(messages: list[dict], deadline: float) -> str | None:
             require_complete=True,
             safe_error_logging=True,
             timeout_seconds=deadline - time.monotonic(),
+            # No request starts or runs on once nobody waits for its answer.
+            deadline=deadline,
             **model_for("cold_email"),
         )
     except BlockingWorkTimeout:
@@ -3221,12 +3223,16 @@ async def _second_edit(
         {key: findings[key] for key in ("unsupported", "borrowed_competence", "attribution_clauses", "attribution_sources")},
         opportunity_contact=_is_opportunity_contact_brief(context["prof_brief"]),
     )
-    second = await _provider_edit([
-        *messages,
-        {"role": "assistant", "content": edited},
-        {"role": "user", "content": "Fix exactly these issues in the email you returned, changing nothing else "
-         f"unnecessarily and keeping the edit the instruction asked for:\n{notes}\n\nReturn ONLY the corrected email body."},
-    ], deadline)
+    try:
+        second = await _provider_edit([
+            *messages,
+            {"role": "assistant", "content": edited},
+            {"role": "user", "content": "Fix exactly these issues in the email you returned, changing nothing else "
+             f"unnecessarily and keeping the edit the instruction asked for:\n{notes}\n\nReturn ONLY the corrected email body."},
+        ], deadline)
+    except _EmailInputTooLarge:
+        # The first prompt fitted, so the student has nothing to shorten.
+        return None
     if second is None:
         return None
     second = redact_embedded_emails(second)
@@ -3238,7 +3244,10 @@ async def _second_edit(
     second = _one_blank_line_between_paragraphs(second, parts)
     fabricated, borrowed = await run_request_work(
         _email_grounding_findings, second, parts, safe_opp, corpus=context["corpus"])
-    return None if fabricated or borrowed else second
+    if fabricated or borrowed:
+        return None
+    # Back at the draft, the edit was refused, and the student is told so.
+    return None if second.split() == request.current_body.split() else second
 
 
 async def _refine_email_snapshot(request: EmailRefineRequest, opp: dict):

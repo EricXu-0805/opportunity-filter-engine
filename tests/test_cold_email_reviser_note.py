@@ -6,6 +6,7 @@ the experience paragraphs of the final drafts of the 10/18 production replays
 student is fictional and every model call is a local stub."""
 import json
 import re
+import time
 
 import pytest
 from fastapi import FastAPI
@@ -478,6 +479,9 @@ def test_the_scope_rule_is_only_in_the_whole_body_refine_prompt(client, monkeypa
     assert sum(system.startswith("You are an email editor") for system in systems) == 1
 
 
+EDITED_DRAFT = email(f"{COURSES} {FILTER} {PITCH}")
+
+
 def refine(client, monkeypatch, answers, instruction="More formal"):
     """One whole-email edit of a draft the checks accept; each provider call takes the next answer."""
     calls = []
@@ -490,7 +494,7 @@ def refine(client, monkeypatch, answers, instruction="More formal"):
     monkeypatch.setattr(ce, "chat_completion", provider)
     response = client.post("/api/cold-email/refine", json={
         "profile": PROFILE, "opportunity_id": OPP["id"], "experience_evidence": evidence(),
-        "current_body": email(f"{FILTER} {PITCH} {COURSES}"), "subject": "Research inquiry", "instruction": instruction})
+        "current_body": EDITED_DRAFT, "subject": "Research inquiry", "instruction": instruction})
     assert response.status_code == 200, response.text
     return response.json(), calls
 
@@ -519,6 +523,7 @@ def test_an_edit_that_passes_is_never_asked_again(client, monkeypatch):
     pytest.param(email(RECORDED["E5"][0]), id="reworded again"),
     pytest.param(email(f"{FILTER} {PITCH} I built a cochlear implant at Apple."), id="another claim"),
     pytest.param(email(f"{FILTER} {PITCH}").replace("Pat Lee", "Sam Ray"), id="another recipient"),
+    pytest.param(EDITED_DRAFT, id="the draft again"),
     pytest.param(None, id="no answer"),
 ])
 def test_a_second_try_passes_the_same_checks_or_the_students_draft_stands(client, monkeypatch, second):
@@ -533,3 +538,26 @@ def test_no_second_try_without_time_for_one(client, monkeypatch):
     monkeypatch.setattr(ce, "SINGLE_LLM_TIMEOUT_SECONDS", ce._SECOND_EDIT_MIN_SECONDS)
     out, calls = refine(client, monkeypatch, [email(RECORDED["E5"][0])])
     assert (out["method"], out["fallback_reason"], len(calls)) == ("local", "fabrication", 1)
+
+
+def test_a_second_prompt_over_the_limit_leaves_the_draft_as_one_refused_answer_does(client, monkeypatch):
+    once, calls = refine(client, monkeypatch, [email(RECORDED["E5"][0]), None])
+    sizes = [len(json.dumps(messages, ensure_ascii=False, separators=(",", ":"))) for messages in calls]
+    monkeypatch.setattr(ce, "EMAIL_PROMPT_MAX_CHARACTERS", sizes[0])
+    assert sizes[0] < sizes[1]
+    out, calls = refine(client, monkeypatch, [email(RECORDED["E5"][0])])
+    assert (out["method"], out["fallback_reason"], out["body"], len(calls)) == ("local", "fabrication", once["body"], 1)
+
+
+def test_both_tries_end_at_the_one_deadline(client, monkeypatch):
+    """A request that outlives it is paid for and read by nobody."""
+    deadlines = []
+    answers = iter([email(RECORDED["E5"][0]), email(f"{FILTER} {PITCH}")])
+    monkeypatch.setattr(ce, "chat_completion", lambda _messages, **kwargs: deadlines.append(kwargs["deadline"]) or next(answers))
+    started = time.monotonic()
+    response = client.post("/api/cold-email/refine", json={
+        "profile": PROFILE, "opportunity_id": OPP["id"], "experience_evidence": evidence(),
+        "current_body": EDITED_DRAFT, "subject": "Research inquiry", "instruction": "Shorter"})
+    assert response.json()["method"] == "llm"
+    assert len(deadlines) == 2 and len(set(deadlines)) == 1
+    assert started < deadlines[0] <= time.monotonic() + ce.SINGLE_LLM_TIMEOUT_SECONDS
