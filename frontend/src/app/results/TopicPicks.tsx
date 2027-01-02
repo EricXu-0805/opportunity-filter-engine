@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { TopicToggles } from '@/components/TopicToggles';
@@ -14,7 +15,7 @@ const BUTTON = 'inline-flex min-h-11 shrink-0 items-center justify-center gap-2 
  * is one sentence and a button until it is opened, so that the first result is
  * on the first screen.
  */
-export function TopicPicks({ major, college, text, onTextChange, busy, failed, disabled, onApply, locale, t }: {
+export function TopicPicks({ major, college, text, onTextChange, busy, failed, conflict, disabled, onApply, locale, t }: {
   major?: string;
   college?: string;
   text: string;
@@ -22,6 +23,8 @@ export function TopicPicks({ major, college, text, onTextChange, busy, failed, d
   busy: boolean;
   /** The last attempt was not saved. */
   failed: boolean;
+  /** It met interests given on another device. */
+  conflict: boolean;
   /** Nothing can be saved right now. */
   disabled: boolean;
   onApply: (interests: string) => void;
@@ -34,6 +37,15 @@ export function TopicPicks({ major, college, text, onTextChange, busy, failed, d
   useEffect(() => {
     if (opened) fieldsRef.current?.querySelector('button')?.focus({ preventScroll: true });
   }, [opened]);
+  // Sending them took it from the button, and while the list was read again a
+  // phone went back to the top of the page, where the message is off screen.
+  const sendRef = useRef<HTMLButtonElement | null>(null);
+  const messageRef = useRef<HTMLParagraphElement | null>(null);
+  useEffect(() => {
+    if (!failed) return;
+    if (document.activeElement === document.body) sendRef.current?.focus({ preventScroll: true });
+    messageRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [failed]);
   const open = opened || failed;
   return (
     <form
@@ -44,7 +56,6 @@ export function TopicPicks({ major, college, text, onTextChange, busy, failed, d
       }}
       className="mb-3 rounded-2xl bg-white px-4 py-3 shadow-[0_1px_4px_rgba(0,0,0,0.04)]"
     >
-      {failed && <p role="alert" className="text-sm text-red-700">{t('results.picks.failed')}</p>}
       {!failed && (
         <div className="flex items-center gap-3">
           <p className="min-w-0 flex-1 text-sm text-gray-700">
@@ -71,11 +82,24 @@ export function TopicPicks({ major, college, text, onTextChange, busy, failed, d
             placeholder={t('results.picks.placeholder')}
             className="min-h-11 min-w-0 flex-1 rounded-xl border border-gray-200 px-3 text-sm text-gray-700 outline-none placeholder:text-gray-500 focus:border-indigo-300 focus:ring-2 focus:ring-indigo-500/20 sm:min-h-9"
           />
-          <button type="submit" disabled={!text.trim() || busy || disabled} className={BUTTON}>
+          <button ref={sendRef} type="submit" disabled={!text.trim() || busy || disabled} className={BUTTON}>
             {busy && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
             {t(busy ? 'results.picks.applying' : 'results.picks.apply')}
           </button>
         </div>
+        {failed && (
+          <p ref={messageRef} role="alert" className="scroll-mb-4 text-sm text-red-700">
+            {t(conflict ? 'results.picks.conflict' : 'results.picks.failed')}
+            {conflict && (
+              <>
+                {' '}
+                <Link href="/#research_interests" className="inline-flex min-h-11 items-center underline underline-offset-2 sm:min-h-0">
+                  {t('results.picks.review')}
+                </Link>
+              </>
+            )}
+          </p>
+        )}
       </div>
     </form>
   );

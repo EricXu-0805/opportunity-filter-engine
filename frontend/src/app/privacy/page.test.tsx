@@ -55,7 +55,8 @@ describe('Privacy page', () => {
     const { container } = render(<PrivacyPage />);
     const text = container.textContent ?? '';
     expect(text).toContain('This is on by default, with or without an account, and you can turn it off');
-    expect(text).toContain('the research interests on your profile, with email addresses taken out, your major and your academic year, plus what the public pages of up to 60 professors say about their research');
+    expect(text).toContain('the research interests on your profile, with email addresses taken out, your major and your academic year, plus what we list for up to 60 professors and research postings: the department, research topics and paper titles');
+    expect(text).toContain('The provider names related research topics, which our own rules then use to order the whole list, and it puts the professors closest to your interests first.');
     expect(text).toContain('Your name, skills, coursework and résumé are not sent for this.');
     expect(text).toContain('Nothing is sent if you leave research interests blank or say you are still exploring.');
     // The names of the panel and of its button, as the results page writes them.

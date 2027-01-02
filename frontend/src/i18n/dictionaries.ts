@@ -3237,7 +3237,8 @@ export const en = {
     analyzing: 'Analyzing your profile...',
     loadingPhases: {
       readingProfile: 'Reading your profile...',
-      scanning: 'Scanning {count} opportunities...',
+      scanning: 'Scanning opportunities...',
+      scanningCount: 'Scanning {count} opportunities...',
       scoring: 'Computing match scores...',
       reranking: 'AI re-ranking top candidates...',
       polishing: 'Almost there — polishing results...',
@@ -3320,6 +3321,8 @@ export const en = {
       apply: 'Update list',
       applying: 'Updating…',
       failed: 'Your topics were not saved. Please try again.',
+      conflict: 'You also gave interests on another device.',
+      review: 'Choose which to keep',
     },
     order: {
       reading: 'AI is reading your interests. The order may change in a few seconds.',
@@ -9090,7 +9093,8 @@ export const zh = {
     analyzing: '正在分析你的档案...',
     loadingPhases: {
       readingProfile: '正在读取你的档案...',
-      scanning: '正在扫描 {count} 个机会...',
+      scanning: '正在扫描机会...',
+      scanningCount: '正在扫描 {count} 个机会...',
       scoring: '正在计算匹配分数...',
       reranking: 'AI 正在重新排序候选项...',
       polishing: '快好了 —— 正在打磨结果...',
@@ -9173,6 +9177,8 @@ export const zh = {
       apply: '更新列表',
       applying: '正在更新…',
       failed: '没有存上，请再试一次。',
+      conflict: '你在另一台设备上也填了兴趣。',
+      review: '选择保留哪一份',
     },
     order: {
       reading: 'AI 正在读你写的兴趣，几秒后顺序可能会变。',

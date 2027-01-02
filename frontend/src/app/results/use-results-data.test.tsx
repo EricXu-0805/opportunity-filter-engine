@@ -171,6 +171,8 @@ function response(
 
 const t = (key: string) => key;
 
+const STUDENT_CHOSE_THE_TAB = { openedByItself: false, onOpenedByItself: () => {} };
+
 describe('useResultsData', () => {
   beforeEach(async () => {
     advanceOwnerEpoch('results-data-owner'); await syncLocalIdentityOwner('results-data-owner');
@@ -844,7 +846,7 @@ describe('useResultsData', () => {
     const serve = () => {
       const read: Array<() => void> = [];
       let done = false;
-      const name = (view: MatchViewRequestState) => [view.tab, ...view.favorite_ids, ...view.dismissed_ids].join('-');
+      const name = (view: MatchViewRequestState) => [view.tab, ...view.favorite_ids, ...view.dismissed_ids, view.search_query].filter(Boolean).join('-');
       mocks.getMatchView.mockImplementation((_profile, view: MatchViewRequestState, { llm, cursor }: { llm: boolean; cursor: string | null }) => {
         const answer = response(`${llm ? 'ai' : 'rule'}-${name(view)}${cursor ? `-${cursor}` : ''}`, { ai_refined: llm, has_more: true, next_cursor: `${llm ? 'ai' : 'rule'}-2` });
         return llm && !done ? new Promise<MatchesResponse>((resolve) => { read.push(() => resolve(answer)); }) : Promise.resolve(answer);
@@ -906,6 +908,43 @@ describe('useResultsData', () => {
       expect(result.current.data?.result_set_id).toBe('set-rule-all-x');
       act(() => { result.current.showRefined(); });
       expect(result.current.data?.result_set_id).toBe('set-ai-all-x');
+    });
+
+    it('offers it in a search made while the model was reading, and still when the search is cleared', async () => {
+      const answer = serve();
+      const { result, rerender } = show({});
+      await waitFor(() => expect(result.current.refining).toBe(true), { timeout: 4000 });
+      touch();
+      rerender({ view: { ...baseView, search_query: 'robot' } });
+      await waitFor(() => expect(result.current.data?.result_set_id).toBe('set-rule-all-robot'));
+      await answer();
+      await waitFor(() => expect(result.current.refinedWaiting).toBe(true));
+      expect(result.current.data?.result_set_id).toBe('set-rule-all-robot');
+      rerender({});
+      await waitFor(() => expect(result.current.data?.result_set_id).toBe('set-rule-all'));
+      expect(result.current.refinedWaiting).toBe(true);
+      act(() => { result.current.showRefined(); });
+      await waitFor(() => expect(result.current.data?.result_set_id).toBe('set-ai-all'));
+    });
+
+    it('offers it too where the rows on screen are the same in both orders', async () => {
+      const answer = serve();
+      const { result, rerender } = show({});
+      await waitFor(() => expect(result.current.refining).toBe(true), { timeout: 4000 });
+      touch();
+      const both = mocks.getMatchView.getMockImplementation()!;
+      mocks.getMatchView.mockImplementation(async (profile_, view: MatchViewRequestState, options) => {
+        const answered = await both(profile_, view, options) as MatchesResponse;
+        return view.tab === 'reach' ? { ...answered, results: response('program').results } : answered;
+      });
+      rerender({ view: { ...baseView, tab: 'reach' } });
+      await waitFor(() => expect(result.current.data?.result_set_id).toBe('set-rule-reach'));
+      await answer();
+      await waitFor(() => expect(result.current.refinedWaiting).toBe(true));
+      expect(result.current.data?.result_set_id).toBe('set-rule-reach');
+      rerender({});
+      await waitFor(() => expect(result.current.data?.result_set_id).toBe('set-rule-all'));
+      expect(result.current.refinedWaiting).toBe(true);
     });
 
     it('takes the new order by itself when it was the page that changed the request', async () => {
@@ -1403,7 +1442,7 @@ describe('same-session cursor validation', () => {
       const [showDismissed, setShowDismissed] = useState(false);
       const view = { ...baseView, show_dismissed: showDismissed };
       const session = useResultsSession({ arrivalId: saved.id, profile, semantic: false, view,
-        ready: true, failed: false, publicUrl: '/results', page, setPage, setShowDismissed });
+        ready: true, failed: false, publicUrl: '/results', page, setPage, setShowDismissed, ...STUDENT_CHOSE_THE_TAB });
       const data = useResultsData(profile, false, view, page, t, session.settled,
         session.cursorExpired, { restore: session.restore, onValidated: session.onValidated });
       if (data.data && !commitAllowed) throw commitGate;
@@ -1505,7 +1544,7 @@ describe('same-session cursor validation', () => {
       const [showDismissed, setShowDismissed] = useState(false);
       const view = { ...starred, show_dismissed: showDismissed };
       const session = useResultsSession({ arrivalId: saved.id, profile, semantic: false, view,
-        ready: true, failed: false, publicUrl: '/results', page, setPage, setShowDismissed });
+        ready: true, failed: false, publicUrl: '/results', page, setPage, setShowDismissed, ...STUDENT_CHOSE_THE_TAB });
       const data = useResultsData(profile, false, view, page, t, session.settled,
         session.cursorExpired, { restore: session.restore, onValidated: session.onValidated });
       return data.loading || !data.data ? <div data-testid="loading-layout" />
@@ -1532,7 +1571,7 @@ describe('same-session cursor validation', () => {
       const [showDismissed, setShowDismissed] = useState(false);
       const view = { ...baseView, show_dismissed: showDismissed };
       const session = useResultsSession({ arrivalId: null, profile, semantic: false, view, ready, failed: false,
-        publicUrl: '/results', page, setPage, setShowDismissed });
+        publicUrl: '/results', page, setPage, setShowDismissed, ...STUDENT_CHOSE_THE_TAB });
       const data = useResultsData(profile, false, view, page, t, session.settled,
         session.cursorExpired, { restore: session.restore, onValidated: session.onValidated });
       return { session, data };

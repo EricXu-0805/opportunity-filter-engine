@@ -17,7 +17,7 @@ import {
   isTrustedMatchViewPage,
   writeMatchCache,
 } from '@/lib/match-cache';
-import { hashProfile } from '@/lib/match-utils';
+import { hashProfile, modelReads } from '@/lib/match-utils';
 import type { MatchesResponse, ProfileData } from '@/lib/types';
 import type { TFunc } from './types';
 
@@ -295,9 +295,7 @@ export function useResultsData(
       return;
     }
 
-    // With no interests, or for a student who wants a wide mix, the server has
-    // nothing to ask the model and answers with the rules' own list.
-    const refine = semanticRerank && !!reqProfile.research_interests?.trim() && !reqProfile.exploring;
+    const refine = semanticRerank && modelReads(reqProfile);
     const kept = refine ? keptRef.current : null;
     const controller = new AbortController();
     let active = true;
@@ -485,8 +483,10 @@ export function useResultsData(
         if (!result.ai_refined) {
           if (!rules) put(result);
           keptRef.current = { list, ready: false };
-        } else if (rules && (kept || touchedRef.current) && !sameList(rules, result)) {
-          // Rows must not move under a student who is reading them.
+        } else if (rules && (kept || (touchedRef.current && !sameList(rules, result)))) {
+          // Rows must not move under a student who is reading them. One who
+          // has been in other views of the kept list would find those changed,
+          // also where the rows on screen are the same.
           keptRef.current = { list, ready: true };
           waitingRef.current = () => { if (painting()) put(result); };
           setRefinedWaiting(true);

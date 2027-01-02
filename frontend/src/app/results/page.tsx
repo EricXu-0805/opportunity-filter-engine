@@ -18,7 +18,7 @@ import { captureOwnerToken, isOwnerTokenValid, isTokenOwnerStillCurrent, OwnerMi
 
 import type { Opportunity, ProfileData } from '@/lib/types';
 import { downloadCSV } from '@/lib/csv-export';
-import { matchesToCSV } from '@/lib/match-utils';
+import { matchesToCSV, modelReads } from '@/lib/match-utils';
 import { targetPosture } from '@/lib/target-truth';
 import {
   ApiError,
@@ -191,7 +191,7 @@ function ResultsContent() {
   // one the first list settles on (see below handleTabChange).
   const [chosenTab, setActiveTab] = useState<Tab | null>(() => (searchParams.get('tab') === null ? null : initialUrl.activeTab));
   const [openingTab, setOpeningTab] = useState<Tab | null>(null);
-  // It was settled on the quick list, and the model's may have more to open on.
+  // It was settled on the rules' list, and the model's may have more to open on.
   const [openingMayChange, setOpeningMayChange] = useState(false);
   const activeTab = chosenTab ?? openingTab ?? 'high_priority';
   const [searchQuery, setSearchQuery] = useState(initialUrl.searchQuery);
@@ -367,14 +367,22 @@ function ResultsContent() {
     dismissedIds,
     viewToday,
   ]);
+  // Back to a list that had opened on this tab by itself: the address names the
+  // tab, and the student did not.
+  const onOpenedByItself = useCallback(() => {
+    setActiveTab(null);
+    setOpeningTab(initialUrl.activeTab);
+    setOpeningMayChange(true);
+  }, [initialUrl.activeTab]);
   const resultSession = useResultsSession({
+    openedByItself: chosenTab === null, onOpenedByItself,
     arrivalId: arrivalSessionId, profile: profileAvailable ? profile : null, semantic: semanticRerank, view: matchView,
     ready: ownerReady && !interactionsLoading && !interactionsError && !favoritesLoadError && semanticSettled,
     failed: interactionsError || favoritesLoadError,
     publicUrl: buildResultsUrl(urlState), page, setPage, setShowDismissed,
   });
   useLayoutEffect(() => { clearResultSessionRef.current = resultSession.resetForIdentity; }, [resultSession.resetForIdentity]);
-  useResultsUrlSync({ ...urlState, sessionId: resultSession.sessionId, enabled: profileAvailable });
+  useResultsUrlSync({ ...urlState, sessionId: resultSession.sessionId, enabled: profileAvailable, locale });
   const writingOwnerCurrent = !!writingSession
     && writingSession.ownerScopeKey === ownerScopeKey
     && writingSession.identityGeneration === identityGeneration
@@ -568,56 +576,65 @@ function ResultsContent() {
 
   const toggleSemantic = useCallback((next: boolean) => {
     // Release the arrival URL's pin: a student who followed a ?ai=0 share link
-    // and then switched the AI step on means it for this visit.
-    setSemanticUrlPin(null);
-    writeLocalStorageJSON(STORAGE_KEYS.SEMANTIC_RERANK, next ? '1' : '0', captureOwnerToken());
-    setData(null);
+    // and then switched the AI step on means it for this visit. Where the
+    // browser cannot keep the choice, it holds for this visit too.
+    const kept = writeLocalStorageJSON(STORAGE_KEYS.SEMANTIC_RERANK, next ? '1' : '0', captureOwnerToken());
+    setSemanticUrlPin(kept ? null : next);
     setPage(1);
-  }, [setData]);
+  }, []);
 
   // Cross-school opt-in is a PROFILE field (the backend's scope filter reads
   // it), not a client-side facet: persist it like other profile edits
-  // (localStorage + Supabase), then drop the data so useResultsData re-ranks
-  // under the new hashProfile key. writeLocalStorageJSON dispatches the
-  // synthetic storage event that updates this page's own profile snapshot.
+  // (localStorage + Supabase). writeLocalStorageJSON dispatches the synthetic
+  // storage event that updates this page's own profile snapshot, and
+  // useResultsData re-ranks under the new hashProfile key.
   //
   // Displayed FROM the same tuple the click writes against, so the value on
   // screen and the value in the payload cannot disagree.
   const includeCrossSchool = profile?.include_cross_school ?? false;
-  const onCrossSchoolApplied = useCallback(() => {
-    setData(null);
-    setPage(1);
-  }, [setData]);
   const {
     busy: crossSchoolBusy,
     failed: crossSchoolFailed,
     save: saveCrossSchool,
     retry: retryCrossSchool,
     clear: clearCrossSchoolEdit,
-  } = useResultsProfileEdit(view, onCrossSchoolApplied);
-  // Topics for a student who gave none. What is picked outlives a change of
-  // tab; once saved it is a new list, which opens as the first one did.
+  } = useResultsProfileEdit(view);
+  // Topics for a student who gave none. What is picked outlives a change of tab.
   const [topicText, setTopicText] = useState('');
-  const onTopicsApplied = useCallback(() => {
-    panelFocus.current = true;
+  const onTopicsSaved = useCallback(() => {
     setTopicText('');
-    setActiveTab(null);
-    setOpeningTab(null);
-    setData(null);
-    setPage(1);
-  }, [setData]);
+    // The card leaves with the keyboard focus, and a second try brings no new
+    // list to take it.
+    if (document.activeElement === document.body) resultsPanelRef.current?.focus({ preventScroll: true });
+  }, []);
   const {
     busy: topicsBusy,
     failed: topicsFailed,
+    conflict: topicsConflict,
     save: saveTopics,
     retry: retryTopics,
     clear: clearTopicsEdit,
-  } = useResultsProfileEdit(view, onTopicsApplied);
+  } = useResultsProfileEdit(view, onTopicsSaved);
+  // An edit made here changes the list as soon as this browser has it. The
+  // account confirms it later, when the new list can be on screen already, so
+  // the page gets ready for the list now and not then. New topics are a new
+  // list, which opens as the first one did.
+  const [sentEdit, setSentEdit] = useState<Partial<ProfileData> | null>(null);
+  if (sentEdit && profile && (Object.keys(sentEdit) as Array<keyof ProfileData>).every((key) => profile[key] === sentEdit[key])) {
+    setSentEdit(null);
+    setData(null);
+    setPage(1);
+    if (sentEdit.research_interests) {
+      setActiveTab(null);
+      setOpeningTab(null);
+    }
+  }
   useEffect(() => {
     clearProfileEditsRef.current = () => {
       clearCrossSchoolEdit();
       clearTopicsEdit();
       setTopicText('');
+      setSentEdit(null);
     };
   }, [clearCrossSchoolEdit, clearTopicsEdit]);
   useEffect(() => {
@@ -694,7 +711,7 @@ function ResultsContent() {
 
   const loadingPhase = useLoadingNarrative({
     loading,
-    semanticRerank,
+    semanticRerank: semanticRerank && !!profile && modelReads(profile),
     opportunityCount: data?.total ?? 0,
     t,
   });
@@ -734,13 +751,13 @@ function ResultsContent() {
   // opens on the next label that has rows, once, and only if nobody named a
   // tab: the address did not, and no filter or search is what emptied it.
   if (chosenTab === null && data !== null && !loading
-    && (openingTab === null || (openingMayChange && !refining && !refinedWaiting))) {
+    && (openingTab === null || (openingMayChange && refined))) {
     const narrowed = !!debouncedQuery || activeFilterCount > 0;
     const first = narrowed
       ? openingTab
       : (['high_priority', 'good_match', 'reach'] as const).find((label) => counts[label] > 0);
     setOpeningTab(first ?? 'high_priority');
-    setOpeningMayChange(refining && !narrowed);
+    setOpeningMayChange(!refined);
   }
   const handleSearchQueryChange = useCallback((next: string) => {
     setPage(1);
@@ -1161,7 +1178,10 @@ function ResultsContent() {
             crossSchoolDisabled={!view || crossSchoolBusy || topicsBusy}
             crossSchoolFailed={crossSchoolFailed}
             onCrossSchoolRetry={retryCrossSchool}
-            onIncludeCrossSchoolChange={(next) => saveCrossSchool({ include_cross_school: next })}
+            onIncludeCrossSchoolChange={(next) => {
+              setSentEdit({ include_cross_school: next });
+              saveCrossSchool({ include_cross_school: next });
+            }}
             t={t}
           />}
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
@@ -1235,9 +1255,14 @@ function ResultsContent() {
 
       {asksForTopics && !loading && !error && data && (
         <TopicPicks major={profile?.major} college={profile?.college} text={topicText} onTextChange={setTopicText}
-          busy={topicsBusy} failed={topicsFailed} disabled={!view || crossSchoolBusy}
-          onApply={(interests) => (topicsFailed && interests === profile?.research_interests?.trim()
-            ? retryTopics() : saveTopics({ research_interests: interests }))} locale={locale} t={t} />
+          busy={topicsBusy} failed={topicsFailed} conflict={topicsConflict} disabled={!view || crossSchoolBusy}
+          onApply={(interests) => {
+            // The list goes by these already.
+            if (topicsFailed && interests === profile?.research_interests?.trim()) return retryTopics();
+            panelFocus.current = true;
+            setSentEdit({ research_interests: interests });
+            saveTopics({ research_interests: interests });
+          }} locale={locale} t={t} />
       )}
 
       {!loading && !error && data && (

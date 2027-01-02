@@ -160,42 +160,67 @@ const acceptedProfile = vi.hoisted(() => ({ current: null as unknown, cleared: f
 // The page edits the profile in two places and asks for them in this order on
 // every render: search at other schools, then the topics.
 const profileEdit = vi.hoisted(() => ({
-  saved: [] as unknown[], applied: [] as Array<() => void>, retry: vi.fn(), calls: 0,
+  // The page's own hook, over an account that answers when a test says so.
+  real: false, commit: vi.fn(),
+  saved: [] as unknown[], applied: [] as Array<(() => void) | undefined>, retry: vi.fn(), calls: 0,
   state: [{ busy: false, failed: false }, { busy: false, failed: false }],
 }));
-vi.mock('./use-results-profile-view', () => ({
-  useAcceptedProfileView: () => ({
-    accepted: acceptedProfile.cleared
-      ? { profile: null, view: null }
-      : { profile: acceptedProfile.current ?? TEST_PROFILE, view: { token: captureOwnerToken() } },
-    accept: vi.fn(),
-    clear: () => { acceptedProfile.cleared = true; },
-  }),
-  useResultsProfileEdit: (_view: unknown, onApplied: () => void) => ({
-    ...profileEdit.state[profileEdit.calls++ % 2], retry: profileEdit.retry, clear: vi.fn(),
-    save: (changes: unknown) => { profileEdit.saved.push(changes); profileEdit.applied.push(onApplied); },
-  }),
+vi.mock('@/lib/profile-sync', async (original) => ({
+  ...await original<typeof import('@/lib/profile-sync')>(), commitProfileAction: profileEdit.commit,
 }));
+vi.mock('./use-results-profile-view', async (original) => {
+  const actual = await original<typeof import('./use-results-profile-view')>();
+  return {
+    useAcceptedProfileView: () => ({
+      accepted: acceptedProfile.cleared
+        ? { profile: null, view: null }
+        : { profile: acceptedProfile.current ?? TEST_PROFILE, view: { token: captureOwnerToken() } },
+      accept: vi.fn(),
+      clear: () => { acceptedProfile.cleared = true; },
+    }),
+    useResultsProfileEdit: (...args: Parameters<typeof actual.useResultsProfileEdit>) => (profileEdit.real
+      ? actual.useResultsProfileEdit(...args)
+      : {
+        ...profileEdit.state[profileEdit.calls++ % 2], retry: profileEdit.retry, clear: vi.fn(),
+        save: (changes: unknown) => { profileEdit.saved.push(changes); profileEdit.applied.push(args[1]); },
+      }),
+  };
+});
 
 vi.mock('./use-results-keyboard-nav', () => ({
   useResultsKeyboardNav: () => ({ focusedIdx: -1, setFocusedIdx: vi.fn() }),
 }));
 
 // What this browser keeps of the switch for AI ordering.
-const aiSwitch = vi.hoisted(() => ({ key: 'ofe_semantic_rerank_opt_in_v1', stored: null as unknown }));
-vi.mock('@/lib/use-local-storage-json', () => ({
-  useHasLocalStorageKey: () => true,
-  // page.tsx calls this twice with different shapes: bare (rawStoredProfile,
-  // fine as null) and with a transformer (presets, needs its EMPTY-array
-  // shape — parsePresetsArray's own contract — not a bare null ResultsSearch
-  // can't call .length on).
-  useLocalStorageJSON: (key: string, transform?: (raw: unknown) => unknown) =>
-    transform ? transform(null) : key === aiSwitch.key ? aiSwitch.stored : null,
-  writeLocalStorageJSON: (key: string, value: unknown) => {
-    if (key === aiSwitch.key) aiSwitch.stored = value;
-    return true;
-  },
+const aiSwitch = vi.hoisted(() => ({
+  key: 'ofe_semantic_rerank_opt_in_v1', stored: null as unknown, full: false, readers: new Set<() => void>(),
 }));
+vi.mock('@/lib/use-local-storage-json', async () => {
+  const { useSyncExternalStore } = await import('react');
+  const subscribe = (reader: () => void) => {
+    aiSwitch.readers.add(reader);
+    return () => { aiSwitch.readers.delete(reader); };
+  };
+  return {
+    useHasLocalStorageKey: () => true,
+    // page.tsx calls this twice with different shapes: bare (rawStoredProfile,
+    // fine as null) and with a transformer (presets, needs its EMPTY-array
+    // shape — parsePresetsArray's own contract — not a bare null ResultsSearch
+    // can't call .length on).
+    useLocalStorageJSON: (key: string, transform?: (raw: unknown) => unknown) => {
+      const stored = useSyncExternalStore(subscribe, () => aiSwitch.stored);
+      return transform ? transform(null) : key === aiSwitch.key ? stored : null;
+    },
+    writeLocalStorageJSON: (key: string, value: unknown) => {
+      if (aiSwitch.full) return false;
+      if (key === aiSwitch.key) {
+        aiSwitch.stored = value;
+        aiSwitch.readers.forEach((tell) => tell());
+      }
+      return true;
+    },
+  };
+});
 
 // The one hook whose return this test controls directly — mirrors
 // OpportunityDetail.test.tsx mocking use-opportunity-detail and
@@ -217,6 +242,7 @@ vi.mock('./MatchList', () => ({
 import ResultsPage from './page';
 import { ApiError } from '@/lib/api';
 import { getMatchFeedback, setMatchFeedback } from '@/lib/match-feedback';
+import { RESULT_SESSION_PARAM, RESULT_SESSION_PREFIX, resultRequestKey, writeResultSession } from '@/lib/result-session';
 import { getAuthState } from '@/lib/supabase';
 import { SCHOOL_FRESHNESS_SCHEMA, loadSchoolFreshness, resetSchoolFreshnessForTests } from '@/lib/school-freshness';
 import { OwnerMismatchError, advanceOwnerEpoch, captureOwnerToken, enterLocalOnlyMode } from '@/lib/identity-owner';
@@ -251,6 +277,9 @@ beforeEach(() => {
   acceptedProfile.current = null;
   acceptedProfile.cleared = false;
   aiSwitch.stored = null;
+  aiSwitch.full = false;
+  profileEdit.real = false;
+  profileEdit.commit.mockReset();
   profileEdit.saved = [];
   profileEdit.applied = [];
   profileEdit.retry.mockReset();
@@ -266,6 +295,7 @@ beforeEach(() => {
   mockUseResultsInteractions.mockReturnValue(baseInteractions());
   mockGetMatchView.mockReset();
   mockGetMatchView.mockResolvedValue(MATCH_VIEW_RESPONSE);
+  Element.prototype.scrollIntoView = vi.fn();
 });
 
 describe('ResultsPage -> MatchList: ownerReady/identityGeneration/ownerScopeKey caller-wiring (Tail4)', () => {
@@ -638,6 +668,75 @@ describe('ResultsPage — the small model\'s order', () => {
     await waitFor(() => expect(openTab()).toContain('results.tabs.highPriority'));
   });
 
+  it('opens on High Priority when the student asks for an order that waited through a star', async () => {
+    const modelAnswers = server(() => list('g1 g2', 0, 2), (view) => list(view.tab === 'good_match' ? 'm1 m2' : 'h1', 5, 2, true));
+    const { rerender } = render(<ResultsPage />);
+    await waitFor(() => expect(lastView().tab).toBe('good_match'), { timeout: 4000 });
+    await reading();
+    fireEvent.pointerDown(window);
+    await modelAnswers();
+    await showIt();
+    // The list is asked for again under the star, and the model's with the button.
+    mockUseResultsInteractions.mockReturnValue(baseInteractions({ favs: new Set(['g2']) }));
+    rerender(<ResultsPage />);
+    await waitFor(() => expect(lastView().favorite_ids).toEqual(['g2']));
+    fireEvent.click(await showIt());
+    await waitFor(() => expect(shownIds()).toBe('h1'));
+    expect(openTab()).toContain('results.tabs.highPriority');
+  });
+
+  it.each([['opened by itself', true, 'results.tabs.highPriority'], ['a student named', undefined, 'results.tabs.goodMatch']])(
+    'comes back to a tab that %s, and the order that waits opens accordingly', async (_what, opened, tab) => {
+      const modelAnswers = server(() => list('g1 g2', 0, 2), (view) => list(view.tab === 'good_match' ? 'm1 m2' : 'h1', 5, 2, true));
+      // The first visit, for the key of its request.
+      const first = render(<ResultsPage />);
+      await waitFor(() => expect(lastView().tab).toBe('good_match'), { timeout: 4000 });
+      await reading();
+      first.unmount();
+      const [profile, view] = mockGetMatchView.mock.calls.at(-1)!;
+      const ticket = writeResultSession({
+        requestKey: resultRequestKey(profile, true, view), page: 1, cursors: [[1, null]], rules: true, ...(opened && { opened }),
+        returnUrl: '/results?tab=good_match', showDismissed: false, anchorId: null, anchorOffset: null, scrollY: 0, viewedIds: [],
+      })!;
+      arrival.params = new URLSearchParams(`tab=good_match&${RESULT_SESSION_PARAM}=${ticket.id}`);
+      mockGetMatchView.mockClear();
+      render(<ResultsPage />);
+      await screen.findByTestId('mock-match-list');
+      // The tab is the one of the visit from the first request on.
+      expect(new Set(mockGetMatchView.mock.calls.map((call) => call[1].tab))).toEqual(new Set(['good_match']));
+      expect(openTab()).toContain('results.tabs.goodMatch');
+      await modelAnswers();
+      fireEvent.click(await showIt());
+      await waitFor(() => expect(shownIds()).toBe(opened ? 'h1' : 'm1 m2'));
+      expect(openTab()).toContain(tab);
+    });
+
+  it('keeps for the way back whether the student chose the tab', async () => {
+    mockGetMatchView.mockImplementation(() => Promise.resolve(list('g1 g2', 0, 2)));
+    render(<ResultsPage />);
+    await waitFor(() => expect(lastView().tab).toBe('good_match'), { timeout: 4000 });
+    const ticket = () => {
+      const keys = Array.from({ length: sessionStorage.length }, (_, index) => sessionStorage.key(index)!);
+      const saved = keys.filter((key) => key.startsWith(RESULT_SESSION_PREFIX)).map((key) => JSON.parse(sessionStorage.getItem(key)!));
+      return (saved.at(-1) ?? {}) as { requestKey?: string; opened?: true };
+    };
+    await waitFor(() => expect(ticket()).toMatchObject({ requestKey: expect.stringContaining('good_match'), opened: true }));
+    fireEvent.click(screen.getByRole('tab', { name: /results\.tabs\.reach/ }));
+    await waitFor(() => expect(ticket().requestKey).toContain('"reach"'));
+    expect(ticket()).not.toHaveProperty('opened');
+  });
+
+  it('opens on High Priority when the student turns the AI order on and it has professors for it', async () => {
+    aiSwitch.stored = '0';
+    await server(() => list('g1 g2', 0, 2), (view) => list(view.tab === 'good_match' ? 'm1 m2' : 'h1', 5, 2, true))();
+    render(<ResultsPage />);
+    await waitFor(() => expect(lastView().tab).toBe('good_match'), { timeout: 4000 });
+    fireEvent.click(await screen.findByRole('button', { name: 'results.built.title' }));
+    fireEvent.click(screen.getByRole('button', { name: 'results.built.order.turnOn' }));
+    await waitFor(() => expect(shownIds()).toBe('h1'), { timeout: 4000 });
+    expect(openTab()).toContain('results.tabs.highPriority');
+  });
+
   it.each([
     ['used the list', () => fireEvent.pointerDown(window), () => true],
     ['searched in it',
@@ -678,6 +777,17 @@ describe('ResultsPage — the small model\'s order', () => {
     expect(lastMatchListProps?.addedTopics).toEqual(['robot learning']);
   });
 
+  it.each([['the browser keeps the choice', false], ['the browser has no room for it', true]])('is off for this visit once switched off, where %s', async (_what, full) => {
+    aiSwitch.full = full;
+    render(<ResultsPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'results.built.title' }));
+    mockGetMatchView.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: 'results.built.order.turnOff' }));
+    expect(await screen.findByRole('button', { name: 'results.built.order.turnOn' })).toBeInTheDocument();
+    expect(await screen.findByTestId('mock-match-list')).toBeInTheDocument();
+    expect(mockGetMatchView.mock.calls.map((call) => call[2].llm)).toEqual([false]);
+  });
+
   it('gives the keyboard back to its switch when the list has loaded without it', async () => {
     render(<ResultsPage />);
     fireEvent.click(await screen.findByRole('button', { name: 'results.built.title' }));
@@ -695,10 +805,18 @@ describe('ResultsPage — a student who gave no interests', () => {
   const picks = () => screen.queryByTestId('topic-picks');
   const pick = (topic: string) => within(picks()!).getByRole('button', { name: topic });
 
-  it.each([['high_priority', 4], ['good_match', 0]])('is asked for topics over the list, and the new list opens like a first one (%s)', async (opensOn, high_priority) => {
+  it.each([
+    ['high_priority', 4, 'tab=reach'], ['good_match', 0, 'tab=reach'],
+    // The first list opened on Good Match by itself.
+    ['high_priority', 4, ''],
+  ])('is asked for topics over the list, and the new list opens like a first one (%s, %i, %s)', async (opensOn, high_priority, query) => {
     acceptedProfile.current = blank;
-    arrival.params = new URLSearchParams('tab=reach');
+    arrival.params = new URLSearchParams(query);
+    mockGetMatchView.mockResolvedValue({
+      ...MATCH_VIEW_RESPONSE, view_counts: { ...MATCH_VIEW_RESPONSE.view_counts, high_priority: 0, good_match: 7 },
+    });
     const { rerender } = render(<ResultsPage />);
+    await waitFor(() => expect(mockGetMatchView.mock.calls.at(-1)?.[1].tab).toBe(query ? 'reach' : 'good_match'));
     await screen.findByTestId('mock-match-list');
     // One thing asked at a time.
     expect(screen.queryByText(/results\.completeness\.summary/)).toBeNull();
@@ -709,7 +827,6 @@ describe('ResultsPage — a student who gave no interests', () => {
       ...MATCH_VIEW_RESPONSE, view_counts: { ...MATCH_VIEW_RESPONSE.view_counts, high_priority, good_match: 7 },
     });
     acceptedProfile.current = { ...blank, research_interests: 'Robotics' };
-    act(() => profileEdit.applied[0]());
     rerender(<ResultsPage />);
     await waitFor(() => expect(mockGetMatchView.mock.calls.at(-1)?.[1].tab).toBe(opensOn));
     await screen.findByTestId('mock-match-list');
@@ -728,6 +845,18 @@ describe('ResultsPage — a student who gave no interests', () => {
     render(<ResultsPage />);
     await screen.findByTestId('mock-match-list');
     expect(picks()).toBeNull();
+  });
+
+  it('is not told that AI re-orders the list, which reads their words', () => {
+    mockGetMatchView.mockReturnValue(new Promise(() => {}));
+    const firstSteps = [blank, TEST_PROFILE].map((profile) => {
+      acceptedProfile.current = profile;
+      const { unmount } = render(<ResultsPage />);
+      const step = screen.getByRole('progressbar').getAttribute('aria-valuenow');
+      unmount();
+      return step;
+    });
+    expect(firstSteps).toEqual(['15', '12']);
   });
 
   it('is not asked again on the second page', async () => {
@@ -767,6 +896,68 @@ describe('ResultsPage — a student who gave no interests', () => {
     rerender(<ResultsPage />);
     await screen.findByTestId('mock-match-list');
     expect(pick('Robotics')).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  /** The account answers `commit` when told to. This browser has the edit
+   *  before that, and the list goes by it. */
+  const account = () => {
+    const answers: Array<(status: string) => void> = [];
+    profileEdit.real = true;
+    profileEdit.commit.mockImplementation(() => new Promise((resolve) => {
+      answers.push((status) => resolve({ durable: true, result: { status } }));
+    }));
+    return (status: string) => act(async () => { answers.shift()!(status); });
+  };
+
+  it.each([
+    ['is confirmed', ['saved']],
+    ['is refused once and then confirmed', ['conflict', 'saved']],
+  ])('keeps the new list when it is here before the save %s', async (_what, statuses) => {
+    const answers = account();
+    acceptedProfile.current = blank;
+    const { rerender } = render(<ResultsPage />);
+    await screen.findByTestId('mock-match-list');
+    fireEvent.click(pick('Robotics'));
+    fireEvent.click(pick('results.picks.apply'));
+    mockGetMatchView.mockClear();
+    acceptedProfile.current = { ...blank, research_interests: 'Robotics' };
+    rerender(<ResultsPage />);
+    await screen.findByTestId('mock-match-list');
+    const asked = mockGetMatchView.mock.calls.length;
+    for (const status of statuses) {
+      if (status === 'saved' && picks()) {
+        act(() => pick('results.picks.apply').focus());
+        fireEvent.click(pick('results.picks.apply'));
+        // A browser takes the focus from a button that is switched off.
+        act(() => (document.activeElement as HTMLElement).blur());
+      }
+      await answers(status);
+      if (status === 'saved') expect(document.activeElement).toBe(screen.getByRole('tabpanel'));
+      expect(screen.getByTestId('mock-match-list')).toBeInTheDocument();
+      expect(picks() === null).toBe(status === 'saved');
+      expect(screen.queryByRole('link', { name: 'results.picks.review' }) !== null).toBe(status === 'conflict');
+    }
+    expect(mockGetMatchView).toHaveBeenCalledTimes(asked);
+  });
+
+  it('keeps the list of every school when it is here before the save is confirmed', async () => {
+    const answers = account();
+    mockGetMatchView.mockResolvedValue({ ...MATCH_VIEW_RESPONSE, filtered_total: 60, has_more: true, next_cursor: 'page-2' });
+    const { rerender } = render(<ResultsPage />);
+    await screen.findByTestId('mock-match-list');
+    act(() => (lastMatchListProps?.onPageChange as (page: number) => void)(2));
+    await waitFor(() => expect(mockGetMatchView.mock.calls.at(-1)?.[2].cursor).toBe('page-2'));
+    await screen.findByTestId('mock-match-list');
+    fireEvent.click(screen.getByRole('button', { name: /results\.filtersMobileExpandAria/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'results.filters.crossSchool' }));
+    mockGetMatchView.mockClear();
+    acceptedProfile.current = { ...TEST_PROFILE, include_cross_school: true };
+    rerender(<ResultsPage />);
+    await screen.findByTestId('mock-match-list');
+    await answers('saved');
+    expect(screen.getByTestId('mock-match-list')).toBeInTheDocument();
+    expect(lastMatchListProps?.page).toBe(1);
+    expect(screen.queryByTestId('results-return-reset')).toBeNull();
   });
 
   it.each([['the topics', 1], ['the schools', 0]])('saves one change to the profile at a time: %s', async (_what, saving) => {

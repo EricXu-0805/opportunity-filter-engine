@@ -195,6 +195,19 @@ describe('useResultsUrlSync (R69-A omit-sentinel)', () => {
     expect(replaceStateSpy).not.toHaveBeenCalled();
   });
 
+  it('writes the address again when the language has changed, which put the first one back', () => {
+    const { rerender } = renderHook(({ locale }) => useResultsUrlSync({
+      ...EMPTY_STATE, activeTab: 'all', sessionId: 'this-visit', locale,
+    }), { initialProps: { locale: 'en' } });
+    const written = lastUrl();
+    expect(written).toContain('tab=all');
+    replaceStateSpy.mockClear();
+    rerender({ locale: 'en' });
+    expect(replaceStateSpy).not.toHaveBeenCalled();
+    rerender({ locale: 'zh' });
+    expect(lastUrl()).toBe(written);
+  });
+
   it('omits ?tab= when activeTab is the new default "high_priority"', () => {
     renderHook(() => useResultsUrlSync(EMPTY_STATE));
     expect(lastUrl()).toBe('/results');

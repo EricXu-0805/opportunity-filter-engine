@@ -29,7 +29,7 @@ import { useEffect, useRef, useState } from 'react';
  *     top progress bar. The CSS class on the bar uses `transition-all`
  *     so width changes animate naturally between phase steps.
  *   - i18n keys: `results.loadingPhases.{readingProfile,scanning,
- *     scoring,reranking,polishing}`.
+ *     scanningCount,scoring,reranking,polishing}`.
  */
 
 export type LoadingPhaseKey =
@@ -154,7 +154,7 @@ export function useLoadingNarrative({
   const step = phases[safeIndex];
 
   const message = step.key === 'scanning' && opportunityCount > 0
-    ? t('results.loadingPhases.scanning', { count: opportunityCount })
+    ? t('results.loadingPhases.scanningCount', { count: opportunityCount })
     : t(`results.loadingPhases.${step.key}`);
 
   return {

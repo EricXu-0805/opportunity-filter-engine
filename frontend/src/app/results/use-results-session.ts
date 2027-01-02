@@ -20,11 +20,16 @@ interface Props {
   page: number;
   setPage: (page: number) => void;
   setShowDismissed: (show: boolean) => void;
+  /** The list chose the tab it is on, and the student none. */
+  openedByItself: boolean;
+  onOpenedByItself: () => void;
 }
 
 /** A same-tab return ticket. It can seed cursors, never data or scores. */
 export function useResultsSession(props: Props) {
-  const { arrivalId, profile, semantic, view, ready, failed, publicUrl, page, setPage, setShowDismissed } = props;
+  const {
+    arrivalId, profile, semantic, view, ready, failed, publicUrl, page, setPage, setShowDismissed, openedByItself, onOpenedByItself,
+  } = props;
   const [settled, setSettled] = useState(!arrivalId);
   const [sessionId, setSessionId] = useState<string | null>(arrivalId);
   const [restore, setRestore] = useState<ResultSession | null>(null);
@@ -62,6 +67,7 @@ export function useResultsSession(props: Props) {
       setRestore(accepted);
       setPage(accepted.page);
       setShowDismissed(accepted.showDismissed);
+      if (accepted.opened) onOpenedByItself();
       viewedRef.current = accepted.viewedIds;
       setViewedIds(new Set(accepted.viewedIds));
     } else {
@@ -70,7 +76,7 @@ export function useResultsSession(props: Props) {
       setResetNotice(true);
     }
     setSettled(true);
-  }, [arrivalId, failed, profile, ready, semantic, setPage, setShowDismissed, settled, view]);
+  }, [arrivalId, failed, onOpenedByItself, profile, ready, semantic, setPage, setShowDismissed, settled, view]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
   const resetForIdentity = useCallback(() => {
@@ -114,6 +120,7 @@ export function useResultsSession(props: Props) {
       ...state,
       ...(sameVisit ? { id: previous.id } : {}),
       returnUrl: publicUrl,
+      ...(openedByItself && { opened: true as const }),
       showDismissed: view.show_dismissed,
       anchorId: samePage ? previous.anchorId : null,
       anchorOffset: samePage ? previous.anchorOffset : null,
@@ -136,7 +143,7 @@ export function useResultsSession(props: Props) {
         : position.scrollY;
       window.scrollTo({ top: Math.max(0, top), behavior: 'instant' });
     }));
-  }, [page, publicUrl, ready, requestKey, view.show_dismissed]);
+  }, [openedByItself, page, publicUrl, ready, requestKey, view.show_dismissed]);
 
   useEffect(() => {
     const validated = validatedRef.current;

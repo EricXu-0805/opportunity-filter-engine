@@ -152,8 +152,8 @@ export function buildResultsUrl(state: ResultsUrlState): string {
   return qs ? `/results?${qs}` : '/results';
 }
 
-export function useResultsUrlSync(state: ResultsUrlState & { sessionId?: string | null; enabled?: boolean }): void {
-  const { activeTab, tabChosen, debouncedQuery, filters, sortBy, semanticRerank, semanticSettled, sessionId, enabled = true } = state;
+export function useResultsUrlSync(state: ResultsUrlState & { sessionId?: string | null; enabled?: boolean; locale?: string }): void {
+  const { activeTab, tabChosen, debouncedQuery, filters, sortBy, semanticRerank, semanticSettled, sessionId, enabled = true, locale } = state;
   useEffect(() => {
     // A retained editor without a live profile may stay mounted, but its
     // outgoing Results state must not compete with the host's navigation.
@@ -162,7 +162,9 @@ export function useResultsUrlSync(state: ResultsUrlState & { sessionId?: string 
     const newUrl = sessionId ? resultSessionUrl(publicUrl, sessionId) : publicUrl;
     // Next owns fields in history.state; preserve them on filter-only changes.
     window.history.replaceState(window.history.state, '', newUrl);
-  }, [activeTab, tabChosen, debouncedQuery, filters, sortBy, semanticRerank, semanticSettled, sessionId, enabled]);
+    // `locale`: the language button refreshes the route, and Next then writes
+    // the address the page was opened with.
+  }, [activeTab, tabChosen, debouncedQuery, filters, sortBy, semanticRerank, semanticSettled, sessionId, enabled, locale]);
 }
 
 export { DEFAULT_FILTERS };

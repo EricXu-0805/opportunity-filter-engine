@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { translate } from '@/i18n/translate';
 import { TopicPicks } from './TopicPicks';
 
@@ -11,7 +11,7 @@ function show(overrides: Partial<React.ComponentProps<typeof TopicPicks>> = {}) 
     const [text, setText] = useState('');
     return (
       <TopicPicks major="Computer Science" college="Grainger College of Engineering" text={text} onTextChange={setText}
-        busy={false} failed={false} disabled={false} onApply={onApply} locale={locale}
+        busy={false} failed={false} conflict={false} disabled={false} onApply={onApply} locale={locale}
         t={(key, vars) => translate(locale as 'en' | 'zh', key, vars)} {...overrides} />
     );
   }
@@ -19,6 +19,7 @@ function show(overrides: Partial<React.ComponentProps<typeof TopicPicks>> = {}) 
   return onApply;
 }
 const box = () => screen.getByRole('textbox');
+beforeEach(() => { Element.prototype.scrollIntoView = vi.fn(); });
 const update = () => screen.getByRole('button', { name: 'Update list' });
 
 describe('Topics for a student who gave none', () => {
@@ -60,13 +61,22 @@ describe('Topics for a student who gave none', () => {
     expect(screen.getByRole('group', { name: 'Suggested topics' }).firstElementChild).toHaveFocus();
   });
 
-  it('keeps what was written when it could not be saved, and says so in place of the question', () => {
+  it('keeps what was written when it could not be saved, and says so under the button that has the focus again', () => {
     const onApply = show({ text: 'Robotics', failed: true });
+    expect(update()).toHaveFocus();
     expect(screen.getByRole('alert')).toHaveTextContent('Your topics were not saved.');
+    expect(vi.mocked(Element.prototype.scrollIntoView).mock.instances).toEqual([screen.getByRole('alert')]);
+    expect(screen.getByRole('alert').previousElementSibling).toContainElement(update());
     expect(screen.queryByText(/You gave no research interests/)).toBeNull();
     expect(box().closest('.max-sm\\:hidden')).toBeNull();
     fireEvent.click(update());
     expect(onApply).toHaveBeenCalledExactlyOnceWith('Robotics');
+  });
+
+  it('sends a student whose other device gave interests to the form that asks which to keep', () => {
+    show({ text: 'Robotics', failed: true, conflict: true });
+    expect(screen.getByRole('alert')).not.toHaveTextContent('try again');
+    expect(screen.getByRole('link', { name: 'Choose which to keep' })).toHaveAttribute('href', '/#research_interests');
   });
 
   it('takes one answer at a time', () => {

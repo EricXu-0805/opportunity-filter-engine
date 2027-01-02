@@ -83,6 +83,7 @@ export function useAcceptedProfileView(): {
 interface FailedEdit {
   view: ProfileViewSnapshot;
   changes: Partial<ProfileData>;
+  conflict: boolean;
 }
 
 /** Saves a profile field or two from this page. One hook per control, so a
@@ -90,10 +91,13 @@ interface FailedEdit {
 export function useResultsProfileEdit(
   view: ProfileViewSnapshot | null,
   /** Runs only when the change actually took effect. */
-  onApplied: () => void,
+  onApplied?: () => void,
 ): {
   busy: boolean;
   failed: boolean;
+  /** Another device changed the same fields. Trying again cannot help: the
+   *  profile form asks which version to keep. */
+  conflict: boolean;
   save: (changes: Partial<ProfileData>) => void;
   retry: () => void;
   clear: () => void;
@@ -129,11 +133,9 @@ export function useResultsProfileEdit(
       // that whole stale snapshot and undid, among other things, a résumé
       // they had removed.
       //
-      // AWAITED, and the match set is dropped only once the change actually
-      // took effect. Durability is NOT success: a durably recorded operation
-      // still comes back conflict / abandoned / device-failed, and re-ranking
-      // under a setting the row does not have is exactly the lie this page
-      // told by clearing first and hoping.
+      // AWAITED. Durability is NOT success: a durably recorded operation still
+      // comes back conflict / abandoned / device-failed, and the control says
+      // so beside it.
       const outcome = await commitProfileAction({
         keys: Object.keys(changes) as ProfileKey[],
         view: against,
@@ -145,10 +147,10 @@ export function useResultsProfileEdit(
       const landed = status === 'saved' || status === 'already-saved'
         || status === 'local-only' || status === 'staged-local';
       if (!landed) {
-        setFailure({ view: against, changes });
+        setFailure({ view: against, changes, conflict: status === 'conflict' });
         return;
       }
-      onApplied();
+      onApplied?.();
     } finally {
       // Only this attempt's own guard. An abandoned attempt releasing the
       // flag would unlock a control the CURRENT attempt is still using.
@@ -173,5 +175,5 @@ export function useResultsProfileEdit(
     setBusy(false);
   }, []);
 
-  return { busy, failed: failure !== null, save, retry, clear };
+  return { busy, failed: failure !== null, conflict: failure?.conflict ?? false, save, retry, clear };
 }

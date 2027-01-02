@@ -219,7 +219,8 @@ describe('MatchCard', () => {
   it('says that AI added the topic a program matches, unless the program matches one the student typed', () => {
     const added = { line: 'Matches topics AI added to your interests: robot learning', key: { key: 'interests_added', params: { terms: 'robot learning' } } };
     const typed = { line: 'Matches your interests: robotics', key: { key: 'interests_match', params: { terms: 'robotics' } } };
-    const show = (...reasons: Array<typeof added>) => render(
+    const near = { line: 'Topics AI added to your interests align with topics we inferred for Lee Lab', key: { key: 'added_lab_ours', params: { lab: 'Lee Lab' } } };
+    const show = (...reasons: Array<typeof added | typeof near>) => render(
       <MatchCard
         match={makeMatch({ opportunity_type: 'summer_program' }, {
           reasons_fit: reasons.map(({ line }) => line), reasons_fit_keys: reasons.map(({ key }) => key),
@@ -227,7 +228,10 @@ describe('MatchCard', () => {
         onDraftEmail={() => {}}
       />,
     );
-    const { unmount } = show(added);
+    let { unmount } = show(near);
+    expect(screen.getByTestId('match-reason')).toHaveTextContent(near.line);
+    unmount();
+    ({ unmount } = show(near, added));
     expect(screen.getByTestId('match-reason')).toHaveTextContent(added.line);
     unmount();
     show(added, typed);

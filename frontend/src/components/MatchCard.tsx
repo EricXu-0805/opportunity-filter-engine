@@ -170,7 +170,7 @@ const TERM_CLASS: Record<TermTone, string> = {
 // topics and work first, then skills, then the major.
 const WHY_KEYS = [
   'interest_lab_work', 'interest_their_work', 'interests_match', 'interests_match_ours', 'interests_lab_focus', 'interests_lab_ours',
-  'interests_added', 'interests_added_ours',
+  'interests_added', 'interests_added_ours', 'added_lab_ours', 'added_lab_focus',
   'experience_topic_method', 'experience_method', 'skills_fit_required', 'skills_fit', 'skills_preferred', 'skills_mentioned',
   'major_direct', 'major_close', 'major_may_fit', 'major_may_relate', 'major_field_may_fit', 'major_field_may_relate', 'major_all', 'major_all_listing',
   'year_accepts', 'year_may_fit',

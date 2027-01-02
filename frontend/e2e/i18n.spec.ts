@@ -95,5 +95,12 @@ test.describe('i18n: language switcher', () => {
     await expect(page.locator('[id^="match-card-"]').first()).toBeVisible({ timeout: 30_000 });
     await expect(page.getByRole('tab', { name: /高优先级/ })).toBeVisible();
     await expect(page.getByRole('tab', { name: /匹配良好/ })).toBeVisible();
+
+    // The address still names the tab and the visit in the other language.
+    await page.getByRole('tab', { name: /全部/ }).click();
+    await page.waitForURL(/tab=all&returnSession=/);
+    await page.getByRole('button', { name: 'Switch to English' }).click();
+    await expect(page.getByRole('heading', { name: 'Your Matches' })).toBeVisible();
+    await expect(page).toHaveURL(/tab=all&returnSession=/);
   });
 });

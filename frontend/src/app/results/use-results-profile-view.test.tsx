@@ -71,6 +71,7 @@ function Harness({ onApplied }: { onApplied: () => void }) {
       <span data-testid="uid">{accepted.view ? String(accepted.view.token.uid) : 'none'}</span>
       <span data-testid="busy">{String(edit.busy)}</span>
       <span data-testid="failed">{String(edit.failed)}</span>
+      <span data-testid="conflict">{String(edit.conflict)}</span>
       <button data-testid="accept" onClick={accept}>accept</button>
       <button data-testid="clear" onClick={() => { clear(); edit.clear(); }}>clear</button>
       <button data-testid="on" onClick={() => edit.save({ include_cross_school: true })}>on</button>
@@ -249,6 +250,7 @@ describe('a flip counts only when it took effect', () => {
     expect(serverRow!.include_cross_school).toBe(false);
     expect(onApplied).not.toHaveBeenCalled();
     expect(screen.getByTestId('failed').textContent).toBe('true');
+    expect(screen.getByTestId('conflict').textContent).toBe('true');
   });
 
   it('two clicks in the same tick send ONE request', async () => {
