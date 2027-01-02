@@ -23,6 +23,7 @@ import re
 from backend.lib.opportunity_detail import SIMPLIFY_NO_SPONSORSHIP_LABEL
 
 from .ranker import (
+    _ADDED_INTERESTS,
     _NOT_ON_PAGE,
     _OUR_LISTING_AND_READING,
     _OUR_READING,
@@ -129,6 +130,8 @@ _FIT_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
         # Before interests_match, whose terms would otherwise take the ending.
         ("interests_match_ours", r"Matches your interests: (?P<terms>.+)" + re.escape(_OUR_TOPICS)),
         ("interests_match", r"Matches your interests: (?P<terms>.+)"),
+        ("interests_added_ours", re.escape(_ADDED_INTERESTS) + r"(?P<terms>.+)" + re.escape(_OUR_TOPICS)),
+        ("interests_added", re.escape(_ADDED_INTERESTS) + r"(?P<terms>.+)"),
         ("interest_their_work", r"Your interest in (?P<interest>.+?) closely matches their work on (?P<work>.+)"),
         ("interest_lab_work", r"Your interest in (?P<interest>.+?) closely matches (?P<lab>.+)'s work on (?P<work>.+)"),
         ("they_also_work", r"They also work on (?P<work>.+)"),

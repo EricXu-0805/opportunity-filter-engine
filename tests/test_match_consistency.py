@@ -1055,7 +1055,7 @@ class TestRowsListedForCitizensOnly:
         plain = m_module._rank_citizens_only
 
         def recording(profile, *rest):
-            ranked_by.append(profile["research_interests_text"])
+            ranked_by.append(profile.get("added_topics"))
             ranked_on.add(threading.current_thread().name.rsplit("_", 1)[0])
             return plain(profile, *rest)
 
@@ -1064,8 +1064,7 @@ class TestRowsListedForCitizensOnly:
         for llm in (False, True):
             shown = self._serve(monkeypatch, profile, llm=llm, intl="no")
             assert {"us-strong", "us-strong-2"} <= {row["opportunity_id"] for row in shown["results"]}
-        rules, model = ranked_by
-        assert model == f"{rules}, statistical learning"
+        assert ranked_by == [None, ["statistical learning"]]
         # In the ranking's own job. A thread of the shared pool would wait there
         # for the ranking in hand, and a few such students would stop every
         # other request that needs a thread.
@@ -2489,14 +2488,17 @@ class TestTheSmallModelsPartInAList:
         rank = m_module._compute_rule_snapshot
 
         def recorded(key, profile, *rest):
-            ranked.append((profile["research_interests_text"], profile["desired_fields"]))
+            ranked.append((profile["research_interests_text"], profile.get("added_topics")))
             return rank(key, profile, *rest)
 
         monkeypatch.setattr(m_module, "_compute_rule_snapshot", recorded)
         self._ask()
-        assert ranked == [("machine learning, statistical learning", ["machine learning", "statistical learning"])]
+        assert ranked == [("machine learning", ["statistical learning"])]
         # The rewritten profile's own list is nobody's to ask for again.
         assert len(m_module._match_snapshots) == 1
+        # Nor is it the list of a student who typed the same.
+        self._ask(llm="false")
+        assert ranked[1:] == [("machine learning", None)]
 
     @pytest.mark.parametrize("text, rankings, topics", [("machine learning", 1, 0), ("\u673a\u5668\u5b66\u4e60", 2, 1)])
     def test_a_list_over_every_school_is_ranked_once_unless_the_rules_cannot_read_the_text(

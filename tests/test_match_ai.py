@@ -81,9 +81,7 @@ def test_the_same_topic_and_its_parts_join_what_the_student_typed(model):
                              "near": ["robotics"]})
     assert topics == ("computer vision", "object detection")
     ranked_by = match_ai.with_topics(STUDENT, topics)
-    assert ranked_by["research_interests_text"] == "teaching machines to see, computer vision, object detection"
-    assert ranked_by["desired_fields"] == ["teaching machines to see", "computer vision", "object detection"]
-    assert STUDENT["desired_fields"] == ["teaching machines to see"]
+    assert ranked_by == {**STUDENT, "added_topics": ["computer vision", "object detection"]}
 
 
 def test_a_phrase_the_student_typed_is_not_added_again(model):

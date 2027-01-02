@@ -440,10 +440,11 @@ RESPONSIVENESS_BONUS = _env_float("OFE_RESPONSIVENESS_BONUS", 2.0)
 # ("languages", "cells") meets its singular again.
 # 50: a small model's two jobs (backend/lib/match_ai.py) replace the LLM
 # rerank. Topic phrases for what the student typed join the interests a list is
-# ranked by, and the professors the model places lead it at the rules' own
-# scores. Nothing blends a model score into a rule score any more. By the rules
-# alone, a professor with one area that holds all of something the student typed
-# comes before one with a part of it.
+# ranked by, outside the student's own major only where a page has a phrase
+# whole, and the professors the model places lead it at the rules' own scores.
+# Nothing blends a model score into a rule score any more. By the rules alone, a
+# professor with one area that holds all of something the student typed comes
+# before one with a part of it.
 _MATCHER_VERSION_BASE = "50"
 
 

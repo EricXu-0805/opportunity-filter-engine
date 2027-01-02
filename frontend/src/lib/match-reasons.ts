@@ -157,6 +157,8 @@ const ZH_REASONS: Record<string, Render> = {
   publication_pathway: fixed('可能有发表论文或长期参与的机会'),
   interests_match_ours: (p) => `符合你的兴趣：${quoteList(p.terms)} —— 依据是我们推断的方向`,
   interests_match: (p) => `符合你的兴趣：${quoteList(p.terms)}`,
+  interests_added_ours: (p) => `符合 AI 为你补充的方向：${quoteList(p.terms)} —— 依据是我们推断的方向`,
+  interests_added: (p) => `符合 AI 为你补充的方向：${quoteList(p.terms)}`,
   interest_lab_work: (p) =>
     `你感兴趣的${quoteList(p.interest)}与${quote(p.lab)}在${quoteList(p.work)}方面的工作高度吻合`,
   interest_their_work: (p) => `你感兴趣的${quoteList(p.interest)}与他们在${quoteList(p.work)}方面的工作高度吻合`,

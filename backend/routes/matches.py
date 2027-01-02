@@ -503,6 +503,7 @@ _SCORING_PROFILE_FIELDS = frozenset({
     "resume_ready",
     "can_cold_email",
     "research_interests_text",
+    "added_topics",
     "search_weight",
     "exploring",
     "include_cross_school",

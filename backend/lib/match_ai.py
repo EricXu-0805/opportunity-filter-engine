@@ -219,13 +219,10 @@ def interest_topics(profile: dict, visitor: str = "") -> tuple[str, ...]:
 
 
 def with_topics(profile: dict, topics: Sequence[str]) -> dict:
-    """``profile`` as if the student had typed ``topics`` as well."""
-    typed = str(profile.get("research_interests_text") or "").strip().rstrip(".,;")
-    return {
-        **profile,
-        "research_interests_text": ", ".join([typed, *topics]),
-        "desired_fields": [*(profile.get("desired_fields") or ()), *topics],
-    }
+    """``profile`` with ``topics`` beside what the student typed. The ranker
+    reads them more strictly than typed words, and its reasons say whose they
+    are (src.matcher.ranker._ProfileInterests)."""
+    return {**profile, "added_topics": list(topics)}
 
 
 # ── The first professors in order of fit ────────────────────────────────────

@@ -14,6 +14,7 @@ import unicodedata
 from collections import Counter, OrderedDict, defaultdict
 from collections.abc import Callable, Iterable, Sequence
 from contextlib import contextmanager
+from copy import copy
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from functools import lru_cache
@@ -1776,9 +1777,11 @@ def _means_computing(profile: dict, said: str) -> bool:
 
 
 def _typed(profile: dict) -> str:
-    """The interests box and the chosen fields as one lowercase text."""
+    """The interests box, the chosen fields and the topics the small model
+    added to them (backend.lib.match_ai) as one lowercase text."""
     return ", ".join((
         str(profile.get("research_interests_text") or "").strip(), *map(str, profile.get("desired_fields") or ()),
+        *(profile.get("added_topics") or ()),
     )).lower()
 
 
@@ -2178,6 +2181,10 @@ _OUR_LISTING_AND_READING = ", per our listing and our reading of the page — no
 # of what the page lacks: a page can name a topic in words no test here reads
 # ("Hardware Engineer" for hardware engineering).
 _OUR_TOPICS = " — based on topics we inferred"
+# What an interest line says of the chips the student typed or chose, and of
+# the topics the small model added.
+_THEIR_INTERESTS = "Matches your interests: "
+_ADDED_INTERESTS = "Matches topics AI added to your interests: "
 
 
 def _intl_terms_basis(opportunity: dict, fields: tuple[str, ...]) -> str | None:
@@ -2779,6 +2786,7 @@ def score_upside(
     # (line, the chips it names): the chips the row's own words name, then
     # the ones that rest only on keywords that are ours (M155).
     interest_lines: list[tuple[str, list[str]]] = []
+    added_lines: list[tuple[str, list[str]]] = []
     interest_overlap: set[str] = set()
     if opp_keywords:
         interest_overlap = (
@@ -2789,17 +2797,20 @@ def score_upside(
             keyword_score = min(100.0, 50.0 + len(interest_overlap) * 25)
             # A passage (see _TERM_MAX) counts toward the score, but no line names it.
             terms = sorted(t for t in interest_overlap if len(t) <= _TERM_MAX)
-            ours = [
+            hedged = {
                 t for t in terms
                 if st.topics_ours and not any(_named_re(t).search(text) for text in st.own_words)
-            ]
-            hedged = set(ours)
-            stated = [t for t in terms if t not in hedged][:_LINE_TERMS]
-            ours = ours[:_LINE_TERMS]
-            if stated:
-                interest_lines.append((f"Matches your interests: {', '.join(stated)}", stated))
-            if ours:
-                interest_lines.append((f"Matches your interests: {', '.join(ours)}{_OUR_TOPICS}", ours))
+            }
+            for lead, lines, said in (
+                (_THEIR_INTERESTS, interest_lines, [t for t in terms if t not in interests.added]),
+                (_ADDED_INTERESTS, added_lines, [t for t in terms if t in interests.added]),
+            ):
+                for named, ending in (
+                    ([t for t in said if t not in hedged], ""), ([t for t in said if t in hedged], _OUR_TOPICS),
+                ):
+                    if named:
+                        named = named[:_LINE_TERMS]
+                        lines.append((f"{lead}{', '.join(named)}{ending}", named))
             reasons_fit.extend(line for line, _ in interest_lines)
 
     # Implicit major→topic steer: lifts the 25.0 baseline tier for a student who
@@ -2897,6 +2908,7 @@ def score_upside(
                 for line, terms in interest_lines:
                     if all(_repeat_re(kw).search(reasons_fit[-1]) for kw in terms):
                         reasons_fit.remove(line)
+    reasons_fit.extend(line for line, _ in added_lines)
 
     has_skill_signal = st.has_skill_signal
     if opportunity.get("source_type") == "faculty_research":
@@ -3077,13 +3089,15 @@ class _ChipMatch:
     its keywords. A term becomes a pattern only once it is a plain substring,
     which every match of the pattern is: a chip longer than every keyword is
     never compiled. ``reverse_re`` builds the pattern for a keyword found
-    inside a chip.
+    inside a chip, which says nothing for the chips in ``whole``: "memory" is
+    not the topic "hippocampal memory" that the small model added.
     """
 
     __slots__ = ("_labels", "_canonical", "_forward", "_reverse", "_sentences", "_reverse_re", "_decided")
 
     def __init__(
         self, desired: set[str], reverse_re: Callable[[str], "re.Pattern[str]"], computing: bool = True,
+        whole: frozenset[str] = frozenset(),
     ) -> None:
         # Stripped chip -> the chips as the student wrote them, which the
         # reason text names. One with an initialism is looked for as its words
@@ -3110,7 +3124,7 @@ class _ChipMatch:
         self._labels = labels
         self._canonical = canonical
         self._forward = sorted((dl for dl in contained if len(dl) >= 4), key=len)
-        self._reverse = sorted(contained, key=len, reverse=True)
+        self._reverse = sorted((dl for dl in contained if not labels[dl] <= whole), key=len, reverse=True)
         self._sentences = frozenset(dl for dl in contained if _word_count(dl) >= _SENTENCE_WORDS)
         self._reverse_re = reverse_re
         self._decided: dict[str, frozenset[str]] = {}
@@ -3486,15 +3500,35 @@ def _area_may_match(opportunity: dict, interests: "_ProfileInterests", whole: bo
     return bool(stems & interests.area_stems)
 
 
-def _area_names_it(opportunity: dict, interests: "_ProfileInterests") -> bool:
-    """Whether one area the page lists has every word of one thing the student
-    typed or chose."""
+def _page_areas(opportunity: dict) -> list[str]:
+    """The row's keywords and the areas its page lists, one by one."""
     said = [str(keyword) for keyword in opportunity.get("keywords") or ()]
     if not is_inferred(opportunity, "metadata.research_areas_raw"):
         said.extend(_AREA_BREAK_RE.split(str((opportunity.get("metadata") or {}).get("research_areas_raw") or "")))
-    areas = [area.lower() for area in said]
+    return [area.lower() for area in said]
+
+
+def _area_names_it(opportunity: dict, interests: "_ProfileInterests") -> bool:
+    """Whether one area the page lists has every word of one thing the student
+    typed or chose."""
+    areas = _page_areas(opportunity)
     return not interests.area_pairs.isdisjoint(_low_signal_pairs("\n".join(areas))) or any(
         item <= stems for stems in map(_topic_word_stems, areas) for item in interests.area_items
+    )
+
+
+def _all_stems(text: str) -> frozenset[str]:
+    return frozenset(map(_stem_align_token, _tokenize(text))) | _ai_word(text)
+
+
+def _added_topics_named(opportunity: dict, interests: "_ProfileInterests") -> int:
+    """How many of the topics the model added one area of the page has whole."""
+    if not interests.added_items and not interests.added_pairs:
+        return 0
+    areas = _page_areas(opportunity)
+    stems = [_all_stems(area) for area in areas]
+    return len(interests.added_pairs & _low_signal_pairs("\n".join(areas))) + sum(
+        any(item <= said for said in stems) for item in interests.added_items
     )
 
 
@@ -4458,23 +4492,26 @@ class _ProfileInterests:
         "stated", "only_major", "desired", "chips", "research_text", "query_text", "program_text", "topics_known",
         "in_research_text", "bonus_tokens", "topic_tokens", "topic_canon", "topics_named", "topic_stems",
         "area_stems", "area_pairs", "area_items", "broad_stems", "in_topic_text", "tfidf_queries",
-        "confirmed_methods",
+        "confirmed_methods", "added", "added_items", "added_pairs", "own_field",
     )
 
     def __init__(self, profile: dict) -> None:
         self.confirmed_methods = confirmed_methods(profile.get("match_experiences"))
+        self.added = frozenset(profile.get("added_topics") or ())
         computing = _means_computing(profile, _typed(profile))
         # Nothing below reads a text that names no topic.
         self.stated = _names_a_topic(profile)
         self.only_major = self.stated and _says_only_the_major(profile)
-        chosen = {str(f).lower() for f in profile.get("desired_fields") or ()}
+        chosen = {str(f).lower() for f in (*(profile.get("desired_fields") or ()), *self.added)}
         # "C++" has no word a topic is read from, but a listing can be tagged
         # with it.
         if not self.stated and any(map(_tokenize, chosen)):
             chosen = set()
         self.desired = {_spell_out(f, computing) for f in chosen} if self.stated else set()
-        self.chips = _ChipMatch(chosen, _kw_word_re, computing)
-        topic_text = str(profile.get("research_interests_text") or "").strip().lower() if self.stated else ""
+        self.chips = _ChipMatch(chosen, _kw_word_re, computing, self.added)
+        topic_text = ", ".join((
+            str(profile.get("research_interests_text") or "").strip(), *(profile.get("added_topics") or ()),
+        )).lower() if self.stated else ""
         topic_text = _MATH_RE.sub("mathematics", _OTHER_AI_RE.sub(r"\1", topic_text))
         # As written, then what its initialisms stand for: some pages say "GIS".
         spelled_out = _spell_out(topic_text, computing)
@@ -4523,6 +4560,51 @@ class _ProfileInterests:
         # The TF-IDF vectors of query_text and program_text, made by the first
         # chunk that needs them.
         self.tfidf_queries: dict[str, object] = {}
+        self.added_items: tuple[frozenset[str], ...] = ()
+        self.added_pairs: frozenset[tuple[str, str]] = frozenset()
+        self.own_field: _ProfileInterests | None = None
+        if self.added:
+            self._keep_added_topics_whole({**profile, "added_topics": ()}, tuple(profile["added_topics"]))
+
+    def _keep_added_topics_whole(self, typed: dict, added: tuple[str, ...]) -> None:
+        """Read word by word, the phrases for "hippocampus" found an architect
+        of spatial design through "spatial memory". Outside the student's own
+        major a phrase counts where one area of the page has all its words, and
+        a word of it alone only if the student typed it or another phrase has it
+        too. ``own_field`` reads every word, for the rows of the major. Where
+        the rules cannot read what was typed (Chinese) the phrases are all there
+        is, and count as typed."""
+        plain = _ProfileInterests(typed)
+        self.in_research_text = plain.in_research_text
+        if not plain.stated:
+            return
+        self.own_field = copy(self)
+        times = Counter(stem for topic in added for stem in {_stem_align_token(word) for word in _tokenize(topic)})
+        shared = dict.fromkeys(word for topic in added for word in _tokenize(topic) if times[_stem_align_token(word)] > 1)
+        words = _ProfileInterests({
+            **typed, "research_interests_text": f"{typed.get('research_interests_text') or ''}, {' '.join(shared)}",
+        }) if shared else plain
+        for name in ("bonus_tokens", "topic_tokens", "topic_canon", "topic_stems", "area_stems"):
+            setattr(self, name, getattr(words, name))
+        for name in ("in_topic_text", "area_items", "area_pairs", "broad_stems"):
+            setattr(self, name, getattr(plain, name))
+        items = []
+        for topic in added:
+            stems = _topic_word_stems(topic)
+            if len(stems) == 1 and (
+                not stems <= words.topic_stems or any(stems < item for item in plain.area_items)
+            ):
+                # "Machine learning" is not "machine" alone, nor is "open source
+                # development" "source" for who typed "open source software";
+                # "difference-in-differences" is one word, which any "sex
+                # differences" has.
+                stems = _all_stems(topic)
+                if len(stems) == 1 < len(_tokenize(topic)):
+                    continue
+            if stems:
+                items.append(stems)
+        self.added_items = tuple(items)
+        self.added_pairs = _low_signal_pairs("\n".join(added))
 
 
 @lru_cache(maxsize=512)
@@ -4549,7 +4631,7 @@ def _course_tokens(courses: frozenset[str] | set[str]) -> frozenset[str]:
 # unrecognized reason lands mid-pack (tier 4) rather than misfiling.
 _REASON_TIERS: tuple[tuple[int, tuple[str, ...]], ...] = (
     # 0 — student-specific topical tie: the reason that answers "why THIS one".
-    (0, ("Your interest in ", "Your research interests align", "Matches your interests:")),
+    (0, ("Your interest in ", "Your research interests align", _THEIR_INTERESTS, _ADDED_INTERESTS)),
     # 2 — concrete skill fit.
     (2, ("Strong tech stack fit", "Tech stack overlap", "Partial skill match")),
     # 3 — genuine differentiators of the posting itself.
@@ -4630,6 +4712,10 @@ def _rank_opportunity_unlocked(
     if interests is None:
         interests = _ProfileInterests(profile)
 
+    added_named = _added_topics_named(opportunity, interests)
+    listed = interests
+    if interests.own_field is not None and _major_tie(profile, opportunity):
+        interests = interests.own_field
     desired_overlap = interests.chips.overlap(st.ov_kws)
 
     if precomputed_eligibility is not None:
@@ -4657,7 +4743,9 @@ def _rank_opportunity_unlocked(
         w["upside"] * up_score
     )
 
-    interest_bonus = _interest_bonus(profile, opportunity, interests)
+    interest_bonus = min(
+        INTEREST_BONUS_CAP, _interest_bonus(profile, opportunity, interests) + added_named * INTEREST_BONUS_PER_HIT,
+    )
     major_bonus = _empty_interest_major_bonus(profile, opportunity, interests)
     college_bonus = _college_affinity(profile, opportunity)
     home_bonus = _home_school_affinity(profile, opportunity)
@@ -4682,7 +4770,7 @@ def _rank_opportunity_unlocked(
     final = _stretch_score(raw)
 
     off_topic = mismatch = False
-    topic_penalty = _topic_alignment_penalty(profile, opportunity, interests)
+    topic_penalty = 1.0 if added_named else _topic_alignment_penalty(profile, opportunity, interests)
     if topic_penalty < 1.0:
         final *= topic_penalty
         if topic_penalty <= TOPIC_MISMATCH_PENALTY:
@@ -4743,7 +4831,7 @@ def _rank_opportunity_unlocked(
                 # Below the High floor one word in common is not enough.
                 whole = round(final, 1) < float(BUCKET_THRESHOLDS[0][0])
                 on_topic = not mismatch and (
-                    bool(desired_overlap) or _area_may_match(opportunity, interests, whole)
+                    bool(desired_overlap or added_named) or _area_may_match(opportunity, interests, whole)
                 )
             if not interests.stated or interests.only_major and not on_topic:
                 on_topic = major_bonus > 0 or bool(st.kw_set & implicit_keywords)
@@ -4753,8 +4841,9 @@ def _rank_opportunity_unlocked(
         if faculty_contact_claims_unverified(opportunity) else ""
     )
     part_topic = bool(
-        professor and on_topic is not None and interests.stated and (interests.area_items or interests.area_pairs)
-    ) and not (on_topic and _area_names_it(opportunity, interests))
+        professor and on_topic is not None and interests.stated
+        and (listed.area_items or listed.area_pairs or listed.added_items)
+    ) and not (on_topic and (added_named or _area_names_it(opportunity, listed)))
 
     # Specific-first ordering: the old elig+ready+up concatenation buried the
     # reasons that actually differentiate THIS opportunity (topical ties, skill
@@ -4775,11 +4864,9 @@ def _rank_opportunity_unlocked(
         # The lab's focus-areas headline reads as context, not personal fit —
         # it slots AFTER a student-specific topical tie when one exists.
         at = 1 if all_fit and _reason_priority(all_fit[0]) == 0 else 0
-        # Not between the two "Matches your interests" lines (M155).
-        if at and len(all_fit) > 1 and all(
-            line.startswith("Matches your interests: ") for line in all_fit[:2]
-        ):
-            at = 2
+        # Not between the lines that name the interests it matches (M155).
+        while at and at < len(all_fit) and all_fit[at].startswith((_THEIR_INTERESTS, _ADDED_INTERESTS)):
+            at += 1
         if pi and pi in research_summary:
             all_fit.insert(at, research_summary)
         elif opportunity.get("opportunity_type") == "research":

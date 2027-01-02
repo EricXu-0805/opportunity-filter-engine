@@ -616,6 +616,67 @@ class TestHighPriorityIsAboutTheStudentsTopic:
         row = _professor("p", keywords, metadata={"is_active": True, "research_areas_raw": areas})
         assert judge(row, text, chips) == about
 
+    @pytest.mark.parametrize("department, keywords, areas, about", [
+        # Another field: one word of a phrase is not its topic, the phrase is.
+        ("Architecture", ["spatial design"], "", [False, False]),
+        ("Architecture", ["spatial memory in museums"], "", [True, True]),
+        ("Architecture", ["museums"], "Museums; Spatial memory", [True, True]),
+        ("Architecture", ["museums"], "Spatial planning; Cultural memory", [False, False]),
+        # A word the student typed counts alone, and from the High floor up so
+        # does one that two phrases have.
+        ("Engineering", ["hippocampus imaging"], "", [True, True]),
+        ("Engineering", ["synaptic transistors"], "", [False, True]),
+        # Words that name a field only together, or beside one that says little.
+        ("Engineering", ["information theory"], "", [True, True]),
+        ("Engineering", ["information systems"], "", [False, False]),
+        ("Engineering", ["machine learning methods"], "", [True, True]),
+        ("Engineering", ["machine tools"], "", [False, False]),
+        # One word twice, and half of many other topics.
+        ("Engineering", ["sex differences"], "", [False, False]),
+        # The student's own field: every word.
+        ("Psychology", ["spatial cognition"], "", [False, True]),
+    ])
+    def test_where_a_word_of_an_added_topic_counts_alone(self, judge, department, keywords, areas, about):
+        added = [
+            "spatial memory", "synaptic plasticity", "synaptic transmission", "information theory", "machine learning",
+            "difference-in-differences",
+        ]
+        row = _professor("p", keywords, department, metadata={"is_active": True, "research_areas_raw": areas})
+        assert judge(row, "hippocampus", ["hippocampus"], major="Psychology", added_topics=added) == about
+
+    def test_an_added_topic_broader_than_the_typed_one_is_looked_for_whole(self, judge):
+        typed = {"text": "open source software", "chips": ["open source software"], "added_topics": ["open source development"]}
+        assert judge(_professor("p", ["light sources"], "Physics"), **typed) == [False, True]
+        assert judge(_professor("p", ["open source development tools"], "Physics"), **typed) == [True, True]
+
+    def test_added_topics_count_as_typed_where_the_rules_cannot_read_the_text(self, judge):
+        row = _professor("p", ["spatial design"], "Architecture")
+        added = ["spatial memory", "synaptic plasticity"]
+        assert judge(row, "\u6d77\u9a6c\u4f53", major="Psychology", added_topics=added) == [False, True]
+
+    def test_each_added_topic_on_the_page_raises_the_score_and_comes_first(self):
+        def read(**fields):
+            return ranker.rank_opportunity(_profile(major="Psychology", research_interests_text="hippocampus", **fields), row)
+
+        row = _professor("p", ["spatial memory", "place cells"], "Biology")
+        added = ["spatial memory", "place cells", "synaptic plasticity"]
+        plain, one, two = read(), read(added_topics=added[:1]), read(added_topics=added[:2])
+        assert plain.final_score < one.final_score < two.final_score == read(added_topics=added).final_score
+        assert (plain.on_topic, plain.part_topic) == (False, True) and (two.on_topic, two.part_topic) == (True, False)
+
+    def test_the_reasons_tell_added_topics_from_what_the_student_typed(self):
+        row = _professor("p", ["robotics", "motion planning", "optics"])
+        typed = {"major": "Computer Science", "research_interests_text": "robotics", "desired_fields": ["robotics"]}
+        fit = ranker.rank_opportunity(_profile(**typed, added_topics=["motion planning", "robot learning"]), row).reasons_fit
+        assert fit[:3] == [
+            "Your interest in robotics closely matches Professor p's work on robotics, motion planning, optics",
+            "Matches topics AI added to your interests: motion planning",
+            "Professor p (Department of Computer Science) \u2014 robotics, motion planning, optics",
+        ]
+        # A page that says "planning" does not name the topic.
+        fit = ranker.rank_opportunity(_profile(**typed, added_topics=["motion planning"]), _professor("p", ["planning"])).reasons_fit
+        assert not any(line.startswith("Matches topics AI added") for line in fit)
+
     def test_the_department_is_one_of_a_professors_areas(self, judge):
         row = _professor("p", ["string theory"], "Physics")
         assert judge(row, "physics", ["physics"], major="Mathematics") == [True, True]

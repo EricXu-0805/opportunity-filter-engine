@@ -354,7 +354,7 @@ def _release_contract_snapshot(
 def test_match_ai_query_reaches_only_the_deterministic_snapshot(monkeypatch):
     seen_modes: list[bool] = []
 
-    async def snapshot(_profile, llm, _visitor=""):
+    async def snapshot(_profile, llm, *_rest):
         seen_modes.append(llm)
         return _release_contract_snapshot()
 
@@ -383,7 +383,7 @@ def test_hidden_compare_explain_route_never_reaches_snapshot_or_ai(monkeypatch):
     }
     seen_modes: list[bool] = []
 
-    async def snapshot(_profile, llm, _visitor=""):
+    async def snapshot(_profile, llm, *_rest):
         seen_modes.append(llm)
         return _release_contract_snapshot(opportunity=opportunity)
 

@@ -320,9 +320,15 @@ ranking (`_compute_refined_snapshot`):
 
 1. `interest_topics`: the topic phrases professors use for what the student typed,
    in English whatever language it was in. "Teaching machines to see" gains
-   "computer vision". The profile is ranked as if the student had typed them too
-   (`with_topics`), so scores move and rows about something else leave the list. The
-   response names the phrases in `interest_topics`.
+   "computer vision". The ranker reads them beside the typed text (`added_topics`), so
+   scores move and rows about something else leave the list. On a row of the student's
+   own major each of their words counts like a typed one. On any other a phrase counts
+   where one area of the page has all its words, and a word alone only if the student
+   typed it or two of the phrases have it (`_keep_added_topics_whole`): read word by
+   word, "spatial memory" brought an architect of spatial design to a student of the
+   hippocampus. Where the rules cannot read the typed text the phrases count as typed. A
+   reason that rests on one says "Matches topics AI added to your interests", and the
+   response names them all in `interest_topics`.
 2. `order_professors`: of the first 60 research rows in the list that name a
    topic, an area or a paper, up to 20: first those whose own research is on what
    the student typed or a part of it, then those close enough that the student
@@ -358,12 +364,13 @@ full.
 
 Measured on 158 made-up students at 67 schools (first 20 rows, judged by topic
 patterns and corrected by hand): 10.9 fit and 2.3 are unrelated by the rules, 13.0 and
-1.9 with both jobs; 25 students have no High Priority row by the rules, 6 with both. 69
-students get more rows that fit and 25 fewer. Where the model names few professors the
-rows after them follow the added phrases, which the rules compare word by word: "bird
-migration" then also meets human migration. Three ways of joining the two orders behind
-the named professors came out the same on average. Of 12 students who include other
-schools, 15.7 rows fit by the rules, 16.3 in the model's order and 18.6 with both jobs.
+1.7 with both jobs; 25 students have no High Priority row by the rules, 6 with both. 72
+students get more rows that fit and 24 fewer. With the added phrases read word by word on
+every row 1.9 were unrelated. Where the model names few professors, a word the student
+typed still counts alone: "migration" in a text about birds also meets human migration.
+Three ways of joining the two orders behind the named professors came out the same on
+average. Of 12 students who include other schools, 15.7 rows fit by the rules, 16.3 in the
+model's order and 18.6 with both jobs (phrases read word by word).
 Two larger models, not told which list was which, scored 12 of the 158, drawn at random
 outside UIUC: 5.4 fit and 3.4 are unrelated by the rules, 6.0 and 2.6 with both jobs; 6
 students were better off, 4 the same and 2 worse. In one of the two, "cognitive

@@ -65,6 +65,15 @@ def test_interests_matched_against_inferred_topics_say_so(stamp):
     assert "Matches your interests: nuclear physics" not in fit
 
 
+def test_topics_the_model_added_have_lines_of_their_own():
+    profile = {**PHYSICS, "added_topics": ["particle accelerators", "beam physics"]}
+    for stamp, ending, key in ((None, "", "interests_added"), (STAMPS[0], _OUR_TOPICS, "interests_added_ours")):
+        _, fit, _ = score_upside(profile, _faculty(["particle accelerators"], stamp=stamp), precomputed_sim=0.0)
+        assert _keyed(fit, "Matches topics AI") == (
+            f"Matches topics AI added to your interests: particle accelerators{ending}", key)
+        assert not any(reason.startswith("Matches your interests") for reason in fit)
+
+
 def test_a_profiles_own_keywords_keep_the_plain_line():
     _, fit, _ = score_upside(PHYSICS, _faculty(["physics"]), precomputed_sim=0.0)
     assert _keyed(fit, "Matches your interests") == ("Matches your interests: nuclear physics", "interests_match")

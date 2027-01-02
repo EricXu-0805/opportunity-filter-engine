@@ -430,6 +430,22 @@
     },
     {
       "kind": "fit",
+      "english": "Matches topics AI added to your interests: genomics, machine learning",
+      "key": "interests_added",
+      "params": {
+        "terms": "genomics, machine learning"
+      }
+    },
+    {
+      "kind": "fit",
+      "english": "Matches topics AI added to your interests: genomics, machine learning — based on topics we inferred",
+      "key": "interests_added_ours",
+      "params": {
+        "terms": "genomics, machine learning"
+      }
+    },
+    {
+      "kind": "fit",
       "english": "Your interest in genomics closely matches Prof. Ada Lovelace's work on genomics, proteomics",
       "key": "interest_lab_work",
       "params": {
