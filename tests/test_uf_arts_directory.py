@@ -45,7 +45,7 @@ def _run(monkeypatch, tmp_path, cards, stored=_STORED):
 
     def fetch_soup(url, **_kw):
         assert "/school-of-music/directory/" in url
-        found = re.search(r"[?&]paged=(\d+)", url)
+        found = re.search(r"/directory/page/(\d+)/$", url)
         n = int(found[1]) if found else 1
         requested.append(n)
         body = "".join(pages[n - 1]) if n <= len(pages) else ""
@@ -67,8 +67,16 @@ def test_ids_do_not_depend_on_the_page_that_lists_a_person(monkeypatch, tmp_path
     ids = [{p["pi_name"]: p["id"] for p in people} for people, _, _ in runs]
     assert ids[0] == stored
     assert ids[1] == {**stored, "Gus Newcomer": _uf_id("MUS", "Gus Newcomer")}
-    # One read of each directory page serves the school's six units.
-    assert [sorted(requested) for _, _, requested in runs] == [[1, 2, 3, 4, 5, 6]] * 2
+    # One read of each directory page, and of the two past its end, serves the school's six units.
+    assert [sorted(requested) for _, _, requested in runs] == [[1, 2, 3, 4, 5], [1, 2, 3, 4, 5, 6]]
+
+
+def test_the_directory_is_read_to_its_end_however_many_pages_it_has(monkeypatch, tmp_path):
+    listed = [_card(f"Person {word} Sample") for word in (
+        "Ada", "Bo", "Cy", "Di", "Ed", "Flo", "Gus", "Hal", "Ida", "Jo", "Kay", "Lee", "Mo", "Nan", "Oz")]
+    people, ledger, _ = _run(monkeypatch, tmp_path, listed)
+    assert len(people) == 15
+    assert not any(ledger[u]["coverage"]["partial_render_rows"] for u in _SHORTS)
 
 
 def test_each_unit_observes_the_people_it_holds_wherever_they_are_listed(monkeypatch, tmp_path):

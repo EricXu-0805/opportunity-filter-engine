@@ -1060,6 +1060,45 @@ class TestScrapeLayer:
         cov = self._coverage(monkeypatch, pages, extra_urls=["https://x.edu/assoc"])
         assert cov["partial_render_rows"] == 1
 
+    @pytest.mark.parametrize("served,unread", [
+        ("<html><title>Faculty</title><body><div class='person'>Ben Beta</div></body></html>", 1),
+        # Read: its one card is left out by the unit's own gate.
+        ('<div class="c"><a class="n" href="/p/b">Ben Beta</a><i>Lecturer</i></div>', 0),
+    ])
+    def test_an_extra_roster_page_without_a_card_withholds_the_unit(self, monkeypatch, served, unread):
+        pages = {"https://x.edu/f": self._card("a", "Ann Alpha"), "https://x.edu/assoc": served}
+        cov = self._coverage(monkeypatch, pages, extra_urls=["https://x.edu/assoc"],
+                             field_filter={"selector": "i", "exclude": "Lecturer"})
+        assert cov["partial_render_rows"] == unread
+
+    def test_a_first_roster_page_without_a_card_withholds_a_unit_with_extra_pages(self, monkeypatch):
+        pages = {"https://x.edu/f": "<html><title>Faculty</title><body><p>Faculty</p></body></html>",
+                 "https://x.edu/assoc": self._card("b", "Ben Beta")}
+        cov = self._coverage(monkeypatch, pages, extra_urls=["https://x.edu/assoc"])
+        assert cov["partial_render_rows"] == 1 and cov["parsed_faculty_rows"] == 1
+
+    def test_a_block_gone_from_a_page_read_twice_withholds_nothing(self, monkeypatch):
+        block = {"card": "div.chair", "name": ".n", "link": ".n"}
+        cov = self._coverage(monkeypatch, {"https://x.edu/f": self._card("a", "Ann Alpha")},
+                             extra_urls=[{"url": "https://x.edu/f", "selectors": block}])
+        assert cov["partial_render_rows"] == 0 and cov["parsed_faculty_rows"] == 1
+
+    def test_an_extra_page_is_judged_by_its_own_card(self, monkeypatch):
+        pages = {"https://x.edu/f": self._card("a", "Ann Alpha"),
+                 "https://x.edu/assoc": '<div class="person"><a class="n" href="/p/b">Ben Beta</a></div>'}
+        own = {"card": "div.person", "name": ".n", "link": ".n"}
+        cov = self._coverage(monkeypatch, pages, extra_urls=[{"url": "https://x.edu/assoc", "selectors": own}])
+        assert cov["partial_render_rows"] == 0 and cov["parsed_faculty_rows"] == 2
+
+    @pytest.mark.parametrize("start,unread", [(1, 1), (0, 0)])
+    def test_a_directory_page_without_a_card_before_a_full_page_withholds_the_unit(self, monkeypatch, start, unread):
+        # A walk that starts at 0 asks for the first page by its number.
+        pages = {"https://x.edu/f": "<html><title>Faculty</title><body><p>Faculty</p></body></html>",
+                 "https://x.edu/f?page=0": self._card("a", "Ann Alpha"),
+                 "https://x.edu/f?page=1": self._card("b", "Ben Beta")}
+        cov = self._coverage(monkeypatch, pages, paginate={"param": "page", "start": start, "max": 5})
+        assert cov["partial_render_rows"] == unread
+
     def test_a_page_that_fails_to_parse_withholds_the_unit(self, monkeypatch):
         # The scrape returns no rows, but page 1 was already counted as fully
         # read; with curated people in the unit, it would keep its authority.

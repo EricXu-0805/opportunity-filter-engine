@@ -493,14 +493,13 @@ def _phhp(short: str, deptid: str, *name_gates: dict) -> dict:
 def _arts(short: str, name: str, majors: list[str], slug: str,
           pages: int, id_names: dict[str, str] | None = None) -> list[dict]:
     """A College of the Arts school directory: ``pages`` units that each read
-    all of its pages.
+    the whole directory, however many pages it has now.
 
     The units were once one per ``?paged=N`` page, so each stored id carries
     the page its person was first read from, and a person the directory moved
     to another page was minted again there. Each unit now keeps the people the
     corpus holds under it, whatever page lists them today; a person new to the
-    corpus goes to the first unit (``id_namespaces``). An overshoot page
-    renders zero cards, which parses to zero records safely."""
+    corpus goes to the first unit (``id_namespaces``)."""
     base = f"https://arts.ufl.edu/programs-schools/{slug}/directory/"
     units = [short if n == 1 else f"{short}{n}" for n in range(1, pages + 1)]
     entries = []
@@ -511,7 +510,7 @@ def _arts(short: str, name: str, majors: list[str], slug: str,
             **({"id_names": id_names} if id_names else {}),
             "scrape": {
                 "url": base,
-                "extra_urls": [f"{base}?paged={n}" for n in range(2, pages + 1)],
+                "paginate": {"param": "page", "mode": "path", "start": 2},
                 "id_namespaces": units,
                 "selectors": {
                     "card": "article.card-with-image",
