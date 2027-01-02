@@ -85,6 +85,7 @@ from src.publication_remediation import (  # noqa: E402
     person_key,
     population_summary,
     remediation_population,
+    take_off_namesakes,
     unit_for,
     write_json_atomic,
 )
@@ -294,6 +295,27 @@ def cmd_invalidate_keywords(args: argparse.Namespace) -> int:
         return 0
     written = save_shards(shards, touched)
     print(f"wrote {len(written)} shard file(s)")
+    return 0
+
+
+# ---------------------------------------------------------------------------
+# namesakes
+# ---------------------------------------------------------------------------
+
+def cmd_namesakes(args: argparse.Namespace) -> int:
+    """What the refresh does for the reviewed namesakes, now."""
+    shards = load_shards()
+    touched: set[str] = set()
+    for slug, records in sorted(shards.items()):
+        done = take_off_namesakes(records)
+        if done["professors"]:
+            touched.add(slug)
+            print(f"{slug}: {done}")
+    print(f"shards touched: {len(touched)}")
+    if not args.save:
+        print("\n(dry run — pass --save to write the shards)")
+        return 0
+    print(f"wrote {len(save_shards(shards, touched))} shard file(s)")
     return 0
 
 
@@ -811,6 +833,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--professors", required=True, help="comma-separated record ids")
     p.add_argument("--save", action="store_true")
     p.set_defaults(func=cmd_invalidate_keywords)
+
+    p = sub.add_parser("namesakes", help="take another person's papers and topics off the professors a reader listed")
+    p.add_argument("--save", action="store_true")
+    p.set_defaults(func=cmd_namesakes)
 
     p = sub.add_parser("harvest", help="re-harvest pending units through OpenAlex")
     p.add_argument("--schools")

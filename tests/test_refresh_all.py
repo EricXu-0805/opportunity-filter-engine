@@ -3050,12 +3050,14 @@ def test_post_merge_pass_stamps_school_audience(monkeypatch, tmp_path):
 
 
 def test_post_merge_pass_withdraws_superseded_publication_trust(monkeypatch, tmp_path):
-    """Every refresh withdraws the trust a retired works gate granted, so
-    production never waits on someone running scripts/remediate_publications.py.
+    """Every refresh withdraws the trust a retired works gate granted, and takes
+    off what a reader found to be a namesake's, so production never waits on
+    someone running scripts/remediate_publications.py.
     A record the current gate chose and a record already withdrawn come
     through untouched, and the next refresh changes nothing."""
     from src.publication_trust import (
         CURRENT_WORKS_GATE,
+        NAMESAKES,
         PENDING_REMEDIATION,
         VERIFIED_AUTHOR_ID,
         verified_recent_works,
@@ -3085,16 +3087,20 @@ def test_post_merge_pass_withdraws_superseded_publication_trust(monkeypatch, tmp
         faculty("pending", 1, PENDING_REMEDIATION, publication_remediation=already_withdrawn),
         faculty("current", 3, VERIFIED_AUTHOR_ID, works_gate=CURRENT_WORKS_GATE,
                 publication_author_id="A-CURRENT"),
+        faculty("listed", 3, VERIFIED_AUTHOR_ID, works_gate=CURRENT_WORKS_GATE,
+                publication_author_id="A-TWO-PEOPLE"),
     ])
+    monkeypatch.setitem(NAMESAKES, "listed", {"author": "A-TWO-PEOPLE", "papers": ["listed paper 1"]})
 
     summary = refresh_all.refresh_all(deep=False)
 
     assert summary["sources"]["publication_remediation"] == {
         "professors_withdrawn": 2,
         "relationships_withdrawn": 5,
+        "namesakes_taken_off": {"professors": 1, "papers_removed": 2, "topics_removed": 0},
         "pending_professors": 3,
         "pending_relationships": 6,
-        "current_gate_professors": 1,
+        "current_gate_professors": 2,
         "works_gate": CURRENT_WORKS_GATE,
         "status": "ok",
     }
@@ -3116,11 +3122,13 @@ def test_post_merge_pass_withdraws_superseded_publication_trust(monkeypatch, tmp
     assert current["publication_author_id"] == "A-CURRENT"
     assert "publication_remediation" not in current
     assert len(verified_recent_works(saved["current"])) == 3
+    assert saved["listed"]["metadata"]["recent_works"] == [{"title": "listed paper 1", "year": 2026}]
 
     second = refresh_all.refresh_all(deep=False)
 
     assert second["sources"]["publication_remediation"]["professors_withdrawn"] == 0
     assert second["sources"]["publication_remediation"]["pending_professors"] == 3
+    assert second["sources"]["publication_remediation"]["namesakes_taken_off"]["professors"] == 0
     again = {o["id"]: o for o in json.loads(processed.read_text(encoding="utf-8"))}
     keys = ("publication_attribution_status", "publication_author_id", "works_gate",
             "recent_works", "publication_remediation")

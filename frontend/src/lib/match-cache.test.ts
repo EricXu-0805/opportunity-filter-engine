@@ -376,8 +376,9 @@ describe('match-cache', () => {
     // historical publication remediation — a page cached before it holds
     // citations the server has since withdrawn. `-row-terms-v1`: a page cached
     // before it lacks the stated areas and program terms the rows quote.
+    // `-namesakes-v1`: a page cached before it cites a namesake's papers.
     expect(JSON.parse(raw).version).toBe(
-      'mvp-core-close-v1-contact-trust-v1-target-truth-v2-pubtrust-v3-attribution-v1-project-deadline-v2-row-terms-v1',
+      'mvp-core-close-v1-contact-trust-v1-target-truth-v2-pubtrust-v3-attribution-v1-project-deadline-v2-row-terms-v1-namesakes-v1',
     );
     expect(raw).not.toContain('"metadata"');
     expect(raw).not.toContain('eligibility_text_raw');
