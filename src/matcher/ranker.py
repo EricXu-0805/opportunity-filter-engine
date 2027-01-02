@@ -79,6 +79,7 @@ from .config import (
     INTL_UNKNOWN_INTERNSHIP_SCORE,
     INTL_UNKNOWN_SCORE,
     OWN_MAJOR_BONUS,
+    OWN_MAJOR_TEXT_SIM,
     PROFICIENCY_WEIGHTS,
     PROGRAM_MAJOR_SIM,
     PROGRAM_TOPIC_SIM,
@@ -238,7 +239,8 @@ class MatchResult:
     # is read as a program is, by its text.
     professor: str = ""
     # A professor listed for the student's major, since what the student typed
-    # meets too few (_list_own_major): how close, as _major_tie counts it.
+    # meets too few (_list_own_major): how close, as _major_tie counts it. Under
+    # 1 is one of no such department who has a word in common, listed after them.
     own_major: float = 0
     # A professor whose page has what the student typed only in part, or in
     # pieces: "signal processing" and "neural engineering" for "neural signal
@@ -256,11 +258,12 @@ def canonical_sort_key(r: "MatchResult"):
     are unique), so equal-score bands can never reorder between requests or
     paginate inconsistently. Labels are cut on it; a list is shown in
     served_order. A bare `final_score` sort silently drops the tie-break
-    contract."""
+    contract. A page without a topic is close to the text by our own sentence
+    about it ("research", "computer science")."""
     turns = RESEARCH_ROWS_PER_OTHER > 0
     return (
         -r.final_score, -r.evidence_rank,
-        turns and -r.text_sim, turns and -r.major_tie, turns and not r.names_topic, r.opportunity_id,
+        turns and r.names_topic and -r.text_sim, turns and -r.major_tie, turns and not r.names_topic, r.opportunity_id,
     )
 
 
@@ -3977,11 +3980,19 @@ def _one_word_names(names: Iterable[str]) -> frozenset[str]:
 # loaded corpus.
 _MAJOR_WORDS = _one_word_names(name for names in MAJOR_GROUPS.values() for name in names)
 _field_words = _MAJOR_WORDS
+# Few pages have these, and they name no topic by themselves: "user studies"
+# and "user research" had met a marketing professor's "user behaviour".
+_NO_TOPIC_ALONE = frozenset(map(_stem_align_token, (
+    "consolidation", "evaluation", "experiment", "game", "instrumental", "passive", "pathogenesis", "replication",
+    "spatial", "sustainable", "user",
+)))
 
 
 def _says_little_alone(word: str) -> bool:
     from . import embeddings as _emb
     fitted, stem = _emb._tfidf_vectorizer, _stem_align_token(word)
+    if stem in _NO_TOPIC_ALONE:
+        return True
     if fitted is None or stem in _field_words:
         return False
     at = (fitted.vocabulary_.get(form) for form in {word, stem, f"{stem}s"})
@@ -5801,10 +5812,10 @@ def _list_own_major(
     student typed to fill the research places of the first
     HIGH_PRIORITY_TARGET_COUNT, make the professors of the student's major a
     Good Match too, after those (_stream_key). Programs about other things had
-    those places. A professor whose page meets nothing that was typed is one of
-    the major's or none: the neighbours in its group scored a Good Match as it
-    did, and stood before it. Labels only; adds the rows that scored below the
-    Reach floor where ``results`` left them out."""
+    those places. Last come those of other departments who scored a Good Match
+    on a word in common: chemists with "chemical biology" stood before the
+    biologists for "marine biology". Labels only; adds the rows that scored
+    below the Reach floor where ``results`` left them out."""
     ctx = _filter_context(profile)
     if (
         RESEARCH_ROWS_PER_OTHER <= 0 or profile.get("exploring") or not _names_a_topic(profile)
@@ -5814,7 +5825,7 @@ def _list_own_major(
     met = {
         r.opportunity_id for r in results
         if r.opportunity_type == "research" and r.bucket in ("high_priority", "good_match")
-        and not r.off_topic and (r.on_topic or r.professor and r.text_sim > 0)
+        and not r.off_topic and (r.on_topic or r.professor and r.names_topic and r.text_sim >= OWN_MAJOR_TEXT_SIM)
     }
     if len(met) * (RESEARCH_ROWS_PER_OTHER + 1) >= HIGH_PRIORITY_TARGET_COUNT * RESEARCH_ROWS_PER_OTHER:
         return
@@ -5827,8 +5838,12 @@ def _list_own_major(
     ]:
         results.extend(_iter_scored_results(profile, left_out, responsiveness))
     for r in results:
-        if r.major_tie and r.opportunity_id not in met:
+        if r.opportunity_id in met:
+            continue
+        if r.major_tie:
             r.bucket, r.off_topic, r.own_major = "good_match", False, r.major_tie
+        elif r.professor and r.bucket == "good_match" and not r.off_topic:
+            r.own_major = 0.5
 
 
 def rank_all(

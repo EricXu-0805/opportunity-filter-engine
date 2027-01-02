@@ -69,6 +69,11 @@ RESEARCH_ROWS_PER_OTHER = int(_env_float("OFE_RESEARCH_ROWS_PER_OTHER", 3))
 # cosines run lower.
 PROGRAM_TOPIC_SIM = _env_float("OFE_PROGRAM_TOPIC_SIM", 0.10)
 PROGRAM_MAJOR_SIM = _env_float("OFE_PROGRAM_MAJOR_SIM", 0.05)
+# How similar the text of a professor who names topics must be to what the
+# student typed to count as meeting it where no topic of theirs does: under it
+# the student's own department goes first. Of 0.10, 0.15 and 0.20 the middle one
+# gave 158 judged sample students the most rows that fit (2027-01-02).
+OWN_MAJOR_TEXT_SIM = _env_float("OFE_OWN_MAJOR_TEXT_SIM", 0.15)
 
 PROFICIENCY_WEIGHTS: dict[str, float] = {
     "expert": 1.0,
@@ -457,7 +462,8 @@ RESPONSIVENESS_BONUS = _env_float("OFE_RESPONSIVENESS_BONUS", 2.0)
 # professor whose page names none of them is compared with the typed text alone.
 # A program is compared with the typed text too. A department named after someone
 # is known by its field, and one that has the whole major goes before one that
-# shares a part of it. "Literary" meets "literature".
+# shares a part of it. "Literary" meets "literature". A professor of another
+# department who has only a word of what was typed waits behind the student's own.
 _MATCHER_VERSION_BASE = "52"
 
 
@@ -468,6 +474,7 @@ def _matcher_fingerprint() -> str:
         "hp_target": HIGH_PRIORITY_TARGET_COUNT,
         "turns": RESEARCH_ROWS_PER_OTHER,
         "program_topic": (PROGRAM_TOPIC_SIM, PROGRAM_MAJOR_SIM),
+        "own_major_text": OWN_MAJOR_TEXT_SIM,
         "intl_unknown": (INTL_UNKNOWN_SCORE, INTL_UNKNOWN_INTERNSHIP_SCORE),
         "intl_no_sponsorship": INTL_NO_SPONSORSHIP_INTERNSHIP_SCORE,
         "coursework": (COURSEWORK_UNKNOWN, COURSEWORK_PER_COURSE, COURSEWORK_MAX_FROM_COUNT,

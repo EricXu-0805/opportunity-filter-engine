@@ -677,6 +677,15 @@ class TestHighPriorityIsAboutTheStudentsTopic:
         assert pages(*["cells in history"] * 20, "migration of birds", *["a page about nothing else"] * 400)
         assert judge(row, **typed) == about
 
+    @pytest.mark.parametrize("added, keywords, about", [
+        (["user studies", "user research"], ["user behaviour in marketing"], [False, False]),
+        (["user studies", "user research"], ["user studies of maps"], [True, True]),
+        (["viral pathogenesis", "fungal pathogenesis"], ["pathogenesis of psoriasis"], [False, False]),
+    ])
+    def test_a_word_that_names_no_topic_does_not_count_alone_however_few_pages_have_it(self, judge, added, keywords, about):
+        typed = {"text": "hippocampus", "chips": ["hippocampus"], "major": "Psychology", "added_topics": added}
+        assert judge(_professor("p", keywords, "Engineering"), **typed) == about
+
     def test_a_field_is_also_a_department_of_the_loaded_corpus(self, pages, monkeypatch):
         for name in ("_corpus_ref", "_corpus_rows", "_static_cache", "_static_texts", "_sim_matrix", "_rank_contact_cache", "_field_words"):
             monkeypatch.setattr(ranker, name, getattr(ranker, name))
@@ -960,17 +969,25 @@ class TestWhenFewProfessorsMatchWhatWasTyped:
         assert [asdict(row) for row in universe.visible] == [asdict(row) for row in ranked if row.bucket != "low_fit"]
         assert universe.buckets == {label: len(_places(ranked, label)) for label in universe.buckets}
 
-    def test_a_neighbour_who_meets_nothing_that_was_typed_waits_behind_the_own_department(self, pinned_scores, monkeypatch):
-        """Florida State's economists scored a Good Match for a finance student
-        who typed something else, and stood before the school's own."""
-        closeness = {"near-by-text": 0.2}
+    def test_who_scores_a_good_match_on_a_word_waits_behind_the_own_department(self, pinned_scores, monkeypatch):
+        """"Chemical biology" is no marine biology, and Florida State's chemists
+        who name it stood before its biologists, whose pages name no topic. So
+        did its economists before the finance department of a student who typed
+        something else."""
+        closeness = {"close": 0.15, "one-word": 0.14, "by-department": 0.2}
         monkeypatch.setattr(ranker, "_chunk_similarities", lambda _text, rows, *_: [closeness.get(row["id"], 0.0) for row in rows])
-        corpus = [_professor("neighbour", [], "Economics"), _professor("near-by-text", [], "Economics"),
-                  _professor("own", ["asset pricing"], "Finance")]
-        pinned_scores.update({"neighbour": (64.0, 1), "near-by-text": (63.0, 1), "own": (40.0, 1)})
+        corpus = [
+            _professor("neighbour", [], "Economics"), _professor("own", ["asset pricing"], "Finance"),
+            # Neither is about medieval poetry by its topics.
+            _professor("one-word", ["social poetry"], "Sociology"), _professor("close", ["social poetry"], "Classics"),
+            # Close only because the department's name has the word.
+            _professor("by-department", [], "Poetry"),
+        ]
+        pinned_scores.update({
+            "by-department": (68.0, 1), "one-word": (67.0, 1), "neighbour": (64.0, 1), "close": (63.0, 1), "own": (40.0, 1)})
         ranked = ranker.rank_all(_profile(major="Finance", research_interests_text="medieval poetry", desired_fields=["medieval poetry"]), corpus)
-        assert [(row.opportunity_id, row.bucket, row.own_major) for row in ranked] == [
-            ("near-by-text", "good_match", 0), ("own", "good_match", 3), ("neighbour", "good_match", 1)]
+        assert [row.opportunity_id for row in ranked] == ["close", "own", "neighbour", "one-word", "by-department"]
+        assert {row.bucket for row in ranked} == {"good_match"}
 
     @pytest.mark.parametrize("change", [
         {"exploring": True}, {"seeking_type": ["summer_program"]}, {"major": "Theatre"},
@@ -1308,6 +1325,10 @@ class TestAStudentWhoTypedNothingSeesTheirOwnDepartment:
         ranked[1].evidence_rank = ranked[0].evidence_rank + 1
         assert sorted(ranked, key=ranker.canonical_sort_key)[0].opportunity_id == "a-few"
         ranked[1].evidence_rank = ranked[0].evidence_rank
+        # A page without topics is close to "research" and "computer science".
+        ranked[0].names_topic = False
+        assert sorted(ranked, key=ranker.canonical_sort_key)[0].opportunity_id == "a-few"
+        ranked[0].names_topic = True
         monkeypatch.setattr(ranker, "RESEARCH_ROWS_PER_OTHER", 0)
         assert sorted(ranked, key=ranker.canonical_sort_key)[0].opportunity_id == "a-few"
 

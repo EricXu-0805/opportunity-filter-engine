@@ -201,12 +201,14 @@ labelled as its own type labels it, except for the shared shortlist below.
   other nominee is a `good_match`.
 - **The student's own department follows when too few rows are about what they
   typed** (`_list_own_major`): fewer than 15 research rows, three in four of the
-  first 20, labelled `high_priority` or `good_match` and about it, or with some
-  similarity to it. The professors of the major are then `good_match` at any score,
-  and the view does not leave them out: the department of the major's name first,
-  then who names the major, then its group, each with the pages that name a topic
-  first. Not for an explorer, for one who typed nothing, or for one who does not seek
-  research.
+  first 20, labelled `high_priority` or `good_match` and about it, or naming topics
+  whose text is close to it (`OWN_MAJOR_TEXT_SIM`). The professors of the major are
+  then `good_match` at any score, and the view does not leave them out: the department
+  of the major's name first, then who names the major, then its group, each with the
+  pages that name a topic first. Last come the professors of other departments who
+  scored a `good_match` on a word in common: chemists with "chemical biology" for a
+  biology student who typed "marine biology". Not for an explorer, for one who typed
+  nothing, or for one who does not seek research.
 - `OFE_RESEARCH_ROWS_PER_OTHER=0` switches off the turns, the topic question and
   the last rule: one score order, and 70 for a High Priority place of any type.
 
@@ -345,7 +347,9 @@ ranking (`_compute_refined_snapshot`):
      every page with "sustainable";
    - a word alone counts if the student typed it, or if two of the phrases have it and few
      pages do (`_says_little_alone`): "migration" does, and "cell" of "place cells" and
-     "grid cells" does not. The name of a field does however many pages have it;
+     "grid cells" does not. The name of a field does however many pages have it, and a few
+     words that name no topic do not however few have them (`_NO_TOPIC_ALONE`): "user" of
+     "user studies" and "user research";
    - a professor whose page names none of the phrases is compared with the typed text
      alone.
 
@@ -469,7 +473,8 @@ either way. Saved-search emails never count them.
   URL, and 0 for no actionable channel. This is not a live URL or mailbox check.
   `text_sim` is the similarity of a research row's text to the student's words
   that the upside score reads: a page with two topics in common and one with five
-  can score the same. `major_tie` puts the department of the student's major before
+  can score the same. It is left out for a page that names no topic, whose own
+  sentence is close to "research" or "computer science". `major_tie` puts the department of the student's major before
   those of its group, which score the same. `names_topic` puts a page that names a
   topic before one that names only its field. `OFE_RESEARCH_ROWS_PER_OTHER=0` leaves
   all three out.
