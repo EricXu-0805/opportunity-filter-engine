@@ -4,8 +4,8 @@ Curated seed records of Colby's undergraduate-research landscape, centered on
 the college's flagship summer research program (the Colby Undergraduate Summer
 Research Retreat on Mayflower Hill) and its named scholar programs, the
 year-long Senior Scholars independent-research capstone, the Colby Achievement
-Program in the Sciences early-research bridge, the Colby Liberal Arts Symposium
-showcase, and the DavisConnects funding portal. Program URLs were verified live
+Program in the Sciences early-research bridge, and the DavisConnects funding
+portal. Program URLs were verified live
 on 2026-07-23 via a single headless render (the colby.edu site is fully
 Cloudflare-walled to plain HTTP requests, so plain curl returns a 403
 interstitial; the rendered pages resolve to real 200s).
@@ -48,7 +48,6 @@ SCHOOL: dict = {
                 f"{_RES}/colby-achievement-program-in-the-sciences/",
                 "https://www.colby.edu/academics/departments-and-programs/"
                 "independent-major/senior-scholars/",
-                f"{_RES}/colby-liberal-arts-symposium/",
                 "https://afa.colby.edu/academics/scholar-programs/"
                 "bunche-scholars/",
                 "https://afa.colby.edu/academics/scholar-programs/"
@@ -109,23 +108,6 @@ SCHOOL: dict = {
                     international_friendly="yes",
                     keywords=["independent research", "thesis", "faculty mentor",
                               "any discipline"],
-                ),
-                program(
-                    "colby_clas",
-                    "Colby Liberal Arts Symposium (CLAS)",
-                    f"{_RES}/colby-liberal-arts-symposium/",
-                    "An annual college-wide symposium at which Colby students "
-                    "present research, scholarship, and creative work across "
-                    "every academic discipline — a venue for undergraduates to "
-                    "share and discuss the results of mentored and independent "
-                    "research with the campus community.",
-                    lab_or_program="Colby Liberal Arts Symposium",
-                    opportunity_type="research",
-                    paid="unknown",
-                    preferred_year=["freshman", "sophomore", "junior", "senior"],
-                    international_friendly="yes",
-                    keywords=["research symposium", "any discipline",
-                              "student scholarship", "creative work"],
                 ),
                 program(
                     "colby_bunche_scholars",

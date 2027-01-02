@@ -1,8 +1,8 @@
 """UC Santa Barbara campus opportunity-graph config (third UC-system rollout).
 
 Curated seed records of UCSB's undergraduate-research landscape: the
-Undergraduate Research & Creative Activities office (URCA) and its grant,
-journal, and colloquium; the Faculty Research Assistance Program (which funds
+Undergraduate Research & Creative Activities office (URCA) and its
+grant; the Faculty Research Assistance Program (which funds
 undergraduate RAs); McNair Scholars; the Center for Science and Engineering
 Partnerships (CSEP) STEM programs (EUREKA, MARC, SIMS, Gorman Scholars); the
 College of Engineering / College of Creative Studies undergraduate-research
@@ -81,17 +81,6 @@ SCHOOL: dict = {
                     lab_or_program="URCA",
                     paid="yes",
                     keywords=["research assistant", "faculty-funded"],
-                ),
-                program(
-                    "urca_colloquium",
-                    "URCA Poster Colloquium (UC Santa Barbara)",
-                    "https://urca.ucsb.edu/urca-week/poster-colloquium",
-                    "The annual campus-wide undergraduate research poster showcase "
-                    "during URCA Week — a venue to present mentored research and join "
-                    "the research community.",
-                    lab_or_program="URCA",
-                    preferred_year=["freshman", "sophomore", "junior", "senior"],
-                    keywords=["poster colloquium", "presentation"],
                 ),
                 program(
                     "mcnair",

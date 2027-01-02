@@ -85,7 +85,8 @@ SCHOOL: dict = {
                     opportunity_type="research",
                     paid="stipend",
                     compensation="Stipend plus housing and travel support",
-                    preferred_year=["sophomore", "junior"],
+                    preferred_year=["sophomore", "junior", "senior"],
+                    deadline_note="Applications close February 15, 2027.",
                     keywords=["summer research", "10-week program",
                               "graduate school pathway", "stipend"],
                 ),
@@ -95,20 +96,27 @@ SCHOOL: dict = {
                     "http://reu.dimacs.rutgers.edu/",
                     "Research Experiences for Undergraduates hosted by DIMACS, "
                     "Rutgers' center for discrete mathematics and theoretical "
-                    "computer science. The program runs roughly late May through "
-                    "late July with projects in computer science, mathematics, "
-                    "bioinformatics, and the physical sciences, and includes a "
-                    "partner DIMACS/Charles University track in Prague plus a "
-                    "Rutgers Math REU stream. Applications run through a portal "
-                    "that closes in winter.",
+                    "computer science. Each of 30 to 40 students spends nine weeks "
+                    "at Rutgers (tentatively June 1 to July 30, 2027) on an original "
+                    "project with a faculty mentor. Projects for 2027 are in "
+                    "algorithms and complexity theory, machine learning, pure "
+                    "mathematics, statistics, quantum networks, and genome folding. "
+                    "A few participants spend the last two weeks at Charles "
+                    "University in Prague.",
                     lab_or_program="DIMACS",
-                    opportunity_type="research",
+                    opportunity_type="summer_program",
                     paid="stipend",
+                    compensation="Stipend plus housing in Rutgers student apartments",
+                    eligibility_majors=["computer science", "mathematics", "statistics", "data science"],
                     preferred_year=["sophomore", "junior"],
-                    deadline_note="Applications close in winter for the summer cohort",
+                    international_friendly="no",
+                    work_auth_notes="Only U.S. citizens and permanent residents are eligible to apply.",
+                    deadline_note="Applications for summer 2027 are due January 31, 2027, and recommendation letters "
+                    "February 5, 2027.",
                     keywords=["REU", "algorithms", "discrete mathematics",
-                              "theoretical computer science", "bioinformatics",
-                              "summer research"],
+                              "theoretical computer science", "complexity theory",
+                              "machine learning", "data science", "number theory",
+                              "quantum computing", "bioinformatics", "summer research"],
                 ),
                 program(
                     "douglass_super",

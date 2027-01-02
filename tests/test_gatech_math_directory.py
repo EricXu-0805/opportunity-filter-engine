@@ -26,7 +26,7 @@ def _card(name, slug, title, email):
 
 def test_filtered_profiles_keep_the_stated_ranks_and_only_their_own_campus_contacts():
     records = _collect(
-        _card("Example Faculty", "example", "Professor and Hubbard Chair", "faculty.person@gatech.edu")
+        _card("Example Member", "example", "Professor and Hubbard Chair", "faculty.person@gatech.edu")
         + _card("Example Scientist", "scientist", "Principal Research Scientist",
                 'different@gatech.edu <a href="mailto:other@gatech.edu">contact</a>')
         + '<footer>footer.person@gatech.edu</footer>'

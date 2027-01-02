@@ -1,8 +1,8 @@
 """UC Irvine campus opportunity-graph config (second UC-system rollout school).
 
 Curated seed records of UCI's undergraduate-research landscape: the campus-wide
-Undergraduate Research Opportunities Program (UROP) and its funding/journal/
-symposium, the Graduate Division pipeline programs open to undergrads (SURF,
+Undergraduate Research Opportunities Program (UROP) and its funding,
+the Graduate Division pipeline programs open to undergrads (SURF,
 UC LEADS), the diversity research programs (MARC U-STAR, CAMP/LSAMP), the
 school-run undergraduate-research pages (Biological Sciences, Samueli
 Engineering, Physical Sciences, Social Ecology), the career division, and
@@ -71,17 +71,6 @@ SCHOOL: dict = {
                     paid="yes",
                     international_friendly="yes",
                     keywords=["research fellowship", "funding"],
-                ),
-                program(
-                    "urop_symposium",
-                    "UCI Undergraduate Research Symposium",
-                    "https://urop.uci.edu/symposium/",
-                    "The annual campus symposium where UC Irvine undergraduates present "
-                    "their research and creative work; both presenter and attendee "
-                    "tracks. A route into the research community for early-stage students.",
-                    lab_or_program="UROP",
-                    preferred_year=["freshman", "sophomore", "junior", "senior"],
-                    keywords=["research symposium", "presentation"],
                 ),
                 program(
                     "urop_research_discovery",

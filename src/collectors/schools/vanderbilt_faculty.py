@@ -31,11 +31,12 @@ from __future__ import annotations
 
 import re
 from copy import copy
+from datetime import date
 
 from bs4 import Tag
 
 from ...contact_instructions import CAPTURE_KEY
-from ...evidence import is_trainee_title
+from ...evidence import NOT_A_PERSON_REASON, is_trainee_title
 from ...normalizers.vanderbilt_profiles import MERGED_DIRECTORY_PROFILES, MERGED_UNITS
 from .. import faculty_graph, ucb_common
 
@@ -82,11 +83,8 @@ def _cas(short: str, name: str, majors: list[str], slug: str, path: str) -> dict
                        "profile_enrich": _CAS_ENRICH}}
 
 
-_CHEMISTRY_URL = "https://as.vanderbilt.edu/chemistry/faculty/"
-_CHEMISTRY_DIRECTORIES = {
-    "faculty-vanderbilt-chem-b0f20085": ("Primary Faculty Directory", "primary-faculty"),
-    "faculty-vanderbilt-chem-6968c3d1": ("Teaching Faculty Directory", "teaching-faculty"),
-}
+# Two links of the chemistry directory that were published as people.
+_CHEMISTRY_DIRECTORY_LINKS = ("faculty-vanderbilt-chem-b0f20085", "faculty-vanderbilt-chem-6968c3d1")
 
 
 def _merged_department(short: str, majors: list[str]) -> dict:
@@ -189,31 +187,12 @@ def _english_department() -> dict:
     return dept
 
 
-def _restore_directory_links(stored: dict, _incoming: list[dict]) -> None:
-    """Keep both published directory IDs readable without treating them as people."""
-    for record_id, (label, group) in _CHEMISTRY_DIRECTORIES.items():
-        record = stored.get(record_id)
-        source_url = f"{_CHEMISTRY_URL}?group={group}"
-        if (not record or record.get("source") != "vanderbilt_faculty"
-                or record.get("source_type") != "faculty_research"
-                or record.get("url") != source_url or record.get("source_url") != source_url
-                or record.get("pi_name") != label):
-            continue
-        record.update(
-            source_type="campus_department", title=label, pi_name=None, contact_email=None,
-            description_clean=f"Browse Vanderbilt’s Department of Chemistry {label.lower()} for individual faculty profiles.",
-        )
-        if isinstance(record.get("eligibility"), dict):
-            record["eligibility"]["eligibility_text_raw"] = ""
-        if isinstance(record.get("application"), dict):
-            record["application"].update(contact_method="website", application_url=None)
-        metadata = record.get("metadata")
-        if not isinstance(metadata, dict):
-            record["metadata"] = metadata = {}
-        metadata.update(reference_only=True, notes="Department of Chemistry faculty directory navigation.")
-        for key in ("faculty_title", "research_areas_raw", "_faculty_major_labels",
-                    "contact_instruction_sources", "contact_instruction_pages", "contact_instruction_capture"):
-            metadata.pop(key, None)
+def _retire_directory_links(stored: dict, _incoming: list[dict]) -> None:
+    for record_id in _CHEMISTRY_DIRECTORY_LINKS:
+        metadata = stored.get(record_id, {}).get("metadata", {})
+        if metadata.get("is_active"):
+            metadata.update(is_active=False, deactivated_at=date.today().isoformat(),
+                            deactivation_reason=NOT_A_PERSON_REASON)
 
 
 # Keep ladder faculty across the FutureVU JSON rosters (Engineering, Blair):
@@ -363,5 +342,5 @@ def _prepare_update(old: dict, new: dict) -> None:
 
 def merge_into_processed(opps: list[dict]):
     return faculty_graph.merge_into_processed(
-        opps, prepare_update=_prepare_update, reconcile_snapshot=_restore_directory_links,
+        opps, prepare_update=_prepare_update, reconcile_snapshot=_retire_directory_links,
     )

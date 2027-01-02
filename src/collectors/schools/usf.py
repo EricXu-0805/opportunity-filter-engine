@@ -4,8 +4,8 @@ Curated seed records of USF's undergraduate-research landscape, centered on the
 Office of Undergraduate Research / Student Engagement for Research & Innovation
 (SERI, usf.edu/research-innovation/undergraduate-research) — its office hub — plus
 the flagship SERI-administered pathways: the SERI office itself, the Research
-Experiences for Undergraduates (REU) pathway, the per-college research-opportunity
-guide, and the One USF Summer Undergraduate Research Symposium. Every URL was
+Experiences for Undergraduates (REU) pathway, and the per-college
+research-opportunity guide. Every URL was
 curl-verified live (HTTP 200) on 2026-07-20.
 
 Emit buckets → (source, school, audience), kept in lockstep with
@@ -102,22 +102,6 @@ SCHOOL: dict = {
                     preferred_year=["freshman", "sophomore", "junior", "senior"],
                     keywords=["college research", "research courses",
                               "faculty mentorship", "experiential learning"],
-                ),
-                program(
-                    "usf_summer_research_symposium",
-                    "One USF Summer Undergraduate Research Symposium",
-                    f"{_UR}/one-usf-summer-undergraduate-research-symposium-2026.aspx",
-                    "The One USF Summer Undergraduate Research Symposium is an "
-                    "annual event where undergraduates from across USF's campuses "
-                    "present the research and creative projects they carried out "
-                    "over the summer. It is a venue to share results, get feedback, "
-                    "and connect with faculty mentors and fellow student "
-                    "researchers.",
-                    lab_or_program="One USF Summer Undergraduate Research Symposium",
-                    opportunity_type="summer_program",
-                    preferred_year=["freshman", "sophomore", "junior", "senior"],
-                    keywords=["research symposium", "summer research",
-                              "presenting research", "undergraduate research"],
                 ),
             ],
         },

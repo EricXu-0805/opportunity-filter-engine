@@ -17,10 +17,12 @@ import time
 from datetime import UTC, datetime
 from pathlib import Path
 
+from src.normalizers import duplicate_programs
 from src.normalizers.deactivate_past import deactivate_past
 from src.normalizers.deactivate_stale_faculty import (
     FACULTY_SOURCES,
     deactivate_deceased_faculty,
+    deactivate_not_a_person_faculty,
     deactivate_retired_title_faculty,
     deactivate_staff_faculty,
     deactivate_stale_faculty,
@@ -53,15 +55,14 @@ from src.publication_trust import CURRENT_WORKS_GATE
 from . import faculty_graph, source_health
 from .atomic_json import atomic_write_json, atomic_write_text
 from .campus_graph import (
-    RECURSIVE,
-    national_source,
-    quarantine_unverified_discovered,
-)
-from .campus_graph import (
     fetch_and_normalize_with_evidence as fetch_campus_graph_with_evidence,
 )
 from .campus_graph import (
     merge_into_processed as merge_campus_graph,
+)
+from .campus_graph import (
+    national_source,
+    retire_discovered_pages,
 )
 from .cmu_uro_projects import fetch_and_normalize as fetch_cmu_uro_projects
 from .cmu_uro_projects import merge_into_processed as merge_cmu_uro_projects
@@ -392,7 +393,6 @@ from .ucb_scandinavian_faculty import fetch_and_normalize as fetch_ucb_scandinav
 from .ucb_slavic_faculty import fetch_and_normalize as fetch_ucb_slavic
 from .ucb_soc_faculty import fetch_and_normalize as fetch_ucb_soc
 from .ucb_socwel_faculty import fetch_and_normalize as fetch_ucb_socwel
-from .ucb_sources import UCB_SOURCES
 from .ucb_spanish_portuguese_faculty import fetch_and_normalize as fetch_ucb_spanish_portuguese
 from .ucb_sph_faculty import fetch_and_normalize as fetch_ucb_sph
 from .ucb_stat_faculty import fetch_and_normalize as fetch_ucb_stat
@@ -468,6 +468,19 @@ def _run_start_corpus(
             faculty_graph.captured_profile_pages(rows),
             frozenset(o["id"] for o in rows
                       if (o.get("metadata") or {}).get("is_active") is not False))
+
+
+def _list_duplicate_programs_again(path: Path) -> dict[str, str]:
+    """Put the rows the last run's duplicate pass hid back on the listings of the
+    corpus file at ``path``, and return the day each left; none when it is absent."""
+    if not path.exists():
+        return {}
+    with open(path, encoding="utf-8") as f:
+        rows = json.load(f)
+    since = duplicate_programs.show_again(rows)
+    if since:
+        atomic_write_json(path, rows)
+    return since
 
 
 def _stored_active_rows(path: Path, source: str) -> list[dict]:
@@ -696,6 +709,10 @@ def refresh_all(
     sharded = national or schools is not None
     # A certificate rejected in an earlier call is not this run's evidence.
     reset_certificate_circuit()
+    # A row that gave way to another list's row for the same program is an
+    # ordinary row until the end of this run: a merge writes its metadata anew,
+    # and the retirement passes leave alone what is already off the listings.
+    gave_way = _list_duplicate_programs_again(PROCESSED_FILE)
     # Ids a student may already hold (saved, linked, emailed): the corpus before
     # any collector merges into it. The uiuc merge's dedups and the same-person
     # collapse archive these, and need the stamps of the rows archived before: a
@@ -1073,9 +1090,6 @@ def refresh_all(
             added, updated = merge_ucb_campus(
                 campus_opps,
                 overlapping_discoveries=campus_evidence.pop("overlapping_discoveries", None),
-                complete_recursive_sources=set(
-                    campus_evidence.get("complete_recursive_sources") or ()
-                ),
                 # Each run lists the keys of the sources it collected, and
                 # retirement acts on the rows of the file it publishes.
                 listed_program_keys=None if listed_program_keys is None else set(listed_program_keys),
@@ -1138,9 +1152,6 @@ def refresh_all(
                 added, updated = merge_campus_graph(
                     school_opps,
                     condition_capture_updates=condition_capture_updates,
-                    complete_recursive_sources=set(
-                        graph_evidence.get("complete_recursive_sources") or ()
-                    ),
                     # Each run lists the keys of the sources it collected, and
                     # retirement acts on the rows of the file it publishes.
                     listed_program_keys=None if listed_program_keys is None else set(listed_program_keys),
@@ -1784,14 +1795,14 @@ def refresh_all(
         deact_counts = deactivate_past(all_opps)
 
         # People a directory lists as having died, then emeritus and retired
-        # titles, then graduate students and postdocs, then office jobs, are
-        # retired on every run, before any unit ledger counts active rows
-        # (deactivate_deceased_faculty, deactivate_retired_title_faculty,
-        # deactivate_trainee_faculty, deactivate_staff_faculty), in every
-        # school the run refreshes. One exception: UIUC's collector decides
-        # which emeritus titles stay listed, so the retired-title pass counts
-        # UIUC's rows and leaves them.
-        # Apply reviewed source titles before the four normal retirement passes so
+        # titles, then graduate students and postdocs, then office jobs, then rows
+        # named for an office or a page label, are retired on every run, before any
+        # unit ledger counts active rows (deactivate_deceased_faculty,
+        # deactivate_retired_title_faculty, deactivate_trainee_faculty,
+        # deactivate_staff_faculty, deactivate_not_a_person_faculty), in every school
+        # the run refreshes. One exception: UIUC's collector decides which emeritus
+        # titles stay listed, so the retired-title pass counts UIUC's rows and leaves them.
+        # Apply reviewed source titles before the normal retirement passes so
         # their per-school reports include the people just classified.
         reviewed_profiles = apply_reviewed_faculty_profiles(all_opps, selected, classify_title=False)
         if reviewed_profiles:
@@ -1801,6 +1812,7 @@ def refresh_all(
             all_opps, selected, held=frozenset({"uiuc"}))
         trainees = deactivate_trainee_faculty(all_opps, selected)
         staff = deactivate_staff_faculty(all_opps, selected)
+        labels = deactivate_not_a_person_faculty(all_opps, selected)
 
         if simplify_ok:
             simplify_stale = deactivate_simplify_stale(all_opps, simplify_active_ids)
@@ -2071,6 +2083,13 @@ def refresh_all(
                 "staff_titles: retired %d office, advising or school job row(s) %s",
                 staff["deactivated"], staff["by_school"],
             )
+        summary["sources"]["not_a_person_rows"] = {**labels, "status": "ok"}
+        if labels["deactivated"]:
+            logger.info(
+                "not_a_person_rows: retired %d row(s) named for an office or a "
+                "page label %s",
+                labels["deactivated"], labels["by_school"],
+            )
         if unsupported["deactivated"]:
             logger.info(
                 "unsupported_schools: held %d record(s) inactive across %s",
@@ -2280,38 +2299,23 @@ def refresh_all(
             final_uiuc_dq["shared_keyword_demoted"],
         )
 
-        graph_targets = {
-            config["school_slug"]
-            for config in SCHOOL_CONFIGS
-            if selected(config.get("school_slug"))
-        }
-        quarantine_sources = {
-            source["source_name"]
-            for config in SCHOOL_CONFIGS
-            if config.get("school_slug") in graph_targets
-            for source in config.get("sources", [])
-            if source.get("crawl") == RECURSIVE
-        }
-        if selected("ucb"):
-            quarantine_sources.update(
-                source["source_name"]
-                for source in UCB_SOURCES
-                if source.get("crawl") == RECURSIVE
-            )
-        legacy_discovered_quarantined = quarantine_unverified_discovered(
-            all_opps,
-            collector_sources=quarantine_sources,
-        )
+        found_by_link = retire_discovered_pages(all_opps)
         summary["sources"]["campus_discovery_quarantine"] = {
-            "quarantined": legacy_discovered_quarantined,
+            "quarantined": found_by_link,
             "status": "ok",
         }
-        if legacy_discovered_quarantined:
-            logger.warning(
-                "Quarantined %d legacy crawl-discovered record(s) without "
-                "detail-page evidence",
-                legacy_discovered_quarantined,
-            )
+        if found_by_link:
+            logger.info("Took %d page(s) found by following a link off the listings", found_by_link)
+
+        # Last, when every other pass has decided which rows are listed.
+        hidden_duplicates = duplicate_programs.hide(all_opps, gave_way)
+        left_their_list = duplicate_programs.left_their_list(all_opps)
+        summary["sources"]["duplicate_programs"] = {
+            "hidden": hidden_duplicates, "left_their_list": left_their_list, "status": "ok"}
+        logger.info("duplicate_programs: %d row(s) hidden, their program listed in another row", hidden_duplicates)
+        if left_their_list:
+            logger.warning("duplicate_programs: no list holds %s any more; a program that was renamed is listed "
+                           "twice until GIVES_WAY names its new row", ", ".join(left_their_list))
 
         atomic_write_json(PROCESSED_FILE, all_opps)
 

@@ -155,7 +155,6 @@ class _CampusGraph:
         listed, other = evidence["listed_program_keys"], _other_file(evidence)
         cg.merge_into_processed(
             records,
-            complete_recursive_sources=set(evidence["complete_recursive_sources"]),
             condition_capture_updates=evidence["condition_capture_updates"],
             listed_program_keys=None if listed is None else set(listed),
             national=national,
@@ -185,7 +184,6 @@ class _Ucb:
         listed, other = evidence["listed_program_keys"], _other_file(evidence)
         ucb_campus.merge_into_processed(
             records,
-            complete_recursive_sources=set(evidence["complete_recursive_sources"]),
             listed_program_keys=None if listed is None else set(listed),
             national=national,
             **other,

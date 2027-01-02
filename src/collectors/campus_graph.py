@@ -376,7 +376,7 @@ def _normalize_discovered(school: dict, source: dict, title: str, url: str, snip
             "notes": f"Crawl-discovered from {source['source_name']}",
             "collector_source": source["source_name"],
             "collector_school": school["school_slug"], "discovered": True,
-            "discovered_page_verified": False,
+            "discovered_page_verified": False, "deactivation_reason": FOUND_BY_LINK,
             "status": "unknown",
         },
     }
@@ -661,9 +661,9 @@ def _crawl_source(school: dict, source: dict) -> tuple[dict, list[dict], dict]:
                 discovered.append(_normalize_discovered(school, source, anchor, href, anchor))
             else:
                 discovery_truncated = True
-    # Anchors are candidates, not publication evidence. Only emit a discovered
-    # record after its own page loaded; an unknown-status detail page stays
-    # inactive until a later crawl sees an explicit open signal.
+    # Anchors are candidates, not publication evidence. Only store a discovered
+    # record after its own page loaded. What the page says about applications
+    # is kept for whoever reviews the candidate, and never lists it.
     verified_discovered: list[dict] = []
     verified_at = datetime.now(UTC).replace(tzinfo=None).isoformat()
     for record in discovered:
@@ -675,7 +675,6 @@ def _crawl_source(school: dict, source: dict) -> tuple[dict, list[dict], dict]:
         metadata["discovered_page_verified"] = True
         metadata["status"] = status
         metadata["last_verified"] = verified_at
-        metadata["is_active"] = status == "open"
         metadata.update(capture_metadata(captures[record["url"]]))
         verified_discovered.append(record)
 
@@ -860,6 +859,8 @@ def fetch_and_normalize_with_evidence(
     }) if any(source.get("programs") for source in school.get("sources", [])) else None
     counts = evidence["condition_capture_counts"]
     evidence["condition_capture_complete"] = bool(sum(counts.values()) and not counts["failed"] and not counts["unsupported"])
+    # A program keeps its page and title whichever source found them first.
+    records.sort(key=discovered_page)
     records, dropped = _dedupe_with_program_scope(records, [])
     if dropped:
         logger.info("%s: dropped %d intra-batch duplicate(s)", school["school_slug"], dropped)
@@ -873,6 +874,43 @@ def fetch_and_normalize(school: dict, deep: bool = False) -> list[dict]:
 
 NO_LONGER_LISTED = "no_longer_listed"
 PROGRAM_PAGE_GONE = "program_page_gone"
+FOUND_BY_LINK = "found_by_link_only"
+
+
+def discovered_page(opp: dict) -> bool:
+    """Whether ``opp`` is a page a campus crawl found by following a link.
+
+    Other collectors set ``discovered`` on records of their own (UC Santa
+    Barbara's URCA postings, each with its ``urca_record_id``).
+    """
+    metadata, source_type = opp.get("metadata"), opp.get("source_type")
+    return (
+        isinstance(metadata, dict)
+        and metadata.get("discovered") is True
+        and metadata.get("urca_record_id") is None
+        and isinstance(source_type, str)
+        and source_type.startswith(("campus_", "ucb_"))
+    )
+
+
+def retire_discovered_pages(opps: list[dict]) -> int:
+    """Take every page found by following a link off the listings.
+
+    The link's text says what a hub page links to, which is a donation form or
+    a news story as often as a program. The row stays stored as a candidate; a
+    program found there is listed by a program(...) entry written from its
+    page. Returns how many rows were listed.
+    """
+    retired = 0
+    for opp in filter(discovered_page, opps):
+        metadata = opp["metadata"]
+        if metadata.get("is_active") is False:
+            metadata.setdefault("deactivation_reason", FOUND_BY_LINK)
+            continue
+        metadata.update(
+            is_active=False, deactivated_at=datetime.now(UTC).date().isoformat(), deactivation_reason=FOUND_BY_LINK)
+        retired += 1
+    return retired
 
 
 def _configured_program_row(opp: dict, school_slug: str) -> bool:
@@ -973,7 +1011,6 @@ def _waiting_for_a_read(new_opps: list[dict], existing: list[dict], owned, publi
 def merge_into_processed(
     new_opps: list[dict],
     *,
-    complete_recursive_sources: set[str] | frozenset[str] = frozenset(),
     school_slug: str | None = None,
     condition_capture_updates: list[dict] | None = None,
     listed_program_keys: set[str] | frozenset[str] | None = None,
@@ -981,10 +1018,6 @@ def merge_into_processed(
     other_file_program_keys: set[str] | frozenset[str] | None = None,
 ) -> tuple[int, int]:
     """Upsert records and retire what this run proves is gone.
-
-    Absence is authoritative only for source names whose complete deep crawl
-    was explicitly supplied by ``fetch_and_normalize_with_evidence``. The
-    default empty set preserves all old records, as do partial/failed crawls.
 
     ``listed_program_keys`` holds that evidence's key for every program(...)
     entry in the sources the fetch collected, and ``national`` repeats the
@@ -1022,32 +1055,11 @@ def merge_into_processed(
 
     if not PROCESSED_FILE.exists():
         return (0, 0)
-    if any(
-        not isinstance(source, str) or not source.strip()
-        for source in complete_recursive_sources
-    ):
-        raise ValueError("complete recursive source names must be nonempty strings")
-    if complete_recursive_sources and not school_slug:
-        raise ValueError("school_slug is required for discovery retirement")
     if listed_program_keys is not None and not school_slug:
         raise ValueError("school_slug is required for program retirement")
     with PROCESSED_FILE.open("r", encoding="utf-8") as f:
         existing = json.load(f)
     apply_condition_capture_updates(existing, condition_capture_updates)
-    observed_discovered_ids = {
-        opp.get("id")
-        for opp in new_opps
-        if (
-            opp.get("id")
-            and opp.get("school") == school_slug
-            and isinstance(opp.get("source_type"), str)
-            and opp["source_type"].startswith("campus_")
-            and isinstance(opp.get("metadata"), dict)
-            and opp["metadata"].get("discovered") is True
-            and opp["metadata"].get("collector_source")
-            in complete_recursive_sources
-        )
-    }
     # The school value of the rows in the files this run publishes: an "open"
     # row (school None) lives in national.json, the school's other rows in
     # its own shard.
@@ -1101,17 +1113,17 @@ def merge_into_processed(
     # This school's program rows retired as no longer listed keep no claim on
     # their URL or title against its incoming program(...) records: held
     # against them, a retired row would suppress whatever replaced it (a
-    # renamed key), and the program would vanish instead of moving. Every
-    # other row keeps its claim, and so do these against discoveries, which
-    # find a page rather than a replacement, and a closed one against a record
-    # whose page this run did not load.
+    # renamed key), and the program would vanish instead of moving. Nor does a
+    # page found by a link, which would keep out the entry written from it.
+    # Every other row keeps its claim, and so do these against discoveries,
+    # which find a page rather than a replacement, and a closed one against a
+    # record whose page this run did not load.
     incoming_ids = {opp.get("id") for opp in new_opps}
     released = [
         row for row in existing
-        if school_slug
-        and row.get("id") not in incoming_ids
-        and _retired_as_unlisted(row)
-        and _configured_program_row(row, school_slug)
+        if row.get("id") not in incoming_ids
+        and (discovered_page(row)
+             or (school_slug and _retired_as_unlisted(row) and _configured_program_row(row, school_slug)))
     ]
     released_ids = {row.get("id") for row in released}
     new_opps, dropped = _dedupe_with_program_scope(
@@ -1165,7 +1177,7 @@ def merge_into_processed(
                 # application: that waits for a run that reads the page.
                 opp["metadata"].update(reference_only=True, status="unknown")
                 opp["application"]["application_url"] = None
-            ambiguous_status = opp["metadata"].get("status") == "unknown"
+            ambiguous_status = opp["metadata"].get("status") == "unknown" and not discovered_page(opp)
             if unverified_seed or ambiguous_status:
                 # A quick or failed fetch read nothing, so the row keeps what
                 # the page last said.
@@ -1230,87 +1242,8 @@ def merge_into_processed(
             existing.append(opp)
             index[opp["id"]] = opp
             added += 1
-    retired = 0
-    if complete_recursive_sources:
-        deactivated_at = datetime.now(UTC).replace(tzinfo=None).isoformat()
-        for opp in existing:
-            metadata = opp.get("metadata")
-            if (
-                opp.get("id") in observed_discovered_ids
-                or opp.get("school") != school_slug
-                or not isinstance(opp.get("source_type"), str)
-                or not opp["source_type"].startswith("campus_")
-                or not isinstance(metadata, dict)
-                or metadata.get("discovered") is not True
-                or metadata.get("discovered_page_verified") is not True
-                or metadata.get("collector_source")
-                not in complete_recursive_sources
-                or metadata.get("is_active") is False
-            ):
-                continue
-            metadata["is_active"] = False
-            metadata["status"] = "unknown"
-            metadata["deactivated_at"] = deactivated_at
-            metadata["deactivation_reason"] = (
-                "absent_from_complete_recursive_crawl"
-            )
-            retired += 1
-    if retired:
-        logger.info(
-            "campus_graph: retired %d absent verified discovery record(s)",
-            retired,
-        )
     atomic_write_json(PROCESSED_FILE, existing)
     return (added, updated)
-
-
-def quarantine_unverified_discovered(
-    opps: list[dict],
-    *,
-    collector_sources: set[str] | frozenset[str],
-) -> int:
-    """Hide legacy crawl discoveries that never proved their detail page.
-
-    Older collector versions emitted a parent-page anchor as active and
-    "verified" before loading the linked detail page. Preserve the row for
-    audit/history, but do not keep showing it as a live opportunity.
-    """
-
-    quarantined = 0
-    deactivated_at = datetime.now(UTC).replace(tzinfo=None).isoformat()
-    for opp in opps:
-        source_type = opp.get("source_type")
-        metadata = opp.get("metadata")
-        collector_source = (
-            metadata.get("collector_source")
-            if isinstance(metadata, dict)
-            else None
-        )
-        if (
-            not isinstance(source_type, str)
-            or not source_type.startswith(("campus_", "ucb_"))
-            or not isinstance(metadata, dict)
-            or metadata.get("discovered") is not True
-            # Recursive campus crawlers stamp their configured source. Other
-            # collectors also use ``discovered`` for legitimate sitemap/API
-            # records (notably UCSB URCA), so that generic flag is insufficient
-            # authority for a corpus-wide migration.
-            or not isinstance(collector_source, str)
-            or not collector_source.strip()
-            or collector_source not in collector_sources
-            or metadata.get("urca_record_id") is not None
-            or metadata.get("discovered_page_verified") is True
-            or metadata.get("is_active") is False
-        ):
-            continue
-        metadata["is_active"] = False
-        metadata["deactivated_at"] = deactivated_at
-        metadata["deactivation_reason"] = (
-            "legacy_discovery_missing_detail_page_evidence"
-        )
-        metadata["quarantined_unverified_discovery"] = True
-        quarantined += 1
-    return quarantined
 
 
 def source_breakdown(opps: list[dict]) -> dict:

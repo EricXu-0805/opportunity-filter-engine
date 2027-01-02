@@ -570,6 +570,12 @@ jobs:
             # the freshly fetched main, so it cannot revert a concurrent merge.
             python3 -m src.normalizers.deactivate_past --shards --save
 
+            # A program two lists hold is listed once, and its two rows are
+            # often in two shards. When the row that stays has just left the
+            # listings, the other one comes back here, whichever shards this
+            # run published.
+            python3 -m src.normalizers.duplicate_programs --save
+
             # Seed ledger rows for sources this run did not visit, from the
             # last_seen_at their committed records already carry. Each run
             # touches one day's shard, so without this a corpus-wide freshness

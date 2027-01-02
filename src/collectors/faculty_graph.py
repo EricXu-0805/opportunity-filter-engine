@@ -107,6 +107,7 @@ from ..evidence import (
     is_inferred,
     is_known_unit_mailbox,
     is_listed_staff,
+    is_not_a_person,
     is_professor_rank,
     is_research_clause_fragment,
     is_retired_title,
@@ -789,7 +790,7 @@ def _normalize(school: dict, dept: dict, person: dict) -> dict | None:
     # students / area-head legends) ride the name anchor on some listings; a
     # marked and unmarked crawl of the same person must hash to the same id.
     name = _clean_name(person.get("name"))
-    if not _is_person_name(name):
+    if not _is_person_name(name) or is_not_a_person(name):
         return None
     if _IN_MEMORIAM_RE.search(name):
         return None  # "Name (1948-2015)" — an in-memoriam entry, not active faculty
@@ -1674,6 +1675,12 @@ def _parse_cards(soup, sel: dict, base_url: str, ladder_filter: dict | None = No
             name = name.title()
         if name_flip:
             name = _flip_name(name)
+        if is_not_a_person(name) and not name.endswith(":"):
+            # An office or a link to a list, known for what it is: not a card
+            # the parser failed to read, which would hold the unit. A heading
+            # may stand in a person's own card, and is counted as loss below.
+            _cover("classified_nonfaculty_rows")
+            continue
         if sel.get("link") == ":self":
             link_el = card
         elif sel.get("link"):
@@ -1813,7 +1820,7 @@ def _parse_cards(soup, sel: dict, base_url: str, ladder_filter: dict | None = No
             d_el = card.select_one(sel["department_field"])
             if d_el is not None:
                 dept_override = re.sub(r"\s+", " ", d_el.get_text(" ", strip=True)).strip()
-        if _is_person_name(name):
+        if _is_person_name(name) and not is_not_a_person(name):
             _cover("parsed_faculty_rows")
             person = faculty(name, title=title, url=href, email=email, research_areas=research,
                              keywords=keywords, department=dept_override)

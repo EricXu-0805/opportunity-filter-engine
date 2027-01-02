@@ -4,9 +4,8 @@ Curated seed records of UVA's undergraduate-research landscape, centered on
 the Office of Undergraduate Research within the Office of Citizen Scholar
 Development (undergraduateresearch.virginia.edu) — its grant portfolio
 (Harrison Undergraduate Research Awards, Double Hoo, Kenan Award, the arts
-project award) plus the USOAR faculty-matching program, the summer research
-"Pizza & Posters" series, the URN conference grants, and the annual
-Undergraduate Research Symposium. URLs verified live (headless render past the
+project award) plus the USOAR faculty-matching program and the URN conference
+grants. URLs verified live (headless render past the
 Cloudflare interstitial) on 2026-07-19.
 
 Emit buckets → (source, school, audience), kept in lockstep with
@@ -144,21 +143,6 @@ SCHOOL: dict = {
                               "scholarly project"],
                 ),
                 program(
-                    "uva_pizza_posters",
-                    "Pizza & Posters Summer Research Series (University of Virginia)",
-                    f"{_UGR}/our-opportunities/pizza-posters",
-                    "Pizza & Posters is UVA's summer undergraduate research "
-                    "community programming: a recurring series where students "
-                    "conducting summer research share their work-in-progress, "
-                    "practice presenting posters, and connect with peers and "
-                    "mentors across disciplines.",
-                    lab_or_program="Office of Undergraduate Research",
-                    opportunity_type="summer_program",
-                    preferred_year=["freshman", "sophomore", "junior"],
-                    keywords=["summer research", "poster presentation",
-                              "research community"],
-                ),
-                program(
                     "uva_urn_conference_grants",
                     "URN Conference Grants (University of Virginia)",
                     f"{_UGR}/urn-conference-grants",
@@ -173,20 +157,6 @@ SCHOOL: dict = {
                     preferred_year=["junior", "senior"],
                     keywords=["conference travel", "research presentation",
                               "travel grant"],
-                ),
-                program(
-                    "uva_research_symposium",
-                    "Undergraduate Research Symposium (University of Virginia)",
-                    f"{_UGR}/undergraduate-research-symposium",
-                    "The annual Undergraduate Research Symposium is UVA's "
-                    "campus-wide showcase where undergraduates from every school "
-                    "present the results of their mentored research and creative "
-                    "scholarship to the university community.",
-                    lab_or_program="Office of Undergraduate Research",
-                    opportunity_type="research",
-                    preferred_year=["sophomore", "junior", "senior"],
-                    keywords=["research symposium", "showcase",
-                              "presentation", "capstone"],
                 ),
             ],
         },

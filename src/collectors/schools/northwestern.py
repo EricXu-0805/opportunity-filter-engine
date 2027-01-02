@@ -447,8 +447,9 @@ SCHOOL: dict = {
                     "Cancer Center, spanning cell/molecular biology, immunology, genomics, "
                     "bioinformatics, population science, and health disparities. Interns "
                     "receive a $6,000 taxable stipend, mentoring, and career seminars but "
-                    "arrange their own housing. Open to college freshmen through seniors with "
-                    "strong biological/health science records; U.S. citizens or permanent "
+                    "arrange their own housing. Open to students with standing as a college "
+                    "freshman, sophomore, junior or senior in September 2027 and a strong "
+                    "record in the biological/health sciences; U.S. citizens or permanent "
                     "residents only.",
                     organization="Northwestern University",
                     department="Feinberg School of Medicine - Robert H. Lurie Comprehensive ",
@@ -459,8 +460,11 @@ SCHOOL: dict = {
                     eligibility_majors=["biology", "chemistry", "biomedical engineering", "neuroscience", "health sciences"],
                     preferred_year=["freshman", "sophomore", "junior", "senior"],
                     international_friendly="no",
+                    work_auth_notes="US Citizen or permanent resident",
                     deadline_note="Your completed application must be received by midnight on Sunday, February 14, 2027.",
-                    keywords=["cancer research", "biomedical", "Feinberg", "summer internship", "wet lab"],
+                    keywords=["cancer research", "cancer biology", "cell and molecular biology", "cancer immunology",
+                              "genomics", "bioinformatics", "population science", "health disparities", "biomedical",
+                              "Feinberg", "summer internship", "wet lab"],
                 ),
             ],
         },

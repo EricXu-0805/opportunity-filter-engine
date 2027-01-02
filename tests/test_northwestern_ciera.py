@@ -11,7 +11,7 @@ def test_postdocs_and_alumni_are_not_faculty_even_when_a_card_omits_rank():
             f'<p itemprop="jobTitle">{title}</p></div>'
         )
 
-    faculty = card("Current Faculty", "/directory/current/")
+    faculty = card("Current Member", "/directory/current/")
     mixed = card("Current Professor", "/directory/professor/", "Professor")
     source = "".join((
         "<h3>Core Faculty</h3>", faculty, mixed,
@@ -21,4 +21,4 @@ def test_postdocs_and_alumni_are_not_faculty_even_when_a_card_omits_rank():
     config = next(dept["scrape"] for dept in SCHOOL["departments"] if dept["short"] == "CIERA")
     parsed = _parse_cards(BeautifulSoup(source, "html.parser"), config["selectors"], config["url"],
                           config["ladder_filter"], section_filter=config["section_filter"])
-    assert [person["name"] for person in parsed] == ["Current Faculty", "Current Professor"]
+    assert [person["name"] for person in parsed] == ["Current Member", "Current Professor"]

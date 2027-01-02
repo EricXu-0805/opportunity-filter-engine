@@ -573,9 +573,30 @@ _UNL_DOMESTIC = DomesticOnly(
     date(2026, 11, 5),
 )
 
-# Read 2026-11-05. Keyed by (collector school, collector key); the rest of the
-# school's bucket keeps its source's audience.
+# Read 2026-11-05 where an entry names no other day. Keyed by (collector
+# school, collector key); the rest of the school's bucket keeps its source's
+# audience.
 REVIEWED_PROGRAM_AUDIENCES: dict[tuple[str, str], ProgramAudience] = {
+    ("bu", "surf"): ProgramAudience(
+        "bu_research_programs", "https://www.bu.edu/surf/", "open", "https://www.bu.edu/surf/",
+        "This includes students from BU and other institutions",
+        DomesticOnly(
+            "https://www.bu.edu/surf/faq/",
+            "Unfortunately, our funding sources allow us to offer fellowships only to US citizens and "
+            "Permanent Residents.",
+            date(2027, 1, 1),
+        ),
+    ),
+    ("rutgers", "dimacs_reu"): ProgramAudience(
+        "rutgers_research_programs", "http://reu.dimacs.rutgers.edu/", "open",
+        "https://dimacs.rutgers.edu/information-about-dimacs-reu",
+        "You need to be an active student, enrolled in a US or foreign University.",
+        DomesticOnly(
+            "https://dimacs.rutgers.edu/information-about-dimacs-reu",
+            "Only U.S. Citizens and Permanent Residents are eligible to apply.",
+            date(2027, 1, 1),
+        ),
+    ),
     ("bu", "stars"): ProgramAudience(
         "bu_research_programs", bu_stars.STARS_HOST, "open", bu_stars.FAQ, "two-year college",
     ),

@@ -171,7 +171,6 @@ UCB_SOURCES: list[dict] = [
         "seeds": [
             "https://research.berkeley.edu/about/",
             "https://research.berkeley.edu/resources/",
-            "https://events.berkeley.edu/ours",
         ],
         "crawl": RECURSIVE,
         "crawl_depth": 2,
@@ -191,21 +190,6 @@ UCB_SOURCES: list[dict] = [
                 contact_email="ours@berkeley.edu",
                 keywords=["undergraduate research", "research", "mentorship"],
             ),
-            _prog(
-                "ours_discovery",
-                "OURS Research Discovery & Info Sessions",
-                "https://events.berkeley.edu/ours",
-                "The Office of Undergraduate Research and Scholarships lists its workshops and "
-                "information sessions on the Berkeley calendar. Check the individual event for the "
-                "time and registration details.",
-                previous_url="https://research.berkeley.edu/our/events",
-                lab_or_program="OURS",
-                opportunity_type="research",
-                preferred_year=["freshman", "sophomore", "junior", "senior"],
-                international_friendly="yes",
-                contact_email="ours@berkeley.edu",
-                keywords=["undergraduate research", "info session", "mentorship"],
-            ),
         ],
     },
     {
@@ -216,21 +200,7 @@ UCB_SOURCES: list[dict] = [
         "crawl": RECURSIVE,
         "crawl_depth": 1,
         "update": WEEKLY,
-        "programs": [
-            _prog(
-                "vcr_research_news",
-                "Berkeley Research — Undergraduate Opportunity Announcements",
-                "https://research.berkeley.edu/news/",
-                "Announcement stream from the Vice Chancellor for Research office. "
-                "Periodically posts campus-wide undergraduate research calls, new "
-                "funded programs, and cross-departmental opportunities that do not "
-                "live on any single department page.",
-                lab_or_program="Berkeley Research (VCR)",
-                preferred_year=["freshman", "sophomore", "junior", "senior"],
-                international_friendly="yes",
-                keywords=["undergraduate research", "announcement"],
-            ),
-        ],
+        "programs": [],
     },
 
     # ---- 2. SUMMER RESEARCH PROGRAMS --------------------------------------
@@ -244,6 +214,7 @@ UCB_SOURCES: list[dict] = [
             "https://research.berkeley.edu/rose-hills-program/",
             "https://nature.berkeley.edu/undergraduate-research/spur",
             "https://amgenscholars.berkeley.edu/",
+            "https://ib.berkeley.edu/SURE",
         ],
         "crawl": STATIC,
         "update": SEASONAL,
@@ -327,6 +298,27 @@ UCB_SOURCES: list[dict] = [
                 international_friendly="no", citizenship_required=False,
                 deadline_note="Applications and supporting documents are due February 1, 2027.",
                 keywords=["summer research", "biotechnology", "stipend", "reu"],
+            ),
+            _prog(
+                "ib_sure",
+                "Integrative Biology SURE — Summer Undergraduate Research Experience (UC Berkeley)",
+                "https://ib.berkeley.edu/SURE",
+                "Ten weeks of mentored summer research in a lab of Berkeley's Department of "
+                "Integrative Biology, with workshops, a retreat at the Hastings Natural History "
+                "Reservation and a closing symposium. Undergraduates must have completed four "
+                "semesters or six quarters of study, recent graduates can also apply, and the "
+                "page says the program does not suit students interested in medical, dental or "
+                "veterinary programs.",
+                organization="Department of Integrative Biology, UC Berkeley",
+                department="Integrative Biology",
+                lab_or_program="IB SURE",
+                opportunity_type="summer_program",
+                paid="stipend",
+                compensation="$5,000 stipend, housing and a meal plan",
+                eligibility_majors=["Biology"],
+                preferred_year=["junior", "senior"],
+                deadline_note="Summer 2025 applications were due March 1, 2025; the page gives no later dates.",
+                keywords=["summer research", "integrative biology", "ecology", "evolution", "physiology"],
             ),
         ],
     },
@@ -1023,40 +1015,7 @@ UCB_SOURCES: list[dict] = [
         "crawl": RECURSIVE,
         "crawl_depth": 1,
         "update": WEEKLY,
-        "programs": [
-            _prog("ours_newsletter", "OURS Undergraduate Research Newsletter (UC Berkeley)",
-                  "https://research.berkeley.edu/",
-                  "Use Newsletter Sign Up on the Office of Undergraduate Research and Scholarships "
-                  "homepage to receive announcements.",
-                  previous_url="https://research.berkeley.edu/our/newsletter/",
-                  lab_or_program="OURS Newsletter",
-                  preferred_year=["freshman", "sophomore", "junior", "senior"],
-                  international_friendly="yes",
-                  keywords=["undergraduate research", "newsletter", "announcement"]),
-            _prog("coe_news", "Berkeley Engineering News — Student Research Bulletin",
-                  "https://engineering.berkeley.edu/news/",
-                  "Berkeley Engineering news stream that periodically announces "
-                  "undergraduate research programs, design-team recruiting, and "
-                  "internship calls across engineering departments.",
-                  organization="College of Engineering, UC Berkeley",
-                  lab_or_program="Berkeley Engineering News",
-                  eligibility_majors=["Engineering"],
-                  preferred_year=["freshman", "sophomore", "junior", "senior"],
-                  international_friendly="yes",
-                  keywords=["announcement", "undergraduate research", "engineering"]),
-            _prog("cdss_news", "CDSS / Data Science News — Research Bulletin",
-                  "https://cdss.berkeley.edu/news-events/news",
-                  "Computing, Data Science & Society news feed that surfaces data-science "
-                  "research program calls, Discovery cohort openings, and undergraduate "
-                  "research announcements.",
-                  previous_url="https://data.berkeley.edu/news",
-                  organization="Computing, Data Science & Society, UC Berkeley",
-                  lab_or_program="CDSS News",
-                  eligibility_majors=["Data Science", "Statistics", "Computer Science"],
-                  preferred_year=["freshman", "sophomore", "junior", "senior"],
-                  international_friendly="yes",
-                  keywords=["announcement", "data science", "undergraduate research"]),
-        ],
+        "programs": [],
     },
 ]
 

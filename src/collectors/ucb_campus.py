@@ -52,6 +52,7 @@ from . import ucb_sources as reg
 from .application_status import detect_application_status
 from .atomic_json import atomic_write_json
 from .campus_graph import (
+    FOUND_BY_LINK,
     NO_LONGER_LISTED,
     _failed_load,
     _listing_applies,
@@ -59,6 +60,7 @@ from .campus_graph import (
     _program_record,
     _retired_as_unlisted,
     _waiting_for_a_read,
+    discovered_page,
 )
 from .ucb_common import _readable_excerpt, robots_disallowed
 
@@ -367,6 +369,7 @@ def _normalize_discovered(source: dict, title: str, url: str, snippet: str) -> d
             "notes": f"Crawl-discovered from {source['source_name']}",
             "collector_source": source["source_name"],
             "discovered": True,
+            "deactivation_reason": FOUND_BY_LINK,
             "discovered_page_verified": False,
             "status": "unknown",
         },
@@ -578,9 +581,8 @@ def _crawl_source(source: dict) -> tuple[dict, list[dict], dict]:
             else:
                 discovery_truncated = True
 
-    # Seeing an anchor on a parent page is not enough to publish or reactivate
-    # a dynamic posting. Its own detail page must load, and only an explicit
-    # open signal makes the record active.
+    # An anchor on a parent page is a candidate, stored once its own page
+    # loads and never listed (campus_graph's rule).
     verified_discovered: list[dict] = []
     verified_at = datetime.now(UTC).replace(tzinfo=None).isoformat()
     for record in discovered:
@@ -592,7 +594,6 @@ def _crawl_source(source: dict) -> tuple[dict, list[dict], dict]:
         metadata["discovered_page_verified"] = True
         metadata["status"] = status
         metadata["last_verified"] = verified_at
-        metadata["is_active"] = status == "open"
         apply_program_window(record)
         verified_discovered.append(record)
 
@@ -747,15 +748,12 @@ def fetch_and_normalize_with_evidence(
 
     # Collapse within-batch duplicates (a discovered URL that matches a seed, a
     # lab listed under two sources, ...). Existing list is empty here so this is
-    # purely intra-batch.
-    # A recursively found anchor can precede the program whose new home it
-    # links to. Keep the registered ID, rather than turning an old bookmark
-    # into a second, unmaintained record. Preserve order within each group.
+    # purely intra-batch. A program keeps its page and title whichever source
+    # found them first; the page of a program that moved is also one an earlier
+    # run may have stored as found.
     moved = {canonicalize_url(r["url"]) for r in records if r["id"] in _MOVED_PROGRAMS}
-    overlapping = [r for r in records if r["metadata"].get("discovered") is True
-                   and canonicalize_url(r["url"]) in moved]
-    overlapping_ids = {r["id"] for r in overlapping}
-    records.sort(key=lambda r: r["id"] in overlapping_ids)
+    overlapping = [r for r in records if discovered_page(r) and canonicalize_url(r["url"]) in moved]
+    records.sort(key=discovered_page)
     records, dropped = dedupe_against_existing(records, [])
     # The merge still needs the actual read (including explicit closure)
     # for a discovery that was saved before the program moved here.
@@ -794,7 +792,6 @@ def _registry_program_row(opp: dict) -> bool:
 def merge_into_processed(
     new_opps: list[dict],
     *,
-    complete_recursive_sources: set[str] | frozenset[str] = frozenset(),
     overlapping_discoveries: list[dict] | None = None,
     listed_program_keys: set[str] | frozenset[str] | None = None,
     national: bool | None = None,
@@ -804,8 +801,6 @@ def merge_into_processed(
 
     Upserts by id, and suppresses different-id near-duplicates (same canonical
     URL / normalized title) already in the corpus so re-runs never flood.
-    Old verified discoveries are retired only for explicitly authorized,
-    completely crawled recursive sources; the default empty set holds them.
 
     ``listed_program_keys`` holds the key of every curated program in the
     sources the fetch collected, and ``national`` repeats the fetch's
@@ -827,11 +822,6 @@ def merge_into_processed(
     the campus and lab sources retires its old row for its new record."""
     if not PROCESSED_FILE.exists():
         return (0, 0)
-    if any(
-        not isinstance(source, str) or not source.strip()
-        for source in complete_recursive_sources
-    ):
-        raise ValueError("complete recursive source names must be nonempty strings")
     with PROCESSED_FILE.open("r", encoding="utf-8") as f:
         existing = json.load(f)
     if overlapping_discoveries:
@@ -849,20 +839,6 @@ def merge_into_processed(
                     and row.get("url") == prior.get("url")):
                 new_opps.append(row)
                 seen.add(row["id"])
-    observed_discovered_ids = {
-        opp.get("id")
-        for opp in new_opps
-        if (
-            opp.get("id")
-            and opp.get("school") == "ucb"
-            and isinstance(opp.get("source_type"), str)
-            and opp["source_type"].startswith("ucb_")
-            and isinstance(opp.get("metadata"), dict)
-            and opp["metadata"].get("discovered") is True
-            and opp["metadata"].get("collector_source")
-            in complete_recursive_sources
-        )
-    }
     # campus_graph.merge_into_processed's file rule, for the registry's rows.
     published = {None, "ucb"} if national is None else {None if national else "ucb"}
     arriving = {(opp["metadata"]["collector_key"], opp.get("school")): opp.get("id")
@@ -901,16 +877,15 @@ def merge_into_processed(
     # The registry's own rows retired as no longer listed keep no claim on
     # their URL or title against incoming program records: held against them,
     # a retired row would suppress whatever replaced it (a renamed key), and
-    # the program would vanish instead of moving. Every other row keeps its
-    # claim, and so do these against discoveries, which find a page rather
-    # than a replacement, and a closed one against a record whose page this
-    # run did not load.
+    # the program would vanish instead of moving. Nor does a page found by a
+    # link. Every other row keeps its claim, and so do these against
+    # discoveries, which find a page rather than a replacement, and a closed
+    # one against a record whose page this run did not load.
     incoming_ids = {opp.get("id") for opp in new_opps}
     released = [
         row for row in existing
         if row.get("id") not in incoming_ids
-        and _retired_as_unlisted(row)
-        and _registry_program_row(row)
+        and (discovered_page(row) or (_retired_as_unlisted(row) and _registry_program_row(row)))
     ]
     released_ids = {row.get("id") for row in released}
     new_opps, dropped = dedupe_against_existing(
@@ -956,7 +931,7 @@ def merge_into_processed(
             if unverified_seed and existing_metadata.get("reference_only") is True:
                 opp["metadata"].update(reference_only=True, status="unknown")
                 opp["application"]["application_url"] = None
-            ambiguous_status = opp["metadata"].get("status") == "unknown"
+            ambiguous_status = opp["metadata"].get("status") == "unknown" and not discovered_page(opp)
             if unverified_seed or ambiguous_status:
                 # A quick or failed fetch read nothing, so the row keeps what
                 # the page last said. A page that loaded and says neither open
@@ -991,36 +966,6 @@ def merge_into_processed(
             existing.append(opp)
             index[opp["id"]] = opp
             added += 1
-    retired = 0
-    if complete_recursive_sources:
-        deactivated_at = datetime.now(UTC).replace(tzinfo=None).isoformat()
-        for opp in existing:
-            metadata = opp.get("metadata")
-            if (
-                opp.get("id") in observed_discovered_ids
-                or opp.get("school") != "ucb"
-                or not isinstance(opp.get("source_type"), str)
-                or not opp["source_type"].startswith("ucb_")
-                or not isinstance(metadata, dict)
-                or metadata.get("discovered") is not True
-                or metadata.get("discovered_page_verified") is not True
-                or metadata.get("collector_source")
-                not in complete_recursive_sources
-                or metadata.get("is_active") is False
-            ):
-                continue
-            metadata["is_active"] = False
-            metadata["status"] = "unknown"
-            metadata["deactivated_at"] = deactivated_at
-            metadata["deactivation_reason"] = (
-                "absent_from_complete_recursive_crawl"
-            )
-            retired += 1
-    if retired:
-        logger.info(
-            "ucb_campus: retired %d absent verified discovery record(s)",
-            retired,
-        )
     atomic_write_json(PROCESSED_FILE, existing)
     return (added, updated)
 

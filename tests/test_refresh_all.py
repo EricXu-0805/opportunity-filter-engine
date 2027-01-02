@@ -275,7 +275,7 @@ def _stub_successful_uiuc_deep_components(monkeypatch):
     )
 
 
-def test_discovery_quarantine_preserves_verified_seed_and_urca_records(
+def test_a_refresh_lists_no_page_found_by_a_link(
     monkeypatch,
     tmp_path,
 ):
@@ -362,16 +362,12 @@ def test_discovery_quarantine_preserves_verified_seed_and_urca_records(
         record["id"]: record
         for record in json.loads(processed.read_text(encoding="utf-8"))
     }
-    assert summary["sources"]["campus_discovery_quarantine"]["quarantined"] == 1
-    assert saved["legacy-crawl"]["metadata"]["is_active"] is False
-    assert saved["legacy-crawl"]["metadata"]["quarantined_unverified_discovery"] is True
-    for ident in (
-        "verified-crawl",
-        "curated-seed",
-        "urca-sitemap",
-        "static-discovery",
-        "uw-legacy-crawl",
-    ):
+    found = ("legacy-crawl", "verified-crawl", "static-discovery", "uw-legacy-crawl")
+    assert summary["sources"]["campus_discovery_quarantine"] == {"quarantined": len(found), "status": "ok"}
+    for ident in found:
+        assert saved[ident]["metadata"]["is_active"] is False
+        assert saved[ident]["metadata"]["deactivation_reason"] == "found_by_link_only"
+    for ident in ("curated-seed", "urca-sitemap"):
         assert saved[ident]["metadata"]["is_active"] is True
 
 
@@ -1461,6 +1457,87 @@ def test_the_refresh_retires_trainee_rows_before_the_unit_ledgers_count(
     assert summary["sources"]["trainee_titles"]["by_school"] == {
         "umich": 1, **dict.fromkeys(_BUILT_BY_ANOTHER_MAINTAINER, 1)}
     assert summary["sources"]["trainee_titles"]["held"] == {}
+
+
+def test_a_program_two_lists_hold_is_listed_once_after_every_refresh(monkeypatch, tmp_path):
+    """Its school's merge writes the hidden row anew, without the day it left
+    or the row it gave way to."""
+    from src.collectors import campus_graph
+    from src.normalizers import duplicate_programs
+
+    [school] = [cfg for cfg in refresh_all.SCHOOL_CONFIGS if cfg["school_slug"] == "haverford"]
+    campus = campus_graph.fetch_and_normalize(school)[0]
+    directory = {**json.loads(json.dumps(campus)), "id": "sro-00000001", "source": "uiuc_sro", "school": None}
+    directory["metadata"] = {"is_active": True}
+    monkeypatch.setattr(duplicate_programs, "GIVES_WAY", {campus["id"]: directory["id"]})
+    processed = _stub_with_processed_file(monkeypatch, tmp_path, [campus, directory])
+    monkeypatch.setattr(campus_graph, "PROCESSED_FILE", processed)
+    monkeypatch.setattr(refresh_all, "fetch_campus_graph_with_evidence",
+                        campus_graph.fetch_and_normalize_with_evidence)
+    monkeypatch.setattr(refresh_all, "merge_campus_graph", campus_graph.merge_into_processed)
+
+    left = []
+
+    def refresh():
+        summary = refresh_all.refresh_all(deep=False, schools={"haverford"})
+        saved = {row["id"]: row for row in json.loads(processed.read_text(encoding="utf-8"))}
+        meta = saved[campus["id"]]["metadata"]
+        left.append(summary["sources"]["duplicate_programs"]["left_their_list"])
+        return summary["sources"]["duplicate_programs"]["hidden"], saved, [
+            meta.get(key) for key in ("is_active", "deactivation_reason", "duplicate_of", "deactivated_at")]
+
+    def write(saved):
+        processed.write_text(json.dumps(list(saved.values())), encoding="utf-8")
+
+    hidden, saved, stamps = refresh()
+    assert (hidden, stamps[:3]) == (1, [False, duplicate_programs.REASON, directory["id"]])
+    assert saved[directory["id"]]["metadata"]["is_active"] is True
+    saved[campus["id"]]["metadata"]["deactivated_at"] = "2026-12-01"
+    write(saved)
+    hidden, saved, stamps = refresh()
+    assert (hidden, stamps) == (1, [False, duplicate_programs.REASON, directory["id"], "2026-12-01"])
+    saved[directory["id"]]["metadata"].update(is_active=False, deactivation_reason="no_longer_listed")
+    write(saved)
+    assert refresh()[2] == [True, None, None, None]
+    assert left == [[], [], [directory["id"]]]
+
+
+def test_the_refresh_retires_rows_named_for_an_office_before_the_unit_ledgers_count(
+    monkeypatch, tmp_path,
+):
+    def row(rid, school, name):
+        seeded = _seed_faculty(f"{school}_faculty", rid, 0)
+        seeded.update(school=school, department="Earth Sciences", pi_name=name)
+        return seeded
+
+    office = row("faculty-umich-earth-0002aaaa", "umich", "Fiscal Office")
+    professor = row("faculty-umich-earth-0002bbbb", "umich", "Jane Roe")
+    elsewhere = row("faculty-osu-earth-0002cccc", "osu", "Fiscal Office")
+    processed = _stub_with_processed_file(monkeypatch, tmp_path, [office, professor, elsewhere])
+    active_at_ledger = []
+    finalize = refresh_all.finalize_unit_ledger
+
+    def recording_finalize(ledger, opps, name):
+        active_at_ledger.extend(o["metadata"]["is_active"] for o in opps if o["id"] == office["id"])
+        return finalize(ledger, opps, name)
+
+    def fetch(unit_ledger):
+        unit_ledger["earth"] = {"unit_id": "earth", "observed_entity_ids": [professor["id"]],
+                                "observed_identities": [["url", "testu.edu/people/prof"]],
+                                "unit_url": "https://earth.testu.edu/people/"}
+        return [dict(professor)]
+
+    monkeypatch.setattr(refresh_all, "finalize_unit_ledger", recording_finalize)
+    monkeypatch.setattr(refresh_all, "fetch_umich_faculty", fetch)
+    summary = refresh_all.refresh_all(deep=True, schools={"umich"})
+
+    saved = {r["id"]: r for r in json.loads(processed.read_text(encoding="utf-8"))}
+    assert saved[office["id"]]["metadata"]["is_active"] is False
+    assert saved[office["id"]]["metadata"]["deactivation_reason"] == "not_a_person"
+    assert saved[professor["id"]]["metadata"]["is_active"] is True
+    assert saved[elsewhere["id"]]["metadata"]["is_active"] is True
+    assert active_at_ledger == [False]
+    assert summary["sources"]["not_a_person_rows"]["by_school"] == {"umich": 1}
 
 
 def test_the_refresh_retires_office_jobs_where_a_unit_lists_its_staff(monkeypatch, tmp_path):
@@ -3876,17 +3953,23 @@ def test_the_first_refresh_after_june_1_retires_the_sites_whose_last_summer_it_w
     assert (summary["sources"]["nsf_reu"]["status"], summary["sources"]["nsf_reu"]["deactivated_unlisted"]) == ("ok", 175)
 
 
-def test_a_site_another_source_gives_the_day_of_is_shown_once_after_the_refresh(monkeypatch, tmp_path):
+@pytest.mark.parametrize("pairs", [{}, {"sro-one": "manual-one"}], ids=["listed", "gives way to a third row"])
+def test_a_site_another_source_gives_the_day_of_is_shown_once_after_the_refresh(monkeypatch, tmp_path, pairs):
+    from src.normalizers import duplicate_programs
+
+    monkeypatch.setattr(duplicate_programs, "GIVES_WAY", pairs)
     listed = {**_national_row("uiuc_sro", "sro-one"), "title": "Program 7 in Tidal Marshes",
               "url": "https://researchops.web.illinois.edu/opportunity/tidal-marshes",
               "application": {"application_url": "https://www.example.edu/marshes"}, "deadline": f"{_REU_SUMMER}-05-31",
               "deadline_is_estimate": False}
     awards = _reu_awards(20)
     awards[7] = {**awards[7], "title": "REU Site: Tidal Marshes", "piEmail": "pat@example.edu"}
-    summary, before, after, _ = _national_day_with_nsfs_list(monkeypatch, tmp_path, [listed], awards)
+    summary, before, after, _ = _national_day_with_nsfs_list(
+        monkeypatch, tmp_path, [listed, _national_row("manual", "manual-one")], awards)
 
     assert _open_reu_sites(after) == {f"nsf-reu-{n:03d}" for n in range(20) if n != 7}
     assert after["nsf-reu-007"]["metadata"]["duplicate_of"] == "sro-one" and after["sro-one"] == before["sro-one"]
+    assert after["sro-one"]["metadata"]["is_active"] is not bool(pairs)
     assert summary["sources"]["nsf_reu"]["listed_elsewhere"] == 1
 
 

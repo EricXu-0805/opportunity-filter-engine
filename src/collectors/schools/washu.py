@@ -3,8 +3,8 @@
 Curated seed records of WashU's undergraduate-research landscape, centered on
 the Office of Undergraduate Research (OUR, undergradresearch.washu.edu) and
 its award programs (AYURA, SURGE, Conference Travel Award), the WRAP peer-
-mentoring ambassadors, the Pulitzer Center reporting fellowship, the fall
-research symposium, and DBBS's Amgen Scholars summer program on the medical
+mentoring ambassadors, the Pulitzer Center reporting fellowship, and
+DBBS's Amgen Scholars summer program on the medical
 campus. URLs verified live (HTTP 200) on 2026-07-18.
 
 Emit buckets → (source, school, audience), kept in lockstep with
@@ -138,22 +138,6 @@ SCHOOL: dict = {
                     preferred_year=["sophomore", "junior", "senior"],
                     keywords=["journalism", "global reporting", "field reporting",
                               "underreported issues", "Pulitzer Center"],
-                ),
-                program(
-                    "fall_ur_symposium",
-                    "Fall Undergraduate Research Symposium (WashU)",
-                    "https://undergradresearch.washu.edu/fall-2026-undergraduate-research-symposium",
-                    "A university-wide symposium (November 6, 2026) where "
-                    "WashU undergraduates present posters and talks on "
-                    "faculty-mentored research and creative projects to peers, "
-                    "faculty, and the broader community. Paired with a spring "
-                    "symposium, it is OUR's flagship venue for sharing "
-                    "undergraduate scholarship.",
-                    lab_or_program="Fall Undergraduate Research Symposium",
-                    opportunity_type="research",
-                    preferred_year=["sophomore", "junior", "senior"],
-                    keywords=["research symposium", "poster session",
-                              "research presentation", "dissemination"],
                 ),
                 program(
                     "dbbs_amgen_scholars",

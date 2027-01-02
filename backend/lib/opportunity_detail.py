@@ -715,7 +715,7 @@ def _research_content(payload: dict, canonical: dict) -> _Field:
         # Faculty keywords are curated off the profile or split from the
         # scraped research text — the page's own words. A feed's category
         # labels are its words too, but name no research area.
-        field.source("research_areas", keywords)
+        field.source("research_areas", keywords, host_program_terms.quote(canonical, "research_areas"))
     if keywords and keyword_basis is not None:
         field.infer("research_areas", keywords, keyword_basis)
         # These collectors retain the method, but no external-topic URL or

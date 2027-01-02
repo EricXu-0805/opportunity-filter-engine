@@ -188,7 +188,9 @@ def test_every_reviewed_audience_is_for_the_page_its_program_is_configured_at(sc
     assert (row["source"], row["url"]) == (reviewed.source, reviewed.url)
 
 
-@pytest.mark.parametrize(("school", "key"), [("northwestern", "nu_tgs_srop"), ("unl", "unl_summer_research_program")])
+@pytest.mark.parametrize(("school", "key"), [
+    ("northwestern", "nu_tgs_srop"), ("unl", "unl_summer_research_program"), ("bu", "surf"), ("rutgers", "dimacs_reu"),
+])
 def test_a_visiting_student_program_reaches_students_of_other_schools(monkeypatch, school, key):
     monkeypatch.setattr(evidence, "_today", lambda: _WHILE_OPEN)
     row = _configured_row(school, key)
@@ -275,11 +277,23 @@ _DOMESTIC_ONLY = {
         "srop-faq.html",
         "Applications from international students are not accepted for this opportunity. To be eligible, "
         "participants must be U.S. citizens or permanent residents.",
+        "2026-11-05",
     ),
     ("unl", "unl_summer_research_program"): (
         "https://summerprogram.unl.edu/frequently-asked-questions/",
         "The Nebraska Summer Research Program is only open to domestic students (U.S. citizens, permanent "
         "residents, or non-U.S. citizens with DACA status) who are attending U.S. post-secondary institutions.",
+        "2026-11-05",
+    ),
+    ("bu", "surf"): (
+        "https://www.bu.edu/surf/faq/",
+        "Unfortunately, our funding sources allow us to offer fellowships only to US citizens and Permanent Residents.",
+        "2027-01-01",
+    ),
+    ("rutgers", "dimacs_reu"): (
+        "https://dimacs.rutgers.edu/information-about-dimacs-reu",
+        "Only U.S. Citizens and Permanent Residents are eligible to apply.",
+        "2027-01-01",
     ),
 }
 
@@ -317,9 +331,9 @@ def test_the_international_answer_is_shown_as_the_pages_and_quoted(school, key):
     assert "eligibility.international_friendly" not in loaded["metadata"].get("inferred_fields", {})
     assert "international_attribution" not in card
     assert eligibility["explicit"]["international_students"] == "no"
-    page, quote = _DOMESTIC_ONLY[(school, key)]
+    page, quote, read_on = _DOMESTIC_ONLY[(school, key)]
     assert eligibility["quotes"]["international_students"] == {
-        "text": quote, "source_url": page, "observed_at": "2026-11-05",
+        "text": quote, "source_url": page, "observed_at": read_on,
     }
 
 

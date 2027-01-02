@@ -2,8 +2,8 @@
 
 Curated seed records of UC Davis's undergraduate-research landscape, centered
 on the Undergraduate Research Center (urc.ucdavis.edu) — its Provost's
-Undergraduate Fellowship, travel awards, and the annual Undergraduate Research
-Conference — plus the center's federally- and privately-funded scholar
+Undergraduate Fellowship and travel awards — plus the center's federally- and
+privately-funded scholar
 pipelines (McNair, UC LEADS, Beckman, MURALS/MURPPS). Program URLs confirmed
 from the URC sitemap 2026-07-21 (the pages themselves sit behind UC Davis's
 Cloudflare wall, so campus_graph's seed fetch degrades to curated-only — the
@@ -33,7 +33,6 @@ SCHOOL: dict = {
             "crawl": STATIC,
             "seeds": [
                 "https://urc.ucdavis.edu/research-awards",
-                "https://urc.ucdavis.edu/conference",
                 "https://urc.ucdavis.edu/programs",
             ],
             "programs": [
@@ -73,22 +72,6 @@ SCHOOL: dict = {
                     preferred_year=["sophomore", "junior", "senior"],
                     keywords=["conference travel", "research presentation",
                               "travel funding"],
-                ),
-                program(
-                    "urc_conference",
-                    "UC Davis Undergraduate Research, Scholarship and Creative Activities Conference",
-                    "https://urc.ucdavis.edu/conference",
-                    "The annual URC Conference is UC Davis's campus-wide venue "
-                    "for undergraduates to present faculty-mentored research and "
-                    "creative work as oral, poster, visual, and performance "
-                    "presentations. Open across all disciplines, it is the "
-                    "culminating showcase the URC's funding and scholar programs "
-                    "feed into each spring.",
-                    lab_or_program="Undergraduate Research Center",
-                    opportunity_type="research",
-                    preferred_year=["sophomore", "junior", "senior"],
-                    keywords=["research conference", "poster presentation",
-                              "oral presentation"],
                 ),
                 program(
                     "mcnair_scholars",
