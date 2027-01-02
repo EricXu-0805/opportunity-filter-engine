@@ -69,6 +69,9 @@ async function saveFirstFavorite(page: Page): Promise<string> {
   return title;
 }
 
+// Emailing and exporting the list share one menu button.
+const openListMenu = (page: Page) => page.getByRole('button', { name: 'Email or export', exact: true }).click();
+
 test.describe('Favorites', () => {
   test('star toggles a card into the starred tab', async ({ page }) => {
     await goToResults(page);
@@ -82,6 +85,7 @@ test.describe('Favorites', () => {
     await page.getByRole('tab', { name: /Starred/i }).click();
     await expect(page.locator('h3', { hasText: title })).toBeVisible();
 
+    await openListMenu(page);
     await expect(
       page.getByRole('button', { name: /Export.*CSV/i }),
     ).toBeVisible();
@@ -91,6 +95,7 @@ test.describe('Favorites', () => {
     await goToResults(page);
     await saveFirstFavorite(page);
     await page.setViewportSize({ width: 320, height: 640 });
+    await openListMenu(page);
     await expect(page.getByRole('button', { name: /Export.*CSV/i })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
   });
@@ -100,6 +105,7 @@ test.describe('Favorites', () => {
     const firstCard = page.locator('[id^="match-card-"]').first();
     await firstCard.locator('button[aria-label*="favorite" i]').first().click();
 
+    await openListMenu(page);
     const downloadPromise = page.waitForEvent('download');
     await page.getByRole('button', { name: /Export.*CSV/i }).click();
     const download = await downloadPromise;
@@ -121,20 +127,17 @@ test.describe('Interaction tracking (dismiss)', () => {
     // to the card). It is a NON-modal disclosure dialog — role="dialog"
     // with plain buttons, deliberately not role="menu"/menuitemradio (see
     // InteractionStatusMenu.tsx's doc comment for the ARIA reasoning).
+    await firstCard.getByRole('button', { name: /^More actions for/ }).click();
     await firstCard.getByRole('button', { name: /^Set application status for/ }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Not interested' }).click();
     await expect(page.locator('h3', { hasText: title }).first()).not.toBeVisible();
 
     const showDismissed = page.getByRole('button', { name: /Show.*dismissed/i });
     const showFilters = page.getByRole('button', { name: /Show filters/i });
-    // Dismissing changes the canonical server view, so both controls briefly
-    // disappear behind the loading state. Wait for the responsive UI to settle
-    // before deciding whether the filter rail is collapsed.
-    await expect(showDismissed.or(showFilters)).toBeVisible({ timeout: 30_000 });
-    if (await showFilters.isVisible()) {
-      // On mobile the dismissed toggle lives in the collapsed filter rail.
-      await showFilters.click();
-    }
+    // Dismissing changes the canonical server view, so the filters briefly
+    // disappear behind the loading state.
+    await expect(showFilters).toBeVisible({ timeout: 30_000 });
+    await showFilters.click();
     await showDismissed.click();
     await expect(page.locator('h3', { hasText: title })).toBeVisible();
   });

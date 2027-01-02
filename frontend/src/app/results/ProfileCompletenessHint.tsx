@@ -25,7 +25,7 @@ export function ProfileCompletenessHint({ profile, onEdit, t }: Props) {
   const missingLabels = missing.map((f) => t(`results.completeness.fields.${f}`)).join(', ');
 
   return (
-    <div className="flex items-start gap-2 px-3 py-2 mb-3 rounded-xl bg-amber-50/70 border border-amber-100 text-[12.5px] text-amber-800">
+    <p className="flex items-start gap-1.5 text-[13px] text-amber-800">
       <UserCog className="w-4 h-4 mt-px text-amber-500 shrink-0" aria-hidden="true" />
       <span className="leading-snug">
         {t('results.completeness.summary', {
@@ -36,11 +36,11 @@ export function ProfileCompletenessHint({ profile, onEdit, t }: Props) {
         <button
           type="button"
           onClick={onEdit}
-          className="font-semibold text-amber-700 underline underline-offset-2 hover:text-amber-900 transition-colors"
+          className="tap-area font-semibold text-amber-700 underline underline-offset-2 hover:text-amber-900 transition-colors"
         >
           {t('results.completeness.edit')}
         </button>
       </span>
-    </div>
+    </p>
   );
 }

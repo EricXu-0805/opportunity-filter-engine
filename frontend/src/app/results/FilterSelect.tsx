@@ -15,10 +15,10 @@ export function FilterSelect({
       aria-label={label}
       value={value}
       onChange={(e) => onChange(e.target.value)}
-      className={`px-3 py-1.5 rounded-lg text-[12px] font-medium border transition-colors cursor-pointer outline-none ${
+      className={`min-w-0 min-h-11 sm:min-h-0 px-3 py-1.5 rounded-lg text-[12px] font-medium border transition-colors cursor-pointer outline-none ${
         value
           ? 'bg-indigo-50 border-indigo-200 text-indigo-700'
-          : 'bg-white border-gray-200 text-gray-500 hover:border-gray-300'
+          : 'bg-white border-gray-200 text-gray-600 hover:border-gray-300'
       }`}
     >
       {options.map(([val, label]) => (

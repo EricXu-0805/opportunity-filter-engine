@@ -423,6 +423,7 @@ describe('ResultsPage -> FilterRail: deadline chips render on evidence', () => {
   async function deadlineValues() {
     render(<ResultsPage />);
     await waitFor(() => expect(screen.getByTestId('mock-match-list')).toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: /results\.filtersMobileExpandAria/ }));
     const selects = screen.getAllByRole('combobox');
     const rail = selects.find((element) =>
       Array.from(element.querySelectorAll('option')).some(
@@ -550,23 +551,74 @@ describe('ResultsPage — an empty High Priority list', () => {
 });
 
 
-// RN-3: with Summer program deselected the rail still promised "National
-// programs and summer programs are always shown", and the list held none.
-describe('ResultsPage — the cross-school hint promises only the selected types', () => {
-  it.each([
-    ['Research only', ['research'], 'results.filters.crossSchoolHintNoSummer'],
-    ['Research + Internship', ['research', 'internship'], 'results.filters.crossSchoolHintNoSummer'],
-    ['Research + Summer program', ['research', 'summer_program'], 'results.filters.crossSchoolHint'],
-    ['the untouched defaults', undefined, 'results.filters.crossSchoolHint'],
-  ])('%s', async (_label, seekingTypes, hint) => {
-    acceptedProfile.current = seekingTypes ? { ...TEST_PROFILE, seeking_types: seekingTypes } : TEST_PROFILE;
+describe('ResultsPage — High Priority when the student asks for it', () => {
+  const lastTab = () => mockGetMatchView.mock.calls.at(-1)?.[1].tab;
+
+  it('writes the chosen tab into the address, so a reload of an empty High Priority stays there', async () => {
+    mockGetMatchView.mockResolvedValue({
+      ...MATCH_VIEW_RESPONSE,
+      view_counts: { ...MATCH_VIEW_RESPONSE.view_counts, high_priority: 0, good_match: 7 },
+    });
+    render(<ResultsPage />);
+    await waitFor(() => expect(lastTab()).toBe('good_match'));
+    await screen.findByTestId('mock-match-list');
+    fireEvent.click(screen.getByRole('tab', { name: /results\.tabs\.highPriority/ }));
+    await waitFor(() => expect(lastTab()).toBe('high_priority'));
+    await waitFor(() => expect(window.location.search).toContain('tab=high_priority'));
+  });
+
+  it('opens an address that names High Priority on it, empty or not', async () => {
+    arrival.params = new URLSearchParams('tab=high_priority');
+    mockGetMatchView.mockResolvedValue({
+      ...MATCH_VIEW_RESPONSE,
+      view_counts: { ...MATCH_VIEW_RESPONSE.view_counts, high_priority: 0, good_match: 7 },
+    });
     render(<ResultsPage />);
     await waitFor(() => expect(screen.getByTestId('mock-match-list')).toBeInTheDocument());
-    expect(screen.getByText(hint)).toBeInTheDocument();
-    const other = hint === 'results.filters.crossSchoolHint'
-      ? 'results.filters.crossSchoolHintNoSummer'
-      : 'results.filters.crossSchoolHint';
-    expect(screen.queryByText(other)).toBeNull();
+    expect(mockGetMatchView.mock.calls.map(call => call[1].tab)).not.toContain('good_match');
+  });
+});
+
+describe('ResultsPage — filters that arrive in the address', () => {
+  it('counts them on the closed Filters button, and the panel opens with them set', async () => {
+    arrival.params = new URLSearchParams('tab=all&paid=yes&type=summer_program');
+    render(<ResultsPage />);
+    await screen.findByTestId('mock-match-list');
+    expect(mockGetMatchView.mock.calls.at(-1)?.[1]).toMatchObject({ paid: 'yes', opportunity_type: 'summer_program' });
+    expect(screen.getByRole('button', { name: 'results.kinds.summer_program' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByRole('combobox', { name: 'results.filters.paidAria' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /results\.filtersMobileExpandAria \(results\.filtersMobileActive\)/ }));
+    expect(screen.getByRole('combobox', { name: 'results.filters.paidAria' })).toHaveValue('yes');
+  });
+
+  it('asks for the programs for U.S. citizens only when an international student says to show them', async () => {
+    acceptedProfile.current = { ...TEST_PROFILE, is_international: true };
+    mockGetMatchView.mockResolvedValue({
+      ...MATCH_VIEW_RESPONSE, view_counts: { ...MATCH_VIEW_RESPONSE.view_counts, citizens_only: 249 },
+    });
+    render(<ResultsPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'results.built.title' }));
+    const showThem = screen.getByRole('button', { name: 'results.built.showCitizens' });
+    showThem.focus();
+    fireEvent.click(showThem);
+    await waitFor(() => expect(mockGetMatchView.mock.calls.at(-1)?.[1]).toMatchObject({ intl: 'no' }));
+    await waitFor(() => expect(window.location.search).toContain('intl=no'));
+    // The note goes away while the list loads; the keyboard comes back to it.
+    const hideThem = await screen.findByRole('button', { name: 'results.built.hideCitizens' });
+    expect(showThem).not.toBeInTheDocument();
+    expect(hideThem).toHaveFocus();
+  });
+
+  it('says that a search matched in another tab, and opens it', async () => {
+    mockGetMatchView.mockResolvedValue({
+      ...MATCH_VIEW_RESPONSE, results: [], filtered_total: 0,
+      view_counts: { all: 1, high_priority: 0, good_match: 0, reach: 1, starred: 0 },
+    });
+    arrival.params = new URLSearchParams('tab=high_priority&q=Ada+Sample');
+    render(<ResultsPage />);
+    expect(await screen.findByText('results.empty.elsewhereOne')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'results.empty.showElsewhere' }));
+    await waitFor(() => expect(mockGetMatchView.mock.calls.at(-1)?.[1]).toMatchObject({ tab: 'all' }));
   });
 });
 
@@ -625,6 +677,7 @@ describe('ResultsPage — when the schools on screen were last checked (checklis
       results: [{ ...MATCH_VIEW_RESPONSE.results[0], opportunity: { ...TEST_OPPORTUNITY, school: 'swarthmore' } }],
     });
     render(<ResultsPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'results.built.title' }));
     const block = await screen.findByTestId('results-school-freshness');
     expect(block).toHaveTextContent('schoolFreshness.resultsLastChecked');
     expect(block).toHaveTextContent('schoolFreshness.partlyUnchecked');
@@ -637,6 +690,7 @@ describe('ResultsPage — when the schools on screen were last checked (checklis
     await waitFor(() => expect(screen.getByTestId('mock-match-list')).toBeInTheDocument());
     await waitFor(() => expect(fetch).toHaveBeenCalledWith('/api/opportunities/freshness?schema=school-freshness-v2'));
     await act(async () => {});
+    fireEvent.click(screen.getByRole('button', { name: 'results.built.title' }));
     expect(screen.queryByTestId('results-school-freshness')).toBeNull();
   });
 });

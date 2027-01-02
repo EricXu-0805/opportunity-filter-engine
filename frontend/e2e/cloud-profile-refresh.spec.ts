@@ -158,6 +158,7 @@ test.describe('Server-only profile refresh', () => {
     });
     try {
       await page.goto('/results?tab=all');
+      await page.locator(`#match-card-${TARGET}`).getByRole('button', { name: /^More actions for/ }).click();
       await page.locator(`#match-card-${TARGET}`).getByRole('button', { name: 'Renovate resume', exact: true }).click();
       const fields = await createLocalTarget(page);
       const close = dialog(page).getByRole('button', { name: 'Close target résumé', exact: true });

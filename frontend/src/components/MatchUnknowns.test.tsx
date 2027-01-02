@@ -12,7 +12,8 @@ vi.mock('@/i18n/client', () => ({
   }),
 }));
 
-vi.mock('@/lib/api', () => ({
+vi.mock('@/lib/api', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/lib/api')>(),
   getGapAnalysis: vi.fn(),
   getResponsivenessSignals: vi.fn().mockResolvedValue({}),
 }));
@@ -105,11 +106,14 @@ describe.each(['en', 'zh'] as const)('what a card asks the student to verify (%s
     expect(verifyBlock(card(opportunity, EVERY_FIELD))).toEqual(ABOUT_THE_STUDENT[locale]);
   });
 
-  it('keeps every entry on a current listing', () => {
-    const [year, major, intl, gpa, other] = ABOUT_THE_STUDENT[locale];
-    const [years, majors, resume, ...rest] = POSTING_TERMS[locale];
+  // Majors, pay, the deadline and the rule for international students are not
+  // here: the row says when a listing leaves out the last three, and "How this
+  // list is built" says once that most programs give no list of majors.
+  it('keeps what this listing leaves open and the row does not say', () => {
+    const [year, major, , gpa, other] = ABOUT_THE_STUDENT[locale];
+    const [years, , resume, , effort, campus] = POSTING_TERMS[locale];
     expect(verifyBlock(card({ source_type: 'campus_program' }, EVERY_FIELD))).toEqual(
-      [year, major, years, majors, resume, intl, ...rest, gpa, other],
+      [year, major, years, resume, effort, campus, gpa, other],
     );
   });
 });

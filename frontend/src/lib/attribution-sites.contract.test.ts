@@ -76,6 +76,9 @@ const EXEMPT: Record<string, Record<string, string>> = {
   'components/ImportOpportunityDetails.tsx': {
     location: 'a private import the student added; guessed fields carry its own inferred marker',
   },
+  'components/MatchCardDetails.tsx': {
+    location: 'a professor\'s city only, labelled as the affiliation; MatchCard reads the flag for a listing\'s',
+  },
 };
 
 describe('every site that shows an inferrable value reads its source flag', () => {

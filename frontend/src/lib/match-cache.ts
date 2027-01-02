@@ -40,7 +40,7 @@ const KEY = STORAGE_KEYS.MATCH_RESULTS;
 // `*_attribution` flag, so a restored card printed an inferred stipend as a
 // plain "Stipend" and a host-school city as the listing's location.
 const CACHE_VERSION =
-  'mvp-core-close-v1-contact-trust-v1-target-truth-v2-pubtrust-v3-attribution-v1-project-deadline-v2';
+  'mvp-core-close-v1-contact-trust-v1-target-truth-v2-pubtrust-v3-attribution-v1-project-deadline-v2-row-terms-v1';
 // Exactly the wire this backend speaks — `MATCH_VIEW_CONTRACT_VERSION` in
 // backend/routes/matches.py — and nothing else. A version string nobody
 // emits is not forward compatibility; it is a promise accepted in advance
@@ -112,6 +112,8 @@ const OPP_FIELDS = [
   // Whether a faculty card's link is the person's own page or a department
   // directory. A card stored before the server said so reads as it did then.
   'faculty_page',
+  // What the row quotes: the professor's stated areas, the program's own terms.
+  'research_areas', 'official_terms', 'deadline_note_rolling',
   // The server's normalization of source_type, kept beside the truth for the
   // same reason: `readTruth` cross-checks the two, so a restored row that
   // dropped it would be validated against only half the attestation it
@@ -134,7 +136,7 @@ const OPP_FIELDS = [
   'majors_attribution', 'majors_basis', 'preferred_year_attribution',
   'preferred_year_basis', 'deadline_note_attribution',
 ] as const;
-const ELIG_FIELDS = ['international_friendly', 'skills_required', 'skills_preferred'] as const;
+const ELIG_FIELDS = ['international_friendly', 'citizenship_required', 'skills_required', 'skills_preferred'] as const;
 const APP_FIELDS = [
   'application_url', 'requires_resume', 'requires_recommendation',
   'requires_cover_letter', 'contact_method',

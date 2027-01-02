@@ -131,6 +131,7 @@ async function openDraft(page: Page, surface: Surface, editor: Editor): Promise<
   await page.goto(surface === 'Detail' ? `/opportunities/${TARGET}` : '/results?tab=all');
   const entry = surface === 'Detail' ? page : page.locator(`#match-card-${TARGET}`);
   const actionName = editor === 'email' ? 'Draft email' : 'Renovate resume';
+  if (surface === 'Results' && editor !== 'email') await entry.getByRole('button', { name: /^More actions for/ }).click();
   // Results paints the card before the page can open an editor (its owner
   // waits on the favorites read). Draft email and Renovate resume both stay
   // disabled until the page can, so wait for the one about to be clicked.

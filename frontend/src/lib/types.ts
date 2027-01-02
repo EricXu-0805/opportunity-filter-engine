@@ -271,6 +271,13 @@ export interface ApplicationOpening {
   source_url: string | null;
 }
 
+export interface OfficialTerm {
+  text: string;
+  source_url: string | null;
+  /** The day we read the page (YYYY-MM-DD). */
+  observed_at: string | null;
+}
+
 /**
  * Whether the server says this record can still be acted on, and why not.
  *
@@ -454,6 +461,12 @@ export interface Opportunity {
   application_closes_at?: string | null;
   // On a result card only: an undated summer program's deadline note says rolling.
   deadline_note_rolling?: boolean;
+  // On a professor's result card only: the research areas their page lists,
+  // in its words. Absent when it lists none; `keywords` may then be ours.
+  research_areas?: string;
+  // On a listing's result card only: the terms a page of the program states,
+  // each with that page's words. Terms not here came from the source's list.
+  official_terms?: Partial<Record<'international' | 'deadline' | 'pay', OfficialTerm>>;
   is_rolling?: boolean;
   compensation_details?: string;
   duration?: string | null;
@@ -628,6 +641,17 @@ export interface MatchesResponse {
     /** Sent only when the request asked for on-topic professors: how many the
      *  list left out under the other filters. */
     off_topic_professors?: number;
+    /** How many of each kind the other filters leave, whatever the tab and the
+     *  chosen type. An older backend sends none of them. */
+    professors?: number;
+    professors_on_topic?: number;
+    summer_programs?: number;
+    internships?: number;
+    research_postings?: number;
+    other_kinds?: number;
+    /** International students only: the programs listed for U.S. citizens and
+     *  permanent residents that `intl: 'no'` adds under the other filters. */
+    citizens_only?: number;
   };
   source_facets?: Array<{ source: string; count: number }>;
   scope_available?: boolean;

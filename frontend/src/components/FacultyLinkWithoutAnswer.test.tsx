@@ -80,7 +80,7 @@ const WORDS: Record<'en' | 'zh', [Surface, string, string | null][]> = {
     ['compare card', '查看教师主页', '查看来源'],
   ],
 };
-const DIRECTORY = /department directory|院系教师名录/i;
+const DIRECTORY = /directory|名录/i;
 
 afterEach(cleanup);
 

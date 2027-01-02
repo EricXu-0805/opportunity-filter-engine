@@ -1180,7 +1180,7 @@ def test_bounded_parse_skips_bs4s_walk_up_through_open_tags(monkeypatch):
 
 # Crawlers hand the parser a page's bytes, as they handed them to bs4, which
 # reads a byte-order mark, then the encoding the page declares, then one it
-# detects. The parser decodes them the same way and builds the same tree.
+# detects. Where bs4 gets a page right the parser builds the same tree.
 @pytest.mark.parametrize(('html', 'encoding'), [
     pytest.param('<head><meta charset="iso-8859-1"></head><p>Björn Müller</p>', 'iso-8859-1', id='meta-charset'),
     pytest.param('<head><meta http-equiv="Content-Type" content="text/html; charset=windows-1252"></head>'
@@ -1200,6 +1200,36 @@ def test_bounded_parse_skips_bs4s_walk_up_through_open_tags(monkeypatch):
 def test_bounded_parse_decodes_bytes_as_bs4_does(html, encoding):
     data = html.encode(encoding)
     assert _tree(parse_import_html(data)) == _tree(BeautifulSoup(data, 'html.parser'))
+
+
+# Two kinds of UTF-8 page leave bs4 to its detector, which took their
+# apostrophes and zero-width spaces for letters: one that names no charset in
+# its markup, and one that holds a stray byte of windows-1252.
+_STRAY_BYTE = b'<style>/* don\x92t */</style>'
+
+
+@pytest.mark.parametrize('data', [
+    pytest.param('<p>\u200bAvery Muñoz’s lab</p>'.encode(), id='undeclared'),
+    pytest.param(b'<head><meta charset="utf-8">' + _STRAY_BYTE + '</head><p>\u200bAvery Muñoz’s lab</p>'.encode(),
+                 id='stray-byte'),
+    pytest.param(_STRAY_BYTE + '<p>\u200bAvery Muñoz’s lab</p>'.encode(), id='undeclared-stray-byte'),
+    pytest.param(b'<style>/* \x93\x94 */</style>' + '<p>\u200bAvery Muñoz’s lab</p>'.encode(), id='two-stray-bytes'),
+    # Every letter of a page can be such a byte.
+    pytest.param('<meta charset="utf-8"><p>Avery Muñoz’s lab</p>'.encode('windows-1252'), id='not-utf-8'),
+])
+def test_a_utf_8_page_is_not_left_to_bs4s_detector(data):
+    assert parse_import_html(data).p.get_text().lstrip('\u200b') == 'Avery Muñoz’s lab'
+
+
+@pytest.mark.parametrize('declared', ['<meta charset="utf-8">', ''])
+@pytest.mark.parametrize(('text', 'encoding'), [
+    ('土壤微生物研究：张伟教授的实验室，研究方向是地下水与环境。', 'gb2312'),
+    ('土壌微生物の研究室。佐藤教授の専門は地下水です。', 'shift_jis'),
+    ('Лаборатория почвенной микробиологии, профессор', 'windows-1251'),
+    ('Avery Muñoz’s lab', 'utf-16-le'),
+])
+def test_a_page_of_another_encoding_is_left_to_it(declared, text, encoding):
+    assert parse_import_html(f'{declared}<p>{text}</p>'.encode(encoding)).p.get_text() == text
 
 
 _DECLARATION_PIECES = [b'<meta', b'< meta', b'<META', b'<\tmeta', b'meta', b'charset', b'CHARSET', b'=', b' = ', b' ',

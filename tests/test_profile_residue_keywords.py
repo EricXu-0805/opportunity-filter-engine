@@ -26,6 +26,7 @@ def test_profile_residue_is_dropped(keyword):
     ("synthetic biology. For more information", "synthetic biology"),
     ("Labor Economics, Curriculum Vitae", "Labor Economics"),
     ("Labor Economics - Personal Website", "Labor Economics"),
+    ("Research: Acoustic phonetics", "Acoustic phonetics"),
 ])
 def test_only_the_label_is_taken_off_a_real_area(keyword, topic):
     assert without_profile_residue(keyword) == topic

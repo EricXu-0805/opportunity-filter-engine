@@ -374,9 +374,10 @@ describe('match-cache', () => {
     // seven-day local payloads when the record-visibility contract moves, so
     // moving it has to be a deliberate edit here too. `-pubtrust-v3` is the
     // historical publication remediation — a page cached before it holds
-    // citations the server has since withdrawn.
+    // citations the server has since withdrawn. `-row-terms-v1`: a page cached
+    // before it lacks the stated areas and program terms the rows quote.
     expect(JSON.parse(raw).version).toBe(
-      'mvp-core-close-v1-contact-trust-v1-target-truth-v2-pubtrust-v3-attribution-v1-project-deadline-v2',
+      'mvp-core-close-v1-contact-trust-v1-target-truth-v2-pubtrust-v3-attribution-v1-project-deadline-v2-row-terms-v1',
     );
     expect(raw).not.toContain('"metadata"');
     expect(raw).not.toContain('eligibility_text_raw');

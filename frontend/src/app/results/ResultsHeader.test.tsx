@@ -48,8 +48,13 @@ beforeEach(() => {
   captured.onSend = null;
 });
 
+/** Emailing and exporting share one menu button. */
+const openMenu = () => fireEvent.click(screen.getByRole('button', { name: /^(results\.menu|Email or export)$/ }));
+const NOTES = {
+  notes: <p>how it is built</p>, notesId: 'notes', notesOpen: false, onNotesOpenChange: () => {}, locale: 'en',
+};
+
 function renderHeader(
-  fieldRelevantCount: number,
   overrides: Partial<React.ComponentProps<typeof ResultsHeader>> = {},
 ) {
   const data = {
@@ -59,8 +64,7 @@ function renderHeader(
     reach: 1,
     low_fit: 1,
     results: [],
-    field_relevant_count: fieldRelevantCount,
-  } as MatchesResponse;
+  } as unknown as MatchesResponse;
   return render(
     <ResultsHeader
       loading={false}
@@ -78,42 +82,54 @@ function renderHeader(
       onOpenHelp={() => {}}
       onExport={() => {}}
       loadEmailMatches={async () => []}
+      {...NOTES}
       t={t}
       {...overrides}
     />,
   );
 }
 
-describe('ResultsHeader strong-match header', () => {
+describe('ResultsHeader — the line of counts', () => {
+  const english = (key: string, vars?: Record<string, string | number>) => translate('en', key, vars);
+  const line = (view_counts: Record<string, number> | undefined) => {
+    const { unmount } = renderHeader({ data: { total: 5, results: [], view_counts } as unknown as MatchesResponse, t: english });
+    const text = screen.getByTestId('results-counts').textContent;
+    unmount();
+    return text;
+  };
+
   it('hides AI refine until the server can attest a real refined result', () => {
-    renderHeader(0);
+    renderHeader();
     expect(screen.queryByTestId('semantic-toggle')).not.toBeInTheDocument();
   });
 
-  it('uses the singular variant for exactly one strong match', () => {
-    renderHeader(1);
-    expect(screen.getByText(/results\.fieldMatchesOne/)).toBeInTheDocument();
-    expect(screen.queryByText(/results\.fieldMatches\{/)).not.toBeInTheDocument();
+  it('counts each kind by its own name, and says how many professors are near the student\'s topics', () => {
+    expect(line({ professors: 1327, professors_on_topic: 37, summer_programs: 325, internships: 0, research_postings: 1, other_kinds: 0 }))
+      .toBe('1,327 professors, 37 with topics close to your interests or major · 325 summer programs · 1 research posting');
   });
 
-  it('uses the plural variant with the count otherwise', () => {
-    renderHeader(3);
-    expect(screen.getByText(/results\.fieldMatches\{count=3\}/)).toBeInTheDocument();
+  it('never calls a professor an opportunity or an opening', () => {
+    for (const counts of [{ professors: 1, professors_on_topic: 0 }, { professors: 1, professors_on_topic: 1 }, { professors: 8, professors_on_topic: 8 }]) {
+      expect(line(counts)).toMatch(/^\d professors?$/);
+    }
   });
 
-  it('describes a sparse field result as matches when the only result is a professor profile', () => {
-    const data = {
-      total: 1, field_relevant_count: 1, thin_inventory: true,
-      results: [{ opportunity: { id: 'faculty-caltech-phys-b6dd07e7', source_type: 'faculty_research' } }],
-    } as MatchesResponse;
-    renderHeader(1, { data, t: (key, vars) => translate('en', key, vars) });
-    expect(screen.getByText(/few records matched your field/i)).toBeInTheDocument();
-    expect(screen.queryByText(/openings/i)).not.toBeInTheDocument();
+  it('falls back to the number of matches when the server counts no kinds', () => {
+    expect(line(undefined)).toMatch(/^5 /);
   });
 
-  it('hides the line entirely at zero', () => {
-    renderHeader(0);
-    expect(screen.queryByText(/results\.fieldMatches/)).not.toBeInTheDocument();
+  it('opens how the list is built, and keeps it closed until asked', () => {
+    const onNotesOpenChange = vi.fn();
+    const { unmount } = renderHeader({ onNotesOpenChange, t: english });
+    const button = screen.getByRole('button', { name: 'How this list is built' });
+    expect(button).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByText('how it is built')).toBeNull();
+    fireEvent.click(button);
+    expect(onNotesOpenChange).toHaveBeenCalledWith(true);
+    unmount();
+    renderHeader({ notesOpen: true, t: english });
+    expect(screen.getByRole('button', { name: 'How this list is built' })).toHaveAttribute('aria-controls', 'notes');
+    expect(screen.getByText('how it is built')).toBeVisible();
   });
 });
 
@@ -122,25 +138,28 @@ describe('filtered export scope', () => {
   const english = (key: string, vars?: Record<string, string | number>) => translate('en', key, vars);
 
   it('labels the intersection without promising the total saved across all filters', () => {
-    renderHeader(0, { activeTab: 'good_match', filteredTotal: 8, favs, t: english });
+    renderHeader({ activeTab: 'good_match', filteredTotal: 8, favs, t: english });
+    openMenu();
     expect(screen.getByRole('button', { name: 'Export favorites in this view (CSV)' })).toBeVisible();
   });
 
   it('shows the exact filtered count on the favorites tab', () => {
-    renderHeader(0, { activeTab: 'starred', filteredTotal: 1, favs, t: english });
+    renderHeader({ activeTab: 'starred', filteredTotal: 1, favs, t: english });
+    openMenu();
     expect(screen.getByRole('button', { name: 'Export filtered favorites (1) as CSV' })).toBeVisible();
   });
 
   it('describes a capped email as the first page of the active sort order', () => {
-    renderHeader(0, { filteredTotal: 82, t: english });
+    renderHeader({ filteredTotal: 82, t: english });
+    openMenu();
     const email = screen.getByRole('button', { name: 'mock-email' });
     expect(email).toHaveAttribute('data-label', 'Email first 50 results in this view');
     expect(email.getAttribute('title')).toContain('first 50 results in the current sort order');
   });
 
   it('omits the export when the active view is already known to be empty', () => {
-    renderHeader(0, { activeTab: 'starred', filteredTotal: 0, favs, t: english });
-    expect(screen.queryByRole('button', { name: /CSV/i })).not.toBeInTheDocument();
+    renderHeader({ activeTab: 'starred', filteredTotal: 0, favs, t: english });
+    expect(screen.queryByRole('button', { name: /CSV|Email or export/i })).not.toBeInTheDocument();
   });
 });
 
@@ -155,7 +174,8 @@ describe('ResultsHeader email payload', () => {
     const loadEmailMatches = vi.fn().mockRejectedValue(
       new Error('Match results need to be refreshed. Please retry.'),
     );
-    renderHeader(0, { filteredTotal: 3, counts: { all: 3 }, loadEmailMatches });
+    renderHeader({ filteredTotal: 3, counts: { all: 3 }, loadEmailMatches });
+    openMenu();
 
     // THIS render's handler, not a leftover. beforeEach nulls it; asserting
     // it came back says the button was rendered and the prop assigned, so
@@ -187,7 +207,8 @@ describe('ResultsHeader email payload', () => {
         deadline: '2026-09-02',
       },
     }] as unknown as MatchResult[]);
-    renderHeader(0, { filteredTotal: 1, counts: { all: 1 }, loadEmailMatches });
+    renderHeader({ filteredTotal: 1, counts: { all: 1 }, loadEmailMatches });
+    openMenu();
 
     expect(captured.onSend).not.toBeNull();
     await expect(captured.onSend!('student@example.com')).resolves.toEqual({
@@ -275,10 +296,12 @@ describe('ResultsHeader email payload', () => {
         onOpenHelp={() => {}}
         onExport={() => {}}
         loadEmailMatches={async () => matches}
+        {...NOTES}
         t={t}
       />,
     );
 
+    openMenu();
     fireEvent.click(screen.getByRole('button', { name: 'mock-email' }));
 
     await waitFor(() => expect(sendMatchesEmailMock).toHaveBeenCalledOnce());
@@ -331,10 +354,12 @@ describe('ResultsHeader email payload', () => {
         onOpenHelp={() => {}}
         onExport={() => {}}
         loadEmailMatches={async () => matches}
+        {...NOTES}
         t={t}
       />,
     );
 
+    openMenu();
     fireEvent.click(screen.getByRole('button', { name: 'mock-email' }));
 
     await waitFor(() => expect(sendMatchesEmailMock).toHaveBeenCalledOnce());
@@ -357,19 +382,19 @@ describe('ResultsHeader refine state', () => {
   afterEach(() => { releaseScopeRef.matchAiRefine = false; });
 
   it('does not call a list AI-refined while the refine is still running', () => {
-    renderHeader(0, { semanticRerank: true, refining: true });
+    renderHeader({ semanticRerank: true, refining: true });
     expect(screen.getByText('results.aiRefining')).toBeInTheDocument();
     expect(screen.queryByText('results.aiBadge')).not.toBeInTheDocument();
   });
 
   it('claims the AI badge once the refined list is the one on screen', () => {
-    renderHeader(0, { semanticRerank: true, refining: false, refined: true });
+    renderHeader({ semanticRerank: true, refining: false, refined: true });
     expect(screen.getByText('results.aiBadge')).toBeInTheDocument();
     expect(screen.queryByText('results.aiRefining')).not.toBeInTheDocument();
   });
 
   it('says so plainly when the refine failed, instead of a silent downgrade', () => {
-    renderHeader(0, { semanticRerank: true, refining: false, refined: false, refineFailed: true });
+    renderHeader({ semanticRerank: true, refining: false, refined: false, refineFailed: true });
     expect(screen.getByText('results.refineFailed')).toBeInTheDocument();
     expect(screen.queryByText('results.aiBadge')).not.toBeInTheDocument();
   });
@@ -377,33 +402,33 @@ describe('ResultsHeader refine state', () => {
   it('wears no badge at all when the refine was asked for and never arrived', () => {
     // The rule list is a real answer and stays on screen. What it is not is an
     // AI-refined one, and the toggle being on is not evidence that it is.
-    renderHeader(0, { semanticRerank: true, refining: false, refined: false });
+    renderHeader({ semanticRerank: true, refining: false, refined: false });
     expect(screen.queryByText('results.aiBadge')).not.toBeInTheDocument();
     expect(screen.queryByText('results.aiRefining')).not.toBeInTheDocument();
   });
 
   it('locks the toggle mid-refine so a click cannot land between two answers', () => {
-    renderHeader(0, { semanticRerank: true, refining: true });
+    renderHeader({ semanticRerank: true, refining: true });
     expect(screen.getByTestId('semantic-toggle')).toBeDisabled();
   });
 });
 
 describe('ResultsHeader cross-school progress hint', () => {
   it('announces the cross-school wait in a status region instead of the generic slow hint', () => {
-    renderHeader(0, { loading: true, data: null, showSlowHint: true, showCrossSchoolHint: true });
+    renderHeader({ loading: true, data: null, showSlowHint: true, showCrossSchoolHint: true });
     expect(screen.getByRole('status')).toHaveTextContent('results.crossSchoolSlowHint');
     expect(screen.queryByText('results.slowHint')).not.toBeInTheDocument();
   });
 
   it('keeps the status region empty when the hint is off or the list has loaded', () => {
-    const { rerender } = renderHeader(0, { loading: true, data: null, showSlowHint: false, showCrossSchoolHint: false });
+    const { rerender } = renderHeader({ loading: true, data: null, showSlowHint: false, showCrossSchoolHint: false });
     expect(screen.getByRole('status')).toBeEmptyDOMElement();
     rerender(
       <ResultsHeader
         loading={false} showSlowHint={false} showCrossSchoolHint refining={false} refined={false}
         refineFailed={false} data={null} filteredTotal={0} counts={{ all: 0 }} favs={new Set<string>()}
         activeTab="all" semanticRerank={false} onSemanticChange={() => {}} onOpenHelp={() => {}}
-        onExport={() => {}} loadEmailMatches={async () => []} t={t}
+        onExport={() => {}} loadEmailMatches={async () => []} {...NOTES} t={t}
       />,
     );
     expect(screen.getByRole('status')).toBeEmptyDOMElement();

@@ -30,6 +30,12 @@ export const SEEKING_TYPES = [
 ] as const;
 export type SeekingType = typeof SEEKING_TYPES[number];
 
+/** What the results list can be narrowed to. A student looks for "research";
+ *  the list tells its professors from its research postings. "research" still
+ *  means both, for links and searches saved before. */
+export const RESULT_TYPES = [...SEEKING_TYPES, 'professor', 'research_posting'] as const;
+export type ResultType = typeof RESULT_TYPES[number];
+
 /** Show the same defaults the API uses for older profiles without this field.
  *  An explicit [] is a deliberate empty selection and must remain empty. */
 export function selectedSeekingTypes(profile: Pick<ProfileData, 'seeking_types'>): string[] {

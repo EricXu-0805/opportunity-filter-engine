@@ -1,13 +1,13 @@
 import { getDeviceId, supabase, type AuthState } from './supabase';
 import { isOwnerTokenValid, OwnerMismatchError, type OwnerToken } from './identity-owner';
-import type { SeekingType } from '@/app/home/types';
+import type { ResultType } from '@/app/home/types';
 import type { DeadlineFilterValue } from './types';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || '/api';
 const OPPORTUNITY_BATCH_LIMIT = 200;
 
 export interface SavedSearchFilters {
-  opportunityType?: SeekingType;
+  opportunityType?: ResultType;
   researchTopic?: string;
   paid: '' | 'yes' | 'no';
   intl: '' | 'yes' | 'no';

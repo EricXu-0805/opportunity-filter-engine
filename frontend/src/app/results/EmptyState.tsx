@@ -5,6 +5,8 @@ export function EmptyState({
   hasFilters,
   deadlineFilterFoundNothing,
   tab,
+  elsewhere = 0,
+  onShowElsewhere,
   onClearFilters,
   onShowRolling,
   t,
@@ -13,6 +15,9 @@ export function EmptyState({
   /** A deadline filter is active and not one match carries a deadline at all. */
   deadlineFilterFoundNothing?: boolean;
   tab: Tab;
+  /** Matches with the same search and filters under the other tabs. */
+  elsewhere?: number;
+  onShowElsewhere?: () => void;
   onClearFilters: () => void;
   onShowRolling?: () => void;
   t: TFunc;
@@ -48,6 +53,21 @@ export function EmptyState({
             {t('results.empty.clearAll')}
           </button>
         </div>
+      </div>
+    );
+  }
+
+  if (hasFilters && elsewhere > 0) {
+    return (
+      <div className="text-center py-16 space-y-3">
+        <p className="text-gray-700 text-lg">{t(elsewhere === 1 ? 'results.empty.elsewhereOne' : 'results.empty.elsewhere', { count: elsewhere })}</p>
+        <button
+          type="button"
+          onClick={onShowElsewhere}
+          className="min-h-11 px-4 py-2 text-sm font-medium text-indigo-600 bg-indigo-50 rounded-xl hover:bg-indigo-100 transition-colors"
+        >
+          {t('results.empty.showElsewhere')}
+        </button>
       </div>
     );
   }

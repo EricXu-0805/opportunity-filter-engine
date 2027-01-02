@@ -31,23 +31,6 @@ export type DeadlineUrgency = 'passed' | 'urgent' | 'soon' | 'later' | null;
 export type { OpportunityRecordKind } from './record-kind';
 export { opportunityRecordKind };
 
-/**
- * True when the list holds more than one opportunity type. The Good Match /
- * Reach labels are assigned relative to the other results of the same type, so
- * across types a lower percent can carry a higher label. Types are grouped the
- * way the matcher groups them (`_normalize_type_key` in ranker.py: trimmed,
- * lower-cased, spaces and hyphens to "_"); a row with no type is a group of
- * its own there, so it counts as one here.
- */
-export function mixesOpportunityTypes(matches: readonly MatchResult[]): boolean {
-  const types = new Set<string>();
-  for (const m of matches) {
-    types.add((m.opportunity.opportunity_type ?? '').trim().toLowerCase().replace(/[ -]/g, '_'));
-    if (types.size > 1) return true;
-  }
-  return false;
-}
-
 export function daysUntil(deadline: string | undefined, now: Date = new Date()): number | null {
   if (!deadline) return null;
   const dl = new Date(deadline + 'T00:00:00');
@@ -148,6 +131,15 @@ const SEARCH_ALIASES: Record<string, string[]> = {
   neuro: ['neuroscience'],
   bioinfo: ['bioinformatics'],
 };
+
+/** "ASSISTANT PROFESSOR OF ART", as a few directories print it, in the case the
+ *  others use. Words of up to four letters stay: they can be initials. */
+export function readableTitle(title: string | undefined): string | undefined {
+  if (!title || title !== title.toUpperCase()) return title;
+  return title
+    .replace(/(?<= )(OF|AND|IN|THE|FOR)(?= )/g, (word) => word.toLowerCase())
+    .replace(/\p{L}{5,}/gu, (word) => word[0] + word.slice(1).toLowerCase());
+}
 
 export function expandSearchAliases(query: string): string[] {
   const q = query.toLowerCase();
