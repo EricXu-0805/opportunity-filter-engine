@@ -2841,8 +2841,9 @@ EMAIL_REFINE_TEXT_LIMITS = {"current_body": 5000, "instruction": 500, "subject":
 _REFINE_SCOPE_RULE = (
     " Change only what the edit instruction asks for and keep every other sentence exactly as it is, "
     "unless the instruction asks for a rewrite of the whole email (for example shorter, more formal, "
-    "warmer or simpler). Even then, keep each sentence about what the student did word for word or leave it "
-    "out; reword one only when the instruction is about that sentence."
+    "warmer or simpler). Even then, keep each sentence about what the student did word for word: reword one only "
+    "when the instruction is about that sentence, and leave one out only when asked to make the email shorter or "
+    "to cut it, never a server-rendered Confirmed sentence."
 )
 
 
@@ -3228,7 +3229,8 @@ async def _second_edit(
             *messages,
             {"role": "assistant", "content": edited},
             {"role": "user", "content": "Fix exactly these issues in the email you returned, changing nothing else "
-             f"unnecessarily and keeping the edit the instruction asked for:\n{notes}\n\nReturn ONLY the corrected email body."},
+             f"unnecessarily and keeping the edit the instruction asked for:\n{notes}\n\nReturn ONLY the corrected email body, "
+             "with no remark about the correction."},
         ], deadline)
     except _EmailInputTooLarge:
         # The first prompt fitted, so the student has nothing to shorten.

@@ -8,7 +8,7 @@ vi.mock('./supabase', () => ({ onAuthChange: (cb: typeof mocks.auth) => { mocks.
 const modal = vi.hoisted(() => ({ open: false, phase: 'signin' }));
 vi.mock('./auth-modal-context', () => ({ useAuthModal: () => ({ ...modal, openModal: mocks.open }) }));
 
-import type { AiAction, AiReceipt, AiUsage } from './ai-usage';
+import { applyReceipt, type AiAction, type AiReceipt, type AiUsage } from './ai-usage';
 import { STORAGE_KEYS } from './storage-keys';
 import { refreshAiUsage, useAiWriting, type AiCall } from './use-ai-usage';
 
@@ -181,6 +181,25 @@ describe('drafts', () => {
     const before = view.ai().draftLine();
     await act(async () => answer(usage()));
     expect([before, view.ai().draftLine()]).toEqual(Array(2).fill('No line was rewritten, so nothing was used. Uses your last free résumé this month.'));
+  });
+  it.each([
+    ['from the balance', { source: 'balance', cents: 80 }, { balanceCents: 80 }, { balanceCents: 160 }],
+    ['from a package', { source: 'package' }, { package: { email: 0, resume: 1, nextExpiresAt: null } }, { package: { email: 0, resume: 2, nextExpiresAt: null } }],
+  ] as const)('a released row read as held gives back what was set aside %s', (_name, over, held, back) => {
+    const known = row({ kind: 'resume', state: 'held', settledAt: null, freeLeft: 0, ...over });
+    const receipt: AiReceipt = { actionId: known.id, outcome: 'released', source: over.source, cents: 0 };
+    const before = usage({ gift: gift(3, 0), ...held, actions: [known] });
+    const after = { ...before, ...back, actions: [{ ...known, state: 'released' }] };
+    expect(applyReceipt(before, receipt, { kind: 'resume', parentId: null, opportunityId: 'opp', freeLeft: 0 })).toEqual(after);
+    // A second receipt for the same row gives nothing more.
+    expect(applyReceipt(after as AiUsage, receipt, { kind: 'resume', parentId: null, opportunityId: 'opp', freeLeft: 0 })).toEqual(after);
+  });
+  it('a released edit read as held is off its draft again', () => {
+    const draft = row({ editsUsed: 2 });
+    const known = row({ kind: 'edit', parentId: draft.id, state: 'held', source: 'included', settledAt: null, freeLeft: 0 });
+    const after = applyReceipt(usage({ gift: gift(2), actions: [known, draft] }), { actionId: known.id, outcome: 'released', source: 'included', cents: 0 },
+      { kind: 'edit', parentId: draft.id, opportunityId: 'opp', freeLeft: 0 });
+    expect([after.gift.email, after.actions.map(({ state, editsUsed }) => [state, editsUsed])]).toEqual([2, [['released', 0], ['charged', 1]]]);
   });
   it('a later step that got no answer is not read as an unchanged résumé', async () => {
     mocks.read.mockResolvedValue(usage());

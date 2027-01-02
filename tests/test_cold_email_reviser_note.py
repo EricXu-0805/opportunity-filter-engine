@@ -470,12 +470,14 @@ def test_the_scope_rule_is_only_in_the_whole_body_refine_prompt(client, monkeypa
         response = client.post("/api/cold-email/refine", json={
             **base, "current_body": body, "subject": "Research inquiry", "instruction": "Make the ask warmer.", **extra})
         assert response.status_code == 200, response.text
-    rule = "Change only what the edit instruction asks for and keep every other sentence exactly as it is"
+    rules = ("Change only what the edit instruction asks for and keep every other sentence exactly as it is",
+             "keep each sentence about what the student did word for word")
     stages = ("You are judging", "You are a strict reviewer", "You are revising", "Edit only the selected text",
               "You are an email editor")
     for stage in stages:
         assert any(system.startswith(stage) for system in systems), stage
-    assert [system.startswith("You are an email editor") for system in systems if rule in system] == [True]
+    for rule in rules:
+        assert [system.startswith("You are an email editor") for system in systems if rule in system] == [True]
     assert sum(system.startswith("You are an email editor") for system in systems) == 1
 
 
