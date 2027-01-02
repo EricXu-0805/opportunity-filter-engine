@@ -3150,9 +3150,8 @@ class TestAnEngineerIsNotTheHumanities:
         return _detect_lab_type(opp)
 
     @pytest.mark.parametrize("department, keywords", [
-        ("Electrical & Computer Engineering", ["beamforming", "wireless communication", "improving education in stem disciplines"]),
-        ("Department of Mechanical Engineering", ["machine design", "knowledge management"]),
-        ("Department of Mathematics", ["ergodic geometry", "knot theory", "mathematics education"]),
+        ("Department of Mechanical Engineering", ["machine design", "computational mechanics"]),
+        ("Department of Civil and Environmental Engineering", ["structural design", "numerical simulation"]),
         ("School of Electrical, Computer and Energy Engineering", []),
     ])
     def test_engineering_words_in_an_engineering_department_read_dry(self, department, keywords):
@@ -3176,9 +3175,13 @@ class TestAnEngineerIsNotTheHumanities:
         ("School of Computing", ["ethnography", "anthropology", "sociology"]),
         ("School of Engineering", ["film and media history"]),
         ("Department of Mathematics", ["mathematics education", "interdisciplinarity"]),
+        ("Department of Mathematics", ["ergodic geometry", "knot theory", "mathematics education"]),
+        ("Electrical & Computer Engineering", ["beamforming", "wireless communication", "improving education in stem disciplines"]),
+        # Nothing says code or bench either: no GitHub advice for a bridge designer.
+        ("Department of Civil and Environmental Engineering", ["bridge design"]),
         ("Civil and Environmental Engineering", ["policy analysis", "behavioral research", "environment impact assessment"]),
     ])
-    def test_a_scholar_who_may_be_one_gets_no_label_and_no_lab_advice(self, department, keywords):
+    def test_without_a_clear_sign_there_is_no_label_and_no_lab_advice(self, department, keywords):
         assert self._label(department, keywords) is None
 
     @pytest.mark.parametrize("title, label", [

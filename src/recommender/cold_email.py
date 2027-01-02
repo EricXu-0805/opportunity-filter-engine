@@ -354,15 +354,15 @@ def _detect_lab_type(opportunity: dict) -> LabType | None:
         topics = opportunity.get("keywords", []) or []
         teaching = sum(bool(_EDUCATION_TOPIC.search(topic)) for topic in topics)
         if 2 * teaching <= len(topics):
-            # Not someone who mostly studies teaching, who does run surveys and interviews.
+            # Not someone who mostly studies teaching, who does run surveys and
+            # interviews. Dry or wet needs a sign of its own, and nothing that
+            # may mean people or texts beside it; else the advice stays neutral.
             text = " | ".join((title, lab, keywords_text, desc))
-            if (_score(own(text), _HUMANITIES_KEYWORDS - _ENGINEERING_SENSE)
-                    or (2 * teaching == len(topics) and _EDUCATION_TOPIC.search(text))):
+            if (wet == dry == 0 or teaching or _score(own(text), _HUMANITIES_KEYWORDS - _ENGINEERING_SENSE)
+                    or (not topics and _EDUCATION_TOPIC.search(desc))):
                 return None
             hum = 0
     best = max(wet, dry, hum)
-    if best == 0:
-        return "dry"
     if wet == best:
         return "wet"
     if hum == best:
