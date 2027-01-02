@@ -52,8 +52,8 @@ Live-verified 2026-07-24.
   School of Accountancy, Marketing.**
   A ``div.columns`` info-column per person (paired with a photo column): name in
   ``h4 > a[href*=/profiles/]`` (First Last), or a ``p.cu-oversize`` profile
-  link on the updated Accountancy roster. Rank is in the first ``p > strong``,
-  a "Fields:"/office/mailto block below. The gate requires
+  link on the updated Accountancy, Economics and Finance rosters. Rank is in
+  the first ``p > strong``, a "Fields:"/office/mailto block below. The gate requires
   ``professor|lecturer|chair`` (business rosters title endowed/interim chairs
   without the word "professor") and drops the lone admin-coordinator card.
 
@@ -164,8 +164,9 @@ _BIZ_FIELD = {
     "include": r"professor|lecturer|chair",
 }
 
-# Accountancy changed its name heading while retaining each person's profile
-# URL, rank and email. Other business departments still use the h4 layout.
+# Accountancy, Economics and Finance changed their name heading while retaining
+# each person's profile URL, rank and email. Management and Marketing still use
+# the h4 layout.
 _ACCT_NAME = 'p.cu-oversize a[href*="/profiles/"], h4 a[href*="/profiles/"]'
 _ACCT_SEL = {
     **_BIZ_SEL,
@@ -174,6 +175,9 @@ _ACCT_SEL = {
     "link": _ACCT_NAME,
     "email": 'a[href^="mailto:"], a[href="#"][title^="Email "]',
 }
+# Two Economics cards put a centre directorship on a second line of the bold
+# rank, its centre's name outside it: the first line is the rank.
+_ECON_SEL = {**_ACCT_SEL, "title_html_re": r"<strong>(.*?)<br"}
 
 
 # ---- Per-profile research pass ---------------------------------------------
@@ -378,10 +382,12 @@ SCHOOL: dict = {
         # ---- Wilbur O. and Ann Powers College of Business -----------------
         _business("ECON", "John E. Walker Department of Economics",
                   ["Economics"],
-                  "https://www.clemson.edu/business/academics/economics/faculty-staff/index.html"),
+                  "https://www.clemson.edu/business/academics/economics/faculty-staff/index.html",
+                  selectors=_ECON_SEL),
         _business("FIN", "Department of Finance",
                   ["Finance"],
-                  "https://www.clemson.edu/business/academics/finance/faculty-staff/index.html"),
+                  "https://www.clemson.edu/business/academics/finance/faculty-staff/index.html",
+                  selectors=_ACCT_SEL),
         _business("MGT", "Department of Management",
                   ["Management"],
                   "https://www.clemson.edu/business/academics/management/faculty-staff.html"),

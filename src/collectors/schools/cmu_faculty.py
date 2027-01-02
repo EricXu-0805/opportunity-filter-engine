@@ -8,7 +8,7 @@ CMS plus a few departmental Drupal sites — all server-rendered, no WAF
     ``div.filterable`` with ``h2 a`` name/profile link and the role taxonomy
     in a ``data-categories`` attribute. Statistics & Data Science, Philosophy,
     Social & Decision Sciences, Psychology (core-training-faculty via
-    ``link_filter``), LTI, and BME (whose first ``<p>`` carries a real rank).
+    ``link_filter``), and BME (whose first ``<p>`` carries a real rank).
   * **MCS profile blocks** (math/chem/physics/bio): per-person ``div[id]``
     blocks — ``h2`` name, rank as loose text (``title_re``), inline
     ``mailto:`` Email button, relative ``.html`` profile link, and a
@@ -20,6 +20,7 @@ CMS plus a few departmental Drupal sites — all server-rendered, no WAF
     CEE, MSE, and EPP share it.
   * **SCS Drupal**: CSD's ``views-table`` rows ("Last, First" + rank text +
     inline ``mailto:``) and HCII's ``person-teaser`` cards (rank + email).
+  * **SCS directory feed** (JSON, the whole school): LTI.
 
 Single source ("cmu_faculty"); department rides each record's ``department``,
 ids namespaced by short-code. Audience "unknown".
@@ -111,7 +112,7 @@ _ENG_ENRICH = {
     "research_items_selector": "ul.facultyBioInterests li",
 }
 
-# School of Computer Science profile pages (CSD/HCII/LTI) — taxonomy list/links.
+# School of Computer Science profile pages (CSD/HCII) — taxonomy list/links.
 _SCS_ENRICH = {
     "throttle": 0.3, "timeout": 8, "max_retries": 1,
     "research_items_selector": (
@@ -170,11 +171,42 @@ SCHOOL: dict = {
                                   "title": "h3.faculty-content-heading-position",
                                   "email": "a[href^='mailto:']"},
                     "profile_enrich": _SCS_ENRICH}},
-        _filt("LTI", "Language Technologies Institute",
-              ["Language Technologies", "Computer Science",
-               "Natural Language Processing"],
-              "https://lti.cs.cmu.edu/people/faculty/index.html",
-              profile_enrich=_SCS_ENRICH),
+        # The institute's list is filled in by a script from two feeds: its own
+        # index, which carries no names, and the School of Computer Science
+        # directory read here, which gives name, rank, address and departments.
+        {
+            "short": "LTI", "name": "Language Technologies Institute",
+            "majors": ["Language Technologies", "Computer Science",
+                       "Natural Language Processing"],
+            "directory_url": "https://lti.cmu.edu/people/faculty/",
+            "json_dir": {
+                "url": "https://www.cs.cmu.edu/directory/api/v1/all.json",
+                "records_key": "data",
+                "name_fields": ["n"], "title_field": "titl", "email_field": "em",
+                "link_template": "https://www.cs.cmu.edu/directory/{id}",
+                "filter_field": "dept", "filter_value": "Language Technologies Institute",
+                "status_field": "aff", "status_value": "Faculty",
+                "field_filters": [
+                    # The first department is the home one; these three keep their people here.
+                    {"field": "dept", "exclude": r"^\['(?:Computer Science Department|"
+                     r"Human-Computer Interaction Institute|Psychology)'"},
+                    # In memoriam (reviewed_faculty_profiles), still a professor in this feed.
+                    {"field": "id", "exclude": r"^ah1z$"},
+                ],
+                "ladder_filter": {"drop": r"emerit|visit|special faculty"},
+            },
+            # The directory prints full names; these rows keep their stored ids.
+            "id_names": {
+                "Ralf D Brown": "Ralf Brown", "Robert E Frederking": "Robert Frederking",
+                "Lorraine S Levin": "Lori Levin", "David R. Mortensen": "David Mortensen",
+                "Eric H Nyberg III": "Eric Nyberg", "Bhiksha Raj Ramakrishnan": "Bhiksha Raj",
+                "Carolyn P Rose": "Carolyn P. Rosé", "Alexander I Rudnicky": "Alexander Rudnicky",
+                "Michael Ian Shamos": "Michael Shamos", "Eric Poe Xing": "Eric P. Xing",
+                "William W Cohen": "William Cohen", "Matthew Robert Gormley": "Matt Gormley",
+                "Tom M Mitchell": "Tom Mitchell", "Norman M Sadeh": "Norman Sadeh",
+                "Richard M Stern Jr.": "Richard Stern",
+            },
+        },
         # ---- College of Engineering ----------------------------------------
         {"short": "ECE", "name": "Department of Electrical & Computer Engineering",
          "majors": ["Electrical Engineering", "Computer Engineering"],
