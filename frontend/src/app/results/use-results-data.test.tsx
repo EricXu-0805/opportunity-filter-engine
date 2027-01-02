@@ -6,7 +6,7 @@ import { ApiError, type MatchViewRequestState } from '@/lib/api';
 import type { MatchesResponse, ProfileData } from '@/lib/types';
 import { useResultsData } from './use-results-data';
 import { useResultsSession } from './use-results-session';
-import { RESULT_SESSION_PREFIX, readResultSession, resultRequestKey, writeResultSession } from '@/lib/result-session';
+import { RESULT_SESSION_PREFIX, readResultSession, resultRequestKey, writeResultSession, type ResultSession } from '@/lib/result-session';
 import MatchCard from '@/components/MatchCard';
 import { advanceOwnerEpoch, captureOwnerToken, syncLocalIdentityOwner } from '@/lib/identity-owner';
 
@@ -170,6 +170,8 @@ function response(
 }
 
 const t = (key: string) => key;
+
+const STUDENT_CHOSE_THE_TAB = { openedByItself: false, onOpenedByItself: () => {} };
 
 describe('useResultsData', () => {
   beforeEach(async () => {
@@ -628,9 +630,8 @@ describe('useResultsData', () => {
   });
 
   it('paints the rule ranking first and swaps in the refined one when it lands', async () => {
-    // A first refined page is about twenty seconds and four of them are the
-    // rule ranking the refine has to run before it can call the model. The
-    // student reads that ranking while the rest happens.
+    // A first refined page waits seven to nine seconds for the model. The
+    // student reads the rules' ranking while that happens.
     let resolveRefine: ((value: MatchesResponse) => void) | undefined;
     mocks.getMatchView.mockImplementation(
       (_profile, _view, options: { llm: boolean }) => (options.llm
@@ -647,9 +648,8 @@ describe('useResultsData', () => {
     expect(result.current.loading).toBe(false);
     expect(result.current.refining).toBe(true);
     expect(result.current.refined).toBe(false);
-    // The refined snapshot owns the cursor chain; paging off an interim list
-    // would page a result set that is about to be replaced.
-    expect(result.current.paginationReady).toBe(false);
+    // It is a complete list: a student who wants its next page gets it.
+    expect(result.current.paginationReady).toBe(true);
     expect(mocks.writeMatchCache).not.toHaveBeenCalled();
 
     await act(async () => {
@@ -662,6 +662,17 @@ describe('useResultsData', () => {
     expect(result.current.paginationReady).toBe(true);
     expect(mocks.writeMatchCache).toHaveBeenCalledTimes(1);
     expect(mocks.writeMatchCache.mock.calls[0][2].result_set_id).toBe('set-ai');
+  });
+
+  it.each([
+    ['gave no interests', { research_interests: '  ' }],
+    ['wants a wide mix', { exploring: true }],
+  ])('asks no model for a student who %s', async (_what, changes) => {
+    mocks.getMatchView.mockResolvedValue(response('rule'));
+    const { result } = renderHook(() => useResultsData({ ...profile, ...changes }, true, baseView, 1, t, true));
+    await waitFor(() => expect(result.current.data?.result_set_id).toBe('set-rule'));
+    expect(mocks.getMatchView).toHaveBeenCalledExactlyOnceWith(expect.anything(), baseView, expect.objectContaining({ llm: false }));
+    expect(result.current.refining).toBe(false);
   });
 
   it('spends no second ranking when the refine answers straight away', async () => {
@@ -722,7 +733,7 @@ describe('useResultsData', () => {
     await waitFor(() => expect(result.current.refining).toBe(true), { timeout: 4000 });
     await act(async () => { rejectRefine?.(new Error('provider down')); });
 
-    await waitFor(() => expect(result.current.refineFailed).toBe(true));
+    await waitFor(() => expect(result.current.refining).toBe(false));
     // NOT `error`: the results page renders its list under
     // `!loading && !error && data`, so setting error here would hide a list
     // that loaded correctly because an enhancement to it did not.
@@ -748,15 +759,251 @@ describe('useResultsData', () => {
       { restore: null, onValidated: validated }));
 
     await waitFor(() => expect(result.current.refining).toBe(true), { timeout: 4000 });
-    // The rule snapshot's cursor is never offered: the refine owns the chain.
-    expect(validated).toHaveBeenCalledExactlyOnceWith(
-      { requestKey: resultRequestKey(profile, true, baseView), page: 1, cursors: [[1, null]] }, captureOwnerToken());
-    expect(result.current.paginationReady).toBe(false);
+    // The receipt says whose list it is, for a student who comes back to it.
+    const receipt = { requestKey: resultRequestKey(profile, true, baseView), page: 1, rules: true, cursors: [[1, null], [2, 'rule-snapshot-cursor']] };
+    expect(validated).toHaveBeenCalledExactlyOnceWith(receipt, captureOwnerToken());
 
     await act(async () => { rejectRefine?.(new Error('provider down')); });
-    await waitFor(() => expect(result.current.refineFailed).toBe(true));
+    await waitFor(() => expect(result.current.refining).toBe(false));
     expect(result.current.data?.result_set_id).toBe('set-rule');
-    expect(validated).toHaveBeenCalledTimes(1);
+    expect(result.current.paginationReady).toBe(true);
+    expect(validated).toHaveBeenLastCalledWith(receipt, captureOwnerToken());
+  });
+
+  it('pages through the rule list after the refine failed, without asking the model again', async () => {
+    mocks.getMatchView.mockImplementation(
+      (_profile, _view, options: { llm: boolean; cursor: string | null }) => (options.llm
+        ? new Promise<MatchesResponse>((_resolve, reject) => { setTimeout(() => reject(new Error('provider down')), 400); })
+        : Promise.resolve(options.cursor ? response('rule-2') : response('rule', { has_more: true, next_cursor: 'rule-snapshot-cursor' }))),
+    );
+    const { result, rerender } = renderHook(({ page }) => useResultsData(profile, true, baseView, page, t, true), { initialProps: { page: 1 } });
+    await waitFor(() => expect(result.current.refining).toBe(true), { timeout: 4000 });
+    await waitFor(() => expect(result.current.refining).toBe(false));
+    mocks.getMatchView.mockClear();
+    rerender({ page: 2 });
+    await waitFor(() => expect(result.current.data?.result_set_id).toBe('set-rule-2'));
+    expect(mocks.getMatchView).toHaveBeenCalledExactlyOnceWith(profile, baseView, expect.objectContaining({ llm: false, cursor: 'rule-snapshot-cursor' }));
+  });
+
+  describe('a student who is already using the quick list', () => {
+    let resolveRefine: ((value: MatchesResponse) => void) | undefined;
+    const open = async () => {
+      mocks.getMatchView.mockImplementation(
+        (_profile, _view, options: { llm: boolean }) => (options.llm
+          ? new Promise<MatchesResponse>((resolve) => { resolveRefine = resolve; })
+          : Promise.resolve(response('rule'))),
+      );
+      const hook = renderHook(() => useResultsData(profile, true, baseView, 1, t, true));
+      await waitFor(() => expect(hook.result.current.refining).toBe(true), { timeout: 4000 });
+      return hook.result;
+    };
+    const scrollTo = (y: number) => {
+      Object.defineProperty(window, 'scrollY', { value: y, configurable: true });
+      window.dispatchEvent(new Event('scroll'));
+    };
+    afterEach(() => { Object.defineProperty(window, 'scrollY', { value: 0, configurable: true }); });
+
+    it.each([
+      ['clicked', () => window.dispatchEvent(new Event('pointerdown'))],
+      ['pressed a key', () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'j' }))],
+      ['scrolled', () => scrollTo(300)],
+    ])('keeps its rows in place when they %s, and swaps when asked', async (_what, act_) => {
+      const result = await open();
+      act(() => { act_(); });
+      await act(async () => { resolveRefine?.(response('ai', { ai_refined: true, has_more: true, next_cursor: 'ai-2' })); });
+      await waitFor(() => expect(result.current.refinedWaiting).toBe(true));
+      expect(result.current.data?.result_set_id).toBe('set-rule');
+      expect(result.current.refined).toBe(false);
+      expect(result.current.refining).toBe(false);
+      expect(result.current.paginationReady).toBe(true);
+
+      act(() => { result.current.showRefined(); });
+      expect(result.current.data?.result_set_id).toBe('set-ai');
+      expect(result.current.refined).toBe(true);
+      expect(result.current.refinedWaiting).toBe(false);
+      expect(result.current.paginationReady).toBe(true);
+    });
+
+    it('is not asked anything when the order is the one on screen', async () => {
+      const result = await open();
+      act(() => { window.dispatchEvent(new Event('pointerdown')); });
+      await act(async () => { resolveRefine?.({ ...response('rule'), result_set_id: 'set-ai', ai_refined: true }); });
+      await waitFor(() => expect(result.current.refined).toBe(true));
+      expect(result.current.refinedWaiting).toBe(false);
+      expect(result.current.data?.result_set_id).toBe('set-ai');
+    });
+
+    it('does not count the small scroll a page makes by itself', async () => {
+      const result = await open();
+      act(() => { scrollTo(40); });
+      await act(async () => { resolveRefine?.(response('ai', { ai_refined: true })); });
+      await waitFor(() => expect(result.current.data?.result_set_id).toBe('set-ai'));
+      expect(result.current.refinedWaiting).toBe(false);
+    });
+
+    /** The rules answer at once, each view with its own list. The model answers
+     *  when told to, and from then on at once. */
+    const serve = () => {
+      const read: Array<() => void> = [];
+      let done = false;
+      const name = (view: MatchViewRequestState) => [view.tab, ...view.favorite_ids, ...view.dismissed_ids, view.search_query].filter(Boolean).join('-');
+      mocks.getMatchView.mockImplementation((_profile, view: MatchViewRequestState, { llm, cursor }: { llm: boolean; cursor: string | null }) => {
+        const answer = response(`${llm ? 'ai' : 'rule'}-${name(view)}${cursor ? `-${cursor}` : ''}`, { ai_refined: llm, has_more: true, next_cursor: `${llm ? 'ai' : 'rule'}-2` });
+        return llm && !done ? new Promise<MatchesResponse>((resolve) => { read.push(() => resolve(answer)); }) : Promise.resolve(answer);
+      });
+      return async () => { done = true; await act(async () => { read.forEach((resolve) => resolve()); }); };
+    };
+    const show = (initial: { view?: MatchViewRequestState; page?: number; t?: typeof t; restore?: ResultSession | null } = {}) => renderHook(
+      ({ view = baseView, page = 1, t: words = t, restore = null }) => useResultsData(profile, true, view, page, words, true, undefined, { restore, onValidated }),
+      { initialProps: initial },
+    );
+    const onValidated = vi.fn();
+    const touch = () => act(() => { window.dispatchEvent(new Event('pointerdown')); });
+    const starred = { ...baseView, favorite_ids: ['x'] };
+
+    it.each([
+      ['stars a row', { view: starred }, 'starred', 'all-x'],
+      ['is not interested in a row', { view: { ...baseView, dismissed_ids: ['y'] } }, 'dismissed', 'all-y'],
+      ['opens another tab', { view: { ...baseView, tab: 'reach' as const } }, 'tab', 'reach'],
+      ['changes the language', { t: (key: string) => `zh ${key}` }, 'language', 'all'],
+      ['asks for the next page', { page: 2 }, 'page', 'all-rule-2'],
+    ])('stays on the rules’ list when they use it, the model answers, and then the student %s', async (_what, next, _name, id) => {
+      const answer = serve();
+      const { result, rerender } = show({});
+      await waitFor(() => expect(result.current.refining).toBe(true), { timeout: 4000 });
+      touch();
+      await answer();
+      await waitFor(() => expect(result.current.refinedWaiting).toBe(true));
+      mocks.getMatchView.mockClear();
+
+      rerender(next);
+      expect(result.current.refinedWaiting).toBe(true);
+      await waitFor(() => expect(result.current.data?.result_set_id).toBe(`set-rule-${id}`));
+      expect(result.current.refined).toBe(false);
+      expect(mocks.getMatchView).toHaveBeenCalledExactlyOnceWith(profile, expect.anything(), expect.objectContaining({ llm: false }));
+
+      // Taken: the page owner is on page one by then.
+      act(() => { result.current.showRefined(); });
+      rerender({ ...next, page: 1 });
+      await waitFor(() => expect(result.current.data?.result_set_id).toBe(`set-ai-${id.replace('-rule-2', '')}`));
+      expect(result.current.refined).toBe(true);
+      expect(result.current.refinedWaiting).toBe(false);
+
+      // And it stays taken.
+      rerender({ ...next, page: 1, view: { ...baseView, favorite_ids: ['z'] } });
+      await waitFor(() => expect(result.current.data?.result_set_id).toBe('set-ai-all-z'));
+      expect(result.current.refinedWaiting).toBe(false);
+    });
+
+    it('offers the new order after a star that came while the model was reading', async () => {
+      const answer = serve();
+      const { result, rerender } = show({});
+      await waitFor(() => expect(result.current.refining).toBe(true), { timeout: 4000 });
+      touch();
+      rerender({ view: starred });
+      await waitFor(() => expect(result.current.data?.result_set_id).toBe('set-rule-all-x'));
+      expect(result.current.refining).toBe(true);
+      await answer();
+      await waitFor(() => expect(result.current.refinedWaiting).toBe(true));
+      expect(result.current.data?.result_set_id).toBe('set-rule-all-x');
+      act(() => { result.current.showRefined(); });
+      expect(result.current.data?.result_set_id).toBe('set-ai-all-x');
+    });
+
+    it('offers it in a search made while the model was reading, and still when the search is cleared', async () => {
+      const answer = serve();
+      const { result, rerender } = show({});
+      await waitFor(() => expect(result.current.refining).toBe(true), { timeout: 4000 });
+      touch();
+      rerender({ view: { ...baseView, search_query: 'robot' } });
+      await waitFor(() => expect(result.current.data?.result_set_id).toBe('set-rule-all-robot'));
+      await answer();
+      await waitFor(() => expect(result.current.refinedWaiting).toBe(true));
+      expect(result.current.data?.result_set_id).toBe('set-rule-all-robot');
+      rerender({});
+      await waitFor(() => expect(result.current.data?.result_set_id).toBe('set-rule-all'));
+      expect(result.current.refinedWaiting).toBe(true);
+      act(() => { result.current.showRefined(); });
+      await waitFor(() => expect(result.current.data?.result_set_id).toBe('set-ai-all'));
+    });
+
+    it('offers it too where the rows on screen are the same in both orders', async () => {
+      const answer = serve();
+      const { result, rerender } = show({});
+      await waitFor(() => expect(result.current.refining).toBe(true), { timeout: 4000 });
+      touch();
+      const both = mocks.getMatchView.getMockImplementation()!;
+      mocks.getMatchView.mockImplementation(async (profile_, view: MatchViewRequestState, options) => {
+        const answered = await both(profile_, view, options) as MatchesResponse;
+        return view.tab === 'reach' ? { ...answered, results: response('program').results } : answered;
+      });
+      rerender({ view: { ...baseView, tab: 'reach' } });
+      await waitFor(() => expect(result.current.data?.result_set_id).toBe('set-rule-reach'));
+      await answer();
+      await waitFor(() => expect(result.current.refinedWaiting).toBe(true));
+      expect(result.current.data?.result_set_id).toBe('set-rule-reach');
+      rerender({});
+      await waitFor(() => expect(result.current.data?.result_set_id).toBe('set-rule-all'));
+      expect(result.current.refinedWaiting).toBe(true);
+    });
+
+    it('takes the new order by itself when it was the page that changed the request', async () => {
+      // The stars of an account arrive after its first list.
+      const answer = serve();
+      const { result, rerender } = show({});
+      await waitFor(() => expect(result.current.refining).toBe(true), { timeout: 4000 });
+      rerender({ view: starred });
+      await answer();
+      await waitFor(() => expect(result.current.data?.result_set_id).toBe('set-ai-all-x'));
+      expect(result.current.refinedWaiting).toBe(false);
+    });
+
+    it('comes back to the list that was left, with the new order on offer', async () => {
+      const answer = serve();
+      const left = show({});
+      await waitFor(() => expect(left.result.current.refining).toBe(true), { timeout: 4000 });
+      const [state] = onValidated.mock.lastCall!;
+      left.unmount();
+      await answer();
+
+      const restore = { ...state, v: 1, id: '0123456789abcdef', owner: { uid: 'results-data-owner', generation: 0 }, returnUrl: '/results', showDismissed: false,
+        anchorId: null, anchorOffset: null, scrollY: 0, viewedIds: [], savedAt: Date.now() } as ResultSession;
+      const { result } = show({ restore });
+      await waitFor(() => expect(result.current.refinedWaiting).toBe(true));
+      expect(result.current.data?.result_set_id).toBe('set-rule-all');
+      act(() => { result.current.showRefined(); });
+      expect(result.current.data?.result_set_id).toBe('set-ai-all');
+    });
+
+    it('asks again with the next list when the model had no answer, and does not put it in place', async () => {
+      mocks.getMatchView.mockImplementation((_profile, view: MatchViewRequestState, { llm }: { llm: boolean }) => (
+        Promise.resolve(response(llm && view.favorite_ids.length ? 'ai' : 'rule', { ai_refined: llm && view.favorite_ids.length > 0 }))));
+      const { result, rerender } = show({});
+      await waitFor(() => expect(result.current.data?.result_set_id).toBe('set-rule'));
+      expect(result.current.refinedWaiting).toBe(false);
+      rerender({ view: starred });
+      await waitFor(() => expect(result.current.refinedWaiting).toBe(true));
+      expect(result.current.data?.result_set_id).toBe('set-rule');
+    });
+
+    it('leaves the rows on screen while a star is taken into the list', async () => {
+      const answer = serve();
+      await answer();
+      const { result, rerender } = show({});
+      await waitFor(() => expect(result.current.data?.result_set_id).toBe('set-ai-all'));
+      mocks.getMatchView.mockClear();
+      rerender({ view: starred });
+      expect(result.current.loading).toBe(false);
+      expect(result.current.data?.result_set_id).toBe('set-ai-all');
+      expect(result.current.refined).toBe(true);
+      await waitFor(() => expect(result.current.data?.result_set_id).toBe('set-ai-all-x'));
+      expect(mocks.getMatchView).toHaveBeenCalledOnce();
+
+      // Another tab is another list.
+      rerender({ view: { ...starred, tab: 'reach' } });
+      expect(result.current.loading).toBe(true);
+      expect(result.current.data).toBeNull();
+    });
   });
 
   it('still fails the page when there is no list to keep', async () => {
@@ -768,7 +1015,6 @@ describe('useResultsData', () => {
 
     await waitFor(() => expect(result.current.error).toBe('results.loadFailed'));
     expect(result.current.data).toBeNull();
-    expect(result.current.refineFailed).toBe(false);
   });
 
   it('a cached page no longer suppresses the interim rule list — with AI on and a slow refine, the llm:false request still goes out on its own timer', async () => {
@@ -1196,7 +1442,7 @@ describe('same-session cursor validation', () => {
       const [showDismissed, setShowDismissed] = useState(false);
       const view = { ...baseView, show_dismissed: showDismissed };
       const session = useResultsSession({ arrivalId: saved.id, profile, semantic: false, view,
-        ready: true, failed: false, publicUrl: '/results', page, setPage, setShowDismissed });
+        ready: true, failed: false, publicUrl: '/results', page, setPage, setShowDismissed, ...STUDENT_CHOSE_THE_TAB });
       const data = useResultsData(profile, false, view, page, t, session.settled,
         session.cursorExpired, { restore: session.restore, onValidated: session.onValidated });
       if (data.data && !commitAllowed) throw commitGate;
@@ -1298,7 +1544,7 @@ describe('same-session cursor validation', () => {
       const [showDismissed, setShowDismissed] = useState(false);
       const view = { ...starred, show_dismissed: showDismissed };
       const session = useResultsSession({ arrivalId: saved.id, profile, semantic: false, view,
-        ready: true, failed: false, publicUrl: '/results', page, setPage, setShowDismissed });
+        ready: true, failed: false, publicUrl: '/results', page, setPage, setShowDismissed, ...STUDENT_CHOSE_THE_TAB });
       const data = useResultsData(profile, false, view, page, t, session.settled,
         session.cursorExpired, { restore: session.restore, onValidated: session.onValidated });
       return data.loading || !data.data ? <div data-testid="loading-layout" />
@@ -1325,7 +1571,7 @@ describe('same-session cursor validation', () => {
       const [showDismissed, setShowDismissed] = useState(false);
       const view = { ...baseView, show_dismissed: showDismissed };
       const session = useResultsSession({ arrivalId: null, profile, semantic: false, view, ready, failed: false,
-        publicUrl: '/results', page, setPage, setShowDismissed });
+        publicUrl: '/results', page, setPage, setShowDismissed, ...STUDENT_CHOSE_THE_TAB });
       const data = useResultsData(profile, false, view, page, t, session.settled,
         session.cursorExpired, { restore: session.restore, onValidated: session.onValidated });
       return { session, data };

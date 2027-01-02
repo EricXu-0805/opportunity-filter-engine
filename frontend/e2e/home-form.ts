@@ -5,6 +5,8 @@ const year = (page: Page, value: string) => page.locator(`input[name="grade"][va
 /** Presses a year pill. The radio itself is visually hidden; its label is
  *  what a student presses. */
 export async function chooseYear(page: Page, value = 'Freshman'): Promise<void> {
+  // While the page streams in, a hidden copy of the form stands beside it.
+  await expect(year(page, value)).toHaveCount(1);
   await page.locator('label').filter({ has: year(page, value) }).click();
   await expect(year(page, value)).toBeChecked();
 }

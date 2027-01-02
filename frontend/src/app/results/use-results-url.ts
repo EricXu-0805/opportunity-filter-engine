@@ -75,19 +75,18 @@ export function readInitialFiltersFromUrl(
 //
 //   urlPin      — ?ai=1 / ?ai=0, or null when the URL says nothing. A share
 //                 link has to reproduce what the sender saw.
-//   prefExists  — TRI-state from useHasLocalStorageKey: `undefined` means local
-//                 ownership is not confirmed yet, which is NOT "no preference".
+//   prefExists  — TRI-state from useHasLocalStorageKey: `undefined` means it
+//                 could not be read (yet), which is NOT "no preference".
 //   prefValue   — the stored preference, JSON-decoded.
 //
-// Deterministic matching is the product default. AI refine is a paid,
-// user-triggered enhancement: an absent or malformed preference must never be
-// promoted into consent. The URL may carry an explicit choice for a shared
-// result, and a stored `1` records the user's own prior opt-in.
+// The small model's two jobs are on unless the student switched them off
+// (owner's decision, 2027-01-01). They cost the student nothing, have day
+// ceilings on the server, and the rules' list is served when a model does not
+// answer. A stored `1` is an older release's opt-in and means the same.
 //
-// An UNREADABLE preference resolves to off, not on. Ownership is established
-// asynchronously (supabase.ts's ensureAnonSession), so the first render
-// genuinely cannot read it, and treating that as "nothing stored" would spend
-// against a student who had already opted out.
+// An UNREADABLE preference resolves to off, not on. The first render cannot
+// read it, and treating that as "nothing stored" would send the interests of a
+// student who had switched the model off.
 export function resolveSemanticRerank(
   urlPin: boolean | null,
   prefExists: boolean | undefined,
@@ -97,8 +96,7 @@ export function resolveSemanticRerank(
   if (!enabled) return false;
   if (urlPin !== null) return urlPin;
   if (prefExists === undefined) return false;
-  if (!prefExists) return false;
-  return prefValue === '1';
+  return !prefExists || prefValue !== '0';
 }
 
 /** ?ai=1 / ?ai=0, or null when the URL expresses no opinion. */
@@ -146,20 +144,16 @@ export function buildResultsUrl(state: ResultsUrlState): string {
   if (filters.minScore > 0) params.set('min', String(filters.minScore));
   if (filters.scope) params.set('scope', filters.scope);
   if (sortBy !== 'score') params.set('sort', sortBy);
-  // Only an accepted AI-refine release may serialize its state into a
-  // shareable URL, and only once that state is real. Writing during the
-  // unreadable window would stamp ?ai=0 into the address bar and turn a
-  // transient "we cannot see the preference yet" into an explicit opt-out
-  // that survives the next reload as a pin.
-  if (RELEASE_SCOPE.matchAiRefine && semanticSettled) {
-    params.set('ai', semanticRerank ? '1' : '0');
-  }
+  // Only the opt-out is written, and only once it is real. Writing during the
+  // unreadable window would turn a transient "we cannot see the preference
+  // yet" into an explicit opt-out that survives the next reload as a pin.
+  if (RELEASE_SCOPE.matchAiRefine && semanticSettled && !semanticRerank) params.set('ai', '0');
   const qs = params.toString();
   return qs ? `/results?${qs}` : '/results';
 }
 
-export function useResultsUrlSync(state: ResultsUrlState & { sessionId?: string | null; enabled?: boolean }): void {
-  const { activeTab, tabChosen, debouncedQuery, filters, sortBy, semanticRerank, semanticSettled, sessionId, enabled = true } = state;
+export function useResultsUrlSync(state: ResultsUrlState & { sessionId?: string | null; enabled?: boolean; locale?: string }): void {
+  const { activeTab, tabChosen, debouncedQuery, filters, sortBy, semanticRerank, semanticSettled, sessionId, enabled = true, locale } = state;
   useEffect(() => {
     // A retained editor without a live profile may stay mounted, but its
     // outgoing Results state must not compete with the host's navigation.
@@ -168,7 +162,9 @@ export function useResultsUrlSync(state: ResultsUrlState & { sessionId?: string 
     const newUrl = sessionId ? resultSessionUrl(publicUrl, sessionId) : publicUrl;
     // Next owns fields in history.state; preserve them on filter-only changes.
     window.history.replaceState(window.history.state, '', newUrl);
-  }, [activeTab, tabChosen, debouncedQuery, filters, sortBy, semanticRerank, semanticSettled, sessionId, enabled]);
+    // `locale`: the language button refreshes the route, and Next then writes
+    // the address the page was opened with.
+  }, [activeTab, tabChosen, debouncedQuery, filters, sortBy, semanticRerank, semanticSettled, sessionId, enabled, locale]);
 }
 
 export { DEFAULT_FILTERS };

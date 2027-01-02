@@ -46,7 +46,7 @@ describe('useLoadingNarrative', () => {
 
     act(() => { vi.advanceTimersByTime(900); });
     expect(result.current.key).toBe('scanning');
-    expect(result.current.message).toBe('results.loadingPhases.scanning:1900');
+    expect(result.current.message).toBe('results.loadingPhases.scanningCount:1900');
     expect(result.current.percent).toBe(50);
 
     act(() => { vi.advanceTimersByTime(1300); });

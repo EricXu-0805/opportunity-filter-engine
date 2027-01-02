@@ -583,14 +583,14 @@ export interface MatchResult {
   reasons_gap_keys?: (MatchReasonKey | null)[] | null;
   next_steps: string[];
   next_step_keys?: (MatchReasonKey | null)[] | null;
-  // One concrete, student-specific sentence from the LLM rerank — the card's
-  // lead line for top-K results; absent outside the reranked window.
-  ai_reason?: string | null;
   // Canonical unknown-semantics trace: dotted "profile.*" / "opportunity.*"
   // names of inputs whose missing/unknown state made this decision less
   // certain. Backend-computed; surfaces may render "verify" hints from these
   // but must never reinterpret an unknown as eligible/ineligible.
   unknowns?: string[];
+  // The small model put this professor among the first, from their topics and
+  // papers. The page may share no word with what the student typed.
+  model_placed?: boolean;
   opportunity: Opportunity;
 }
 
@@ -613,10 +613,12 @@ export interface MatchesResponse {
   // Cache keys include it so two matcher generations can never coexist.
   matcher_version?: string;
   // Server attestation of the mode this result set was actually produced in.
-  // Absent or false means no paid refine judged these cards, whatever the
-  // request asked for — surfaces that claim AI must read this, never the
-  // toggle, because every degrade still returns a complete rule ranking.
+  // Absent or false means no model touched this order, whatever the request
+  // asked for — surfaces that claim AI must read this, never the switch,
+  // because every degrade still returns a complete rule ranking.
   ai_refined?: boolean;
+  // The topic words a model added to what the student typed.
+  interest_topics?: string[];
   // Bounded, generation-safe paging metadata.
   returned_count?: number;
   has_more?: boolean;

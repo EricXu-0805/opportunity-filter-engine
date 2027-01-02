@@ -125,8 +125,7 @@ function subscribe(onStoreChange: () => void): () => void {
 // is silently dropped if the token is no longer current (see
 // writeUserScopedRaw/removeUserScopedRaw), and in that case NO synthetic
 // 'storage' event fires either — nothing actually changed, so nothing
-// should announce a change. Device-scoped keys (none currently route
-// through this generic function, but the type stays permissive) keep the
+// should announce a change. Device-scoped keys (SEMANTIC_RERANK) keep the
 // original unconditional behavior and always dispatch.
 //
 // Passing null removes the key. Throws are swallowed (quota, private

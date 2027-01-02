@@ -58,23 +58,24 @@ function seedPrivate(key: string, value: string): void {
 import { STORAGE_KEYS } from '@/lib/storage-keys';
 import { hashProfile } from '@/lib/match-utils';
 import type { ProfileData } from '@/lib/types';
-import { useAcceptedProfileView, useCrossSchoolToggle } from './use-results-profile-view';
+import { useAcceptedProfileView, useResultsProfileEdit } from './use-results-profile-view';
 
 /** A harness that exposes exactly what the page wires up. */
 function Harness({ onApplied }: { onApplied: () => void }) {
   const { accepted, accept, clear } = useAcceptedProfileView();
-  const toggle = useCrossSchoolToggle(accepted.view, onApplied);
+  const edit = useResultsProfileEdit(accepted.view, onApplied);
   return (
     <div>
       <span data-testid="cross">{String(accepted.profile?.include_cross_school ?? 'none')}</span>
       <span data-testid="rev">{accepted.view ? accepted.view.revision : 'none'}</span>
       <span data-testid="uid">{accepted.view ? String(accepted.view.token.uid) : 'none'}</span>
-      <span data-testid="busy">{String(toggle.busy)}</span>
-      <span data-testid="failed">{String(toggle.failed)}</span>
+      <span data-testid="busy">{String(edit.busy)}</span>
+      <span data-testid="failed">{String(edit.failed)}</span>
+      <span data-testid="conflict">{String(edit.conflict)}</span>
       <button data-testid="accept" onClick={accept}>accept</button>
-      <button data-testid="clear" onClick={() => { clear(); toggle.clear(); }}>clear</button>
-      <button data-testid="on" onClick={() => toggle.toggle(true)}>on</button>
-      <button data-testid="retry" onClick={toggle.retry}>retry</button>
+      <button data-testid="clear" onClick={() => { clear(); edit.clear(); }}>clear</button>
+      <button data-testid="on" onClick={() => edit.save({ include_cross_school: true })}>on</button>
+      <button data-testid="retry" onClick={edit.retry}>retry</button>
     </div>
   );
 }
@@ -166,10 +167,10 @@ describe('the accepted tuple', () => {
     serverRow = { institution: 'UIUC', major: 'CS', skills: ['Python'], include_cross_school: false }; serverRevision = 7;
     const loaded = await hydrateProfile(); const onApplied = vi.fn();
     const { result } = renderHook(() => { const accepted = useAcceptedProfileView();
-      const toggle = useCrossSchoolToggle(accepted.accepted.view, onApplied); return { ...accepted, toggle }; });
+      const edit = useResultsProfileEdit(accepted.accepted.view, onApplied); return { ...accepted, edit }; });
     act(() => result.current.acceptHydration(loaded));
     expect(result.current.accepted.profile?.skills).toEqual([{ name: 'Python', level: 'beginner' }]);
-    await act(async () => { result.current.toggle.toggle(true); });
+    await act(async () => { result.current.edit.save({ include_cross_school: true }); });
     expect(commitMock).toHaveBeenCalledOnce();
     expect(commitMock.mock.calls[0][0].patch).toEqual({ include_cross_school: true });
     expect(serverRow?.skills).toEqual(['Python']); expect(onApplied).toHaveBeenCalledOnce();
@@ -249,6 +250,7 @@ describe('a flip counts only when it took effect', () => {
     expect(serverRow!.include_cross_school).toBe(false);
     expect(onApplied).not.toHaveBeenCalled();
     expect(screen.getByTestId('failed').textContent).toBe('true');
+    expect(screen.getByTestId('conflict').textContent).toBe('true');
   });
 
   it('two clicks in the same tick send ONE request', async () => {

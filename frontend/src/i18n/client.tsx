@@ -1,10 +1,11 @@
 'use client';
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useTransition } from 'react';
+import { createContext, use, useCallback, useContext, useEffect, useMemo, useRef, useState, useTransition } from 'react';
+import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { STORAGE_KEYS } from '@/lib/storage-keys';
-import { translate, normalizeLocale, DEFAULT_LOCALE, LOCALES } from './translate';
-import type { Locale } from './translate';
+import { addTexts, hasTexts, translate, normalizeLocale, DEFAULT_LOCALE, LOCALES } from './translate';
+import type { Dictionary, Locale } from './translate';
 
 const LOCALE_COOKIE = STORAGE_KEYS.LOCALE;
 const LOCALE_STORAGE = STORAGE_KEYS.LOCALE;
@@ -29,6 +30,27 @@ function writeLocaleCookie(locale: Locale): boolean {
   } catch { return false; }
 }
 
+let waiting: Promise<void> | null | undefined;
+
+/** What to wait for before a page in Chinese can be drawn, the same answer
+ *  until the reader asks for Chinese again: React calls a component again after
+ *  it waited, and it has to wait in the same place. Where the file cannot be
+ *  had the page's own texts are in English, as any that is not translated. */
+function zhTexts(): Promise<void> | null {
+  if (waiting === undefined) {
+    waiting = hasTexts('zh') ? null
+      : import('./zh').then(({ zh }) => addTexts('zh', zh as unknown as Dictionary), () => undefined);
+  }
+  return waiting;
+}
+
+/** Draws nothing. It puts the file in the head of a page in Chinese, so the
+ *  browser fetches it with the others and not after them. A file that cannot be
+ *  had must not throw here: nothing above catches it, and Next would replace
+ *  the whole page. */
+const nothing = () => ({ default: () => null });
+const ZhPreload = dynamic(() => import('./zh').then(nothing, nothing));
+
 export function LanguageProvider({
   initialLocale,
   children,
@@ -36,6 +58,9 @@ export function LanguageProvider({
   initialLocale: Locale;
   children: React.ReactNode;
 }) {
+  // The server's page stays on screen until the texts are here.
+  const texts = initialLocale === 'zh' ? zhTexts() : null;
+  if (texts) use(texts);
   const router = useRouter();
   const [isChanging, startTransition] = useTransition();
   const [changeFailed, setChangeFailed] = useState(false);
@@ -52,7 +77,10 @@ export function LanguageProvider({
     }
     try { localStorage.setItem(LOCALE_STORAGE, next); } catch { /* cookie still persists the preference */ }
     setChangeFailed(false);
-    if (next !== initialLocale) startTransition(() => router.refresh());
+    if (next !== initialLocale) {
+      if (next === 'zh' && !hasTexts('zh')) waiting = undefined;
+      startTransition(() => router.refresh());
+    }
   }, [initialLocale, isChanging, router]);
 
   useEffect(() => {
@@ -78,7 +106,12 @@ export function LanguageProvider({
 
   const value = useMemo<LanguageContextValue>(() => ({ locale, setLocale, isChanging, changeFailed, t }), [locale, setLocale, isChanging, changeFailed, t]);
 
-  return <LanguageContext.Provider value={value}>{children}</LanguageContext.Provider>;
+  return (
+    <LanguageContext.Provider value={value}>
+      {texts && <ZhPreload />}
+      {children}
+    </LanguageContext.Provider>
+  );
 }
 
 export function useT() {

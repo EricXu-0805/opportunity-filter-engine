@@ -19,7 +19,7 @@ describe('MVP public release scope', () => {
     //     closed by the owner's decision; the QR channel also needs a
     //     confirmed receiving account, and public/pay/*.png are not on main.
     expect(RELEASE_SCOPE).toEqual({
-      matchAiRefine: false,
+      matchAiRefine: true,
       crossSchoolMatching: true,
       compare: false,
       resumeRenovate: true,

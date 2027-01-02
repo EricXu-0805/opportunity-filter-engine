@@ -23,6 +23,7 @@ import re
 from backend.lib.opportunity_detail import SIMPLIFY_NO_SPONSORSHIP_LABEL
 
 from .ranker import (
+    _ADDED_ALIGN,
     _ADDED_INTERESTS,
     _NOT_ON_PAGE,
     _OUR_LISTING_AND_READING,
@@ -66,7 +67,7 @@ _FIT_EXACT: dict[str, tuple[str, dict[str, str]]] = {
     "Major research university — strong resume builder": ("brand_university", {}),
     "Faculty profile from a recognized research institution": ("brand_faculty_institution", {}),
     "Prestigious institution — strong resume builder": ("brand_institution", {}),
-    "Potential for publication or long-term involvement": ("publication_pathway", {}),
+    "Its description mentions publications, conferences or a thesis": ("publication_pathway", {}),
     "Summer research — in season; applications are typically active now": ("summer_in_season", {}),
 }
 
@@ -94,6 +95,7 @@ _GAP_EXACT: dict[str, tuple[str, dict[str, str]]] = {
     "Research area looks different from your stated interests": ("topic_mismatch", {}),
     "Deadline has passed — verify if still accepting applications": ("deadline_passed", {}),
     "This program's start date has passed — check whether a new cycle is open": ("start_passed", {}),
+    "Its estimated deadline has passed — verify if still accepting applications": ("estimate_passed", {}),
     "Targets graduate / PhD students — a reach for undergraduates": ("grad_level_reach", {}),
     "Faculty availability and eligibility are not confirmed — verify when you contact them": (
         "faculty_unconfirmed", {},
@@ -137,6 +139,8 @@ _FIT_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
         ("they_also_work", r"They also work on (?P<work>.+)"),
         ("interests_lab_ours", r"Your research interests align with topics we inferred for (?P<lab>.+)"),
         ("interests_lab_focus", r"Your research interests align with (?P<lab>.+)'s focus area"),
+        ("added_lab_ours", re.escape(_ADDED_ALIGN) + r" with topics we inferred for (?P<lab>.+)"),
+        ("added_lab_focus", re.escape(_ADDED_ALIGN) + r" with (?P<lab>.+)'s focus area"),
         ("deadline_soon", r"Deadline in (?P<days>\d+) days — apply soon"),
         ("lab_focus", r"This lab focuses on (?P<summary>.+)"),
         ("lab_also_works", r"(?P<lab>.+?) also works on (?P<work>.+)"),

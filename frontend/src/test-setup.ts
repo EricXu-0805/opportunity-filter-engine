@@ -11,6 +11,11 @@ import { configure } from '@testing-library/react';
 configure({ asyncUtilTimeout: 5000 });
 
 import { cleanup } from '@testing-library/react';
+import { dictionaries } from '@/i18n/dictionaries';
+import { addTexts } from '@/i18n/translate';
+
+// A page in Chinese has its texts before anything is drawn.
+addTexts('zh', dictionaries.zh);
 
 function makeMemoryStorage(): Storage {
   const store = new Map<string, string>();

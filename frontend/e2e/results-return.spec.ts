@@ -120,7 +120,6 @@ async function installNetwork(page: Page, state: Network = { requests: [], write
     state.requests.push(request);
     expectResearchPython(request.profile);
     expect(request.page_size, 'use the production page size, not an artificially tiny fixture').toBe(50);
-    expect(new URL(route.request().url()).searchParams.get('llm')).toBe('false');
     const signature = JSON.stringify({ profile: request.profile, view: request.view });
     let offset = 0;
     if (request.cursor) {

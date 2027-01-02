@@ -108,6 +108,7 @@ from src.matcher.ranker import (
     registered_corpus_identity_nowait,
     search_texts,
     search_title_words,
+    searched_fit_reason,
     served_order,
     with_model_order,
     without_web_addresses,
@@ -619,8 +620,7 @@ class _MatchSnapshot:
     # also False. Every response built from this snapshot reports it, so no
     # surface has to infer the mode from the request flag.
     refined: bool = False
-    # The topic phrases the small model added to what the student typed. The
-    # ranking and its reasons read them as the student's own.
+    # The topic phrases the small model added to what the student typed.
     interest_topics: tuple[str, ...] = ()
     # The calendar day and professor-signals map the ranking read from this
     # worker rather than from the request (see _ranked_with). Served only
@@ -1492,19 +1492,22 @@ async def _get_or_compute_snapshot(
     rules_key = _snapshot_key(profile_dict, False, corpus_generation) if llm else key
     with _match_inflight_lock:
         snap = _stored_snapshot(key, corpus_identity, ranked_with)
-        if llm and page_of and (snap is None or snap.result_set_id != page_of):
-            # The small model was late or busy for the first page, so that page
-            # was the rules' own. So is the next one, or it would be refused.
-            rules = _stored_snapshot(rules_key, corpus_identity, ranked_with)
-            if rules is not None and rules.result_set_id == page_of:
-                return rules
-        if snap is not None:
-            return snap
+    other_list = llm and page_of and (snap is None or snap.result_set_id != page_of)
+    if snap is not None and not other_list:
+        return snap
 
     # Release filtering scans the full corpus and allocates a survivor list,
     # once per corpus generation and UTC day, off the event loop. Cursor/view
     # pages normally hit the snapshot above and never ask.
     opportunities = await asyncio.to_thread(release_actionable_corpus, corpus)
+    if other_list:
+        # The small model was late or busy for the first page, so that page was
+        # the rules' own. So is the next one, or it would be refused.
+        rules = await _get_or_compute_rule_snapshot(
+            rules_key, profile_dict, corpus_identity, opportunities, responsiveness, ranked_with,
+        )
+        if rules.result_set_id == page_of:
+            return rules
     if llm:
         refining = _shared_ranking(
             key, corpus_identity, ranked_with, _refine_executor, _refine_capacity,
@@ -1984,7 +1987,7 @@ def _apply_match_view_rows(
                 # Not the countdown or the season line: they turn with the
                 # server's calendar while the result-set id holds.
                 search_texts(" ".join(
-                    _served_fit_reason(reason)
+                    searched_fit_reason(_served_fit_reason(reason))
                     for reason in result.reasons_fit
                     if not is_dated_fit_reason(reason)
                 )),

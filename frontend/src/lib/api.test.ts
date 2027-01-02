@@ -255,7 +255,7 @@ describe('getMatches', () => {
     expect(body.school).toBe('UC Berkeley');
   });
 
-  it('fails closed to deterministic matching while AI Refine is outside release scope', async () => {
+  it('asks the small model only where the caller does', async () => {
     // Fresh Response per call — this test fetches twice, and a shared
     // mockResolvedValue Response throws "Body has already been read" on the
     // second res.json() (CI Node enforces single-use bodies).
@@ -263,9 +263,9 @@ describe('getMatches', () => {
       okJson({ total: 0, high_priority: 0, good_match: 0, reach: 0, low_fit: 0, results: [] }),
     );
     await getMatches(makeProfile(), { llm: true });
-    expect(fetchMock.mock.calls[0][0]).toBe('/api/matches?llm=false');
-    // Still explicit rather than omitted: the server cannot infer a paid mode
-    // from stale client state while the feature is closed.
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/matches?llm=true');
+    // Explicit rather than omitted: the server must not infer a call to a
+    // model from a missing word.
     await getMatches(makeProfile(), { llm: false });
     expect(fetchMock.mock.calls[1][0]).toBe('/api/matches?llm=false');
   });
@@ -326,7 +326,7 @@ describe('getMatchView', () => {
     await expect(getMatchView(makeProfile(), view)).rejects.toThrow(/research topic/);
   });
 
-  it('fails closed when a caller asks for AI refine before release acceptance', async () => {
+  it('asks the small model in the address of the request', async () => {
     // In the query, not the body: the server's spend backstop reads the query,
     // and this route is the one the results page calls. Sending nothing here is
     // how the toggle came to change the cache key and nothing else.
@@ -360,7 +360,7 @@ describe('getMatchView', () => {
       today: '2026-07-31',
     };
     await getMatchView(makeProfile(), view, { llm: true });
-    expect(fetchMock.mock.calls[0][0]).toBe('/api/matches/view?llm=false');
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/matches/view?llm=true');
   });
 
   it('never includes an HTML gateway body in the user-facing error', async () => {

@@ -1,15 +1,13 @@
 'use client';
 
 import type { ReactNode } from 'react';
-import { ChevronDown, Download, Sparkles } from 'lucide-react';
+import { ChevronDown, Download } from 'lucide-react';
 import EmailMeButton from '@/components/EmailMeButton';
 import { MORE_ITEM_CLASS, MoreMenu } from '@/components/MoreMenu';
 import { sendMatchesEmail } from '@/lib/api';
 import { opportunityRecordKind } from '@/lib/match-utils';
 import { opportunityCitationUrl } from '@/lib/target-truth';
-import { RELEASE_SCOPE } from '@/lib/release-scope';
 import type { MatchResult, MatchesResponse } from '@/lib/types';
-import { SemanticToggle } from './SemanticToggle';
 import type { Tab, TFunc } from './types';
 
 export interface ResultsHeaderProps {
@@ -17,19 +15,15 @@ export interface ResultsHeaderProps {
   showSlowHint: boolean;
   /** A cross-school first page is still loading after a short delay. */
   showCrossSchoolHint?: boolean;
-  /** Rule-ranked list on screen, paid refine still running. */
+  /** The rules' list is on screen and the model is still reading. */
   refining: boolean;
-  /** The list on screen came back refined. */
-  refined: boolean;
-  /** The refine failed; the rule-ranked list on screen is what the student gets. */
-  refineFailed: boolean;
+  /** The refined list is here and waits for the student to take it. */
+  refinedWaiting: boolean;
   data: MatchesResponse | null;
   filteredTotal: number;
   counts: { all: number };
   favs: Set<string>;
   activeTab: Tab;
-  semanticRerank: boolean;
-  onSemanticChange: (v: boolean) => void;
   onOpenHelp: () => void;
   onExport: () => void;
   loadEmailMatches: () => Promise<MatchResult[]>;
@@ -75,15 +69,12 @@ export function ResultsHeader({
   showSlowHint,
   showCrossSchoolHint = false,
   refining,
-  refined,
-  refineFailed,
+  refinedWaiting,
   data,
   filteredTotal,
   counts,
   favs,
   activeTab,
-  semanticRerank,
-  onSemanticChange,
   onOpenHelp,
   onExport,
   loadEmailMatches,
@@ -102,9 +93,6 @@ export function ResultsHeader({
           {t('results.title')}
         </h1>
         <div className="flex items-center gap-2">
-          {RELEASE_SCOPE.matchAiRefine && (
-            <SemanticToggle value={semanticRerank} onChange={onSemanticChange} disabled={loading || refining} t={t} />
-          )}
           {!loading && data && (
             <button
               type="button"
@@ -187,35 +175,7 @@ export function ResultsHeader({
           aria-busy={loading}
           aria-live="polite"
         >
-          {loading
-            ? loadingMessage || (RELEASE_SCOPE.matchAiRefine && semanticRerank
-              ? t('results.analyzingAi')
-              : t('results.analyzing'))
-            : data
-              ? (
-                <>
-                  {countLine(data, counts.all, locale, t)}
-                  {RELEASE_SCOPE.matchAiRefine && (refining || refined) && (
-                    // The badge describes the list underneath it, not the
-                    // toggle beside it. While the refine runs the student is
-                    // reading the rule ranking, and if the refine never
-                    // returns they keep reading it — neither is an AI-refined
-                    // list, so neither may wear the badge that says so.
-                    <span
-                      className={`ml-2 inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold align-middle ${
-                        refining ? 'bg-gray-100 text-gray-600' : 'bg-violet-50 text-violet-700'
-                      }`}
-                    >
-                      <Sparkles
-                        className={`w-2.5 h-2.5${refining ? ' animate-pulse' : ''}`}
-                        aria-hidden="true"
-                      />
-                      {refining ? t('results.aiRefining') : t('results.aiBadge')}
-                    </span>
-                  )}
-                </>
-              )
-              : null}
+          {loading ? loadingMessage || t('results.analyzing') : data ? countLine(data, counts.all, locale, t) : null}
         </p>
         {!loading && data && (
           <button
@@ -229,14 +189,12 @@ export function ResultsHeader({
             <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-200 ${notesOpen ? 'rotate-180' : ''}`} aria-hidden="true" />
           </button>
         )}
+        {/* Mounted empty, so the live region exists when its text arrives. */}
+        <p role="status" data-testid="results-order-status" className="text-gray-600">
+          {!loading && (refining ? t('results.order.reading') : refinedWaiting ? t('results.order.waiting') : null)}
+        </p>
       </div>
       {!loading && data && notesOpen && notes}
-      {!loading && refineFailed && (
-        <p className="mt-2 inline-flex items-center gap-1.5 text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-full px-2.5 py-1">
-          <span className="w-1.5 h-1.5 rounded-full bg-amber-500" aria-hidden="true" />
-          {t('results.refineFailed')}
-        </p>
-      )}
       {/* Mounted empty before the hint fills it, so the live region exists
           when its text arrives and screen readers announce it. */}
       <div role="status" data-testid="results-cross-school-hint">

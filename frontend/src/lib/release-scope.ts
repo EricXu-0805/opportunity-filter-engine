@@ -7,10 +7,11 @@
  * acceptance PR for that feature.
  */
 export const RELEASE_SCOPE = Object.freeze({
-  // Closed again after the released switch was found to change URL/badges but
-  // not the /matches/view ranking. Re-open only with server mode attestation,
-  // bounded paid concurrency and a real provider-backed acceptance.
-  matchAiRefine: false,
+  // Accepted (owner's decision, 2027-01-01): a small model adds standard topic
+  // words to what the student typed and puts the first professors in order of
+  // fit. On by default, guests included, and never charged. /matches/view says
+  // in `ai_refined` whether its order is the one on the page.
+  matchAiRefine: true,
   crossSchoolMatching: true,
   // These MTP capabilities stay in the codebase and keep their internal test
   // coverage, but are not part of the accepted MVP surface. Each must reopen

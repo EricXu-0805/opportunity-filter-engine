@@ -14,12 +14,16 @@ export interface ResultCursorState {
   requestKey: string;
   page: number;
   cursors: Array<[number, string | null]>;
+  /** The list on screen was the rules' own, and the model was asked for one. */
+  rules?: true;
 }
 export interface ResultSession extends ResultCursorState {
   v: 1;
   id: string;
   owner: { uid: string | null; generation: number };
   returnUrl: string;
+  /** The list had chosen the tab that returnUrl names, and the student none. */
+  opened?: true;
   showDismissed: boolean;
   anchorId: string | null;
   anchorOffset: number | null;
@@ -87,6 +91,8 @@ function validSession(value: unknown, id: string): value is ResultSession {
     || typeof s.returnUrl !== 'string' || s.returnUrl.length > 3000
     || publicResultsUrl(s.returnUrl) !== s.returnUrl
     || typeof s.showDismissed !== 'boolean'
+    || !(s.rules === undefined || s.rules === true)
+    || !(s.opened === undefined || s.opened === true)
     || !(s.anchorId === null || (typeof s.anchorId === 'string' && s.anchorId.length <= 200))
     || !(s.anchorOffset === null || (Number.isFinite(s.anchorOffset) && Math.abs(s.anchorOffset) < 100_000))
     || !Number.isFinite(s.scrollY) || s.scrollY < 0 || s.scrollY > 10_000_000
@@ -124,6 +130,7 @@ export function writeResultSession(input: SessionInput, token = captureOwnerToke
     const session: ResultSession = {
       v: 1, id, owner: { uid: token.uid, generation: token.generation },
       requestKey: input.requestKey, page: input.page, returnUrl: input.returnUrl,
+      ...(input.rules && { rules: true }), ...(input.opened && { opened: true }),
       showDismissed: input.showDismissed, anchorId: input.anchorId,
       anchorOffset: input.anchorOffset, scrollY: input.scrollY,
       cursors: [[1, null], ...cursors], viewedIds: [...new Set(input.viewedIds)].slice(-512), savedAt: Date.now(),

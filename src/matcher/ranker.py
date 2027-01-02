@@ -79,6 +79,7 @@ from .config import (
     INTL_UNKNOWN_INTERNSHIP_SCORE,
     INTL_UNKNOWN_SCORE,
     OWN_MAJOR_BONUS,
+    OWN_MAJOR_TEXT_SIM,
     PROFICIENCY_WEIGHTS,
     PROGRAM_MAJOR_SIM,
     PROGRAM_TOPIC_SIM,
@@ -202,6 +203,15 @@ class MatchResult:
     # tie-break: a student who typed nothing sees their department's professors
     # in one wall of equal scores, and can read about these.
     names_topic: bool = False
+    # A research row's text similarity to the student's words, which its score
+    # has read already. It settles a tie: the score stops counting at two or
+    # three topics in common, so a page with one and a page with five can score
+    # the same.
+    text_sim: float = 0.0
+    # How close a professor's department is to the student's major, as
+    # _major_tie counts it. The next tie-break: a field and its neighbours are
+    # one group and score the same.
+    major_tie: float = 0
     # Canonical unknown semantics: the inputs whose missing/unknown state left
     # this decision less certain (dotted "profile.*" / "opportunity.*" names).
     # Unknown NEVER silently becomes eligible/ineligible — each listed field was
@@ -229,8 +239,10 @@ class MatchResult:
     # is read as a program is, by its text.
     professor: str = ""
     # A professor listed for the student's major, since what the student typed
-    # meets too few (_list_own_major): how close, as _major_tie counts it.
-    own_major: int = 0
+    # meets too few (_list_own_major): how close, as _major_tie counts it. 1.5
+    # is one of another department who has a word in common, 0.5 one whose
+    # department's name has it.
+    own_major: float = 0
     # A professor whose page has what the student typed only in part, or in
     # pieces: "signal processing" and "neural engineering" for "neural signal
     # processing". Those with one area that holds all of it are listed first.
@@ -242,11 +254,18 @@ class MatchResult:
 
 def canonical_sort_key(r: "MatchResult"):
     """The order of rows by what each scores: score desc, then actionable-first,
-    then the rows that name a topic, then id — a total order (ids are unique), so
-    equal-score bands can never reorder between requests or paginate
-    inconsistently. Labels are cut on it; a list is shown in served_order. A bare
-    `final_score` sort silently drops the tie-break contract."""
-    return (-r.final_score, -r.evidence_rank, RESEARCH_ROWS_PER_OTHER > 0 and not r.names_topic, r.opportunity_id)
+    then the text closest to the student's words, then the department closest to
+    their major, then the rows that name a topic, then id — a total order (ids
+    are unique), so equal-score bands can never reorder between requests or
+    paginate inconsistently. Labels are cut on it; a list is shown in
+    served_order. A bare `final_score` sort silently drops the tie-break
+    contract. A page without a topic is close to the text by our own sentence
+    about it ("research", "computer science")."""
+    turns = RESEARCH_ROWS_PER_OTHER > 0
+    return (
+        -r.final_score, -r.evidence_rank,
+        turns and r.names_topic and -r.text_sim, turns and -r.major_tie, turns and not r.names_topic, r.opportunity_id,
+    )
 
 
 _BUCKET_ORDER = {"high_priority": 0, "good_match": 1, "reach": 2, "low_fit": 3}
@@ -360,39 +379,43 @@ MAJOR_GROUPS = {
            "Computer Science + Education", "Computer Science + Geography & GIS",
            "Computer Science + Linguistics", "Computer Science + Music",
            "Computer Science + Philosophy", "Computer Science + Physics"},
-    "STAT": {"STAT", "Statistics", "Data Science", "Statistics & Computer Science", "Actuarial Science",
-             "Econometrics & Quantitative Economics"},
+    "STAT": {"STAT", "Statistics", "Statistical Science", "Data Science", "Statistics & Computer Science",
+             "Actuarial Science", "Econometrics & Quantitative Economics"},
     "IS": {"IS", "Information Sciences", "iSchool", "Information Sciences + Data Science", "Information Systems"},
-    "MATH": {"MATH", "Mathematics", "Applied Math", "Applied Mathematics", "Mathematics & Computer Science"},
+    "MATH": {"MATH", "Mathematics", "Mathematical Sciences", "Applied Math", "Applied Mathematics",
+             "Mathematics & Computer Science"},
     "PHYS": {"Physics", "PHYS", "Applied Physics", "Engineering Physics", "Astrophysics", "Astronomy"},
     "CHEME": {"Chemical Engineering", "Chemical & Biomolecular Engineering", "Biochemistry"},
     "BIOE": {"Bioengineering", "BioE", "Biomedical Engineering"},
     "MECHSE": {"MechSE", "Mechanical Engineering", "Engineering Mechanics"},
     "CEE": {"CEE", "Civil Engineering", "Civil & Environmental Engineering", "Environmental Engineering"},
-    "MSE": {"MatSE", "Materials Science", "Materials Science & Engineering"},
-    "AE": {"Aerospace Engineering", "AE"},
+    "MSE": {"MatSE", "Materials Science", "Materials Science & Engineering", "Materials Engineering"},
+    "AE": {"Aerospace Engineering", "AE", "Aeronautical Engineering", "Aeronautics & Astronautics",
+           "Aeronautical & Astronautical Engineering"},
     "IE": {"Industrial Engineering", "Industrial & Enterprise Systems Engineering", "ISE", "Operations Management"},
     "NPRE": {"NPRE", "Nuclear Engineering", "Nuclear, Plasma & Radiological Engineering"},
     "CHEM": {"Chemistry", "CHEM"},
-    "BIO": {"Biology", "Integrative Biology", "Molecular & Cellular Biology", "MCB", "Plant Biotechnology",
-            "Animal Sciences", "Neuroscience", "Brain & Cognitive Science"},
+    "BIO": {"Biology", "Biological Sciences", "Integrative Biology", "Molecular & Cellular Biology", "MCB",
+            "Plant Biotechnology", "Animal Sciences", "Neuroscience", "Brain & Cognitive Science"},
     "VET": {"Veterinary Medicine", "VET", "Pre-Veterinary Medicine", "Veterinary Sciences"},
     "ECON": {"Economics", "ECON", "Agricultural & Consumer Economics", "Finance"},
-    "PSYCH": {"Psychology", "PSYCH"},
-    "ACCY": {"Accountancy", "ACCY", "Accountancy + Data Science"},
-    "ATMS": {"Atmospheric Sciences", "ATMS", "Earth, Society & Environmental Sustainability", "Geology"},
+    "PSYCH": {"Psychology", "PSYCH", "Psychological Sciences", "Psychological & Brain Sciences"},
+    "ACCY": {"Accountancy", "ACCY", "Accountancy + Data Science", "Accounting"},
+    "ATMS": {"Atmospheric Sciences", "ATMS", "Earth, Society & Environmental Sustainability", "Geology",
+             "Geological Sciences", "Geosciences"},
     "ANTH": {"Anthropology", "ANTH"},
     "SOC": {"Sociology", "SOC", "Social Work"},
-    "POLS": {"Political Science", "POLS", "Global Studies", "Latin American Studies"},
-    "COMM": {"Communication", "COMM", "Journalism", "Advertising", "Media & Cinema Studies", "Sports Media"},
+    "POLS": {"Political Science", "POLS", "Politics", "Global Studies", "Latin American Studies"},
+    "COMM": {"Communication", "COMM", "Communication Studies", "Journalism", "Advertising", "Media & Cinema Studies",
+             "Sports Media"},
     "LING": {"Linguistics", "LING", "Applied Linguistics", "TESOL",
              "Second Language Acquisition & Teacher Education", "SLATE"},
     "AGE": {"Agricultural & Biological Engineering", "ABE", "Agronomy", "Crop Sciences",
             "Natural Resources & Environmental Sciences"},
     "SPAN": {"Spanish", "SPAN", "Spanish, Italian & Portuguese", "SIP",
              "Hispanic Studies", "Latin American & Caribbean Studies"},
-    "FREN": {"French", "FREN", "French & Francophone Studies"},
-    "GERM": {"German", "GERM", "Germanic Languages & Literatures"},
+    "FREN": {"French", "FREN", "French Studies", "French & Francophone Studies"},
+    "GERM": {"German", "GERM", "German Studies", "Germanics", "Germanic Languages & Literatures"},
     "EALC": {"East Asian Languages & Cultures", "EALC", "Japanese", "Chinese", "Korean"},
     "SLAV": {"Slavic Languages & Literatures", "SLAV", "Russian"},
     "CWL": {"Comparative & World Literature", "CWL", "Comparative Literature"},
@@ -400,10 +423,13 @@ MAJOR_GROUPS = {
     "HIST": {"History", "HIST", "Medieval Studies"},
     "PHIL": {"Philosophy", "PHIL"},
     "REL": {"Religion", "REL", "Religious Studies"},
-    "CLASS": {"Classics", "CLASS", "Classical Civilization"},
+    "CLASS": {"Classics", "CLASS", "Classical Studies", "Classical Civilization"},
     "ART": {"Art", "Studio Art", "Fine Arts"},
     "ARTH": {"Art History", "ARTH"},
     "MUS": {"Music", "MUS", "Music Composition", "Music Education"},
+    "THEA": {"Theatre", "Theater", "Theatre Arts", "Theater Arts", "Drama"},
+    "CINE": {"Film", "Cinema", "Film Studies", "Cinema Studies", "Film & Media Studies", "Cinema & Media Studies"},
+    "ITAL": {"Italian", "Italian Studies"},
     "JOUR": {"Journalism", "JOUR"},
     "ADV": {"Advertising", "ADV"},
     "GEOG": {"Geography", "GEOG", "Geography & GIS"},
@@ -523,15 +549,50 @@ def _normalize_major(major: str) -> str:
 # and the em dash of "Mathematics\u2014Computer Science".
 _MAJOR_JOIN_RE = re.compile("[,+/&():\u2013\u2014-]|\\bAND\\b|\\bWITH\\b")
 _NAME_MARKS_RE = re.compile("[,/:\u2013\u2014-]")
+# One in fifteen departments is named after someone: "Elmore Family School of
+# Electrical & Computer Engineering", "D'Amore-McKim School of Business". Not
+# "Architecture (College of Environmental Design)", which names its college.
+_NAMED_LEAD_IN_RE = re.compile(
+    r"^(?:[^(/:,\u2013\u2014]{1,60}?\s)?(?:department|school|division|college|program)\s+(?:of|in|for)\s+(?:the\s+)?",
+    re.IGNORECASE,
+)
+# No field by themselves at the end of a joint name: "Optical Sciences and
+# Engineering", "Construction Science and Management", "Languages and Literature".
+_SHARED_NOUNS = frozenset({
+    "SCIENCE", "SCIENCES", "ENGINEERING", "TECHNOLOGY", "MANAGEMENT", "POLICY", "LITERATURE", "LITERATURES",
+})
+_NAME_TAIL_RE = re.compile(r"(?:\s(?:DEPARTMENT|PROGRAM))?(?:\s\([^()]*\))?$")
+# "School of Medicine \u2014 Neurology", "Daniels School of Business - Finance".
+_SCHOOL_BEFORE_RE = re.compile(r"^.*?\s[\u2014-]\s")
+
+
+@lru_cache(maxsize=16384)
+def _plain_name(name: str, lead_in: re.Pattern[str] = _MAJOR_LEAD_IN_RE) -> str:
+    return " ".join(_NAME_MARKS_RE.sub(" ", lead_in.sub("", name).upper().replace("&", " AND ")).split())
 
 
 @lru_cache(maxsize=16384)
 def _major_name(major: str) -> str:
     """A major or a department by its name alone: "Department of Earth,
     Atmospheric & Planetary Sciences" is the major "Earth, Atmospheric, and
-    Planetary Sciences"."""
-    name = _MAJOR_LEAD_IN_RE.sub("", major).upper().replace("&", " AND ")
-    return " ".join(_NAME_MARKS_RE.sub(" ", name).split())
+    Planetary Sciences", and "Nursing (BSN)" is "Nursing"."""
+    return _NAME_TAIL_RE.sub("", _plain_name(major, _NAMED_LEAD_IN_RE))
+
+
+@lru_cache(maxsize=16384)
+def _joined_names(major: str) -> frozenset[str]:
+    """The name of a major or a department and of each field it joins: "Dance"
+    is one of "Department of Theatre and Dance", "Marketing" of "Business:
+    Marketing"."""
+    parts = map(_major_name, _MAJOR_JOIN_RE.split(_NAMED_LEAD_IN_RE.sub("", major).upper()))
+    return frozenset((_major_name(major), *(part for part in parts if part and part not in _SHARED_NOUNS)))
+
+
+def _department_name(opportunity: dict) -> str:
+    """The department's own name, without the school's where that stands before
+    it: a professor of "School of Music, Theatre and Dance \u2014 Music" is none
+    of theatre."""
+    return _SCHOOL_BEFORE_RE.sub("", str(opportunity.get("department") or ""))
 
 
 @lru_cache(maxsize=4096)
@@ -605,12 +666,14 @@ MAJOR_TOPIC_KEYWORDS: dict[str, list[str]] = {
     "VET": ["animal sciences", "integrative biology", "molecular biology", "neuroscience", "genomics",
             "ecology"],
     "ECON": ["economics", "quantitative finance", "statistics", "optimization"],
-    "ACCY": ["quantitative finance", "economics", "statistics"],
+    "ACCY": ["accounting", "quantitative finance", "economics"],
     "PSYCH": ["psychology", "neuroscience"],
     "ATMS": ["climate", "atmospheric sciences", "remote sensing", "environmental sciences", "geology"],
     "AGE": ["crop sciences", "food science", "animal sciences", "ecology", "sustainability"],
     "LING": ["linguistics", "natural language processing"],
-    "POLS": ["political science"],
+    # "political science" by itself met every summer program that says "science".
+    "POLS": ["political science", "public policy", "international relations", "political economy",
+             "comparative politics", "american politics"],
     "ANTH": ["anthropology"],
     "COMM": ["communication", "communications"],
     "HIST": ["history"],
@@ -1306,6 +1369,13 @@ COLLEGE_DEPARTMENT_SIGNALS.update(
 )
 
 
+# What a major without topics of its own borrows of a related one, where that is
+# less than all: with "public policy" and "international relations" borrowed,
+# the political scientists of a school were High Priority for its students of
+# philosophy and of Latin American studies, before their own professors.
+_LENT_TOPICS = {"POLS": ["political science"]}
+
+
 def _profile_implicit_keywords(profile: dict) -> set[str]:
     """Field-typical keywords derived from the student's major (+ secondary
     interests) — the implicit steer for students who haven't written explicit
@@ -1322,7 +1392,7 @@ def _profile_implicit_keywords(profile: dict) -> set[str]:
                 out.update(direct)
             else:
                 for rel in RELATED_MAJORS.get(group, []):
-                    out.update(MAJOR_TOPIC_KEYWORDS.get(rel, []))
+                    out.update(_LENT_TOPICS.get(rel) or MAJOR_TOPIC_KEYWORDS.get(rel, []))
     return {k.lower() for k in out}
 
 
@@ -1393,7 +1463,7 @@ def _college_affinity(profile: dict, opportunity: dict) -> float:
     st = _opp_static(opportunity)
     if not st.dept_lower:
         return 0.0
-    own = _major_name(str(opportunity.get("department"))) == _major_name(str(profile.get("major") or ""))
+    own = _major_name(_department_name(opportunity)) == _major_name(str(profile.get("major") or ""))
     return COLLEGE_AFFINITY_MAX if own or _college_names_department(college, st.dept_lower) else 0.0
 
 
@@ -1627,23 +1697,51 @@ def _empty_interest_major_bonus(
     return EMPTY_INTEREST_MAJOR_BONUS + (tie - 1) * OWN_MAJOR_BONUS
 
 
-def _major_tie(profile: dict, opportunity: dict) -> int:
+def _field_labels(opportunity: dict) -> list[str]:
+    """The majors of a professor's own department. Two medical schools file
+    every department under the ten of the school, and "School of Medicine \u2014
+    Surgery" is not the field of a neuroscience student: of ten, the ones the
+    department's own name has, or the school's first."""
+    labels = faculty_positive_major_labels(opportunity)
+    department = _department_name(opportunity)
+    if len(labels) < 8 or department == opportunity.get("department"):
+        return labels
+    names = _joined_names(department)
+    return [label for label in labels if _major_name(label) in names] or labels[:1]
+
+
+@lru_cache(maxsize=1024)
+def _student_names(majors: tuple[str, ...]) -> tuple[frozenset[str], frozenset[str]]:
+    """The names of the student's majors, and of each field those join."""
+    return frozenset(map(_major_name, majors)), frozenset().union(*map(_joined_names, majors))
+
+
+def _major_tie(profile: dict, opportunity: dict, narrow: bool = False) -> float:
     """How closely the row is the student's own major's: 3 for a professor of
-    the department of that name, 2 for a row that names the major, 1 for one
-    that names its group, 0 for none."""
+    the department of that name, 2 for a row that names the major, 1.5 where one
+    of the two names joins the other to something else, 1 for one that names its
+    group, 0 for none. A department's own name is read for the fields it joins,
+    its labels are not: one label stands on every professor of a college, and
+    "Fiber Science & Apparel Design" made Cornell's nutritionists those of a
+    student of fiber science."""
     student_majors = [m for m in (profile.get("major", ""), *(profile.get("secondary_interests") or ())) if m]
     if not student_majors:
         return 0
-    own = {_major_name(major) for major in student_majors}
+    own, joined = _student_names(tuple(student_majors))
+    fields: frozenset[str] = frozenset()
     if faculty_contact_claims_unverified(opportunity):
-        department = str(opportunity.get("department") or "")
+        department = _department_name(opportunity)
         if _major_name(department) in own:
             return 3
-        majors = [*faculty_positive_major_labels(opportunity), department]
+        majors = [*(_field_labels if narrow else faculty_positive_major_labels)(opportunity), department]
+        fields = _joined_names(department)
     else:
         majors = (opportunity.get("eligibility") or {}).get("majors") or []
-    if not own.isdisjoint(map(_major_name, majors)):
+    names = set(map(_major_name, majors))
+    if not own.isdisjoint(names):
         return 2
+    if not joined.isdisjoint(names) or not own.isdisjoint(fields):
+        return 1.5
     return int(_major_match_score(student_majors, majors) >= 100.0)
 
 
@@ -1725,7 +1823,9 @@ _INTEREST_INITIALISMS = {
 _COMPUTING_INITIALISMS = frozenset({"cv", "cs", "rl", "dl", "hpc", "xr"})
 _COMPUTING_MAJORS = frozenset({"CS", "ECE", "IS", "MATH", "STAT", "MECHSE", "AE", "IE"})
 _COMPUTING_MAJOR_RE = re.compile(
-    r"comput|data|robot|software|informatics|artificial intelligence|industrial (?:and|&) systems", re.IGNORECASE)
+    r"comput|data|robot|software|informatics|artificial intelligence|industrial (?:and|&) systems|cyber|information tech",
+    re.IGNORECASE,
+)
 # ASCII edges, so that "ML" is read between Chinese characters. "Cs-137" is
 # cesium, an "RL circuit" a resistor and an inductor, and "my CV" a resume.
 _INITIALISM_RE = re.compile(
@@ -2185,6 +2285,7 @@ _OUR_TOPICS = " — based on topics we inferred"
 # the topics the small model added.
 _THEIR_INTERESTS = "Matches your interests: "
 _ADDED_INTERESTS = "Matches topics AI added to your interests: "
+_ADDED_ALIGN = "Topics AI added to your interests align"
 
 
 def _intl_terms_basis(opportunity: dict, fields: tuple[str, ...]) -> str | None:
@@ -2692,6 +2793,9 @@ def score_readiness(
 
 _MENTOR_KEYWORDS = ("mentor", "training", "learn", "guided", "supervision", "teach", "onboard")
 _PATHWAY_KEYWORDS = ("publication", "paper", "co-author", "return", "continue", "conference", "thesis")
+# The ones the line of that score names. A program that "continues to foster"
+# and asks for a "research paper" mentions none of them.
+_PATHWAY_NAMED = frozenset({"publication", "co-author", "conference", "thesis"})
 
 # These are stems, so a suffix must still count ("mentored", "teaching",
 # "publications" are all the signal). What must not count is the stem buried
@@ -2720,6 +2824,7 @@ def score_upside(
     implicit_keywords: set[str] | None = None,
     desired_overlap: set[str] | None = None,
     interests: "_ProfileInterests | None" = None,
+    typed_sim: float | None = None,
 ) -> tuple[float, list[str], list[str]]:
     """Score upside (0-100). ``precomputed_sim`` lets rank_all supply a batched
     research-interest similarity (identical to the per-pair value) instead of
@@ -2779,7 +2884,7 @@ def score_upside(
     mentor_score = st.mentor_score
     pathway_score = st.pathway_score
     if st.pathway_reason and not faculty_contact_claims_unverified(opportunity):
-        reasons_fit.append("Potential for publication or long-term involvement")
+        reasons_fit.append("Its description mentions publications, conferences or a thesis")
 
     keyword_score = 25.0
     opp_keywords = st.kw_set
@@ -2892,10 +2997,11 @@ def score_upside(
                 # display_kw is empty because the keywords are inferred (a
                 # department's field, OpenAlex topics), the similarity rests
                 # on those, not on a focus area the row states (M155).
+                lead = _ADDED_ALIGN if typed_sim is not None and typed_sim <= 0.15 else "Your research interests align"
                 reasons_fit.append(
-                    f"Your research interests align with topics we inferred for {lab_label}"
+                    f"{lead} with topics we inferred for {lab_label}"
                     if st.kw_inferred
-                    else f"Your research interests align with {lab_label}'s focus area"
+                    else f"{lead} with {lab_label}'s focus area"
                 )
             # If the similarity reason re-mentions every keyword from the bare
             # "Matches your interests" reason, that earlier reason is pure
@@ -3369,6 +3475,14 @@ TOPIC_MISMATCH_GAP = "Research area looks different from your stated interests"
 
 _IES_TOPICS = frozenset({"batterie", "galaxie", "injurie", "documentarie"})
 
+# The plurals of three-letter words that are folded too. Folding them all would
+# make "aids" "aid", "news" "new", and "hyperbolic conservation laws" "law".
+_SHORT_PLURALS = frozenset({
+    "ants", "bats", "bees", "bcis", "cats", "cows", "dams", "dogs", "dots", "gels", "gpus", "ions", "jets", "llms",
+    "ngos", "oils", "pdes", "rnas", "uavs", "wars",
+})
+_SAME_WORD = {"literary": "literature", "warfare": "war"}
+
 
 def _stem_align_token(t: str) -> str:
     """Fold a word to its family for alignment comparisons so "robotics" meets
@@ -3378,13 +3492,15 @@ def _stem_align_token(t: str) -> str:
 
     Plurals, and the endings that turn a field's noun into its adjective:
     "robot perception" did not meet "robotics", "genome organization" did not
-    meet "genomics", "electrochemistry" did not meet "electrochemical", and
+    meet "genomics", "electrochemistry" did not meet "electrochemical",
+    "adolescents" did not meet "adolescence", "literary" did not meet
+    "literature", a student who typed "war" did not meet "world wars", and
     "batteries" folded to "batterie", which is not "battery". Only the plurals
     in _IES_TOPICS are folded that way: "communities", "families" and "cities"
     are everyday words in a student's text, and "securities" is not
     "security". "chemical" alone stays apart from "chemistry", as in "chemical
     dependency"."""
-    if len(t) > 4 and t.endswith("s") and not t.endswith("ss"):
+    if t in _SHORT_PLURALS or len(t) > 4 and t.endswith("s") and not t.endswith("ss"):
         t = t[:-1]
     if t in _IES_TOPICS:
         t = t[:-2] + "y"
@@ -3395,7 +3511,9 @@ def _stem_align_token(t: str) -> str:
             return t[:-2] + "e"
     if t.endswith("chemical") and t != "chemical":
         return t[:-8] + "chemistry"
-    return t
+    if t.endswith("scent"):
+        return t[:-1] + "ce"
+    return _SAME_WORD.get(t, t)
 
 
 def _topic_alignment_penalty(
@@ -3491,7 +3609,9 @@ def _area_may_match(opportunity: dict, interests: "_ProfileInterests", whole: bo
         said.append(str((opportunity.get("metadata") or {}).get("research_areas_raw") or ""))
     if interests.broad_stems:
         return not interests.broad_stems.isdisjoint(map(_stem_align_token, _tokenize(", ".join(said))))
-    text = ", ".join((*said, _major_name(str(opportunity.get("department") or "")))).lower()
+    # The marks of a department's name go: "Electrical, Computer, and Systems
+    # Engineering" is a department of computer systems.
+    text = ", ".join((*said, _plain_name(str(opportunity.get("department") or "")))).lower()
     if interests.area_pairs and _low_signal_pairs(text) & interests.area_pairs:
         return True
     stems = _topic_word_stems(text)
@@ -3562,6 +3682,23 @@ def _program_already_started(opportunity: dict) -> bool:
         return date.fromisoformat(start[:10]) < date.today()
     except ValueError:
         return False
+
+
+# The days after a deadline that is only an estimate on which it counts as gone
+# by. Four weeks after the day we write for an NSF site, nine in ten of the REU
+# programs with a stated date have closed; after half a year the next round is
+# the nearer one.
+_ESTIMATE_GONE_BY = range(28, 181)
+
+
+def _estimated_deadline_gone_by(opportunity: dict) -> bool:
+    if opportunity.get("deadline_is_estimate") is not True or opportunity.get("is_rolling"):
+        return False
+    try:
+        day = date.fromisoformat(str(opportunity.get("deadline"))[:10])
+    except ValueError:
+        return False
+    return (date.today() - day).days in _ESTIMATE_GONE_BY
 
 
 def _stated_deadline_date(opportunity: dict) -> date | None:
@@ -3837,6 +3974,40 @@ def _topic_word_stems(text: str) -> frozenset[str]:
     ) | _ai_word(text)
 
 
+# The share of the corpus from which a word says little by itself: "disease",
+# "network", "cell" and "model" are over it, "translation" and "migration" are
+# not.
+_MANY_PAGES = 0.006
+
+
+def _one_word_names(names: Iterable[str]) -> frozenset[str]:
+    return frozenset().union(*(stems for name in names if len(stems := _all_stems(_major_name(name))) == 1))
+
+
+# "Epidemiology" and "history" say a field by themselves, however many pages
+# have the word: the one-word names of majors, and of the departments of the
+# loaded corpus.
+_MAJOR_WORDS = _one_word_names(name for names in MAJOR_GROUPS.values() for name in names)
+_field_words = _MAJOR_WORDS
+# Few pages have these, and they name no topic by themselves: "user studies"
+# and "user research" had met a marketing professor's "user behaviour".
+_NO_TOPIC_ALONE = frozenset(map(_stem_align_token, (
+    "consolidation", "evaluation", "experiment", "game", "instrumental", "passive", "pathogenesis", "replication",
+    "spatial", "sustainable", "user",
+)))
+
+
+def _says_little_alone(word: str) -> bool:
+    from . import embeddings as _emb
+    fitted, stem = _emb._tfidf_vectorizer, _stem_align_token(word)
+    if stem in _NO_TOPIC_ALONE:
+        return True
+    if fitted is None or stem in _field_words:
+        return False
+    at = (fitted.vocabulary_.get(form) for form in {word, stem, f"{stem}s"})
+    return sum(math.exp(1 - fitted.idf_[i]) for i in at if i is not None) > _MANY_PAGES
+
+
 # "learning" is generic beside "interested in", and half of "learning theory".
 _PAIR_TOKENS = (_LOW_SIGNAL_ALIGN_TOKENS - _GENERIC_INTEREST_WORDS) | {"learning"}
 
@@ -3937,7 +4108,7 @@ def _build_opp_static(opp: dict) -> _OppStatic:
             else "Prestigious institution — strong resume builder"
         )
 
-    mentor_hits, pathway_hits, requires_grad, topic_has_specific, research_summary, signal_text = (
+    mentor_hits, pathway_hits, pathway_named, requires_grad, topic_has_specific, research_summary, signal_text = (
         _static_text(opp)
     )
 
@@ -3978,7 +4149,7 @@ def _build_opp_static(opp: dict) -> _OppStatic:
         brand_reason=brand_reason,
         mentor_score=35.0 + min(55.0, mentor_hits * 20.0),
         pathway_score=40.0 + min(55.0, pathway_hits * 18.0),
-        pathway_reason=not is_faculty_contact and pathway_hits >= 2,
+        pathway_reason=not is_faculty_contact and pathway_hits >= 2 and pathway_named,
         has_desc=bool(opp.get("description_raw") or opp.get("description_clean") or ""),
         has_skill_signal=not is_faculty_contact and bool(elig.get("skills_required")),
         lab_label=lab_label,
@@ -3992,19 +4163,20 @@ def _build_opp_static(opp: dict) -> _OppStatic:
     )
 
 
-def _build_static_text(opp: dict) -> tuple[int, int, bool, bool, str, str]:
+def _build_static_text(opp: dict) -> tuple[int, int, bool, bool, bool, str, str]:
     """The parts of a record's static read off its free text.
 
-    (mentor hits, pathway hits, requires_grad, topic_has_specific,
-    research_summary, signal_text): two small counts, two flags and two short
-    strings, which take most of a static build's time and little of its room.
+    (mentor hits, pathway hits, pathway_named, requires_grad,
+    topic_has_specific, research_summary, signal_text): two small counts, three
+    flags and two short strings, which take most of a static build's time and
+    little of its room.
     """
     is_faculty_contact = faculty_contact_claims_unverified(opp)
     # description_clean too: 7,537 of 8,361 listing records (90.1%) keep their
     # prose there, and every other description reader in this file already
     # falls back. Without it mentor and pathway — a quarter to a third of the
     # upside layer for a listing — were the constants 35.0 and 40.0, and the
-    # "publication or long-term involvement" reason could never be produced.
+    # publications line could never be produced.
     desc = (opp.get("description_raw") or opp.get("description_clean") or "").lower()
     # Every match of these patterns contains a fixed word (the stem, or
     # "learning"), so a description without the word cannot match. Testing for
@@ -4014,9 +4186,7 @@ def _build_static_text(opp: dict) -> tuple[int, int, bool, bool, str, str]:
     mentor_hits = sum(
         1 for k in _MENTOR_KEYWORDS if k in stem_scan and _UPSIDE_STEM_RES[k].search(stem_scan)
     )
-    pathway_hits = sum(
-        1 for k in _PATHWAY_KEYWORDS if k in stem_scan and _UPSIDE_STEM_RES[k].search(stem_scan)
-    )
+    pathway = [k for k in _PATHWAY_KEYWORDS if k in stem_scan and _UPSIDE_STEM_RES[k].search(stem_scan)]
 
     # Interest-bonus haystack. Two guards against name-luck ranking (a
     # cancer-immunology student's "gene/genomics" tokens put Gene Fridman and
@@ -4032,7 +4202,8 @@ def _build_static_text(opp: dict) -> tuple[int, int, bool, bool, str, str]:
 
     return (
         mentor_hits,
-        pathway_hits,
+        len(pathway),
+        not _PATHWAY_NAMED.isdisjoint(pathway),
         False if is_faculty_contact else _requires_graduate_standing(opp),
         any(k.lower() not in _BROAD_FIELDS for k in _extract_specific_keywords(opp)),
         _summarize_research(opp),
@@ -4162,7 +4333,7 @@ def registered_corpus_identity_nowait() -> int | None:
 
 def _register_corpus_unlocked(opportunities: list[dict]) -> None:
     global _corpus_ref, _corpus_rows, _static_cache, _static_texts, _sim_matrix
-    global _rank_contact_cache
+    global _rank_contact_cache, _field_words
     if opportunities is _corpus_ref:
         return
     # Build every potentially failing replacement before publishing any
@@ -4170,6 +4341,7 @@ def _register_corpus_unlocked(opportunities: list[dict]) -> None:
     # previous corpus rows, matrix and caches usable.
     replacement_rows = {id(o): i for i, o in enumerate(opportunities)}
     replacement_matrix = _build_sim_matrix(opportunities)
+    _field_words = _MAJOR_WORDS | _one_word_names({str(o.get("department") or "") for o in opportunities})
     _corpus_rows = replacement_rows
     _rank_contact_cache = None
     _static_cache = OrderedDict()
@@ -4492,7 +4664,7 @@ class _ProfileInterests:
         "stated", "only_major", "desired", "chips", "research_text", "query_text", "program_text", "topics_known",
         "in_research_text", "bonus_tokens", "topic_tokens", "topic_canon", "topics_named", "topic_stems",
         "area_stems", "area_pairs", "area_items", "broad_stems", "in_topic_text", "tfidf_queries",
-        "confirmed_methods", "added", "added_items", "added_pairs", "own_field",
+        "confirmed_methods", "added", "added_items", "added_pairs", "own_field", "typed_query", "typed_program_text",
     )
 
     def __init__(self, profile: dict) -> None:
@@ -4557,6 +4729,10 @@ class _ProfileInterests:
             topics, self.topics_known = _major_topics(profile)
             self.program_text = ", ".join(filter(None, (self.program_text, topics)))
         self.in_topic_text = _InText(topic_text)
+        # Without the topics the model added: what "your interests" may be said
+        # of, and what a program on the typed topic is close to, which twenty
+        # phrases beside it thin out.
+        self.typed_query, self.typed_program_text = self.query_text, self.program_text
         # The TF-IDF vectors of query_text and program_text, made by the first
         # chunk that needs them.
         self.tfidf_queries: dict[str, object] = {}
@@ -4578,9 +4754,17 @@ class _ProfileInterests:
         self.in_research_text = plain.in_research_text
         if not plain.stated:
             return
+        self.typed_query = plain.query_text
+        # A longer text has words of its own that any program's page prints.
+        if len(plain.topic_stems) <= 4:
+            self.typed_program_text = plain.program_text
         self.own_field = copy(self)
+        self.topics_named = plain.topics_named
         times = Counter(stem for topic in added for stem in {_stem_align_token(word) for word in _tokenize(topic)})
-        shared = dict.fromkeys(word for topic in added for word in _tokenize(topic) if times[_stem_align_token(word)] > 1)
+        shared = dict.fromkeys(
+            word for topic in added for word in _tokenize(topic)
+            if times[_stem_align_token(word)] > 1 and not _says_little_alone(word)
+        )
         words = _ProfileInterests({
             **typed, "research_interests_text": f"{typed.get('research_interests_text') or ''}, {' '.join(shared)}",
         }) if shared else plain
@@ -4591,15 +4775,18 @@ class _ProfileInterests:
         items = []
         for topic in added:
             stems = _topic_word_stems(topic)
+            several = len(re.findall("[a-z]+", topic.lower())) > 1
             if len(stems) == 1 and (
                 not stems <= words.topic_stems or any(stems < item for item in plain.area_items)
+                or several and stems <= plain.topic_stems
             ):
                 # "Machine learning" is not "machine" alone, nor is "open source
-                # development" "source" for who typed "open source software";
-                # "difference-in-differences" is one word, which any "sex
-                # differences" has.
+                # development" "source" for who typed "open source software",
+                # nor "student stress" the "stress" that was typed: the page
+                # has that by itself. "Difference-in-differences" is one word,
+                # which any "sex differences" has.
                 stems = _all_stems(topic)
-                if len(stems) == 1 < len(_tokenize(topic)):
+                if len(stems) == 1 and several:
                     continue
             if stems:
                 items.append(stems)
@@ -4631,12 +4818,12 @@ def _course_tokens(courses: frozenset[str] | set[str]) -> frozenset[str]:
 # unrecognized reason lands mid-pack (tier 4) rather than misfiling.
 _REASON_TIERS: tuple[tuple[int, tuple[str, ...]], ...] = (
     # 0 — student-specific topical tie: the reason that answers "why THIS one".
-    (0, ("Your interest in ", "Your research interests align", _THEIR_INTERESTS, _ADDED_INTERESTS)),
+    (0, ("Your interest in ", "Your research interests align", _THEIR_INTERESTS, _ADDED_INTERESTS, _ADDED_ALIGN)),
     # 2 — concrete skill fit.
     (2, ("Strong tech stack fit", "Tech stack overlap", "Partial skill match")),
     # 3 — genuine differentiators of the posting itself.
     (3, ("Explicitly welcomes first-time researchers",
-         "Potential for publication", "Deadline in ", "Summer research — in season")),
+         "Its description mentions publications", "Deadline in ", "Summer research — in season")),
     # 5 — nice-to-know attributes.
     (5, ("Paid opportunity", "Includes stipend", "At your university")),
     # 6 — boilerplate that is true of half the results page. The brand lines
@@ -4678,6 +4865,15 @@ def is_dated_fit_reason(reason: str) -> bool:
     return reason.startswith(_DATED_FIT_REASON_PREFIXES)
 
 
+def searched_fit_reason(reason: str) -> str:
+    """What Match's search reads of a fit reason: of a line that names topics
+    the topics alone, or "AI" would find every professor whose line begins
+    "Matches topics AI added to your interests"."""
+    if reason.startswith(_ADDED_ALIGN):
+        return ""
+    return reason.removeprefix(_ADDED_INTERESTS).removeprefix(_THEIR_INTERESTS)
+
+
 def _rank_opportunity_unlocked(
     profile: dict,
     opportunity: dict,
@@ -4691,6 +4887,7 @@ def _rank_opportunity_unlocked(
     course_sets: tuple[frozenset[str], frozenset[str]] | None = None,
     interests: "_ProfileInterests | None" = None,
     topic_sim: float | None = None,
+    typed_sim: float | None = None,
 ) -> MatchResult:
     st = _opp_static(opportunity)
 
@@ -4712,10 +4909,17 @@ def _rank_opportunity_unlocked(
     if interests is None:
         interests = _ProfileInterests(profile)
 
+    if interests.own_field is not None and typed_sim is None:
+        typed_sim = _text_similarity(interests.typed_query, _similarity_corpus(opportunity))
     added_named = _added_topics_named(opportunity, interests)
     listed = interests
-    if interests.own_field is not None and _major_tie(profile, opportunity):
-        interests = interests.own_field
+    if interests.own_field is not None:
+        if _major_tie(profile, opportunity, narrow=True):
+            interests = interests.own_field
+        elif not added_named and faculty_contact_claims_unverified(opportunity):
+            # A professor whose page names none of the added topics is not
+            # close to them for a few of their words.
+            precomputed_sim = typed_sim
     desired_overlap = interests.chips.overlap(st.ov_kws)
 
     if precomputed_eligibility is not None:
@@ -4734,6 +4938,7 @@ def _rank_opportunity_unlocked(
         implicit_keywords=implicit_keywords,
         desired_overlap=desired_overlap,
         interests=interests,
+        typed_sim=typed_sim,
     )
 
     w = weights
@@ -4791,6 +4996,9 @@ def _rank_opportunity_unlocked(
         # field, not the estimate: a cycle that has started is over.
         final *= DEADLINE_PASSED_PENALTY
         elig_gap.append("This program's start date has passed — check whether a new cycle is open")
+    elif _estimated_deadline_gone_by(opportunity):
+        final *= DEADLINE_PASSED_PENALTY
+        elig_gap.append("Its estimated deadline has passed — verify if still accepting applications")
 
     if _is_undergrad(profile) and st.requires_grad:
         final *= GRAD_LEVEL_PENALTY
@@ -4813,8 +5021,10 @@ def _rank_opportunity_unlocked(
     kind = _normalize_type_key(opportunity.get("opportunity_type") or "")
     by_text = _judged_by_text(opportunity)
     if by_text and topic_sim is None:
-        text = interests.program_text
-        topic_sim = _text_similarity(text, _similarity_corpus(opportunity)) if text else 0.0
+        topic_sim = max(
+            _text_similarity(text, _similarity_corpus(opportunity)) if text else 0.0
+            for text in {interests.program_text, interests.typed_program_text}
+        )
     on_topic = None
     if RESEARCH_ROWS_PER_OTHER > 0 and interests.program_text and not profile.get("exploring"):
         near = by_text and topic_sim >= (PROGRAM_TOPIC_SIM if interests.stated else PROGRAM_MAJOR_SIM)
@@ -4903,6 +5113,8 @@ def _rank_opportunity_unlocked(
         actionable=bool(evidence_rank),
         evidence_rank=evidence_rank,
         names_topic=st.topic_has_specific,
+        text_sim=round(precomputed_sim or 0.0, 3) if kind == "research" else 0.0,
+        major_tie=_major_tie(profile, opportunity) if professor else 0,
         unknowns=_decision_unknowns(profile, opportunity),
         opportunity_type=kind,
         off_topic=off_topic,
@@ -5490,13 +5702,17 @@ def _iter_scored_results_unlocked(
 
     def flush_pending():
         chunk_opportunities = [opp for opp, _ in pending]
-        sims = _chunk_similarities(interests.query_text, chunk_opportunities, interests)
+        full, typed = (interests.own_field or interests).query_text, interests.typed_query
+        sims = _chunk_similarities(full, chunk_opportunities, interests)
+        typed_sims = sims if typed == full else _chunk_similarities(typed, chunk_opportunities, interests)
         programs = [opp for opp in chunk_opportunities if _judged_by_text(opp)]
-        by_program = dict(zip(
-            map(id, programs), _chunk_similarities(interests.program_text, programs, interests), strict=True,
-        ))
+        near = [
+            _chunk_similarities(text, programs, interests)
+            for text in {interests.program_text, interests.typed_program_text}
+        ]
+        by_program = {id(opp): None if None in sims else max(sims) for opp, *sims in zip(programs, *near, strict=True)}
         topic_sims = [by_program.get(id(opp)) for opp in chunk_opportunities]
-        for (opp, elig_triple), sim, topic_sim in zip(pending, sims, topic_sims, strict=True):
+        for (opp, elig_triple), sim, typed_sim, topic_sim in zip(pending, sims, typed_sims, topic_sims, strict=True):
             # The public wrapper acquires ``corpus_generation_lock`` for
             # standalone callers. This complete traversal already holds that
             # re-entrant lock, so call the implementation directly instead of
@@ -5513,6 +5729,7 @@ def _iter_scored_results_unlocked(
                 course_sets=course_sets,
                 interests=interests,
                 topic_sim=topic_sim,
+                typed_sim=typed_sim,
             )
             if result.final_score >= min_threshold:
                 yield result
@@ -5605,32 +5822,45 @@ def _list_own_major(
     HIGH_PRIORITY_TARGET_COUNT, make the professors of the student's major a
     Good Match too, after those (_stream_key). Programs about other things had
     those places. Labels only; adds the rows that scored below the Reach floor
-    where ``results`` left them out."""
+    where ``results`` left them out.
+
+    Those of other departments who scored a Good Match on a word in common wait
+    between the student's own department and the rest of its group: chemists
+    with "chemical biology" stood before the biologists for "marine biology".
+    One shared word of several says little: read by a small model, 11 of 100
+    such professors were on the topic and 62 in another field altogether (577
+    in 129 lists), against 12 and 13 of the student's own department (1,712).
+    Nothing measured told the 11 from the 62: not the similarity, nor how many
+    of the typed words, how rare or which ones."""
     ctx = _filter_context(profile)
     if (
         RESEARCH_ROWS_PER_OTHER <= 0 or profile.get("exploring") or not _names_a_topic(profile)
         or (ctx.seeking and "research" not in ctx.seeking)
     ):
         return
-    labelled = ("high_priority", "good_match")
-    met = [
-        r for r in results if r.opportunity_type == "research" and r.bucket in labelled
-        and not r.off_topic and (r.professor or r.on_topic)
-    ]
+    met = {
+        r.opportunity_id for r in results
+        if r.opportunity_type == "research" and r.bucket in ("high_priority", "good_match")
+        and not r.off_topic and (r.on_topic or r.professor and r.names_topic and r.text_sim >= OWN_MAJOR_TEXT_SIM)
+    }
     if len(met) * (RESEARCH_ROWS_PER_OTHER + 1) >= HIGH_PRIORITY_TARGET_COUNT * RESEARCH_ROWS_PER_OTHER:
         return
-    ties = {
-        opp["id"]: tie for opp in opportunities
-        if faculty_contact_claims_unverified(opp)
-        and not (ctx.hide_cross_school and _outside_home_scope(opp, ctx.home_school))
-        and (tie := _major_tie(profile, opp))
-    }
     have = {r.opportunity_id for r in results}
-    if left_out := [opp for opp in opportunities if opp.get("id") in ties and opp["id"] not in have]:
+    if left_out := [
+        opp for opp in opportunities
+        if opp.get("id") not in have and faculty_contact_claims_unverified(opp)
+        and not (ctx.hide_cross_school and _outside_home_scope(opp, ctx.home_school))
+        and _major_tie(profile, opp)
+    ]:
         results.extend(_iter_scored_results(profile, left_out, responsiveness))
     for r in results:
-        if r.opportunity_id in ties and (r.off_topic or r.bucket not in labelled):
-            r.bucket, r.off_topic, r.own_major = "good_match", False, ties[r.opportunity_id]
+        if r.opportunity_id in met:
+            continue
+        shares_a_word = r.professor and r.bucket == "good_match" and not r.off_topic and (not r.major_tie or r.text_sim > 0)
+        if r.major_tie > 1 or r.major_tie and not (shares_a_word and r.names_topic):
+            r.bucket, r.off_topic, r.own_major = "good_match", False, r.major_tie
+        elif shares_a_word:
+            r.own_major = 1.5 if r.names_topic else 0.5
 
 
 def rank_all(

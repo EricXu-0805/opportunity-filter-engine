@@ -57,12 +57,12 @@ def scope_closed(monkeypatch):
 
 
 ACCEPTED_FEATURES = frozenset({
+    "match_ai_refine",
     "cross_school_matching",
     "resume_renovate",
     "course_status",
 })
 UNACCEPTED_FEATURES = frozenset({
-    "match_ai_refine",
     "compare",
     "fellowships",
     "roadmap",
@@ -351,7 +351,9 @@ def _release_contract_snapshot(
     )
 
 
-def test_match_ai_query_reaches_only_the_deterministic_snapshot(monkeypatch):
+@pytest.mark.parametrize("accepted", [False, True])
+def test_match_ai_query_reaches_the_small_model_only_while_the_release_accepts_it(monkeypatch, accepted):
+    monkeypatch.setattr(matches_module, "feature_enabled", lambda feature: accepted)
     seen_modes: list[bool] = []
 
     async def snapshot(_profile, llm, *_rest):
@@ -360,10 +362,11 @@ def test_match_ai_query_reaches_only_the_deterministic_snapshot(monkeypatch):
 
     monkeypatch.setattr(matches_module, "_get_or_compute_snapshot", snapshot)
 
-    response = client.post("/api/matches?llm=true", json={})
-    assert response.status_code == 200
-    assert response.json()["results"] == []
-    assert seen_modes == [False]
+    for query in ("?llm=true", ""):
+        response = client.post(f"/api/matches{query}", json={})
+        assert response.status_code == 200
+        assert response.json()["results"] == []
+    assert seen_modes == [accepted, False]
 
 
 def test_hidden_compare_explain_route_never_reaches_snapshot_or_ai(monkeypatch):

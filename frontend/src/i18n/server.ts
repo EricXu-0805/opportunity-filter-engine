@@ -1,7 +1,10 @@
 import { cookies } from 'next/headers';
 import { STORAGE_KEYS } from '@/lib/storage-keys';
-import { normalizeLocale, translate, DEFAULT_LOCALE } from './translate';
+import { dictionaries } from './dictionaries';
+import { addTexts, normalizeLocale, translate, DEFAULT_LOCALE } from './translate';
 import type { Locale } from './translate';
+
+addTexts('zh', dictionaries.zh);
 
 export const LOCALE_COOKIE = STORAGE_KEYS.LOCALE;
 
