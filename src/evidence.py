@@ -259,13 +259,14 @@ def is_retired_title(title: object) -> bool:
 # What a directory page holds beside its people, read as if it were one of
 # them: an office ("Fiscal Office"), a link to a list ("CLA Directory",
 # "Emeritus and Retired Faculty"), an empty search ("No Results for this filter
-# set"), a failed page ("Proxy Error"), a bare job title. The words are matched
-# where such labels end. None of the 129,000 people stored on 2027-01-01 has a
-# name that ends in one. "Center" does end people's names, so that label is
-# matched whole.
+# set"), a failed page ("Proxy Error", "Error establishing a database
+# connection"), a bare job title, a heading ("Research areas:"). The words and
+# the colon are matched where such labels end. None of the 129,000 people
+# stored on 2027-01-01 has a name that ends in one. "Center" does end people's
+# names, so that label is matched whole.
 _NOT_A_PERSON_RE = re.compile(
-    r"\b(?:directory|faculty|library|office|payroll|outreach)\s*$"
-    r"|^\s*(?:no\s+results\b.*|proxy\s+error|research\s+scientist|technology\s+center)\s*$",
+    r"(?:\b(?:directory|faculty|library|office|payroll|outreach)|:)\s*$"
+    r"|^\s*(?:no\s+results\b.*|proxy\s+error|error\s+establishing\b.*|research\s+scientist|technology\s+center)\s*$",
     re.IGNORECASE)
 
 NOT_A_PERSON_REASON = "not_a_person"

@@ -37,7 +37,12 @@ REUSE, MASS_MEDIA, HCII, CCAS, WAKE, ENTRY_POINT, DREU, SURGE, SRAII = (
 SURI, UCONN_HEALTH, UTSW = "sro-60b27da7", "sro-95040d5a", "sro-ad27144a"
 READ_AGAIN = (SURI, UCONN_HEALTH, UTSW)   # read on 2026-12-30
 CARDIOSURF = "sro-03a3a507"
-READ_ON = {**dict.fromkeys(READ_AGAIN, date(2026, 12, 30)), CARDIOSURF: date(2027, 1, 1)}
+# Listed for a program its school's own row no longer names: only the class years or the topics were read for them.
+STANFORD_SURF, RISE, UCLA_AMGEN, GT_SURE, COLORADO, BUFFALO = (
+    "sro-8afbafc6", "sro-d1d96bb4", "sro-f218f6ee", "sro-dd9ba875", "sro-823b57f5", "sro-856440de")
+YEARS_OR_TOPICS = (STANFORD_SURF, RISE, UCLA_AMGEN, GT_SURE, COLORADO, BUFFALO)
+READ_ON = {**dict.fromkeys(READ_AGAIN, date(2026, 12, 30)),
+           **dict.fromkeys((CARDIOSURF, *YEARS_OR_TOPICS), date(2027, 1, 1))}
 # Their program pages refused every read on 2026-12-29, so no review covers them.
 JHU_SIP, MICHIGAN_CANCER = "sro-5f5d94ab", "sro-8f3e8a46"
 CITIZENS_ONLY = "US Citizen, National, or Permanent Resident required"
@@ -56,6 +61,11 @@ SURI_PAGE = "https://www.houstonmethodist.org/academic-institute/education/resea
 UCONN_HEALTH_PAGE = "https://health.uconn.edu/graduate-school/academics/programs/summer/"
 UTSW_PAGE = "https://gsbs.utsouthwestern.edu/research-opportunities/surf/"
 CARDIOSURF_PAGE = "https://fbri.vtc.vt.edu/education/undergraduate-research/cardiosurf"
+STANFORD_SURF_PAGE = "https://engineering.stanford.edu/SURF"
+RISE_PAGE = "https://aresty.rutgers.edu/programs-funding/the-research-intensive-summer-experience"
+UCLA_AMGEN_PAGE = "https://sciences.ugresearch.ucla.edu/programs-and-scholarships/amgen-scholars/"
+GT_SURE_PAGE = "https://sure.gatech.edu/about-sure"
+COLORADO_PAGE = "https://www.bmb.colostate.edu/reu-program-description/"
 # slug, title, link to opportunity, deadline, anticipated deadline?, citizenship requirement, timing, duration
 DIRECTORY = {
     RISS: ("carnegie-mellon-robotics-institute-summer-scholars-riss",
@@ -111,6 +121,34 @@ DIRECTORY = {
            "2/1/27", "No", CITIZENS_ONLY, "Summer", "10 weeks"),
     CARDIOSURF: ("cardiosurf-virginia-tech", "CardioSURF at Virginia tech", CARDIOSURF_PAGE + ".html",
                  "2/14/27", "No", NO_REQUIREMENT, "Summer", "10 weeks"),
+    STANFORD_SURF: ("stanford-engineering-summer-undergraduate-research-fellowship-surf",
+                    "Stanford Engineering Summer Undergraduate Research Fellowship (SURF)",
+                    "https://engineering.stanford.edu/students-academics/equity-and-inclusion-initiatives/"
+                    "prospective-graduate-programs/summer", "2/1/27", "No", NO_REQUIREMENT, "Summer", "8 weeks"),
+    RISE: ("research-intensive-summer-experience-rise-rutgers",
+           "Research Intensive Summer Experience (RISE) at Rutgers", "https://www.rise.rutgers.edu",
+           "2/15/27", "No", CITIZENS_ONLY, "Summer", "10 weeks"),
+    UCLA_AMGEN: ("amgen-scholars-program-science-and-biotechnology",
+                 "Amgen Scholars Program in Science and Biotechnology", UCLA_AMGEN_PAGE,
+                 "2/1/27", "No", CITIZENS_ONLY, "Summer", "10 weeks"),
+    GT_SURE: ("georgia-tech-summer-undergraduate-research-engineering-sure",
+              "Georgia Tech Summer Undergraduate Research in Engineering (SURE)", GT_SURE_PAGE,
+              "2/15/27", "No", CITIZENS_ONLY, "Summer", "10 weeks"),
+    COLORADO: ("colorado-state-university-molecular-bioscience-reu",
+               "Colorado State University Molecular Bioscience REU", COLORADO_PAGE,
+               "2/1/27", "No", CITIZENS_ONLY, "Summer", "10 weeks"),
+    BUFFALO: ("university-buffalo-biological-sciences-reu", "University of Buffalo Biological Sciences REU",
+              "https://arts-sciences.buffalo.edu/biological-sciences/undergraduate/experiential-learning/"
+              "summer-research.html", "2/15/27", "No", CITIZENS_ONLY, "Summer", "8 weeks"),
+}
+# The directory's broad areas of those rows.
+AREAS = {
+    STANFORD_SURF: "Natural Sciences, Science & Technology",
+    RISE: "Natural Sciences, Science & Technology, Social Sciences & Behavior",
+    UCLA_AMGEN: "Medicine & Health, Natural Sciences, Science & Technology",
+    GT_SURE: "Science & Technology",
+    COLORADO: "Medicine & Health, Science & Technology, Social Sciences & Behavior",
+    BUFFALO: "Natural Sciences, Science & Technology",
 }
 UNREAD = {
     JHU_SIP: ("johns-hopkins-summer-internship-program-sip", "Johns Hopkins Summer Internship Program (SIP)",
@@ -173,6 +211,7 @@ def _directory_row(oid: str, deep: bool = True, cell: bool = True, **changed) ->
     else:
         extra = {"timing": timing,
                  "deadline_raw": ("Anticipated " if anticipated == "Yes" else "") + deadline if cell else ""}
+    extra.setdefault("research_area", AREAS.get(oid, ""))
     return raw_to_normalized(RawOpportunity(
         "uiuc_sro", "https://researchops.web.illinois.edu/?page=1", title,
         DESCRIPTION.get(oid, "Students work with faculty mentors over the summer."), SRO + slug, extra_fields=extra))
@@ -241,8 +280,25 @@ AFTER = {
     UCONN_HEALTH: ("yes", False, "2027-02-01", True),
     UTSW: ("yes", False, "2027-02-01", True),
     CARDIOSURF: ("yes", False, "2027-02-14", True),
+    STANFORD_SURF: ("yes", False, "2027-02-01", True),
+    RISE: ("no", True, "2027-02-15", True),
+    UCLA_AMGEN: ("no", True, "2027-02-01", True),
+    GT_SURE: ("no", True, "2027-02-15", True),
+    COLORADO: ("no", True, "2027-02-01", True),
+    BUFFALO: ("no", True, "2027-02-15", True),
 }
-ANSWERED = tuple(oid for oid in DIRECTORY if oid not in (*WITHDRAWN, SRAII))
+ANSWERED = tuple(oid for oid in DIRECTORY if oid not in (*WITHDRAWN, SRAII, *YEARS_OR_TOPICS))
+CLASS_YEARS = {
+    STANFORD_SURF: ["sophomore", "junior"],
+    RISE: ["sophomore", "junior", "senior"],
+    UCLA_AMGEN: ["sophomore", "junior", "senior"],
+    GT_SURE: ["sophomore", "junior"],
+}
+TOPICS = {
+    COLORADO: ["biochemistry", "molecular biology", "protein structure", "gene expression", "molecular neurobiology",
+               "cancer biology", "plant biology", "embryonic development", "diabetes", "cytoskeleton", "virology"],
+    BUFFALO: ["biology", "genomics", "evolution", "gene expression", "neuronal physiology"],
+}
 
 
 @pytest.mark.parametrize("oid", DIRECTORY)
@@ -323,7 +379,8 @@ def test_a_store_written_before_the_review_loads_with_the_reviewed_terms(monkeyp
         TAGGED[:6], ("no", True))
     student = _international_student()
     hidden = [row["id"] for row in stored if ranker.hard_exclusion(row, student) == "citizenship_restricted"]
-    assert hidden == [RISS, MSRP, REUSE, MASS_MEDIA, HCII, CCAS, WAKE, ENTRY_POINT, DREU, SURGE, SRAII, *READ_AGAIN]
+    assert hidden == [RISS, MSRP, REUSE, MASS_MEDIA, HCII, CCAS, WAKE, ENTRY_POINT, DREU, SURGE, SRAII, *READ_AGAIN,
+                      RISE, UCLA_AMGEN, GT_SURE, COLORADO, BUFFALO]
     loaded = [_sanitize_opportunity(copy.deepcopy(row)) for row in stored]
     assert {row["id"]: _terms(row) for row in loaded[:-1]} == AFTER
     assert [_sanitize_opportunity(copy.deepcopy(row)) for row in loaded] == loaded
@@ -358,6 +415,9 @@ def test_deep_and_list_only_refreshes_keep_the_reviewed_terms(tmp_path, monkeypa
             assert after[oid]["metadata"]["deactivation_reason"] == reason
             assert after[oid]["metadata"]["deactivated_at"] == "2026-12-29"
             assert "deadline_note" not in after[oid]["metadata"]
+        assert {oid: after[oid]["eligibility"]["preferred_year"] for oid in CLASS_YEARS} == CLASS_YEARS
+        assert {oid: after[oid]["keywords"] for oid in TOPICS} == {
+            oid: [*AREAS[oid].split(", "), *topics] for oid, topics in TOPICS.items()}
     # The directory collector does not write the hand-entered row.
     assert after[MSRP_MANUAL] == _manual_msrp()
 
@@ -419,6 +479,12 @@ def test_a_list_only_refresh_does_not_bring_the_replaced_directory_wording_back_
     (UCONN_HEALTH, {"program_url": "https://health.uconn.edu/another-program/"}, ("no", True, "2027-02-01", True)),
     (UTSW, {"deadline_raw": "2/1/28"}, ("no", True, "2028-02-01", True)),
     (CARDIOSURF, {"deadline_raw": "2/13/28"}, ("yes", False, "2028-02-13", True)),
+    (STANFORD_SURF, {"deadline_raw": "2/1/28"}, ("yes", False, "2028-02-01", True)),
+    (RISE, {"program_url": "https://www.rise.rutgers.edu/another"}, ("no", True, "2027-02-15", True)),
+    (UCLA_AMGEN, {"deadline_raw": "2/1/28"}, ("no", True, "2028-02-01", True)),
+    (GT_SURE, {"deadline_raw": "2/15/28"}, ("no", True, "2028-02-15", True)),
+    (COLORADO, {"deadline_raw": "2/1/28"}, ("no", True, "2028-02-01", True)),
+    (BUFFALO, {"deadline_raw": "2/15/28"}, ("no", True, "2028-02-15", True)),
 ])
 def test_a_later_cohort_or_a_changed_listing_keeps_the_directorys_own_values(oid, changed, directory_terms):
     row = _directory_row(oid, **changed)
@@ -427,8 +493,10 @@ def test_a_later_cohort_or_a_changed_listing_keeps_the_directorys_own_values(oid
     assert "superseded_work_auth_notes" not in row["metadata"]
     assert "superseded_directory_deadline" not in row["metadata"]
     assert row["metadata"].get("deadline_note") not in (RISS_CLOSES, SRAII_EXPECTED)
+    assert row["eligibility"]["preferred_year"] == ["freshman", "sophomore", "junior", "senior"]
+    assert row["keywords"] == [area for area in AREAS.get(oid, "").split(", ") if area]
     for field in ("international_students", "citizenship", "work_authorization_notes", "min_gpa", "duration",
-                  "application_window"):
+                  "application_window", "class_year", "research_areas"):
         assert host_program_terms.quote(row, field) is None
 
 
@@ -547,11 +615,17 @@ def test_every_review_names_the_program_page_its_words_and_the_day():
     assert set(reviewed_program_terms.REVIEWS) == {*DIRECTORY, MSRP_MANUAL}
     for oid, review in reviewed_program_terms.REVIEWS.items():
         assert review.checked_on == READ_ON.get(oid, date(2026, 12, 29)), oid
-        stated = [fact[1] for fact in (review.duration, review.min_gpa, review.deadline_note) if fact]
+        stated = [fact[1] for fact in (review.duration, review.min_gpa, review.deadline_note, review.class_years)
+                  if fact]
+        if review.topics:
+            # Buffalo's program page refuses to be read: its topics are in the directory's own description.
+            assert (review.topics[1].page == review.url) == (oid == BUFFALO), oid
+            if oid != BUFFALO:
+                stated.append(review.topics[1])
         if review.withdrawn:
             stated.append(review.withdrawn.stated)
         pages = [fact.page for fact in stated] + ([review.international.page] if review.international else [])
-        assert pages, oid
+        assert pages or oid == BUFFALO, oid
         assert all(page.startswith("https://") and "researchops.web.illinois.edu" not in page for page in pages), oid
         assert all(fact.quote.strip() for fact in stated), oid
         # An answer other than "unknown" is one the page gives in words.
@@ -599,6 +673,13 @@ def test_every_review_names_the_program_page_its_words_and_the_day():
     (UTSW, "international_students", UTSW_PAGE, "U.S. citizens or possess an F1 visa"),
     (CARDIOSURF, "international_students", CARDIOSURF_PAGE + "/application.html", "United States visa holder"),
     (CARDIOSURF, "min_gpa", CARDIOSURF_PAGE + "/application.html", "GPA of at least 3.0"),
+    (STANFORD_SURF, "class_year", STANFORD_SURF_PAGE, "rising junior or non-graduating senior"),
+    (RISE, "class_year", RISE_PAGE, "sophomores, juniors, or non-graduating seniors"),
+    (RISE, "min_gpa", RISE_PAGE, "GPA ≥ 3.0"),
+    (UCLA_AMGEN, "class_year", UCLA_AMGEN_PAGE, "Juniors and non-graduating Seniors"),
+    (GT_SURE, "class_year", GT_SURE_PAGE, "Rising juniors and rising seniors"),
+    (COLORADO, "research_areas", COLORADO_PAGE, "molecular neurobiology"),
+    (BUFFALO, "research_areas", SRO + "university-buffalo-biological-sciences-reu", "Genome structure, evolution"),
 ])
 def test_a_corrected_fact_is_shown_with_the_program_page_that_states_it(oid, field, page, words):
     row = _directory_row(oid)
@@ -608,6 +689,40 @@ def test_a_corrected_fact_is_shown_with_the_program_page_that_states_it(oid, fie
     public = project_public_opportunity_payload(copy.deepcopy(row), row)
     facets = build_detail_fields(public, row)["fields"]
     assert any(cited == quote for facet in facets.values() for cited in facet["quotes"].values())
+
+
+@pytest.mark.parametrize("oid", CLASS_YEARS)
+def test_a_freshman_is_not_told_that_a_program_for_later_years_takes_freshmen(oid, monkeypatch):
+    """The directory has no class-year field, so its collector stores all four years."""
+    profile = {"home_school": "uiuc", "year": "freshman", "major": "Chemistry", "college": "",
+               "research_interests_text": "chemistry", "desired_fields": ["chemistry"], "hard_skills": [],
+               "coursework": [], "experience_level": "beginner", "seeking_type": ["summer_program", "research"]}
+
+    def told(row):
+        [result] = ranker.rank_all(profile, [_sanitize_opportunity(copy.deepcopy(row))])
+        return [reason for reason in result.reasons_fit if "freshm" in reason.lower()]
+
+    row = _directory_row(oid)
+    assert row["eligibility"]["preferred_year"] == CLASS_YEARS[oid] and not told(row)
+    with monkeypatch.context() as patch:
+        patch.setattr(reviewed_program_terms, "REVIEWS", {})
+        assert told(_directory_row(oid))
+    # A stored year list the tagger guessed from the description is replaced, its stamp with it.
+    guessed = _directory_row(oid)
+    guessed["eligibility"]["preferred_year"] = ["freshman"]
+    guessed["metadata"]["inferred_fields"] = {"eligibility.preferred_year": "rule:llm_tagger"}
+    loaded = _sanitize_opportunity(guessed)
+    assert loaded["eligibility"]["preferred_year"] == CLASS_YEARS[oid]
+    assert "eligibility.preferred_year" not in (loaded["metadata"].get("inferred_fields") or {})
+
+
+def test_the_topics_a_program_page_names_join_the_directorys_broad_areas_once():
+    for oid, topics in TOPICS.items():
+        row = _directory_row(oid)
+        assert row["keywords"] == [*AREAS[oid].split(", "), *topics]
+        assert _sanitize_opportunity(copy.deepcopy(row))["keywords"] == row["keywords"]
+        # Without them the row no longer shows what the page's words stand behind.
+        assert host_program_terms.quote({**row, "keywords": AREAS[oid].split(", ")}, "research_areas") is None
 
 
 def test_the_page_that_names_no_nationality_gives_no_international_citation():

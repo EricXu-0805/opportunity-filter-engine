@@ -1001,7 +1001,8 @@ def test_the_page_label_pass_retires_offices_and_directory_links_before_the_unit
     read as a person the page links and the scrape missed."""
     labels = ["Fiscal Office", "Dean's Office", "Chemistry Directory", "Emeritus and Retired Faculty",
               "Example Music Library", "Technology Center", "Human Resources and Payroll",
-              "Advancement and Outreach", "No Results for this filter set", "Proxy Error", "Research Scientist"]
+              "Advancement and Outreach", "No Results for this filter set", "Proxy Error", "Research Scientist",
+              "Error establishing a database connection", "Example load interactions:"]
     rows = [rec(f"faculty-tu-bio-c{i:07x}", seen=RECENT) for i in range(len(labels))]
     for row, label in zip(rows, labels, strict=True):
         row["pi_name"] = label

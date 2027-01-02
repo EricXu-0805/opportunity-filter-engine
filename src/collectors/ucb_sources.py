@@ -306,7 +306,9 @@ UCB_SOURCES: list[dict] = [
                 "Ten weeks of mentored summer research in a lab of Berkeley's Department of "
                 "Integrative Biology, with workshops, a retreat at the Hastings Natural History "
                 "Reservation and a closing symposium. Undergraduates must have completed four "
-                "semesters or six quarters of study; recent graduates can also apply.",
+                "semesters or six quarters of study, recent graduates can also apply, and the "
+                "page says the program does not suit students interested in medical, dental or "
+                "veterinary programs.",
                 organization="Department of Integrative Biology, UC Berkeley",
                 department="Integrative Biology",
                 lab_or_program="IB SURE",

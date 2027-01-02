@@ -126,7 +126,7 @@ SCHOOL: dict = {
                     lab_or_program="LSSURP",
                     opportunity_type="summer_program",
                     preferred_year=["sophomore", "junior"],
-                    deadline_note="Applications due early February.",
+                    deadline_note="Applications are due February 1, 2027 (midnight CT).",
                     keywords=["life sciences", "biomedical research",
                               "summer program", "mentorship",
                               "graduate school prep", "lab research"],

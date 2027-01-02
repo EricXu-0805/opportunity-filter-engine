@@ -2301,8 +2301,13 @@ def refresh_all(
 
         # Last, when every other pass has decided which rows are listed.
         hidden_duplicates = duplicate_programs.hide(all_opps, gave_way)
-        summary["sources"]["duplicate_programs"] = {"hidden": hidden_duplicates, "status": "ok"}
+        left_their_list = duplicate_programs.left_their_list(all_opps)
+        summary["sources"]["duplicate_programs"] = {
+            "hidden": hidden_duplicates, "left_their_list": left_their_list, "status": "ok"}
         logger.info("duplicate_programs: %d row(s) hidden, their program listed in another row", hidden_duplicates)
+        if left_their_list:
+            logger.warning("duplicate_programs: no list holds %s any more; a program that was renamed is listed "
+                           "twice until GIVES_WAY names its new row", ", ".join(left_their_list))
 
         atomic_write_json(PROCESSED_FILE, all_opps)
 

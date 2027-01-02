@@ -752,11 +752,13 @@ SCHOOL: dict = {
                     lab_or_program="SUMR",
                     opportunity_type="summer_program",
                     paid="yes",
-                    compensation="$20/hour for 40 hours/week",
+                    compensation="$20/hour for 40 hours/week over twelve weeks (June 1 to August 20, 2027)",
                     eligibility_majors=["health care management", "economics", "biology", "public policy", "statistics"],
-                    preferred_year=["sophomore", "junior"],
-                    international_friendly="unknown",
-                    deadline_note="Winter application cycle (January–February)",
+                    preferred_year=["freshman", "sophomore", "junior"],
+                    international_friendly="yes",
+                    work_auth_notes="SUMR does not sponsor international students. It accepts those enrolled in an "
+                    "undergraduate program in the United States whose home institution can sponsor them.",
+                    deadline_note="Applications for summer 2027 are due February 1, 2027 at 11:59 PM ET.",
                     keywords=["health services research", "health equity", "paid summer research", "mentored"],
                 ),
                 program(
@@ -807,23 +809,26 @@ SCHOOL: dict = {
                     "https://www.lrsm.upenn.edu/outreach/reu/",
                     "The Laboratory for Research on the Structure of Matter, Penn's "
                     "NSF-supported Materials Research Science and Engineering "
-                    "Center, offers up to twenty Summer Research Fellowships to "
-                    "undergraduates from colleges across the United States majoring "
-                    "in science or engineering. Students spend ten weeks on "
-                    "individual materials-research projects under Penn faculty "
-                    "supervision in chemistry, physics, biochemistry, biophysics, "
-                    "materials science, or engineering, with weekly faculty lectures "
-                    "and hands-on workshops, ending in research presentations.",
+                    "Center, runs a ten-week summer program (June 1 to August 6, "
+                    "2027) for undergraduates majoring in science or engineering at "
+                    "colleges across the United States. Students work on a research "
+                    "project in materials science, chemistry, physics, biochemistry, "
+                    "biophysics, or engineering, attend workshops and faculty "
+                    "seminars, and present their results. Preference goes to students "
+                    "who have finished six semesters; those at an earlier stage are "
+                    "encouraged to apply too.",
                     organization="University of Pennsylvania",
                     department="Laboratory for Research on the Structure of Matter",
                     lab_or_program="LRSM REU",
                     opportunity_type="summer_program",
                     paid="stipend",
-                    compensation="$7,000 for the ten-week program",
+                    compensation="$7,250 for the ten weeks, plus housing at no cost; travel assistance is available",
                     eligibility_majors=["materials science", "physics", "chemistry", "engineering"],
-                    preferred_year=["sophomore", "junior"],
+                    preferred_year=["freshman", "sophomore", "junior", "senior"],
                     international_friendly="no",
-                    deadline_note="Applications open November, close in winter (NSF REU rules)",
+                    work_auth_notes="Applicants must be citizens or permanent residents of the U.S.",
+                    deadline_note="Applications for summer 2027 are due February 1, 2027 at 11:59 PM EST. Offers are "
+                    "made on a rolling basis.",
                     keywords=["NSF REU", "materials science", "MRSEC", "paid summer research"],
                 ),
                 program(

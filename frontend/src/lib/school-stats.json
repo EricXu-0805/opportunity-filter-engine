@@ -62,10 +62,10 @@
       "total_count": 160
     },
     "bu": {
-      "listing_count": 5,
+      "listing_count": 6,
       "faculty_contact_count": 1833,
       "unreviewed_count": 0,
-      "total_count": 1838
+      "total_count": 1839
     },
     "buffalo": {
       "listing_count": 4,
@@ -170,10 +170,10 @@
       "total_count": 573
     },
     "duke": {
-      "listing_count": 34,
+      "listing_count": 35,
       "faculty_contact_count": 1195,
       "unreviewed_count": 0,
-      "total_count": 1229
+      "total_count": 1230
     },
     "emory": {
       "listing_count": 5,
@@ -392,10 +392,10 @@
       "total_count": 462
     },
     "rutgers": {
-      "listing_count": 5,
+      "listing_count": 6,
       "faculty_contact_count": 2043,
       "unreviewed_count": 0,
-      "total_count": 2048
+      "total_count": 2049
     },
     "sbu": {
       "listing_count": 6,
@@ -579,9 +579,9 @@
     },
     "upenn": {
       "listing_count": 18,
-      "faculty_contact_count": 1853,
+      "faculty_contact_count": 1852,
       "unreviewed_count": 0,
-      "total_count": 1871
+      "total_count": 1870
     },
     "usc": {
       "listing_count": 6,
@@ -608,10 +608,10 @@
       "total_count": 1100
     },
     "utexas": {
-      "listing_count": 7,
+      "listing_count": 8,
       "faculty_contact_count": 2173,
       "unreviewed_count": 0,
-      "total_count": 2180
+      "total_count": 2181
     },
     "utk": {
       "listing_count": 3,
@@ -645,9 +645,9 @@
     },
     "vt": {
       "listing_count": 7,
-      "faculty_contact_count": 1850,
+      "faculty_contact_count": 1849,
       "unreviewed_count": 0,
-      "total_count": 1857
+      "total_count": 1856
     },
     "washu": {
       "listing_count": 5,
@@ -692,5 +692,5 @@
       "total_count": 1239
     }
   },
-  "national_count": 6278
+  "national_count": 6275
 }

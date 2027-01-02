@@ -55,7 +55,7 @@ def pages(monkeypatch):
     return gets
 
 
-@pytest.mark.parametrize("module, seeds, programs", [(colby, 8, 8), (haverford, 5, 9)])
+@pytest.mark.parametrize("module, seeds, programs", [(colby, 7, 7), (haverford, 5, 9)])
 def test_no_program_page_is_read_and_every_program_is_still_listed(pages, module, seeds, programs):
     records, evidence = campus_graph.fetch_and_normalize_with_evidence(module.SCHOOL, deep=True)
 

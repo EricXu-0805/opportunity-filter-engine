@@ -403,19 +403,22 @@ SCHOOL: dict = {
                     "Duke, with research, lectures, and social activities. Students choose "
                     "nuclear/particle physics at TUNL or high-energy particle physics with the "
                     "Duke HEP group \u2014 HEP participants spend ~6 of the 10 weeks at CERN. Open "
-                    "to undergraduates (US citizens/permanent residents); provides a stipend "
-                    "and housing.",
+                    "to undergraduates (US citizens/permanent residents) who have taken modern "
+                    "physics or an equivalent course by May 2027; outstanding freshmen are "
+                    "considered individually.",
                     organization="Duke University / Triangle Universities Nuclear Laboratory / NSF",
                     department="Department of Physics",
                     lab_or_program="TUNL REU",
                     opportunity_type="summer_program",
                     paid="stipend",
-                    compensation="Stipend + housing (10 weeks)",
+                    compensation="$7,000 stipend plus on-campus housing and a meal supplement (May 16 to July 24, 2027)",
                     eligibility_majors=["physics", "astronomy", "engineering physics", "mathematics"],
-                    preferred_year=["sophomore", "junior", "senior"],
+                    preferred_year=["freshman", "sophomore", "junior", "senior"],
                     international_friendly="no",
-                    deadline_note="NSF REU: US citizens/permanent residents. Applications typically due in February.",
-                    keywords=["physics", "nuclear physics", "particle physics", "NSF REU", "TUNL"],
+                    work_auth_notes="NSF-funded students must be U.S. citizens or U.S. permanent residents.",
+                    deadline_note="Applications for summer 2027 are due January 28, 2027 at 11:59 PM EST.",
+                    keywords=["physics", "nuclear physics", "particle physics", "nuclear astrophysics",
+                              "neutrino physics", "dark matter", "NSF REU", "TUNL"],
                 ),
                 program(
                     "dibs",

@@ -479,6 +479,7 @@ class TestEveryConfiguredNoteTheRuleReads:
         ),
         "caltech/surf_exchange_iceland": "Application due by March 1, 2027, 5:00 pm",
         "duke/goldwater_scholarship": "Requires campus nomination; 2026 cycle deadline Nov 6, 2026",
+        "duke/tunl_reu": "Applications for summer 2027 are due January 28, 2027 at 11:59 PM EST.",
         "gatech/petit_scholars":
             "2027 cohort applications were due Sept. 15, 2026; dates for the next cohort are not posted yet",
         "jhu/jhu_ustar": "2025 cohort applications were due January 24, 2025; no later dates are posted",
@@ -491,6 +492,9 @@ class TestEveryConfiguredNoteTheRuleReads:
             "2026 deadline was 5:00 PM Monday, April 6, 2026; 2027 deadline not posted yet",
         "northwestern/nu_mrsec_reu": "Deadline Feb 12, 2027 for Summer 2027",
         "northwestern/nu_mrsec_uri": "Application deadline October 31, 2026 for the academic-year cohort",
+        "rutgers/aresty_rise": "Applications close February 15, 2027.",
+        "rutgers/dimacs_reu": "Applications for summer 2027 are due January 31, 2027, and recommendation letters "
+                              "February 5, 2027.",
         "sbu/explorations_in_stem": "Centralized URECA summer application, deadline March 12, 2027",
         "sbu/suny_soar": "2026 applications closed (deadline was March 24, 2026); 2027 deadline not posted yet",
         "sbu/ureca_summer": "One centralized application covers URECA Summer, Explorations in STEM and the Velay "
@@ -516,8 +520,7 @@ class TestEveryConfiguredNoteTheRuleReads:
                                       "Faculty letters are due with the application.",
         "uchicago/ede_plus": "Annual program; 2026 cohort application closed Feb 16, 2026; details of the EDE+ 2027 "
                              "application are not posted yet.",
-        "ucla/amgen_scholars_ucla":
-            "2026 application materials were due February 1, 2026; 2027 dates are not posted yet",
+        "ucla/amgen_scholars_ucla": "All application materials must be received by February 1, 2027.",
         "ucla/urc_sciences_summer": "Summer 2026 applications were due 11:59 PM Monday, March 2, 2026; summer 2027 "
                                     "dates are not posted yet",
         "ucla/ursp_sciences": "Application for 2026-2027 closed June 16, 2026 at 11:59 PM; the 2027-2028 application "
@@ -526,10 +529,13 @@ class TestEveryConfiguredNoteTheRuleReads:
             "Summer 2026 applications were due March 9, 2026; dates for the next cycle are not posted yet.",
         "uf/suirp":
             "Applications closed February 15, 2026 at 11:59 PM; dates for the next cycle are not posted yet.",
+        "umn/lssurp": "Applications are due February 1, 2027 (midnight CT).",
         "upenn/mindcore_fellowship": "Applications for summer 2027 are due January 10, 2027.",
         "upenn/purm": "Student applications for summer 2027 are due February 17, 2027 at 11:59 p.m. (tentative).",
         "upenn/ship": "Applications for summer 2027 are due February 21, 2027.",
+        "upenn/sumr": "Applications for summer 2027 are due February 1, 2027 at 11:59 PM ET.",
         "upenn/wharton_spur": "Application deadline is March 22, 2027",
+        "utah/utah_spur": "Applications are due January 24, 2027.",
         "uw/chem_summer_awards": "Applications for summer 2027 are due January 15, 2027 at 11:59 p.m. Pacific time.",
         "washu/dbbs_amgen_scholars": "2026 application deadline was February 2, 2026; the page has not posted a "
                                      "2027 Amgen Scholars application yet",

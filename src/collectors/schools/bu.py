@@ -76,19 +76,28 @@ SCHOOL: dict = {
                     "surf",
                     "Summer Undergraduate Research Fellowship (SURF) — Boston University",
                     "https://www.bu.edu/surf/",
-                    "A summer research fellowship in the life sciences at BU "
-                    "designed to promote access to research experiences for "
-                    "talented undergraduates. Open to students from BU and "
-                    "from other institutions, with particular attention to "
-                    "students with less access to first-class research "
-                    "opportunities. Fellows conduct mentored laboratory "
-                    "research in cohorts that have run annually since 2001.",
+                    "Ten weeks of full-time research (early June to mid-August) "
+                    "in a Boston University lab under a faculty mentor, in "
+                    "biology, molecular biology, biochemistry, genetics, or "
+                    "environmental science. The 2027 program is an NSF REU site "
+                    "on gene expression with about ten places, most of them for "
+                    "rising juniors and seniors from other colleges, especially "
+                    "those with less access to research; two or three go to BU "
+                    "students. Fellows attend weekly seminars and return in "
+                    "October for BU's undergraduate research symposium.",
                     lab_or_program="SURF",
-                    opportunity_type="research",
+                    opportunity_type="summer_program",
                     paid="stipend",
+                    compensation="$7,000 stipend, housing, $80 a week for food, and up to $600 for travel",
+                    eligibility_majors=["biology", "molecular biology", "biochemistry", "genetics",
+                                        "environmental science"],
                     preferred_year=["sophomore", "junior"],
-                    keywords=["summer research", "life sciences", "biology",
-                              "fellowship"],
+                    international_friendly="no",
+                    work_auth_notes="Fellowships go only to US citizens and permanent residents.",
+                    deadline_note="Applications for summer 2027 open in late January 2027 and are due April 1, 2027. "
+                    "Offers are made on a rolling basis.",
+                    keywords=["summer research", "biology", "molecular biology", "biochemistry",
+                              "genetics", "environmental science", "gene expression", "fellowship"],
                 ),
                 program(
                     "brite_reu",

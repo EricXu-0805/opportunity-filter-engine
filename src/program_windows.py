@@ -106,6 +106,16 @@ _UW_CHEM = "https://chem.washington.edu/scholarships-and-financial-support"
 _MEMC_REU = "https://mem-c.washington.edu/undergraduates/reu/"
 _HOLSTROM = "https://awards.advising.wisc.edu/all-scholarships/holstrom-enviromental-research-fellowship/"
 _MINDCORE = "https://mindcore.sas.upenn.edu/research/summer/"
+_LRSM = "https://www.lrsm.upenn.edu/outreach/reu/"
+_SUMR = "https://ldi.upenn.edu/education/penn-ldi-training-programs/sumr/"
+_BU_SURF = "https://www.bu.edu/surf/"
+_TUNL = "https://tunl.duke.edu/education/reu"
+_RISE = "https://aresty.rutgers.edu/programs-funding/the-research-intensive-summer-experience"
+_IOT4AG = "https://iot4ag.us/reu-program/"
+_LSSURP = "https://med.umn.edu/gps/undergraduate-research/life-sciences-summer"
+_UTAH_SPUR = "https://our.utah.edu/research-scholarship-opportunities/spur/"
+_UCLA_AMGEN = "https://sciences.ugresearch.ucla.edu/programs-and-scholarships/amgen-scholars/"
+_SURE = "https://sure.gatech.edu"
 _JAN_1 = date(2027, 1, 1)
 
 # A page that writes its dates without a year ("March 1: Application
@@ -128,6 +138,10 @@ WINDOWS: dict[tuple[str, str], ProgramWindow] = {
         "Online application: December 15, 2026 – February 15, 2027",
         date(2026, 12, 15), "Online application: December 15, 2026 – February 15, 2027",
         "America/Chicago", "December 15, 2026",
+    ),
+    ("manual", "ext-stanford-surf"): ProgramWindow(
+        "https://engineering.stanford.edu/SURFBayArea", "https://engineering.stanford.edu/SURF", _JAN_1,
+        date(2027, 2, 1), "Application dates: Nov 1, 2026 - Feb 1, 2027",
     ),
     ("ucb", "surf"): ProgramWindow(
         _SURF, _SURF, date(2026, 12, 22), date(2027, 3, 19),
@@ -190,6 +204,48 @@ WINDOWS: dict[tuple[str, str], ProgramWindow] = {
     ("upenn", "ship"): ProgramWindow(_SHIP, _SHIP, _DEC_30, date(2027, 2, 21), "Deadline: 02/21/2027"),
     ("upenn", "mindcore_fellowship"): ProgramWindow(
         _MINDCORE, _MINDCORE, _JAN_1, date(2027, 1, 10), "The application deadline is January 10, 2027.",
+    ),
+    ("upenn", "lrsm_reu"): ProgramWindow(
+        _LRSM, _LRSM, _JAN_1, date(2027, 2, 1),
+        "Application window opens on November 17, 2026 – February 1, 2027 (11:59 PM, EST)",
+    ),
+    ("upenn", "sumr"): ProgramWindow(
+        _SUMR, _SUMR, _JAN_1, date(2027, 2, 1),
+        "The SUMR 2027 application is open until February 1, 2027, 11:59 pm ET.",
+    ),
+    # Its FAQ says "approximately April 15, 2027"; the program page's day is earlier.
+    ("bu", "surf"): ProgramWindow(
+        _BU_SURF, _BU_SURF, _JAN_1, date(2027, 4, 1),
+        "The application period for the Summer 2027 SURF program will run from late January, 2027 until April 1, 2027.",
+    ),
+    ("duke", "tunl_reu"): ProgramWindow(
+        _TUNL, _TUNL + "/apply", _JAN_1, date(2027, 1, 28),
+        "The deadline for the submission of all application materials will be 11:59 PM EST on Thursday, "
+        "January 28, 2027",
+    ),
+    ("rutgers", "dimacs_reu"): ProgramWindow(
+        "http://reu.dimacs.rutgers.edu/", "https://dimacs.rutgers.edu/information-about-dimacs-reu", _JAN_1,
+        date(2027, 1, 31), "The application deadline is January 31, 2027.",
+    ),
+    ("rutgers", "aresty_rise"): ProgramWindow(
+        _RISE, _RISE, _JAN_1, date(2027, 2, 15), "Applications close February 15, 2027.",
+    ),
+    ("purdue", "iot4ag_reu"): ProgramWindow(
+        _IOT4AG, _IOT4AG, _JAN_1, date(2027, 2, 28), "Applications Accepted through February 28, 2027",
+    ),
+    ("umn", "lssurp"): ProgramWindow(
+        _LSSURP, _LSSURP, _JAN_1, date(2027, 2, 1),
+        "Please check with them to ensure these have been submitted by the application deadline, February 1, 2027.",
+    ),
+    ("utah", "utah_spur"): ProgramWindow(
+        _UTAH_SPUR, _UTAH_SPUR, _JAN_1, date(2027, 1, 24), "Applications are due January 24, 2027.",
+    ),
+    ("ucla", "amgen_scholars_ucla"): ProgramWindow(
+        _UCLA_AMGEN, _UCLA_AMGEN, _JAN_1, date(2027, 2, 1),
+        "All materials must be received by the posted deadline of February 1, 2027.",
+    ),
+    ("gatech", "sure_reu"): ProgramWindow(
+        _SURE, _SURE, _JAN_1, date(2027, 2, 15), "February 15, 2027 Application Deadline",
     ),
     ("upenn", "wharton_spur"): ProgramWindow(
         _SPUR, _SPUR, _DEC_30, date(2027, 3, 22), "The application deadline is March 22, 2027.",

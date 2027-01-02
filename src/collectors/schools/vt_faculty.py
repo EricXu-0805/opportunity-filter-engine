@@ -463,7 +463,8 @@ SCHOOL: dict = {
         _grid("SBIO", "Department of Sustainable Biomaterials",
               ["Sustainable Biomaterials", "Packaging Systems and Design"],
               "https://sbio.vt.edu/our-people/faculty.html",
-              {"card": "div.vt-col:has(strong:is(div.vt-col p strong))", "name": "p strong",
+              # The head's card has his name in an h3 and his topics in p strong.
+              {"card": "div.vt-col:has(strong:is(div.vt-col p strong))", "name": "h3 strong, p strong",
                "link": "a[href*='.html']", "email": "a[href^='mailto:']",
                "research_re": _EXPERTISE_RE},
               # The whole faculty grid rides under the "Department Head" h2;

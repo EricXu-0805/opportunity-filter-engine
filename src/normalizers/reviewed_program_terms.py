@@ -12,6 +12,11 @@ that read no deadline carries it. The directory collector marks every dateless
 row it reads as rolling, so a listing that drops the date is not covered.
 A row given the date its program page calls expected stays covered while it
 carries that date as an estimate.
+
+The directory has no field for class years (its collector stores all four) and
+names a program's subject by broad areas only. Where the program's own row at
+its school gives way to the directory's (duplicate_programs), the class years
+and topics that row had are read here instead.
 Standard library only.
 """
 from dataclasses import dataclass
@@ -57,6 +62,8 @@ class Review:
     international: International | None = None
     duration: tuple | None = None    # (value, Stated)
     min_gpa: tuple | None = None     # (value, Stated)
+    class_years: tuple | None = None     # (the years a student applies in, Stated)
+    topics: tuple | None = None      # (keywords added to the directory's areas, Stated)
     deadline_note: tuple | None = None   # (metadata.deadline_note, Stated)
     expected_deadline: str | None = None   # the date the page behind `deadline_note` calls expected
     drop_deadline_note: bool = False
@@ -86,6 +93,11 @@ _SURI = "https://www.houstonmethodist.org/academic-institute/education/research/
 _UCONN_HEALTH = "https://health.uconn.edu/graduate-school/academics/programs/summer/"
 _UTSW = "https://gsbs.utsouthwestern.edu/research-opportunities/surf/"
 _CARDIOSURF = "https://fbri.vtc.vt.edu/education/undergraduate-research/cardiosurf"
+_NEW_YEAR = date(2027, 1, 1)
+_RISE = "https://aresty.rutgers.edu/programs-funding/the-research-intensive-summer-experience"
+_UCLA_AMGEN = "https://sciences.ugresearch.ucla.edu/programs-and-scholarships/amgen-scholars/"
+_GT_SURE = "https://sure.gatech.edu/about-sure"
+_COLORADO = "https://www.bmb.colostate.edu/reu-program-description/"
 REVIEWS = {
     # The directory's citizenship field says citizens, nationals or permanent
     # residents only. The program's FAQ lists international undergraduates.
@@ -319,7 +331,7 @@ REVIEWS = {
     ),
     # The directory lists this program twice and gives a different citizenship field each time.
     "sro-03a3a507": Review(
-        "uiuc_sro", _SRO + "cardiosurf-virginia-tech", date(2027, 1, 1), ("2027-02-14",), (_CARDIOSURF + ".html",),
+        "uiuc_sro", _SRO + "cardiosurf-virginia-tech", _NEW_YEAR, ("2027-02-14",), (_CARDIOSURF + ".html",),
         international=International(
             "yes",
             "U.S. citizens, permanent residents, and U.S. visa holders authorized to work full-time (40 hours a "
@@ -330,6 +342,68 @@ REVIEWS = {
             listed=_NO_REQUIREMENT,
         ),
         min_gpa=(3.0, Stated(_CARDIOSURF + "/application.html", "Must possess a cumulative GPA of at least 3.0")),
+    ),
+    # A rising junior applies as a sophomore.
+    "sro-8afbafc6": Review(
+        "uiuc_sro", _SRO + "stanford-engineering-summer-undergraduate-research-fellowship-surf", _NEW_YEAR,
+        ("2027-02-01",),
+        ("https://engineering.stanford.edu/students-academics/equity-and-inclusion-initiatives/"
+         "prospective-graduate-programs/summer",),
+        class_years=(("sophomore", "junior"), Stated(
+            "https://engineering.stanford.edu/SURF",
+            "Be a rising junior or non-graduating senior who has completed sophomore year of undergraduate study")),
+    ),
+    "sro-d1d96bb4": Review(
+        "uiuc_sro", _SRO + "research-intensive-summer-experience-rise-rutgers", _NEW_YEAR, ("2027-02-15",),
+        ("https://www.rise.rutgers.edu",),
+        min_gpa=(3.0, Stated(_RISE, "For sophomores, juniors, or non-graduating seniors; GPA \u2265 3.0.")),
+        class_years=(("sophomore", "junior", "senior"), Stated(
+            _RISE, "For sophomores, juniors, or non-graduating seniors; GPA \u2265 3.0.")),
+    ),
+    "sro-f218f6ee": Review(
+        "uiuc_sro", _SRO + "amgen-scholars-program-science-and-biotechnology", _NEW_YEAR, ("2027-02-01",),
+        (_UCLA_AMGEN,),
+        class_years=(("sophomore", "junior", "senior"), Stated(
+            _UCLA_AMGEN,
+            "Sophomores (with 4 quarters or 3 semesters of college experience), Juniors and non-graduating Seniors "
+            "(who are returning in the fall to continue their undergraduate experience).")),
+    ),
+    # The quote keeps the page's own "college of university".
+    "sro-dd9ba875": Review(
+        "uiuc_sro", _SRO + "georgia-tech-summer-undergraduate-research-engineering-sure", _NEW_YEAR,
+        ("2027-02-15",), (_GT_SURE,),
+        class_years=(("sophomore", "junior"), Stated(
+            _GT_SURE,
+            "Rising juniors and rising seniors from any U.S. based college of university (who will not have "
+            "graduated by May 2027)")),
+    ),
+    "sro-823b57f5": Review(
+        "uiuc_sro", _SRO + "colorado-state-university-molecular-bioscience-reu", _NEW_YEAR, ("2027-02-01",),
+        (_COLORADO,),
+        topics=(
+            ("biochemistry", "molecular biology", "protein structure", "gene expression", "molecular neurobiology",
+             "cancer biology", "plant biology", "embryonic development", "diabetes", "cytoskeleton", "virology"),
+            Stated(_COLORADO,
+                   "research projects in biochemistry and molecular biology for ten weeks each summer. This program "
+                   "allows students to participate in active research in a wide range of areas, including protein "
+                   "structure and function, transcriptional mechanisms, molecular neurobiology, regulation of gene "
+                   "expression in a chromatin context, cancer biology, plant biology, embryonic development, "
+                   "diabetes, cytoskeleton dynamics, and virology."),
+        ),
+    ),
+    # The program page refused to be read. These are the words of the directory's own description.
+    "sro-856440de": Review(
+        "uiuc_sro", _SRO + "university-buffalo-biological-sciences-reu", _NEW_YEAR, ("2027-02-15",),
+        ("https://arts-sciences.buffalo.edu/biological-sciences/undergraduate/experiential-learning/"
+         "summer-research.html",),
+        topics=(
+            ("biology", "genomics", "evolution", "gene expression", "neuronal physiology"),
+            Stated(_SRO + "university-buffalo-biological-sciences-reu",
+                   "The program takes place in the Department of Biological Sciences at the University at Buffalo. "
+                   "It is an 8-week summer program in which students work alongside a faculty mentor on a research "
+                   "project from one of four research themes: Genome structure, evolution and expression. Neuronal "
+                   "physiology in health and disease."),
+        ),
     ),
 }
 IDS = tuple(REVIEWS)
@@ -378,6 +452,12 @@ def apply_terms(record: dict) -> None:
                 stamps.pop("eligibility." + key, None)
     if review.min_gpa and isinstance(eligibility, dict):
         eligibility["min_gpa"] = review.min_gpa[0]
+    if review.class_years and isinstance(eligibility, dict):
+        eligibility["preferred_year"] = list(review.class_years[0])
+        if isinstance(metadata.get("inferred_fields"), dict):
+            metadata["inferred_fields"].pop("eligibility.preferred_year", None)
+    if review.topics:
+        record["keywords"] = list(dict.fromkeys([*(record.get("keywords") or []), *review.topics[0]]))
     if review.duration:
         record["duration"] = review.duration[0]
     if review.expected_deadline:
@@ -428,6 +508,11 @@ def quote(record: dict, field: str) -> dict | None:
         stated = stated if carried else None
     elif field == "min_gpa" and review.min_gpa and eligibility.get("min_gpa") == review.min_gpa[0]:
         stated = review.min_gpa[1]
+    elif (field == "class_year" and review.class_years
+            and eligibility.get("preferred_year") == list(review.class_years[0])):
+        stated = review.class_years[1]
+    elif field == "research_areas" and review.topics and set(review.topics[0]) <= set(record.get("keywords") or []):
+        stated = review.topics[1]
     elif field == "duration" and review.duration and record.get("duration") == review.duration[0]:
         stated = review.duration[1]
     elif field == "application_window" and review.deadline_note:

@@ -762,7 +762,7 @@ SCHOOL: dict = {
                     eligibility_majors=["agricultural engineering", "electrical engineering", "computer science", "agronomy", "engineering"],
                     preferred_year=["freshman", "sophomore", "junior"],
                     international_friendly="no",
-                    deadline_note="NSF REU cycle; applications typically due winter/spring",
+                    deadline_note="Applications are accepted through February 28, 2027. The date may move as places fill.",
                     keywords=["REU", "IoT", "agriculture", "engineering research center", "NSF"],
                 ),
             ],

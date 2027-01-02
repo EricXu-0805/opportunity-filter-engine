@@ -10,7 +10,9 @@ page and are two programs.
 
 A row gives way only while the other is listed, so a program does not leave
 the listings when one list drops it. Of several rows that give way to one,
-the first in the table then stays.
+the first in the table then stays. A passed deadline is no drop: the other
+row, which often states no date, stays off until that summer is over, or the
+closed program would be listed as open and mailed to saved searches as new.
 
 Usage:
     python3 -m src.normalizers.duplicate_programs          # the committed shards, dry run
@@ -28,6 +30,7 @@ from pathlib import Path
 from src.collectors.atomic_json import atomic_write_json
 
 from .deactivate_past import DEFAULT_SHARDS_DIR, deactivate_past
+from .deadlines import parse_to_date
 
 REASON = "same_program_listed"
 
@@ -39,7 +42,7 @@ GIVES_WAY = {
     # school's row adds housing, meals, travel and class years.
     "sro-8f6e9e3d": "stanford-1a20b2e045cf",
     # Boston University's SURF, which takes students of other schools.
-    "bu-40d4a1f981c6": "sro-2ffeff84",
+    "sro-2ffeff84": "bu-40d4a1f981c6",
     # Two names of one Lurie Cancer Center application (LYRIC).
     "sro-f56894d8": "northwestern-3dc7e6576197",
     "sro-b5730efa": "northwestern-3dc7e6576197",
@@ -55,8 +58,8 @@ GIVES_WAY = {
     # The IoT4Ag center's REU.
     "purdue-02b66a9be672": "sro-4658de3f",
     # Penn: SUMR, the LRSM REU and the MindCORE fellowship.
-    "upenn-5ab51a79e4ca": "sro-f32d8455",
-    "upenn-3e0d8305b921": "sro-473859d5",
+    "sro-f32d8455": "upenn-5ab51a79e4ca",
+    "sro-473859d5": "upenn-3e0d8305b921",
     "sro-d9e44620": "upenn-7e77b542b96c",
     # Minnesota's life sciences program (LSSURP).
     "umn-ac2a3b9e3f6f": "sro-a944f14b",
@@ -75,10 +78,10 @@ GIVES_WAY = {
     # Texas A&M San Antonio's INSPIRE, twice in the directory.
     "sro-7840519b": "sro-ba9f844f",
     # The Triangle Universities Nuclear Laboratory REU.
-    "duke-f4097301d93f": "sro-5c25b914",
+    "sro-5c25b914": "duke-f4097301d93f",
     # Rutgers: RISE and the DIMACS REU.
     "rutgers-9992b0ada588": "sro-d1d96bb4",
-    "rutgers-5083e6bec6c5": "sro-1efd184e",
+    "sro-1efd184e": "rutgers-5083e6bec6c5",
     # Georgia Tech's SURE.
     "gatech-8601ced6d666": "sro-dd9ba875",
     # Johns Hopkins' AI-CARE REU.
@@ -88,6 +91,24 @@ GIVES_WAY = {
     # Stanford Engineering's SURF.
     "ext-stanford-surf": "sro-8afbafc6",
 }
+
+
+# Rows that stay whose date is not the last day to apply. Purdue's page:
+# "Priority Deadline January 15, 2027 (rolling after)".
+OPEN_AFTER_THE_DATE = frozenset({"sro-ecf4a6c1"})
+
+
+def _closed_this_season(row: dict, today: date) -> bool:
+    """Whether ``row`` left because its deadline passed and the summer it was
+    for is not over. A deadline from August on is for the next summer."""
+    if row["id"] in OPEN_AFTER_THE_DATE or (row.get("metadata") or {}).get("deactivation_reason") != "deadline_passed":
+        return False
+    closed = parse_to_date(row.get("deadline"))
+    return closed is not None and today < date(closed.year + (closed.month >= 8), 8, 1)
+
+
+def _states_no_date(row: dict) -> bool:
+    return not row.get("deadline") or row.get("deadline_is_estimate") is True
 
 
 def show_again(opps: list[dict]) -> dict[str, str]:
@@ -108,23 +129,42 @@ def show_again(opps: list[dict]) -> dict[str, str]:
 
 
 def hide(opps: list[dict], since: dict[str, str], today: date | None = None) -> int:
-    """Take each listed row whose program stays listed in another row off the
-    listings, under the day in ``since`` when it left before. Returns how many."""
+    """Take each listed row whose program stays listed in another row, or
+    closed there this season, off the listings, under the day in ``since``
+    when it left before. Returns how many."""
+    today = today or date.today()
     programs: dict[str, list[str]] = {}
     for gives_way, stays in GIVES_WAY.items():
         programs.setdefault(stays, [stays]).append(gives_way)
     involved = {*GIVES_WAY, *programs}
-    listed = {opp["id"]: opp for opp in opps
-              if opp.get("id") in involved and (opp.get("metadata") or {}).get("is_active") is not False}
+    stored = {opp["id"]: opp for opp in opps if opp.get("id") in involved}
     hidden = 0
-    for program in programs.values():
-        rows = [listed[oid] for oid in program if oid in listed]
+    for stays, program in programs.items():
+        rows = [stored[oid] for oid in program
+                if oid in stored and (stored[oid].get("metadata") or {}).get("is_active") is not False]
+        if stays in stored and _closed_this_season(stored[stays], today):
+            # A row with a date of its own is listed: that date is still ahead.
+            rows.sort(key=_states_no_date)
+            if all(map(_states_no_date, rows)):
+                rows.insert(0, stored[stays])
         for row in rows[1:]:
             row["metadata"].update(
-                is_active=False, deactivated_at=since.get(row["id"]) or (today or date.today()).isoformat(),
+                is_active=False, deactivated_at=since.get(row["id"]) or today.isoformat(),
                 deactivation_reason=REASON, duplicate_of=rows[0]["id"])
             hidden += 1
     return hidden
+
+
+def left_their_list(opps: list[dict]) -> list[str]:
+    """The ids of the table that no list holds any more.
+
+    The directory makes an id from a page address that follows the title. A
+    program it renames comes back under an id the table does not know, beside
+    the row that gave way.
+    """
+    held = {opp.get("id") for opp in opps
+            if (opp.get("metadata") or {}).get("deactivation_reason") != "no_longer_listed"}
+    return sorted({*GIVES_WAY, *GIVES_WAY.values()} - held)
 
 
 def settle_shards(shards_dir: Path | None = None, today: date | None = None, *, save: bool = False) -> list[str]:

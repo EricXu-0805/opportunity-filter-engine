@@ -1926,15 +1926,49 @@ class TestEmailObfuscationDecoding:
         assert (ledger["raw_roster_rows"], ledger["classified_nonfaculty_rows"],
                 ledger["parsed_faculty_rows"], ledger["unparsed_rows"]) == (4, 3, 1, 0)
 
+    def test_a_heading_read_in_place_of_a_person_is_no_person_and_counts_as_a_card_not_read(self, monkeypatch):
+        """An office's card is known for what it is. A heading may stand in a
+        person's own card, so the unit must not go on as if nobody was missed."""
+        from bs4 import BeautifulSoup
+        html = "".join(f'<li class="p"><a href="/p/{i}">{name}</a></li>'
+                       for i, name in enumerate(["Jane Roe", "Example load interactions:"]))
+        ledger = fg._new_coverage()
+        monkeypatch.setattr(fg, "_ACTIVE_COVERAGE", ledger)
+        people = fg._parse_cards(BeautifulSoup(html, "html.parser"),
+                                 {"card": "li.p", "name": "a", "link": "a"}, "https://example.edu/people")
+        assert [person["name"] for person in people] == ["Jane Roe"]
+        assert (ledger["raw_roster_rows"], ledger["classified_nonfaculty_rows"],
+                ledger["parsed_faculty_rows"], ledger["unparsed_rows"]) == (2, 0, 1, 1)
+
+    def test_virginia_techs_biomaterials_head_is_read_from_his_own_heading(self):
+        """His card states his name in an h3 and his research topics in bold
+        paragraphs, where the other cards state the name."""
+        from bs4 import BeautifulSoup
+
+        from src.collectors.schools import vt_faculty
+        [dept] = [d for d in vt_faculty.SCHOOL["departments"] if d["short"] == "SBIO"]
+        html = """<h2>Department Head</h2>
+            <div class="vt-col"><h3><strong><a href="/people/pat-doe.html">Pat Doe</a></strong><br/><em>Head</em></h3>
+              <p>Research interests:</p><p><strong>Example load interactions:</strong> Loads.</p></div>
+            <div class="vt-col"><p><strong><a href="/people/jane-roe.html">Jane Roe</a></strong></p>
+              <p><strong>Expertise:</strong> Wood.</p></div>"""
+        people = fg._parse_cards(BeautifulSoup(html, "html.parser"), dept["scrape"]["selectors"],
+                                 "https://example.edu/people.html",
+                                 section_filter=dept["scrape"]["section_filter"])
+        assert [(person["name"], person["url"]) for person in people] == [
+            ("Pat Doe", "https://example.edu/people/pat-doe.html"),
+            ("Jane Roe", "https://example.edu/people/jane-roe.html")]
+
     def test_a_page_label_makes_no_row_whatever_path_read_it(self):
         dept = {"short": "X", "name": "Department of Example", "majors": ["Example"],
                 "directory_url": "https://example.edu/people"}
         school = {"school_slug": "testu", "source": "testu_faculty", "organization": "Test University",
                   "location": "Testville", "id_prefix": "tu", "audience": "unknown", "work_auth_notes": ""}
         made = {name: fg._normalize(school, dept, fg.faculty(name, url="https://example.edu/people/jane-roe"))
-                for name in ("Proxy Error", "Fiscal Office", "Jane Roe")}
-        assert made["Proxy Error"] is None and made["Fiscal Office"] is None
-        assert made["Jane Roe"]["pi_name"] == "Jane Roe"
+                for name in ("Proxy Error", "Fiscal Office", "Error establishing a database connection",
+                             "Example load interactions:", "Jane Roe")}
+        assert made.pop("Jane Roe")["pi_name"] == "Jane Roe"
+        assert [name for name, row in made.items() if row is not None] == []
 
     def test_decode_rot13_data_mail_to(self):
         from bs4 import BeautifulSoup

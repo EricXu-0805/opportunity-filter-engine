@@ -1475,10 +1475,13 @@ def test_a_program_two_lists_hold_is_listed_once_after_every_refresh(monkeypatch
                         campus_graph.fetch_and_normalize_with_evidence)
     monkeypatch.setattr(refresh_all, "merge_campus_graph", campus_graph.merge_into_processed)
 
+    left = []
+
     def refresh():
         summary = refresh_all.refresh_all(deep=False, schools={"haverford"})
         saved = {row["id"]: row for row in json.loads(processed.read_text(encoding="utf-8"))}
         meta = saved[campus["id"]]["metadata"]
+        left.append(summary["sources"]["duplicate_programs"]["left_their_list"])
         return summary["sources"]["duplicate_programs"]["hidden"], saved, [
             meta.get(key) for key in ("is_active", "deactivation_reason", "duplicate_of", "deactivated_at")]
 
@@ -1492,9 +1495,10 @@ def test_a_program_two_lists_hold_is_listed_once_after_every_refresh(monkeypatch
     write(saved)
     hidden, saved, stamps = refresh()
     assert (hidden, stamps) == (1, [False, duplicate_programs.REASON, directory["id"], "2026-12-01"])
-    saved[directory["id"]]["metadata"]["is_active"] = False
+    saved[directory["id"]]["metadata"].update(is_active=False, deactivation_reason="no_longer_listed")
     write(saved)
     assert refresh()[2] == [True, None, None, None]
+    assert left == [[], [], [directory["id"]]]
 
 
 def test_the_refresh_retires_rows_named_for_an_office_before_the_unit_ledgers_count(
