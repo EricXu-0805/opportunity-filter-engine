@@ -202,6 +202,11 @@ class MatchResult:
     # tie-break: a student who typed nothing sees their department's professors
     # in one wall of equal scores, and can read about these.
     names_topic: bool = False
+    # A research row's text similarity to the student's words, which its score
+    # has read already. It settles a tie: the score stops counting at two or
+    # three topics in common, so a page with one and a page with five can score
+    # the same.
+    text_sim: float = 0.0
     # Canonical unknown semantics: the inputs whose missing/unknown state left
     # this decision less certain (dotted "profile.*" / "opportunity.*" names).
     # Unknown NEVER silently becomes eligible/ineligible — each listed field was
@@ -242,11 +247,13 @@ class MatchResult:
 
 def canonical_sort_key(r: "MatchResult"):
     """The order of rows by what each scores: score desc, then actionable-first,
-    then the rows that name a topic, then id — a total order (ids are unique), so
-    equal-score bands can never reorder between requests or paginate
-    inconsistently. Labels are cut on it; a list is shown in served_order. A bare
-    `final_score` sort silently drops the tie-break contract."""
-    return (-r.final_score, -r.evidence_rank, RESEARCH_ROWS_PER_OTHER > 0 and not r.names_topic, r.opportunity_id)
+    then the text closest to the student's words, then the rows that name a
+    topic, then id — a total order (ids are unique), so equal-score bands can
+    never reorder between requests or paginate inconsistently. Labels are cut on
+    it; a list is shown in served_order. A bare `final_score` sort silently drops
+    the tie-break contract."""
+    turns = RESEARCH_ROWS_PER_OTHER > 0
+    return (-r.final_score, -r.evidence_rank, turns and -r.text_sim, turns and not r.names_topic, r.opportunity_id)
 
 
 _BUCKET_ORDER = {"high_priority": 0, "good_match": 1, "reach": 2, "low_fit": 3}
@@ -360,39 +367,43 @@ MAJOR_GROUPS = {
            "Computer Science + Education", "Computer Science + Geography & GIS",
            "Computer Science + Linguistics", "Computer Science + Music",
            "Computer Science + Philosophy", "Computer Science + Physics"},
-    "STAT": {"STAT", "Statistics", "Data Science", "Statistics & Computer Science", "Actuarial Science",
-             "Econometrics & Quantitative Economics"},
+    "STAT": {"STAT", "Statistics", "Statistical Science", "Data Science", "Statistics & Computer Science",
+             "Actuarial Science", "Econometrics & Quantitative Economics"},
     "IS": {"IS", "Information Sciences", "iSchool", "Information Sciences + Data Science", "Information Systems"},
-    "MATH": {"MATH", "Mathematics", "Applied Math", "Applied Mathematics", "Mathematics & Computer Science"},
+    "MATH": {"MATH", "Mathematics", "Mathematical Sciences", "Applied Math", "Applied Mathematics",
+             "Mathematics & Computer Science"},
     "PHYS": {"Physics", "PHYS", "Applied Physics", "Engineering Physics", "Astrophysics", "Astronomy"},
     "CHEME": {"Chemical Engineering", "Chemical & Biomolecular Engineering", "Biochemistry"},
     "BIOE": {"Bioengineering", "BioE", "Biomedical Engineering"},
     "MECHSE": {"MechSE", "Mechanical Engineering", "Engineering Mechanics"},
     "CEE": {"CEE", "Civil Engineering", "Civil & Environmental Engineering", "Environmental Engineering"},
-    "MSE": {"MatSE", "Materials Science", "Materials Science & Engineering"},
-    "AE": {"Aerospace Engineering", "AE"},
+    "MSE": {"MatSE", "Materials Science", "Materials Science & Engineering", "Materials Engineering"},
+    "AE": {"Aerospace Engineering", "AE", "Aeronautical Engineering", "Aeronautics & Astronautics",
+           "Aeronautical & Astronautical Engineering"},
     "IE": {"Industrial Engineering", "Industrial & Enterprise Systems Engineering", "ISE", "Operations Management"},
     "NPRE": {"NPRE", "Nuclear Engineering", "Nuclear, Plasma & Radiological Engineering"},
     "CHEM": {"Chemistry", "CHEM"},
-    "BIO": {"Biology", "Integrative Biology", "Molecular & Cellular Biology", "MCB", "Plant Biotechnology",
-            "Animal Sciences", "Neuroscience", "Brain & Cognitive Science"},
+    "BIO": {"Biology", "Biological Sciences", "Integrative Biology", "Molecular & Cellular Biology", "MCB",
+            "Plant Biotechnology", "Animal Sciences", "Neuroscience", "Brain & Cognitive Science"},
     "VET": {"Veterinary Medicine", "VET", "Pre-Veterinary Medicine", "Veterinary Sciences"},
     "ECON": {"Economics", "ECON", "Agricultural & Consumer Economics", "Finance"},
-    "PSYCH": {"Psychology", "PSYCH"},
-    "ACCY": {"Accountancy", "ACCY", "Accountancy + Data Science"},
-    "ATMS": {"Atmospheric Sciences", "ATMS", "Earth, Society & Environmental Sustainability", "Geology"},
+    "PSYCH": {"Psychology", "PSYCH", "Psychological Sciences", "Psychological & Brain Sciences"},
+    "ACCY": {"Accountancy", "ACCY", "Accountancy + Data Science", "Accounting"},
+    "ATMS": {"Atmospheric Sciences", "ATMS", "Earth, Society & Environmental Sustainability", "Geology",
+             "Geological Sciences", "Geosciences"},
     "ANTH": {"Anthropology", "ANTH"},
     "SOC": {"Sociology", "SOC", "Social Work"},
-    "POLS": {"Political Science", "POLS", "Global Studies", "Latin American Studies"},
-    "COMM": {"Communication", "COMM", "Journalism", "Advertising", "Media & Cinema Studies", "Sports Media"},
+    "POLS": {"Political Science", "POLS", "Politics", "Global Studies", "Latin American Studies"},
+    "COMM": {"Communication", "COMM", "Communication Studies", "Journalism", "Advertising", "Media & Cinema Studies",
+             "Sports Media"},
     "LING": {"Linguistics", "LING", "Applied Linguistics", "TESOL",
              "Second Language Acquisition & Teacher Education", "SLATE"},
     "AGE": {"Agricultural & Biological Engineering", "ABE", "Agronomy", "Crop Sciences",
             "Natural Resources & Environmental Sciences"},
     "SPAN": {"Spanish", "SPAN", "Spanish, Italian & Portuguese", "SIP",
              "Hispanic Studies", "Latin American & Caribbean Studies"},
-    "FREN": {"French", "FREN", "French & Francophone Studies"},
-    "GERM": {"German", "GERM", "Germanic Languages & Literatures"},
+    "FREN": {"French", "FREN", "French Studies", "French & Francophone Studies"},
+    "GERM": {"German", "GERM", "German Studies", "Germanics", "Germanic Languages & Literatures"},
     "EALC": {"East Asian Languages & Cultures", "EALC", "Japanese", "Chinese", "Korean"},
     "SLAV": {"Slavic Languages & Literatures", "SLAV", "Russian"},
     "CWL": {"Comparative & World Literature", "CWL", "Comparative Literature"},
@@ -400,10 +411,13 @@ MAJOR_GROUPS = {
     "HIST": {"History", "HIST", "Medieval Studies"},
     "PHIL": {"Philosophy", "PHIL"},
     "REL": {"Religion", "REL", "Religious Studies"},
-    "CLASS": {"Classics", "CLASS", "Classical Civilization"},
+    "CLASS": {"Classics", "CLASS", "Classical Studies", "Classical Civilization"},
     "ART": {"Art", "Studio Art", "Fine Arts"},
     "ARTH": {"Art History", "ARTH"},
     "MUS": {"Music", "MUS", "Music Composition", "Music Education"},
+    "THEA": {"Theatre", "Theater", "Theatre Arts", "Theater Arts", "Drama"},
+    "CINE": {"Film", "Cinema", "Film Studies", "Cinema Studies", "Film & Media Studies", "Cinema & Media Studies"},
+    "ITAL": {"Italian", "Italian Studies"},
     "JOUR": {"Journalism", "JOUR"},
     "ADV": {"Advertising", "ADV"},
     "GEOG": {"Geography", "GEOG", "Geography & GIS"},
@@ -523,15 +537,30 @@ def _normalize_major(major: str) -> str:
 # and the em dash of "Mathematics\u2014Computer Science".
 _MAJOR_JOIN_RE = re.compile("[,+/&():\u2013\u2014-]|\\bAND\\b|\\bWITH\\b")
 _NAME_MARKS_RE = re.compile("[,/:\u2013\u2014-]")
+# No field by themselves at the end of a joint name: "Optical Sciences and
+# Engineering", "Construction Science and Management", "Languages and Literature".
+_SHARED_NOUNS = frozenset({
+    "SCIENCE", "SCIENCES", "ENGINEERING", "TECHNOLOGY", "MANAGEMENT", "POLICY", "LITERATURE", "LITERATURES",
+})
+_NAME_TAIL_RE = re.compile(r"(?:\s(?:DEPARTMENT|PROGRAM))?(?:\s\([^()]*\))?$")
 
 
 @lru_cache(maxsize=16384)
 def _major_name(major: str) -> str:
     """A major or a department by its name alone: "Department of Earth,
     Atmospheric & Planetary Sciences" is the major "Earth, Atmospheric, and
-    Planetary Sciences"."""
+    Planetary Sciences", and "Nursing (BSN)" is "Nursing"."""
     name = _MAJOR_LEAD_IN_RE.sub("", major).upper().replace("&", " AND ")
-    return " ".join(_NAME_MARKS_RE.sub(" ", name).split())
+    return _NAME_TAIL_RE.sub("", " ".join(_NAME_MARKS_RE.sub(" ", name).split()))
+
+
+@lru_cache(maxsize=16384)
+def _joined_names(major: str) -> frozenset[str]:
+    """The name of a major or a department and of each field it joins: "Dance"
+    is one of "Department of Theatre and Dance", "Marketing" of "Business:
+    Marketing"."""
+    parts = map(_major_name, _MAJOR_JOIN_RE.split(_MAJOR_LEAD_IN_RE.sub("", major).upper()))
+    return frozenset((_major_name(major), *(part for part in parts if part and part not in _SHARED_NOUNS)))
 
 
 @lru_cache(maxsize=4096)
@@ -610,7 +639,9 @@ MAJOR_TOPIC_KEYWORDS: dict[str, list[str]] = {
     "ATMS": ["climate", "atmospheric sciences", "remote sensing", "environmental sciences", "geology"],
     "AGE": ["crop sciences", "food science", "animal sciences", "ecology", "sustainability"],
     "LING": ["linguistics", "natural language processing"],
-    "POLS": ["political science"],
+    # "political science" by itself met every summer program that says "science".
+    "POLS": ["political science", "public policy", "international relations", "political economy",
+             "comparative politics", "american politics"],
     "ANTH": ["anthropology"],
     "COMM": ["communication", "communications"],
     "HIST": ["history"],
@@ -1630,7 +1661,8 @@ def _empty_interest_major_bonus(
 def _major_tie(profile: dict, opportunity: dict) -> int:
     """How closely the row is the student's own major's: 3 for a professor of
     the department of that name, 2 for a row that names the major, 1 for one
-    that names its group, 0 for none."""
+    that names its group, 0 for none. A joint name is each field it joins,
+    where that field is all of the other's name."""
     student_majors = [m for m in (profile.get("major", ""), *(profile.get("secondary_interests") or ())) if m]
     if not student_majors:
         return 0
@@ -1642,7 +1674,8 @@ def _major_tie(profile: dict, opportunity: dict) -> int:
         majors = [*faculty_positive_major_labels(opportunity), department]
     else:
         majors = (opportunity.get("eligibility") or {}).get("majors") or []
-    if not own.isdisjoint(map(_major_name, majors)):
+    joined = frozenset().union(*map(_joined_names, student_majors))
+    if any(_major_name(label) in joined or not own.isdisjoint(_joined_names(label)) for label in majors):
         return 2
     return int(_major_match_score(student_majors, majors) >= 100.0)
 
@@ -1725,7 +1758,9 @@ _INTEREST_INITIALISMS = {
 _COMPUTING_INITIALISMS = frozenset({"cv", "cs", "rl", "dl", "hpc", "xr"})
 _COMPUTING_MAJORS = frozenset({"CS", "ECE", "IS", "MATH", "STAT", "MECHSE", "AE", "IE"})
 _COMPUTING_MAJOR_RE = re.compile(
-    r"comput|data|robot|software|informatics|artificial intelligence|industrial (?:and|&) systems", re.IGNORECASE)
+    r"comput|data|robot|software|informatics|artificial intelligence|industrial (?:and|&) systems|cyber|information tech",
+    re.IGNORECASE,
+)
 # ASCII edges, so that "ML" is read between Chinese characters. "Cs-137" is
 # cesium, an "RL circuit" a resistor and an inductor, and "my CV" a resume.
 _INITIALISM_RE = re.compile(
@@ -2779,7 +2814,7 @@ def score_upside(
     mentor_score = st.mentor_score
     pathway_score = st.pathway_score
     if st.pathway_reason and not faculty_contact_claims_unverified(opportunity):
-        reasons_fit.append("Potential for publication or long-term involvement")
+        reasons_fit.append("Its description mentions publications, conferences or a thesis")
 
     keyword_score = 25.0
     opp_keywords = st.kw_set
@@ -3378,8 +3413,9 @@ def _stem_align_token(t: str) -> str:
 
     Plurals, and the endings that turn a field's noun into its adjective:
     "robot perception" did not meet "robotics", "genome organization" did not
-    meet "genomics", "electrochemistry" did not meet "electrochemical", and
-    "batteries" folded to "batterie", which is not "battery". Only the plurals
+    meet "genomics", "electrochemistry" did not meet "electrochemical",
+    "adolescents" did not meet "adolescence", and "batteries" folded to
+    "batterie", which is not "battery". Only the plurals
     in _IES_TOPICS are folded that way: "communities", "families" and "cities"
     are everyday words in a student's text, and "securities" is not
     "security". "chemical" alone stays apart from "chemistry", as in "chemical
@@ -3395,6 +3431,8 @@ def _stem_align_token(t: str) -> str:
             return t[:-2] + "e"
     if t.endswith("chemical") and t != "chemical":
         return t[:-8] + "chemistry"
+    if t.endswith("scent"):
+        return t[:-1] + "ce"
     return t
 
 
@@ -3491,7 +3529,7 @@ def _area_may_match(opportunity: dict, interests: "_ProfileInterests", whole: bo
         said.append(str((opportunity.get("metadata") or {}).get("research_areas_raw") or ""))
     if interests.broad_stems:
         return not interests.broad_stems.isdisjoint(map(_stem_align_token, _tokenize(", ".join(said))))
-    text = ", ".join((*said, _major_name(str(opportunity.get("department") or "")))).lower()
+    text = ", ".join((*said, _MAJOR_LEAD_IN_RE.sub("", str(opportunity.get("department") or "")))).lower()
     if interests.area_pairs and _low_signal_pairs(text) & interests.area_pairs:
         return True
     stems = _topic_word_stems(text)
@@ -3562,6 +3600,23 @@ def _program_already_started(opportunity: dict) -> bool:
         return date.fromisoformat(start[:10]) < date.today()
     except ValueError:
         return False
+
+
+# The days after a deadline that is only an estimate on which it counts as gone
+# by. Four weeks after the day we write for an NSF site, nine in ten of the REU
+# programs with a stated date have closed; after half a year the next round is
+# the nearer one.
+_ESTIMATE_GONE_BY = range(28, 181)
+
+
+def _estimated_deadline_gone_by(opportunity: dict) -> bool:
+    if opportunity.get("deadline_is_estimate") is not True or opportunity.get("is_rolling"):
+        return False
+    try:
+        day = date.fromisoformat(str(opportunity.get("deadline"))[:10])
+    except ValueError:
+        return False
+    return (date.today() - day).days in _ESTIMATE_GONE_BY
 
 
 def _stated_deadline_date(opportunity: dict) -> date | None:
@@ -4004,7 +4059,7 @@ def _build_static_text(opp: dict) -> tuple[int, int, bool, bool, str, str]:
     # prose there, and every other description reader in this file already
     # falls back. Without it mentor and pathway — a quarter to a third of the
     # upside layer for a listing — were the constants 35.0 and 40.0, and the
-    # "publication or long-term involvement" reason could never be produced.
+    # publications line could never be produced.
     desc = (opp.get("description_raw") or opp.get("description_clean") or "").lower()
     # Every match of these patterns contains a fixed word (the stem, or
     # "learning"), so a description without the word cannot match. Testing for
@@ -4636,7 +4691,7 @@ _REASON_TIERS: tuple[tuple[int, tuple[str, ...]], ...] = (
     (2, ("Strong tech stack fit", "Tech stack overlap", "Partial skill match")),
     # 3 — genuine differentiators of the posting itself.
     (3, ("Explicitly welcomes first-time researchers",
-         "Potential for publication", "Deadline in ", "Summer research — in season")),
+         "Its description mentions publications", "Deadline in ", "Summer research — in season")),
     # 5 — nice-to-know attributes.
     (5, ("Paid opportunity", "Includes stipend", "At your university")),
     # 6 — boilerplate that is true of half the results page. The brand lines
@@ -4791,6 +4846,9 @@ def _rank_opportunity_unlocked(
         # field, not the estimate: a cycle that has started is over.
         final *= DEADLINE_PASSED_PENALTY
         elig_gap.append("This program's start date has passed — check whether a new cycle is open")
+    elif _estimated_deadline_gone_by(opportunity):
+        final *= DEADLINE_PASSED_PENALTY
+        elig_gap.append("Its estimated deadline has passed — verify if still accepting applications")
 
     if _is_undergrad(profile) and st.requires_grad:
         final *= GRAD_LEVEL_PENALTY
@@ -4903,6 +4961,7 @@ def _rank_opportunity_unlocked(
         actionable=bool(evidence_rank),
         evidence_rank=evidence_rank,
         names_topic=st.topic_has_specific,
+        text_sim=round(precomputed_sim or 0.0, 3) if kind == "research" else 0.0,
         unknowns=_decision_unknowns(profile, opportunity),
         opportunity_type=kind,
         off_topic=off_topic,

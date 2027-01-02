@@ -1165,6 +1165,7 @@ class TestAlignmentWordFamilies:
         assert stem("genome") == stem("genomes") == stem("genomic") == stem("genomics")
         assert stem("battery") == stem("batteries")
         assert stem("electrochemistry") == stem("electrochemical") == stem("electrochemicals")
+        assert stem("adolescence") == stem("adolescent") == stem("adolescents")
 
     def test_what_stays_apart(self):
         """Each beside the family its ending would put it in."""

@@ -152,7 +152,7 @@ class TestDeadlineEvidenceControlsEveryScoringClaim:
         monkeypatch.setattr(evidence_module, "_today", lambda: FixedDate(2026, 3, 1))
 
     @pytest.mark.parametrize("marker", ["estimate_flag", "inferred_stamp", "both"])
-    @pytest.mark.parametrize("days", [-30, 3, 30])
+    @pytest.mark.parametrize("days", [-27, 3, 30])
     def test_estimates_never_become_expiry_urgency_or_in_season_claims(self, marker, days):
         dateless = _opp(opportunity_type="summer_program")
         derived = deepcopy(dateless)
@@ -790,7 +790,7 @@ class TestWhenFewProfessorsMatchWhatWasTyped:
     def _corpus(pinned_scores, met):
         corpus = [_professor(f"met-{i:02}", ["medieval poetry"], "English") for i in range(met)]
         corpus += [
-            _professor("group", ["survey methods"], "Statistics & Computer Science"),
+            _professor("group", ["survey methods"], "CS"),
             _professor("label", ["stochastic processes"], "Mathematics", eligibility={"majors": ["Computer Science"]}),
             _professor("own-untold", []), _professor("own-2", ["computer networks"]), _professor("own-1", ["compilers"]),
             _professor("elsewhere", ["compilers"], school="mit"), _professor("other", ["dark matter"], "Physics"),
@@ -900,6 +900,7 @@ class TestWhatTheStudentTypedIsRead:
         # A computing, mathematics or machine-building major, or a second field.
         ("Mechanical Engineering", "cv", ["computer vision"]), ("Robotics", "rl", ["reinforcement learning"]),
         ("Computational Biology", "dl", ["deep learning"]), ("Software Engineering", "cv", ["computer vision"]),
+        ("Cybersecurity", "rl", ["reinforcement learning"]), ("Aeronautics and Astronautics", "cv", ["computer vision"]),
         ("Industrial and Systems Engineering", "rl", ["reinforcement learning"]),
         # Another computing word beside the letters.
         ("Biology", "cv, machine learning", ["computer vision"]), ("Biology", "cv and rl", ["computer vision", "reinforcement learning"]),
@@ -1063,6 +1064,23 @@ class TestAStudentWhoTypedNothingSeesTheirOwnDepartment:
         row = _professor("p", ["x"], department=department, eligibility={"majors": ["Something Else"]})
         assert ranker._empty_interest_major_bonus(_profile(major=major), row) == 8.0
 
+    @pytest.mark.parametrize("major, department, tie", [
+        ("Environmental Studies", "Environmental Studies Program", 3), ("Nursing (BSN)", "School of Nursing", 3),
+        ("Business Economics & Public Policy", "Business Economics & Public Policy Department (Wharton)", 3),
+        # Another name of the same department.
+        ("Accounting", "School of Accountancy", 1), ("Classical Studies", "Department of Classics", 1),
+        ("Theatre Arts", "Department of Theater", 1),
+        # One of the fields a joint name joins.
+        ("Dance", "Department of Theatre and Dance", 2), ("Business: Marketing", "Department of Marketing", 2),
+        ("Planetary Science", "Department of Earth & Planetary Science", 2),
+        # A word of it is not.
+        ("Design", "Department of Communication Design", 0), ("History", "History of Art", 0),
+        ("Management", "Department of Natural Resource Ecology and Management", 0),
+    ])
+    def test_a_department_by_another_name_or_by_a_joint_one(self, major, department, tie):
+        row = _professor("p", ["x"], department=department, eligibility={"majors": []})
+        assert ranker._major_tie(_profile(major=major), row) == tie
+
     def test_the_own_department_is_in_the_students_college(self):
         """The word list of Purdue's College of Science has no computing."""
         student = _profile(major="Computer Science", college="College of Science", home_school="purdue")
@@ -1100,6 +1118,29 @@ class TestAStudentWhoTypedNothingSeesTheirOwnDepartment:
         rows = _professor("b-finance", ["asset pricing"], "Finance"), _professor("a-econ", ["labor markets"], "Economics")
         assert [ranker._empty_interest_major_bonus(student, row) for row in rows] == [finance, economics]
 
+    def test_a_tie_goes_to_the_page_closest_to_what_the_student_typed(self, monkeypatch):
+        """Two topics in common or five score the same. The address still
+        settles a tie first, and the switch that turns the new order off takes
+        the closeness out of it."""
+        asked = ["protein folding", "molecular simulation", "drug design"]
+        closeness = {"a-few": 0.4, "b-close": 0.5}
+        monkeypatch.setattr(ranker, "_chunk_similarities", lambda _text, rows, *_: [closeness[row["id"]] for row in rows])
+        student = _profile(major="Chemistry", research_interests_text=", ".join(asked))
+        ranked = ranker.rank_all(student, [_professor(ident, asked) for ident in closeness])
+        assert ranked[0].final_score == ranked[1].final_score
+        assert [(r.opportunity_id, r.text_sim) for r in ranked] == [("b-close", 0.5), ("a-few", 0.4)]
+        ranked[1].evidence_rank = ranked[0].evidence_rank + 1
+        assert sorted(ranked, key=ranker.canonical_sort_key)[0].opportunity_id == "a-few"
+        ranked[1].evidence_rank = ranked[0].evidence_rank
+        monkeypatch.setattr(ranker, "RESEARCH_ROWS_PER_OTHER", 0)
+        assert sorted(ranked, key=ranker.canonical_sort_key)[0].opportunity_id == "a-few"
+
+    def test_what_stands_in_brackets_after_a_department_is_read_as_a_topic(self):
+        row = _professor("p", ["oncologic pathology"], department="Department of Molecular Biomedical Sciences (Vet Med)")
+        vet = ranker._ProfileInterests(_profile(major="Animal Science", research_interests_text="I want to be a vet"))
+        assert ranker._area_may_match(row, vet)
+        assert not ranker._area_may_match({**row, "department": "Department of Molecular Biomedical Sciences"}, vet)
+
     def test_a_page_that_names_only_the_field_gives_way_to_one_that_names_a_topic(self):
         corpus = [_professor("a-field", ["computer science"]), _professor("b-topic", ["program synthesis"])]
         ranked = ranker.rank_all(_profile(major="Computer Science"), corpus)
@@ -1112,7 +1153,7 @@ class TestAStudentWhoTypedNothingSeesTheirOwnDepartment:
         ("Philosophy-Neuroscience-Psychology", {"PHIL", "BIO", "PSYCH"}), ("Computer Science: Computer Game Design", {"CS"}),
         ("Statistics and Machine Learning", {"STAT"}), ("Computer Science and Economics", {"CS", "ECON"}),
         ("Mathematics/Economics", {"MATH", "ECON"}), ("Physics with Specialization in Astrophysics", {"PHYS"}),
-        ("Computer Science (CS)", {"CS"}), ("Philosophy, Politics, and Economics", {"PHIL", "ECON"}),
+        ("Computer Science (CS)", {"CS"}), ("Philosophy, Politics, and Economics", {"PHIL", "POLS", "ECON"}),
         ("Food Science & Human Nutrition", set()), ("Arts and Sciences", set()),
     ])
     def test_a_joint_major_counts_as_each_field_it_joins(self, major, fields):
@@ -1238,7 +1279,7 @@ class TestWhatTheAuditOfTheCandidateFound:
         # profile). The start date is a stated field: a cycle that has begun is
         # over, whatever the estimate said.
         today = ranker.date.today()
-        past_estimate = (today - timedelta(days=120)).isoformat()
+        past_estimate = (today - timedelta(days=14)).isoformat()
         dateless = _opp(opportunity_type="summer_program")
         started = _opp(opportunity_type="summer_program", deadline=past_estimate,
                        deadline_is_estimate=True, start_date=(today - timedelta(days=60)).isoformat())
@@ -1256,10 +1297,28 @@ class TestWhatTheAuditOfTheCandidateFound:
         award = ranker.rank_opportunity(_profile(), {**started, "source": "nsf_reu"}, today=today)
         assert award.final_score == base.final_score
         assert not any("start date has passed" in gap for gap in award.reasons_gap)
-        # The estimate itself still claims nothing: no urgency, no "apply before".
+        # An estimate two weeks gone still claims nothing: no urgency, no "apply before".
         assert ahead.final_score == base.final_score
         assert not any(step.startswith("Apply before deadline:") for step in ahead.next_steps)
         assert not any("Deadline has passed" in gap for gap in over.reasons_gap)
+
+    @pytest.mark.parametrize("days_ago, other, gone", [
+        (-30, {}, False), (0, {}, False), (27, {}, False),
+        (28, {}, True), (180, {}, True),
+        # By then the next round is the nearer one.
+        (181, {}, False),
+        (60, {"is_rolling": True}, False), (60, {"deadline_is_estimate": None}, False),
+    ])
+    def test_an_estimated_deadline_counts_as_gone_by_four_weeks_after_it(self, days_ago, other, gone):
+        today = ranker.date.today()
+        fields = {"opportunity_type": "summer_program", "source": "nsf_reu"}
+        row = _opp(**fields, deadline=(today - timedelta(days=days_ago)).isoformat(),
+                   **{"deadline_is_estimate": True, **other})
+        line = "Its estimated deadline has passed — verify if still accepting applications"
+        base, ranked = ranker.rank_opportunity(_profile(), _opp(**fields)), ranker.rank_opportunity(_profile(), row)
+        assert (line in ranked.reasons_gap) is gone
+        if other.get("deadline_is_estimate", True):
+            assert ranked.final_score == pytest.approx(base.final_score * (0.7 if gone else 1), abs=0.1)
 
     def test_rank_twenty_one_is_not_hidden_in_a_small_universe(self):
         # In a universe of 21–33 results the 70th percentile sits above the

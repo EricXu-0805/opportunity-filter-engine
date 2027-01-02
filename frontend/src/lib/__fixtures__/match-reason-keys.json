@@ -408,7 +408,7 @@
     },
     {
       "kind": "fit",
-      "english": "Potential for publication or long-term involvement",
+      "english": "Its description mentions publications, conferences or a thesis",
       "key": "publication_pathway",
       "params": {}
     },
@@ -520,6 +520,12 @@
       "kind": "gap",
       "english": "This program's start date has passed — check whether a new cycle is open",
       "key": "start_passed",
+      "params": {}
+    },
+    {
+      "kind": "gap",
+      "english": "Its estimated deadline has passed — verify if still accepting applications",
+      "key": "estimate_passed",
       "params": {}
     },
     {

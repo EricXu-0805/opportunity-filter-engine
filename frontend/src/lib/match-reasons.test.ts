@@ -65,10 +65,10 @@ describe('match reasons on the zh interface (M107)', () => {
     expect(zh(byKey('interests_match_ours'))).toBe('符合你的兴趣：「genomics」、「machine learning」 —— 依据是我们推断的方向');
     expect(zh(byKey('interests_added'))).toBe('符合 AI 为你补充的方向：「genomics」、「machine learning」');
     expect(zh(byKey('interests_lab_ours'))).toBe('你的研究兴趣与我们为「Prof. Ada Lovelace」推断的方向一致');
-    // "may" / "suggests" / "Potential" never become a plain statement.
+    // "may" / "suggests" never become a plain statement.
     for (const key of [
       'year_may_fit', 'major_field_may_fit', 'major_field_may_relate', 'major_may_fit', 'major_may_relate',
-      'citizenship_read', 'citizenship_listing_and_read', 'publication_pathway', 'experience_limited',
+      'citizenship_read', 'citizenship_listing_and_read', 'experience_limited',
     ]) {
       expect(zh(byKey(key))).toContain('可能');
     }

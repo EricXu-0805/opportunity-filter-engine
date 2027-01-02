@@ -66,7 +66,7 @@ _FIT_EXACT: dict[str, tuple[str, dict[str, str]]] = {
     "Major research university — strong resume builder": ("brand_university", {}),
     "Faculty profile from a recognized research institution": ("brand_faculty_institution", {}),
     "Prestigious institution — strong resume builder": ("brand_institution", {}),
-    "Potential for publication or long-term involvement": ("publication_pathway", {}),
+    "Its description mentions publications, conferences or a thesis": ("publication_pathway", {}),
     "Summer research — in season; applications are typically active now": ("summer_in_season", {}),
 }
 
@@ -94,6 +94,7 @@ _GAP_EXACT: dict[str, tuple[str, dict[str, str]]] = {
     "Research area looks different from your stated interests": ("topic_mismatch", {}),
     "Deadline has passed — verify if still accepting applications": ("deadline_passed", {}),
     "This program's start date has passed — check whether a new cycle is open": ("start_passed", {}),
+    "Its estimated deadline has passed — verify if still accepting applications": ("estimate_passed", {}),
     "Targets graduate / PhD students — a reach for undergraduates": ("grad_level_reach", {}),
     "Faculty availability and eligibility are not confirmed — verify when you contact them": (
         "faculty_unconfirmed", {},

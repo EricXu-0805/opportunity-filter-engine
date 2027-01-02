@@ -579,7 +579,7 @@ def test_ranked_faculty_contact_never_emits_template_fit_claims():
         "position may be competitive",
         "verify before applying",
         "targets graduate / phd",
-        "potential for publication or long-term involvement",
+        "its description mentions publications",
         "strong resume builder",
         "review the posting",
         "application materials",
@@ -1241,8 +1241,7 @@ def test_the_upside_layer_reads_the_description_the_record_actually_has():
     `description_clean` fallback, and 7,537 of 8,361 listing records (90.1%)
     keep their prose there. For those, mentor and pathway — a quarter to a
     third of the upside layer — were the constants 35.0 and 40.0, and the
-    "Potential for publication or long-term involvement" bullet could never
-    appear at all.
+    line on publications could never appear at all.
     """
     prose = (
         "Students are mentored by a faculty advisor, receive hands-on training "
@@ -1258,7 +1257,7 @@ def test_the_upside_layer_reads_the_description_the_record_actually_has():
     in_raw = rank_opportunity(profile, _listing(prose=prose, raw=True))
     in_clean = rank_opportunity(profile, _listing(prose=prose, raw=False))
     assert in_clean.upside_score == in_raw.upside_score
-    assert any("publication or long-term" in r for r in in_clean.reasons_fit)
+    assert "Its description mentions publications, conferences or a thesis" in in_clean.reasons_fit
 
     # The control: a record with no such prose anywhere still scores lower.
     bare = rank_opportunity(profile, _listing(prose="Data Science Intern.", raw=False))

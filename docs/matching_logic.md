@@ -123,7 +123,12 @@ professor whose field is in the same group of `MAJOR_GROUPS`, gets
 `EMPTY_INTEREST_MAJOR_BONUS` (6). One that names that major and not only its group
 (finance and economics are one group) gets `OWN_MAJOR_BONUS` (1) more, and the
 department that carries the major's name gets it twice. Names are compared without
-"Department of", "&", commas, slashes and dashes (`_major_name`). The own
+"Department of", a closing "Program", "Department" or brackets, "&", commas, slashes
+and dashes (`_major_name`). A joint name also names each field it joins, where that
+field is all of the other's name (`_joined_names`): "Dance" and "Department of Theatre
+and Dance", "Business: Marketing" and "Department of Marketing". The closing noun of a
+joint name is no field by itself (`_SHARED_NOUNS`): "Natural Resource Ecology and
+Management" is not management. The own
 department also counts as part of the student's college when the college's word
 list leaves it out (`_college_affinity`).
 
@@ -260,14 +265,17 @@ silently converted to eligible or ineligible — and traced in `unknowns`:
 | `paid` null / missing / unrecognized | all collapse to `unknown` → 40; UI renders "Not disclosed", never "Unpaid" |
 | research topic unknown | multiplier 1.0; heuristic absence of meaningful keyword overlap can apply .8 when sufficient explicit interests exist (see Topic alignment) |
 | `start_date` of an `nsf_reu` row | the day the award began, which pays for several summers: never read as a program that has started |
-| `deadline` missing, invalid, estimated, or inference-stamped | no expiry/urgency conclusion, no deadline penalty, no seasonal boost; traced as `opportunity.deadline` unknown. A summer program in this state is never `high_priority`: it is a `good_match` at best, its score unchanged, and its card says the date is to be checked, or that admission is rolling when its deadline note says so |
+| `deadline` missing, invalid, estimated, or inference-stamped | no expiry/urgency conclusion, no seasonal boost, and no deadline penalty until an estimate is four weeks old (below); traced as `opportunity.deadline` unknown. A summer program in this state is never `high_priority`: it is a `good_match` at best, its score unchanged, and its card says the date is to be checked, or that admission is rolling when its deadline note says so |
 | `min_gpa` present on the record | NOT evaluated (the product doesn't collect student GPA) — surfaced as `profile.gpa` in `unknowns` |
 
 `eligibility: null`, `metadata: null`, `application: null`, and null list
 fields are treated as absent, never as crashes.
 
 An estimated/inferred date can remain source context, but its next step says to
-verify the deadline rather than to apply by that date. A valid, non-inferred past
+verify the deadline rather than to apply by that date. From four weeks to half a
+year after an estimated date (`_ESTIMATE_GONE_BY`) the row takes the same .7
+penalty as a stated date that has passed, and its card says it is our estimate that
+has passed. A valid, non-inferred past
 listing deadline still receives the existing .7 penalty and verification gap;
 an explicit closed status still excludes the record. Future stated dates retain
 the existing near-deadline reason and seasonal lift. Metadata `expires_at` is not
@@ -295,8 +303,9 @@ at least two interest words and the profile is not exploring.
    does ("nlp" and "natural language processing"), or it appears in the text,
    or it shares one meaningful word with it. A word is compared by its stem:
    plurals in -s are folded, and so are robot/robotic/robotics, genome/
-   genomic/genomics and electrochemistry/electrochemical (any compound;
-   "chemical" alone stays apart). Of the plurals in -ies only
+   genomic/genomics, adolescent/adolescence and electrochemistry/
+   electrochemical (any compound; "chemical" alone stays apart). Of the plurals
+   in -ies only
    batteries, galaxies, injuries and documentaries are (`_IES_TOPICS`):
    "families" and "communities" are everyday words, and "securities" is not
    "security". "AI", "A.I." and "artificial intelligence" are one term; a
@@ -435,13 +444,15 @@ either way. Saved-search emails never count them.
 
 ## Ordering & pagination
 
-- Canonical order: `(-final_score, -evidence_rank, not names_topic,
+- Canonical order: `(-final_score, -evidence_rank, -text_sim, not names_topic,
   opportunity_id)` — `canonical_sort_key` in the ranker. The unique id
   tie-break makes it a total order; the semantic rerank re-sorts with the same key.
   Evidence rank is 2 for bound email, 1 for a legacy email/nonempty application
   URL, and 0 for no actionable channel. This is not a live URL or mailbox check.
-  `names_topic` puts a page that names a topic before one that names only its
-  field; `OFE_RESEARCH_ROWS_PER_OTHER=0` leaves it out.
+  `text_sim` is the similarity of a research row's text to the student's words
+  that the upside score reads: a page with two topics in common and one with five
+  can score the same. `names_topic` puts a page that names a topic before one that
+  names only its field. `OFE_RESEARCH_ROWS_PER_OTHER=0` leaves both out.
 - Served order (`served_order`): High Priority, Good Match, Reach; inside each,
   three research rows, then one row of each other type, until none is left. A
   type that runs out leaves its turns to the rest. Each type's rows are taken in

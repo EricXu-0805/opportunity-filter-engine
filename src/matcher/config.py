@@ -445,7 +445,12 @@ RESPONSIVENESS_BONUS = _env_float("OFE_RESPONSIVENESS_BONUS", 2.0)
 # Nothing blends a model score into a rule score any more. By the rules alone, a
 # professor with one area that holds all of something the student typed comes
 # before one with a part of it.
-_MATCHER_VERSION_BASE = "50"
+# 51: equal scores go by how close a professor's text is to the student's words.
+# A deadline that is only an estimate counts as passed from four weeks after it
+# to half a year after it. The line on publications says what the page mentions.
+# A department is the student's own under another of its names (accountancy for
+# accounting) and as one of the fields a joint name joins.
+_MATCHER_VERSION_BASE = "51"
 
 
 def _matcher_fingerprint() -> str:
