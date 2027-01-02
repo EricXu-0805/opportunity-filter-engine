@@ -214,6 +214,54 @@ def is_trainee_title(title: object) -> bool:
     return bool(_POSTDOC_ROLE_RE.search(own)) and not _TEACHING_ROLE_RE.search(own)
 
 
+# Units whose page lists its office, advising or partner-school staff among its
+# professors, by their ids' prefix. Each was read by hand (2027-01-02): a stored
+# title alone does not settle it. Some readers keep a card only when it says
+# professor or lecturer, then store its first line, which can be a duty
+# ("Recruitment Coordinator").
+_STAFF_LISTING_UNITS = frozenset(f"faculty-{unit}" for unit in (
+    "mit-gsl", "rice-kine", "rice-mclc", "tamu-hort", "uga-engl", "uga-hdfs", "uga-stat",
+    "umass-stockbridge", "umn-geog", "unc-educ", "utexas-ci", "vt-bchm", "vt-bse", "vt-geos",
+    "vt-hnfe", "vt-spia",
+))
+_STAFF_JOB_RE = re.compile(
+    r"\b(?:accountants?|registrars?|receptionists?|secretary|technicians?)\b"
+    r"|\b(?:administrative|executive|financial|office|departmental|programs?|support|staff"
+    r"|human\s+resources)\s+(?:assistant|associate|specialist|analyst)\b"
+    r"|\bassistant\s+to\s+the\b"
+    r"|\b(?:systems|research|department|program|office)\s+administrator\b"
+    r"|^(?:[^\s,;|]+\s+){0,6}manager\b"
+    r"|\b(?:recruitment|career|support|placement|experiences|academic)\s+coordinator\b"
+    r"|\b(?:academic|career|student\s+support)\s+advis[eo]r\b|\badvising\s+director\b"
+    r"|\bdirector\s+(?:of|for)\s+(?:finance|human\s+resources|alumni|donor"
+    r"|information\s+technology|communications|administration|business\s+operations)\b"
+    r"|\bchief\s+development\s+officer\b"
+    r"|\b(?:kindergarten|grade|elective)\s+teacher\b|\bteacher\s+support\s+coach\b"
+    r"|\bacademy\b.*\b(?:principal|coach|counselor|coordinator|social\s+worker)\b",
+    re.IGNORECASE)
+# A rank, research or laboratory work, or a duty professors take turns at, in
+# the same title.
+_ACADEMIC_WORD_RE = re.compile(
+    r"profess?or|\bprof\b|lectur|\blect?\b|\blector|instructor|\binstr\b|preceptor|physician"
+    r"|faculty|scholar|scientist|researcher|\bfellow|investigator|\bdean\b|\bchair|\bheads?\b"
+    r"|curator|ologist\b|extension|engineer\b|librarian|artist|residence|editor"
+    r"|academic\s+professional|(?:program|associate)\s+director|staff\s+associate"
+    r"|\blab(?:orator(?:y|ies))?\b"
+    r"|research\s+(?:(?:program|project)\s+)?(?:associate|assistant|coordinator|manager|technician)\b"
+    r"|director\s+of\s+(?:under)?graduate\s+(?:studies|programs?)\b"
+    r"|\bgraduate\s+(?:placement\s+)?coordinator\b", re.IGNORECASE)
+
+STAFF_REASON = "staff_title"
+
+
+def is_listed_staff(unit: str, title: object) -> bool:
+    """True when a unit that lists its staff (``unit``, a faculty id without its
+    name hash) states only an office, advising or school job for a person."""
+    return (unit in _STAFF_LISTING_UNITS and isinstance(title, str)
+            and bool(_STAFF_JOB_RE.search(title.strip()))
+            and not _ACADEMIC_WORD_RE.search(title))
+
+
 # A card a directory keeps for someone who has died says "In Memoriam" or
 # "Deceased", in the name ("Jane Roe (In Memoriam)", "In Memoriam: Jane Roe")
 # or in the title ("In Memoriam, Professor", "Professor of History, Deceased").

@@ -4,7 +4,7 @@
 // come from evidence that survives the filters, not from the empty array those
 // filters produced.
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { EmptyState } from './EmptyState';
 import { noMatchCarriesADeadline } from './types';
 import type { TFunc } from './types';
@@ -33,6 +33,22 @@ describe('the empty page only claims what it can show', () => {
   it('falls back to the filters explanation when deadlines do exist', () => {
     renderEmpty({ deadlineFilterFoundNothing: false });
     expect(screen.queryByText('results.empty.noDeadlines')).toBeNull();
+  });
+});
+
+describe('a search that matches in another tab', () => {
+  it('says how many there are and opens them, instead of calling the search empty', () => {
+    const onShowElsewhere = vi.fn();
+    renderEmpty({ tab: 'high_priority', elsewhere: 1, onShowElsewhere });
+    expect(screen.queryByText('results.empty.withFilters')).toBeNull();
+    expect(screen.getByText('results.empty.elsewhereOne')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'results.empty.showElsewhere' }));
+    expect(onShowElsewhere).toHaveBeenCalledOnce();
+  });
+
+  it('keeps the plain message when no tab has a match', () => {
+    renderEmpty({ tab: 'high_priority', elsewhere: 0 });
+    expect(screen.getByText('results.empty.withFilters')).toBeInTheDocument();
   });
 });
 

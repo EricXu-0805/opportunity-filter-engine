@@ -77,8 +77,9 @@ export const STORAGE_KEYS = {
   // lib/school-confirmation.ts.
   SCHOOL_CONFIRMED_PRINTS: 'ofe_school_confirmed_prints',
   // Flow B: a merge-grant token minted on the anon (source) session right
-  // before an existing-account sign-in redirect. Survives the redirect in
-  // localStorage and is redeemed once on /auth/callback, then cleared.
+  // before an existing-account sign-in redirect, with that session's uid.
+  // Survives the redirect in localStorage and is redeemed once on
+  // /auth/callback, then cleared.
   MERGE_GRANT: 'ofe_merge_grant',
   // Flow B: the merge just redeemed kept the account's own profile and saved
   // this browser's guest profile in the account's history; names that archived

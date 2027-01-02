@@ -103,12 +103,6 @@ def test_a_sentence_no_template_wrote_has_no_key():
     assert rk.reason_key("", "fit") is None
 
 
-def test_model_written_gap_line_stays_unkeyed_whatever_it_looks_like():
-    model = "Prefers students with wet-lab experience"
-    keys = rk.reason_keys(["Prefers Biology", model], "gap", model_reason=model)
-    assert keys == [{"key": "major_prefers", "params": {"majors": "Biology"}}, None]
-
-
 @pytest.mark.parametrize("code", sorted(m._EXCLUSION_GAP_TEXT) + ["something_new"])
 def test_exclusion_lines_are_keyed(code):
     line = m._exclusion_gap_text(code, {})
@@ -234,19 +228,6 @@ def test_response_without_keys_still_validates():
     )
     assert response.reasons_fit_keys is None and response.reasons_gap_keys is None
     assert response.next_step_keys is None
-
-
-def test_model_gap_line_from_the_rerank_is_served_unkeyed():
-    result = MatchResult(
-        opportunity_id="m107", eligibility_score=1, readiness_score=1, upside_score=1, final_score=1,
-        bucket="reach", reasons_fit=[], reasons_gap=["Prefers Biology"], next_steps=[],
-    )
-    model = "Prefers students with wet-lab experience"
-    result.reasons_gap.append(model)
-    result.ai_gap_reason = model
-    served = m._match_result_response(result, {"m107": {}})
-    assert served.reasons_gap == ["Prefers Biology", model]
-    assert [key and key.key for key in served.reasons_gap_keys] == ["major_prefers", None]
 
 
 # --- Keying cost (review of M107) ---------------------------------------------

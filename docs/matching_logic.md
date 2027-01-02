@@ -26,11 +26,9 @@ interest or pure experience. After additive bonuses, raw is capped at 100 and
 stretched as `0.55*x + 45/(1+exp(-0.07*(x-55)))`. Multipliers follow; final scores
 are rounded to one decimal, and buckets use that rounded score.
 
-Public Match defaults to deterministic ranking. AI refine is release-gated off;
-opening it requires acceptance, an explicit `llm=true` request, and budget.
-Its dormant implementation maps the model's scores onto the evaluated rule-score
-band before blending (default weight .70, top 20), then re-sorts and re-buckets.
-It does not blend uncalibrated model scores directly into the rule score.
+Only the rules score. A small model can add topic words to what the student typed,
+which the rules then score like the student's own, and put the first professors in
+order, which changes no score ("The small model", below).
 
 ## Score 1: Eligibility (weight: 0.45)
 
@@ -96,8 +94,44 @@ holds pay/first-experience/campus at 40/40/50; directory metadata is not an offe
 
 Interest keywords start at 25, rise to 75/100 for one/two matched desired fields,
 and may be raised by corpus-fitted TF-IDF to `min(100,15+400*cosine)`. Implicit
-major keywords provide a capped steer when no explicit interest is given.
-Interest text does not establish research experience.
+major keywords provide a capped steer when no explicit interest is given, on a
+row that names a topic of its own and not only its field. Interest text does not
+establish research experience.
+
+**How the interests box is read** (`_ProfileInterests`). Initialisms are read as
+words too (`_INTEREST_INITIALISMS`: ML, NLP, HCI, ...; "AR" only in a text that
+says "VR" or "XR" too), since most pages write the words. CV, CS, RL, DL, HPC and
+XR mean something else in other fields, so they are read that way only for a
+student in a computing, mathematics or machine-building field, or beside another
+computing word (`_means_computing`). "Math" is read as "mathematics". The reasons
+still name what was typed. A chosen field also meets its own singular or plural
+("lasers" and "laser physics"), unless it stands for another subject there
+("language" and "programming languages", `_TWO_SUBJECTS`).
+
+A text with no word to compare a page with counts as blank: "not sure yet",
+"N/A", "C++", "something in science", a script nothing here can read. The major's
+own name is a topic like any other, since a school can file the field under
+another name (artificial intelligence at Carnegie Mellon) and half of a joint
+major says which half. Where the text is the whole name, or short for it ("econ",
+"chem eng"; `only_major`), the department of that name counts beside it: most of
+its pages list narrower areas than "physics". One broad word ("systems",
+"theory") is looked for as typed in keywords and areas, and read beside the
+major's topics for summer programs.
+
+**A blank box** leaves the major. A row that wants the student's major, or a
+professor whose field is in the same group of `MAJOR_GROUPS`, gets
+`EMPTY_INTEREST_MAJOR_BONUS` (6). One that names that major and not only its group
+(finance and economics are one group) gets `OWN_MAJOR_BONUS` (1) more, and the
+department that carries the major's name gets it twice. Names are compared without
+"Department of", "&", commas, slashes and dashes (`_major_name`). The own
+department also counts as part of the student's college when the college's word
+list leaves it out (`_college_affinity`).
+
+**A joint major outside `MAJOR_GROUPS`** counts as each field it joins, whatever
+the box says: "Electrical Engineering and Computer Sciences", "Statistics and
+Machine Learning", "Business: Finance, Investment, and Banking" (`_major_fields`).
+One inside it counts as the group it is filed under: "Computer Science +
+Economics" as computer science.
 
 ## Recommendation Buckets
 
@@ -121,23 +155,57 @@ labelled as its own type labels it, except for the shared shortlist below.
 - **< 10 results of a type:** flat floors from `BUCKET_THRESHOLDS` — 70.0 /
   62.0 / 42.0 (env-overridable `OFE_BUCKET_HIGH/GOOD/REACH`; an override
   changes `MATCHER_VERSION`, see below).
-- **High Priority is one shortlist for the whole selection.** Each type
-  nominates its first `HIGH_PRIORITY_TARGET_COUNT` (20) results in canonical
-  order that score at least 70, clear its good cutoff, and may be shortlisted;
-  a summer program whose source states no deadline may not (see "Unknown semantics"
-  below), and the next one takes its place. `high_priority` is the first 20 nominees in
-  canonical order across the selection. Boundary ties do not expand the
-  shortlist: evidence strength, then opportunity id, decide which tied rows
-  occupy the remaining places. A nominee past the twentieth place, and any
-  other tied row, falls through to `good_match`.
+- **A summer program about the student's topic** is labelled by the flat floors
+  alone. The percentile cutoffs keep the many programs that fit everyone's terms
+  from filling a label; they also hid a chemistry REU from a chemistry student.
+  One about something else is a `reach` row at most, and so is a project posting
+  or an office's page.
+- **High Priority is one shortlist for the whole selection** (owner's decision,
+  2027-01-01). A type nominates the rows that clear its good cutoff and may be
+  shortlisted; outside research they must score at least 70 too. A professor's
+  page states no terms, so one who works on exactly what the student typed can
+  score in the 60s, where a program open to their year and major scores in the
+  70s. A row may not be shortlisted when
+  - it is not about the student's topic (`on_topic`). A professor is on topic when
+    their keywords align with the text (see "Topic alignment") and a keyword, a
+    listed area or the department's name meets the text or a chosen field. From 70
+    up one word in common is enough; below it both words of one thing the student
+    listed are needed, or its only word ("forest biology" does not meet
+    "reproductive biology"). A keyword that holds a chosen field, or that one
+    holds ("robotics" in "soft robotics"), is enough at any score. A summer
+    program is on topic when its TF-IDF similarity to the text, without the words
+    every program's page prints ("students", "college", "experience"), is at
+    least `PROGRAM_TOPIC_SIM` (.10). A project posting or an office's page, a
+    research row without a professor, can meet the text either way.
+    With a blank box, a research row must be of the major's group or list one of
+    its topics, and a program must reach `PROGRAM_MAJOR_SIM` (.05) against those
+    topics. Where nothing is known about the major but its name, a program that
+    does not print it has to be open to every major. An explorer is not asked, nor
+    is an internship; or
+  - it is a summer program whose source states no deadline (see "Unknown
+    semantics" below).
+
+  `high_priority` is the first `HIGH_PRIORITY_TARGET_COUNT` (20) nominees when the
+  types take turns: three research rows, then one row of each other type
+  (`RESEARCH_ROWS_PER_OTHER`, `_take_turns`; see "Ordering & pagination"). Every
+  other nominee is a `good_match`.
+- **The student's own department follows when too few rows are about what they
+  typed** (`_list_own_major`): fewer than 15 research rows, three in four of the
+  first 20, labelled `high_priority` or `good_match`. The professors of the major
+  are then `good_match` at any score, and the view does not leave them out: the
+  department of the major's name first, then who names the major, then its group,
+  each with the pages that name a topic first. Not for an explorer, for one who
+  typed nothing, or for one who does not seek research.
+- `OFE_RESEARCH_ROWS_PER_OTHER=0` switches off the turns, the topic question and
+  the last rule: one score order, and 70 for a High Priority place of any type.
 
 `low_fit` results are counted but never returned by `/matches`.
 
 For 100 equal scores of 75 that may all be shortlisted, exactly 20 are high and 80 are good. Reordering the
-source corpus cannot change those 20 ids. Semantic and LLM reranking reapply
+source corpus cannot change those 20 ids. Semantic reranking reapplies
 the same per-type bands and cap after updating scores; the histogram-based
-public path keeps one histogram per type and sorts its retained rows
-canonically before choosing the tied boundary.
+public path keeps one histogram per type and orders its retained rows the same
+way before choosing the boundary.
 
 Lists and view pagination share a canonical snapshot. The internal explain and
 compare implementations read its buckets too; their release gates still control
@@ -151,29 +219,29 @@ matcher version, llm flag). Enforced by the snapshot pipeline in
 
 - `POST /matches` and `/matches/view` normally use `rank_visible_universe`, whose
   histogram represents all hard/minimum-filter survivors, including low-fit
-  scores. Its retained rows use the same bucket policy as `rank_all`.
-  An accepted, requested AI pass uses `rank_all` → bounded rerank → canonical
-  re-sort → `_assign_buckets`. Pages and view counts describe that snapshot.
+  scores. Its retained rows use the same bucket policy as `rank_all`. With
+  `llm=true` and `match_ai_refine` open, a small model takes part (see "The small
+  model"). Pages and view counts describe the snapshot that came out.
 - `POST /matches/{id}/explain` reads the SAME snapshot entry — identical
   `final_score`, `bucket`, `reasons_*`, `unknowns`. An opportunity the list
   excluded returns `in_results: false` + a reason-coded `excluded_reason`
   (from the shared `hard_exclusion` filter) and an informational standalone
   score, with the exclusion stated as the first gap reason.
 - Result fields: `opportunity_id, eligibility/readiness/upside/final_score,
-  bucket, reasons_fit, reasons_gap, next_steps, ai_reason, unknowns`; the
+  bucket, reasons_fit, reasons_gap, next_steps, unknowns`; the
   response carries `matcher_version` and the count invariant
   `total == high_priority + good_match + reach` (the pageable universe).
 - `reasons_fit_keys` / `reasons_gap_keys` (M107, /matches, /matches/view and
   explain): one `{key, params}` per reason line, index-aligned, null where no
-  template wrote the line (the rerank's own gap sentence) or the line is
-  longer than 2,000 characters (a long profile entry echoed whole). They are matched
+  template wrote the line or the line is longer than 2,000 characters (a long
+  profile entry echoed whole). They are matched
   from the served English lines (`src/matcher/reason_keys.py`), which stay the
   reasons; the zh interface renders from them (`frontend/src/lib/match-reasons.ts`)
   and shows the English line for a null, unknown or misaligned key.
 
 **Matcher versioning:** `src/matcher/config.py::MATCHER_VERSION` =
 hand-bumped base + a fingerprint hash over every tunable (weights, bucket
-thresholds, penalties, LLM rerank model/weight …), so env-knob drift changes
+thresholds, penalties …), so env-knob drift changes
 the served version automatically. It participates in the server snapshot key,
 the explain-prose cache key, and the frontend's localStorage/sessionStorage
 match caches — two matcher generations can never render together.
@@ -191,6 +259,7 @@ silently converted to eligible or ineligible — and traced in `unknowns`:
 | `international_friendly` unknown (F-1 student) | verify-don't-rule-out: 60 (72 for internships) + verify reason; never a hard exclusion unless `citizenship_required` is explicit |
 | `paid` null / missing / unrecognized | all collapse to `unknown` → 40; UI renders "Not disclosed", never "Unpaid" |
 | research topic unknown | multiplier 1.0; heuristic absence of meaningful keyword overlap can apply .8 when sufficient explicit interests exist (see Topic alignment) |
+| `start_date` of an `nsf_reu` row | the day the award began, which pays for several summers: never read as a program that has started |
 | `deadline` missing, invalid, estimated, or inference-stamped | no expiry/urgency conclusion, no deadline penalty, no seasonal boost; traced as `opportunity.deadline` unknown. A summer program in this state is never `high_priority`: it is a `good_match` at best, its score unchanged, and its card says the date is to be checked, or that admission is rolling when its deadline note says so |
 | `min_gpa` present on the record | NOT evaluated (the product doesn't collect student GPA) — surfaced as `profile.gpa` in `unknowns` |
 
@@ -243,6 +312,71 @@ the row's department, and the areas its page lists
 and contact lines, and three ways of reading only the areas in it each let
 unrelated rows through.
 
+## The small model
+
+The rules compare words. Asked for with `llm=true` while `match_ai_refine` is
+open, a small model (`backend/lib/match_ai.py`) does two things around one rule
+ranking (`_compute_refined_snapshot`):
+
+1. `interest_topics`: the topic phrases professors use for what the student typed,
+   in English whatever language it was in. "Teaching machines to see" gains
+   "computer vision". The ranker reads them beside the typed text (`added_topics`), so
+   scores move and rows about something else leave the list. On a row of the student's
+   own major each of their words counts like a typed one. On any other a phrase counts
+   where one area of the page has all its words, and a word alone only if the student
+   typed it or two of the phrases have it (`_keep_added_topics_whole`): read word by
+   word, "spatial memory" brought an architect of spatial design to a student of the
+   hippocampus. Where the rules cannot read the typed text the phrases count as typed. A
+   reason that rests on one says "Matches topics AI added to your interests", and the
+   response names them all in `interest_topics`.
+2. `order_professors`: of the first 60 research rows in the list that name a
+   topic, an area or a paper, up to 20: first those whose own research is on what
+   the student typed or a part of it, then those close enough that the student
+   would also want to work there, each best first. Who shares only the broad field
+   is left out. `with_model_order` puts the 20 in front of the research rows and
+   gives them the High Priority places research takes, whatever label they had; a
+   professor who held one and was not placed becomes a Good Match. Programs keep
+   taking turns, at other places where High Priority became longer or shorter, and
+   nobody's score changes.
+
+The model reads the year, the major and the interests box, and of a professor the
+department, keywords, areas and verified paper titles that the detail page shows. It
+is not sent the name of either, a skill, a course or a résumé. An email address in the
+three fields is taken out, and a box that spells one out is not sent at all; a phone
+number, a link or a name typed into the box goes with the text. The model writes no
+sentence that is shown.
+
+A job the model does not do leaves the order as it was: switched off
+(`OFE_MATCH_TOPICS=0`, `OFE_MATCH_ORDER=0`), no provider, slow, unreadable, over the
+day's calls (`OFE_MATCH_AI_PER_DAY`, 1,500 for everyone together;
+`OFE_MATCH_AI_PER_VISITOR_DAY`, 100 for one address), a box over 4,000 characters, or an
+explorer. Neither runs where the box is empty or says no more than the major ("not sure
+yet"); only a text in another script, which the rules cannot read, is sent to find out.
+`ai_refined` says whether either job changed this list, not whether one was asked for,
+and `model_placed` on a row that the second job put it there. An answer is kept until
+the process restarts, so the same student meeting the same professors is one call. With
+`OFE_RESEARCH_ROWS_PER_OTHER=0` a list is in score order and only the first job runs.
+Over every school only the second runs, unless the rules cannot read what was typed: one
+such ranking keeps the only ranking worker for about 20 s, and the first job needs a
+second one. A request waits 45 s for this list and is then served the rules' own. These
+rankings take one place in the ranking queue at a time, and wait for it when the queue is
+full.
+
+Measured on 158 made-up students at 67 schools (first 20 rows, judged by topic
+patterns and corrected by hand): 10.9 fit and 2.3 are unrelated by the rules, 13.0 and
+1.7 with both jobs; 25 students have no High Priority row by the rules, 6 with both. 72
+students get more rows that fit and 24 fewer. With the added phrases read word by word on
+every row 1.9 were unrelated. Where the model names few professors, a word the student
+typed still counts alone: "migration" in a text about birds also meets human migration.
+Three ways of joining the two orders behind the named professors came out the same on
+average. Of 12 students who include other schools, 15.7 rows fit by the rules, 16.3 in the
+model's order and 18.6 with both jobs (phrases read word by word).
+Two larger models, not told which list was which, scored 12 of the 158, drawn at random
+outside UIUC: 5.4 fit and 3.4 are unrelated by the rules, 6.0 and 2.6 with both jobs; 6
+students were better off, 4 the same and 2 worse. In one of the two, "cognitive
+behavioral therapy" brought every cognitive psychologist to a student of teenage
+depression, and the clinical ones fell out of the 60 the second job reads.
+
 ## Results search
 
 `POST /matches/view` filters the snapshot by `search_query`
@@ -260,31 +394,67 @@ matches "machine learning"). A row matches a term when:
   spaces, commas and hyphens (`search_title_words`): "Adve, Sarita" finds
   "Sarita V Adve". A word typed twice has to be there twice: "Wei Wei" is not
   "Wei He", and "Tong Zhang" is not "Tongxiao Zhang". On a faculty row a
-  leading "Prof.", "Professor" or "Dr." is dropped first.
+  leading "Prof.", "Professor" or "Dr." is dropped first; or
+- the query has several different words and the row shows each of them somewhere in
+  its title, organization, department, keywords or stated research areas
+  (`_every_word_matcher`): "robotics stanford". The rest of the description is not
+  read for this, and "and", "of" and the like are left aside. A word is read from its
+  start, and as a whole word in a person's name and, once another word of the query
+  is in the name, in their university's: "John Smith" is not every Smith at Johns
+  Hopkins.
+
+On a faculty row a word of the name that holds a term anywhere but at its start is
+left out of everything that is searched (`without_inner_name_matches`): "RISS" is a
+program and not everyone named Morrissey, and "morris" still finds Morrissey.
 
 Folding alone would lose rows: a keyword stored with two spaces is found by
 two spaces, and a short term can end at a combining mark ("go" in a "Gökçe"
 stored as letters and marks). So the first rule is also applied to the query
 as typed, and without the spaces around it, against the text in lower case
-and not folded (`search_texts`). No query finds fewer rows than it did
-before the folding.
+and not folded (`search_texts`), so folding loses no row.
 
 The saved-search refresh (`src/saved_searches/filter.py`) uses the first rule
-only, on the query without the spaces around it and without the folding. Its
+and the one on names, on the query without the spaces around it and without the folding. Its
 stored baseline (`last_result_ids`) does not record which rule built it, so a
 wider rule there would report every record the rule adds as a new match. The
 page reads the query that way too, so a saved search reports a subset of what
 its results page lists.
 
+## Filters by type and citizenship
+
+`opportunity_type` takes the record's own types and two that split "research":
+`professor` (a faculty profile) and `research_posting` (a posted opening).
+"research" reads both, as saved searches do.
+
+An international student's ranking leaves out programs listed for U.S. citizens and
+permanent residents only. The same job ranks those apart (`_rank_citizens_only`),
+never as High Priority. `view_counts.citizens_only` says how many there are under the
+other filters, and `intl: "no"` lists them: they take their turns among the student's
+own rows, which keep their labels and scores. One with a star is listed under Starred
+either way. Saved-search emails never count them.
+
 ## Ordering & pagination
 
-- Canonical order (every sorted surface): `(-final_score, -evidence_rank,
+- Canonical order: `(-final_score, -evidence_rank, not names_topic,
   opportunity_id)` — `canonical_sort_key` in the ranker. The unique id
-  tie-break makes it a total order; both rerank paths re-sort with the same key.
+  tie-break makes it a total order; the semantic rerank re-sorts with the same key.
   Evidence rank is 2 for bound email, 1 for a legacy email/nonempty application
   URL, and 0 for no actionable channel. This is not a live URL or mailbox check.
-  Explore mode subsequently interleaves within buckets, preserving membership
-  while deliberately relaxing global descending score order.
+  `names_topic` puts a page that names a topic before one that names only its
+  field; `OFE_RESEARCH_ROWS_PER_OTHER=0` leaves it out.
+- Served order (`served_order`): High Priority, Good Match, Reach; inside each,
+  three research rows, then one row of each other type, until none is left. A
+  type that runs out leaves its turns to the rest. Each type's rows are taken in
+  canonical order, except that summer programs go closest to the student's
+  topics first, professors the small model placed go first in its order,
+  professors with one area that holds all of something the student typed go
+  before those with a part of it ("signal processing" for "neural signal
+  processing", `part_topic`), professors listed for the major come after both, and
+  professors the on-topic view leaves out after all of them. Two kinds of rows
+  take no turn and come last in their label: programs, postings and offices'
+  pages about something else, and the second department's row of a professor
+  listed already. Explore mode subsequently interleaves within buckets,
+  preserving membership.
 - `/matches` pages slice one snapshot → repeated/overlapping page requests
   within the snapshot TTL are duplicate-free and omission-free by
   construction.
@@ -360,11 +530,10 @@ Input: (student_profile, list[opportunity])
   ├─ Step 5: Combine scores
   │   final = 0.45*elig + 0.35*ready + 0.20*upside
   │
-  ├─ Step 6: Canonical sort
-  │   (-final_score, not actionable, opportunity_id) — total order
-  │
-  ├─ Step 7: Bucket assignment (_assign_buckets, per-type percentiles + top-N cap)
+  ├─ Step 6: Bucket assignment (_assign_buckets, per-type percentiles + top-N cap)
   │   High Priority / Good Match / Reach / Low Fit
+  │
+  ├─ Step 7: Served order (served_order): the types take turns inside each label
   │
   └─ Step 8: Generate explanations
       Template-based (V1) or LLM-based (V2)

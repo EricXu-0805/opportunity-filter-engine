@@ -14,6 +14,7 @@ from __future__ import annotations
 import os
 import sys
 
+import pytest
 import requests
 from bs4 import BeautifulSoup
 
@@ -307,10 +308,12 @@ UTF8_NO_CHARSET_HTML = """
 """.encode()
 
 
-def test_fetch_soup_is_mojibake_free_without_charset_header(monkeypatch):
+# A stray windows-1252 byte in a page that says it is UTF-8 is no reason either.
+@pytest.mark.parametrize("before", [b"", b'<meta charset="utf-8"><style>/* don\x92t */</style>'])
+def test_fetch_soup_is_mojibake_free_without_charset_header(monkeypatch, before):
     resp = requests.Response()
     resp.status_code = 200
-    resp._content = UTF8_NO_CHARSET_HTML
+    resp._content = before + UTF8_NO_CHARSET_HTML
     resp.headers["Content-Type"] = "text/html"
     resp.encoding = "ISO-8859-1"  # what requests infers when charset is absent
     monkeypatch.setattr(ucb_common.requests.Session, "get",

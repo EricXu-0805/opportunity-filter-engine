@@ -13,6 +13,9 @@ suites (test_publication_trust.py, test_grounding.py).
 """
 from __future__ import annotations
 
+import importlib
+import pkgutil
+import re
 import time
 from datetime import UTC, date, datetime, timedelta
 
@@ -20,14 +23,17 @@ import pytest
 
 from backend.lib.contact_visibility import contact_email_status, verified_send_target
 from backend.lib.position_truth import displayed_title, stated_rank
+from src.collectors import schools
 from src.collectors.faculty_graph import _normalize as fg_normalize
 from src.collectors.nsf_reu import _detect_international, _is_reu_site
 from src.evidence import (
+    _STAFF_LISTING_UNITS,
     can_override,
     harvested_contact_email,
     inferred_method,
     is_deceased_listing,
     is_inferred,
+    is_listed_staff,
     is_professor_rank,
     is_retired_title,
     is_synthesized_email_source,
@@ -179,6 +185,96 @@ class TestPositionUnknown:
     ])
     def test_faculty_titles_are_not_trainee_titles(self, title):
         assert not is_trainee_title(title)
+
+    @pytest.mark.parametrize("title", [
+        "Accountant",
+        "Registrar",
+        "Senior Administrative Assistant",
+        "Senior Financial Assistant",
+        "Administrative Associate",
+        "Program Support Specialist",
+        "University Program Specialist",
+        "Academic Programs Specialist",
+        "Human Resources Specialist",
+        "Technology Support Analyst",
+        "Assistant to the Director",
+        "Unix Systems Administrator",
+        "Pre-Award Research Administrator",
+        "Research Accounts Manager",
+        "Communications and Marketing Content Manager",
+        "Outreach & Recruitment Coordinator",
+        "Internship and Career Coordinator for the Humanities",
+        "Undergraduate Academic and Career Advisor",
+        "Academic and Student Support Advisor",
+        "Undergraduate Advising Director",
+        "Director of Administration and Finance",
+        "Assistant Director for Business Operations",
+        "Chief Development Officer",
+        "Example Academy First Grade Teacher",
+        "Example Academy Assistant Principal",
+    ])
+    def test_an_office_or_school_job_is_dropped_where_the_page_lists_its_staff(self, title):
+        assert is_listed_staff("faculty-unc-educ", title)
+        staff_page = {**SCHOOL, "id_prefix": "unc"}, {**DEPT, "short": "EDUC"}
+        assert fg_normalize(*staff_page, _person(title=title)) is None
+        # Anywhere else a card may state only the duty of someone who teaches.
+        assert not is_listed_staff("faculty-buffalo-thd", title)
+        assert fg_normalize(SCHOOL, DEPT, _person(title=title))["metadata"]["is_active"] is True
+
+    @pytest.mark.parametrize("title", [
+        "Professor and Academic Advisor",
+        "Clinical Associate Professor, Recruitment Coordinator",
+        "Sr. Lec. and Academic Coordinator",
+        "Instr. & Career Coordinator",
+        "Academic Professional and Director of Communications",
+        "BSLA Program Director & Academic Advisor",
+        "Associate Dean for Finance and Operations",
+        "Department Head and Director of Administration",
+        "Extension Program Specialist II",
+        "Senior Staff Associate",
+        "Director of Communications and Signal Processing Laboratory",
+        # Research and laboratory work.
+        "Research Coordinator/Interventionist",
+        "Research Technician III",
+        "Environmental/Agricultural Research Manager",
+        "Electron Microprobe Laboratory Manager",
+        "Instructional Lab Coordinator",
+        "Research Project Manager",
+        "Research Program Manager",
+        # Duties professors take turns at.
+        "Director of Undergraduate Studies",
+        "Director of Undergraduate Studies and Academic Advisor",
+        "Graduate Coordinator",
+        "Graduate Coordinator and Academic Advisor",
+        "Graduate Placement Coordinator",
+        "Undergraduate Advisor",
+        "Practicum Coordinator",
+        "Clinical Mental Health Counseling Internship Coordinator",
+        "Coordinator, SPAN 1001 & 1002",
+        "Professor",
+        "",
+        None,
+    ])
+    def test_a_rank_research_work_or_a_teaching_duty_is_no_office_job(self, title):
+        assert not is_listed_staff("faculty-unc-educ", title)
+
+    def test_a_unit_that_lists_its_staff_does_not_ask_the_card_for_a_rank(self):
+        """Where the reader keeps only cards that say professor or lecturer, a
+        stored title without one is the first line of such a card."""
+        seen = set()
+        for module in pkgutil.iter_modules(schools.__path__):
+            school = getattr(importlib.import_module(f"{schools.__name__}.{module.name}"), "SCHOOL", {})
+            for dept in school.get("departments", []):
+                unit = f"faculty-{school['id_prefix']}-{dept['short'].lower()}"
+                if unit not in _STAFF_LISTING_UNITS:
+                    continue
+                seen.add(unit)
+                for source in ("scrape", "ajax", "json_dir", "api"):
+                    config = dept.get(source) or {}
+                    asked = [(config.get("ladder_filter") or {}).get("require"),
+                             (config.get("field_filter") or {}).get("include")]
+                    assert not re.search("profess|lectur", str(asked), re.IGNORECASE), (unit, asked)
+        assert seen == _STAFF_LISTING_UNITS
 
     def test_graduate_student_and_postdoc_cards_are_dropped_not_relabeled(self):
         for title in ("Graduate Student Advisor: Professor Doe", "Postdoctoral Scholar"):

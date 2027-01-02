@@ -6,7 +6,6 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { AlertCircle, ArrowLeft } from 'lucide-react';
 
 import StorageStatusBanner from '@/components/StorageStatusBanner';
-import { ResultsSchoolFreshness } from '@/components/SchoolFreshnessNote';
 import { KeyboardHelpDialog } from '@/components/KeyboardHelpDialog';
 import { useDebounce } from '@/lib/use-debounce';
 import { useLoadingNarrative } from '@/lib/use-loading-narrative';
@@ -54,7 +53,7 @@ import { bySlug } from '@/lib/schools';
 import type { MatchResult } from '@/lib/types';
 import { STORAGE_KEYS } from '@/lib/storage-keys';
 import { RELEASE_SCOPE } from '@/lib/release-scope';
-import { selectedSeekingTypes } from '@/app/home/types';
+import { RESULT_TYPES, selectedSeekingTypes, type ResultType } from '@/app/home/types';
 import {
   getAuthState,
   type InteractionType,
@@ -65,7 +64,8 @@ import { useT } from '@/i18n/client';
 import { EmptyState } from './EmptyState';
 import { favoriteExportView, favoriteRowsForTab } from './export-view';
 import { suggestInterests } from '@/lib/interest-suggestions';
-import { FilterRail } from './FilterRail';
+import { FilterRail, FilterToolbar } from './FilterRail';
+import { HowListIsBuilt } from './HowListIsBuilt';
 import { MatchList } from './MatchList';
 import { ResultsHeader } from './ResultsHeader';
 import { ResultsSearch } from './ResultsSearch';
@@ -73,6 +73,7 @@ import { ResultsTabs } from './ResultsTabs';
 import { ProfileCompletenessHint } from './ProfileCompletenessHint';
 import { SaveSearchDialog } from './SaveSearchDialog';
 import { SkeletonCard } from './SkeletonCard';
+import { TypePills } from './TypePills';
 import {
   DEFAULT_FILTERS,
   migrateProfile,
@@ -119,6 +120,7 @@ interface WritingSession {
 }
 
 const PAGE_SIZE = 50;
+const PILL_ORDER: ResultType[] = ['research', 'professor', 'summer_program', 'internship', 'research_posting'];
 const EMPTY_VIEW_COUNTS: Record<Tab, number> = {
   all: 0,
   high_priority: 0,
@@ -149,7 +151,7 @@ function ResultsLoading() {
         <div className="skeleton h-9 w-64 mb-2" />
         <div className="skeleton h-5 w-48" />
       </div>
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6 items-start">
+      <div className="grid grid-cols-1 gap-2">
         {Array.from({ length: 6 }).map((_, i) => (
           <SkeletonCard key={i} />
         ))}
@@ -223,7 +225,7 @@ function ResultsContent() {
   const semanticSettled = semanticUrlPin !== null
     || semanticPrefExists !== undefined
     || semanticSettleTimedOut;
-  const urlState = { activeTab, debouncedQuery, filters, sortBy, semanticRerank, semanticSettled };
+  const urlState = { activeTab, tabChosen: chosenTab !== null, debouncedQuery, filters, sortBy, semanticRerank, semanticSettled };
   const [arrivalSessionId] = useState(() => searchParams.get(RESULT_SESSION_PARAM));
 
   const highlightSet = useHighlightSet(searchParams);
@@ -493,20 +495,16 @@ function ResultsContent() {
       ['open', t('results.filters.scopeOpen')],
     ];
   }, [data?.scope_available, t, hasCampusCoverage]);
-  const scopeIndicator = t(
-    homeSchoolEntry?.coverage.campusOpportunities === 'pending'
-      ? 'results.scopeIndicatorPending'
-      : 'results.scopeIndicator',
-    { school: homeSchoolEntry?.shortName ?? homeSchool },
-  );
-  // Names what the cross-school toggle never hides. Summer programs belong in
-  // that sentence only when the student selected them: a Research-only list
-  // holds none, and the line used to promise them anyway.
-  const crossSchoolHint = t(
-    profile && !selectedSeekingTypes(profile).includes('summer_program')
-      ? 'results.filters.crossSchoolHintNoSummer'
-      : 'results.filters.crossSchoolHint',
-  );
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [notesOpen, setNotesOpen] = useState(false);
+  // The notes leave the page while the list they describe loads, and took the
+  // keyboard focus with them. Their button asks for it back when it returns.
+  const citizensFocus = useRef(false);
+  const citizensButtonRef = useCallback((button: HTMLButtonElement | null) => {
+    if (!button || !citizensFocus.current) return;
+    citizensFocus.current = false;
+    if (document.activeElement === document.body) button.focus({ preventScroll: true });
+  }, []);
 
   // Match-accuracy thumbs (Phase 9.6). Optimistic like favorites; the card
   // passes bucket + final_score along so the persisted row stays
@@ -600,6 +598,8 @@ function ResultsContent() {
   const counts: Record<Tab, number> = data?.view_counts
     ? { ...EMPTY_VIEW_COUNTS, ...data.view_counts }
     : EMPTY_VIEW_COUNTS;
+  // "All" holds the three tiers, so an empty tier can say that another has the match.
+  const elsewhere = filteredTotal === 0 && activeTab !== 'all' && activeTab !== 'starred' ? counts.all : 0;
 
   // Hydrate saved verdicts for the cards currently on screen. Fetching per
   // visible page (instead of all 600+ result ids at once) keeps the
@@ -663,9 +663,9 @@ function ResultsContent() {
 
   const activeFilterCount =
     (filters.paid ? 1 : 0) +
-    // intl='no' is the labeled "Show all" option — it filters nothing, so it
-    // must not light the "Filters · N" badge over an unchanged list.
-    (filters.intl === 'yes' ? 1 : 0) +
+    // 'no' adds programs only to an international student's list. Nobody else
+    // has any hidden, so a link that carries it changes nothing for them.
+    (filters.intl === 'yes' || (filters.intl === 'no' && profile?.is_international) ? 1 : 0) +
     (filters.source ? 1 : 0) +
     (filters.opportunityType ? 1 : 0) +
     (filters.researchTopic ? 1 : 0) +
@@ -674,16 +674,28 @@ function ResultsContent() {
     (filters.minScore > 0 ? 1 : 0) +
     (filters.scope ? 1 : 0);
 
+  const selectedTypes = profile ? selectedSeekingTypes(profile) : [];
+  const pillTypes = RESULT_TYPES.filter((type) => {
+    if (type === filters.opportunityType) return true;
+    if (type === 'professor') return selectedTypes.includes('research');
+    if (type === 'research_posting') return (data?.view_counts?.research_postings ?? 0) > 0;
+    // "research" is professors and postings together, for older links.
+    return type !== 'research' && selectedTypes.includes(type);
+  }).sort((a, b) => PILL_ORDER.indexOf(a) - PILL_ORDER.indexOf(b));
+
   const handleTabChange = useCallback((next: Tab) => {
     setPage(1);
     setActiveTab(next);
   }, []);
-  // High Priority can be empty for a student who gave no interests. The first
-  // list then opens on Good Match, once, and only if nobody named a tab: the
-  // address did not, and no filter or search is what emptied it.
+  // High Priority can be empty for a student who gave no interests, and Good
+  // Match too where the school has no one in their field. The first list then
+  // opens on the next label that has rows, once, and only if nobody named a
+  // tab: the address did not, and no filter or search is what emptied it.
   if (chosenTab === null && openingTab === null && data !== null && !loading) {
-    const empty = counts.high_priority === 0 && counts.good_match > 0 && !debouncedQuery && activeFilterCount === 0;
-    setOpeningTab(empty ? 'good_match' : 'high_priority');
+    const first = debouncedQuery || activeFilterCount > 0
+      ? undefined
+      : (['high_priority', 'good_match', 'reach'] as const).find((label) => counts[label] > 0);
+    setOpeningTab(first ?? 'high_priority');
   }
   const handleSearchQueryChange = useCallback((next: string) => {
     setPage(1);
@@ -961,7 +973,7 @@ function ResultsContent() {
       <button
         type="button"
         onClick={() => router.push('/')}
-        className="inline-flex items-center gap-2 text-sm text-gray-600 hover:text-gray-700 mb-2 transition-colors"
+        className="tap-area inline-flex items-center gap-2 text-sm text-gray-600 hover:text-gray-700 mb-1 transition-colors"
       >
         <ArrowLeft className="w-4 h-4" />
         {t('results.backToProfile')}
@@ -1013,38 +1025,52 @@ function ResultsContent() {
         onExport={handleExport}
         loadEmailMatches={loadEmailMatches}
         loadingMessage={loadingPhase.message}
+        notesId="results-how-built"
+        notesOpen={notesOpen}
+        onNotesOpenChange={setNotesOpen}
+        notes={data && profile && (
+          <HowListIsBuilt
+            id="results-how-built"
+            data={data}
+            profile={profile}
+            homeSchool={homeSchool}
+            shownSchools={shownSchools}
+            schoolFreshness={schoolFreshness}
+            citizensShown={filters.intl === 'no'}
+            onCitizensShownChange={(next) => {
+              citizensFocus.current = true;
+              handleFiltersChange({ ...filters, intl: next ? 'no' : '' });
+            }}
+            citizensButtonRef={citizensButtonRef}
+            onEditProfile={() => router.push('/')}
+            t={t}
+            locale={locale}
+          />
+        )}
+        locale={locale}
         t={t}
       />
 
-      {/*
-        R69-A: the 4-cell summary grid (Total / High Priority / Good Match /
-        Reach) was removed here — those numbers already render twice elsewhere
-        on this page (in the header subtitle "{count} opportunities ranked
-        for you" and in the tab row "All 608 / High Priority 39 / Good Match
-        298 / Reach 271"). Triple-printing the same figure consumed ~250px of
-        mobile real estate above the fold for zero new information.
-      */}
-
-      <ResultsTabs activeTab={activeTab} onChange={handleTabChange}
-        counts={!loading && data ? counts : null} t={t} hasPanel={!loading && !error && !!data} />
-
-      {!loading && data && profile && (
-        <ProfileCompletenessHint profile={profile} onEdit={() => router.push('/')} t={t} />
-      )}
+      <div className="mb-2 space-y-1.5 lg:flex lg:flex-wrap lg:items-center lg:gap-x-4 lg:gap-y-1.5 lg:space-y-0">
+        <ResultsTabs activeTab={activeTab} onChange={handleTabChange}
+          counts={!loading && data ? counts : null} t={t} hasPanel={!loading && !error && !!data} />
+        <TypePills
+          value={filters.opportunityType}
+          types={pillTypes}
+          onChange={(type) => handleFiltersChange({ ...filters, opportunityType: type })}
+          t={t}
+        />
+      </div>
 
       {!error && (loading || !data) && (
-        <div className="space-y-2 mb-4">
+        <div className="mb-3 space-y-2">
           <div className="skeleton h-11 rounded-xl" />
-          <div className="flex flex-wrap gap-2">
-            {Array.from({ length: 6 }).map((_, i) => (
-              <div key={i} className="skeleton h-7 w-28 rounded-lg" />
-            ))}
-          </div>
+          <div className="skeleton h-5 w-2/3 rounded" />
         </div>
       )}
 
       {!loading && data && (
-        <div className="space-y-2 mb-4">
+        <div className="mb-4 space-y-2 sm:mb-3">
           <ResultsSearch
             searchQuery={searchQuery}
             onSearchQueryChange={handleSearchQueryChange}
@@ -1053,21 +1079,31 @@ function ResultsContent() {
             activePresetId={activePresetId}
             activeFilterCount={activeFilterCount}
             filteredCount={filteredTotal}
+            elsewhere={elsewhere}
             onApplyPreset={handleApplyPreset}
             onDeletePreset={handleDeletePreset}
             onSavePreset={handleSavePreset}
             onSaveSearch={handleSaveSearchToAccount}
+            onClearFilters={() => handleFiltersChange(DEFAULT_FILTERS)}
+            toolbar={(
+              <FilterToolbar
+                sortBy={sortBy}
+                onSortByChange={handleSortChange}
+                open={filtersOpen}
+                onOpenChange={setFiltersOpen}
+                activeCount={activeFilterCount - (filters.opportunityType ? 1 : 0)}
+                t={t}
+              />
+            )}
             t={t}
           />
-          <FilterRail
+          {filtersOpen && <FilterRail
             filters={filters}
             onFiltersChange={handleFiltersChange}
-            sortBy={sortBy}
-            onSortByChange={handleSortChange}
+            international={!!profile?.is_international}
             showDismissed={showDismissed}
             onShowDismissedChange={handleShowDismissedChange}
             dismissedCount={dismissedCount}
-            activeFilterCount={activeFilterCount}
             sourceOptions={sourceOptions}
             topicSuggestions={topicSuggestions}
             deadlineOptions={deadlineOptions}
@@ -1078,7 +1114,8 @@ function ResultsContent() {
             onCrossSchoolRetry={retryCrossSchool}
             onIncludeCrossSchoolChange={toggleCrossSchool}
             t={t}
-          />
+          />}
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
           {(filters.allProfessors ? activeTab !== 'starred' && !debouncedQuery : offTopicProfessors > 0) && (
             <p className="text-[13px] text-gray-700" data-testid="off-topic-professors">
               {filters.allProfessors
@@ -1086,29 +1123,20 @@ function ResultsContent() {
                 : t(offTopicProfessors === 1 ? 'results.offTopic.leftOutOne' : 'results.offTopic.leftOut', { count: offTopicProfessors.toLocaleString(locale) })}{' '}
               <button
                 type="button"
-                className="font-medium text-indigo-600 underline hover:text-indigo-700"
+                className="tap-area font-medium text-indigo-600 underline hover:text-indigo-700"
                 onClick={() => handleFiltersChange({ ...filters, allProfessors: !filters.allProfessors || undefined })}
               >
                 {t(filters.allProfessors ? 'results.offTopic.showOnTopic' : 'results.offTopic.showAll')}
               </button>
             </p>
           )}
-          <div data-testid="results-list-notes" className="flex flex-wrap gap-x-3 gap-y-0.5 text-[12px] text-gray-600">
-            {scopeOptions.length > 0 && <p>{scopeIndicator}</p>}
-            {RELEASE_SCOPE.crossSchoolMatching && <p>{crossSchoolHint}</p>}
-            <ResultsSchoolFreshness
-              freshness={schoolFreshness}
-              homeSchool={homeSchool}
-              shownSchools={shownSchools}
-              t={t}
-              locale={locale}
-            />
+          {profile && <ProfileCompletenessHint profile={profile} onEdit={() => router.push('/')} t={t} />}
           </div>
         </div>
       )}
 
       {loading && !error && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6 items-start">
+        <div className="grid grid-cols-1 gap-2">
           {Array.from({ length: 6 }).map((_, i) => (
             <SkeletonCard key={i} />
           ))}
@@ -1146,6 +1174,8 @@ function ResultsContent() {
                 noMatchCarriesADeadline(filters.deadline, data.deadline_facets)
               }
               tab={activeTab}
+              elsewhere={elsewhere}
+              onShowElsewhere={() => handleTabChange('all')}
               onClearFilters={handleClearAll}
               onShowRolling={() => setFilters({ ...filters, deadline: 'rolling' })}
               t={t}
@@ -1179,6 +1209,7 @@ function ResultsContent() {
               onRetryFavSave={retryFavSave}
               onRetryTrackSave={retryTrackSave}
               onFeedback={handleFeedback}
+              showTier={activeTab === 'all' || activeTab === 'starred'}
               positionOffset={data.view_start ?? (effectivePage - 1) * PAGE_SIZE}
               page={effectivePage}
               totalPages={totalPages}

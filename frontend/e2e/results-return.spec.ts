@@ -234,10 +234,16 @@ async function seedProfile(page: Page, blockSessionStorage = false, profile: typ
   }, { profileKey: STORAGE_KEYS.PROFILE, profile, localeKey: STORAGE_KEYS.LOCALE, session: authSession(OWNER_A), blocked: blockSessionStorage });
 }
 
+/** Résumé tools sit in the row's More menu. */
+async function openMore(page: Page) {
+  await card(page).getByRole('button', { name: /^More actions for/ }).click();
+}
+
 async function onSecondPage(page: Page, state: Network) {
   await page.goto('/results?tab=all');
   await expect(page.locator('[id^="match-card-"]')).toHaveCount(50);
   await page.locator('#results-search-input').fill(PUBLIC_FILTERS.q);
+  await page.locator('button[aria-controls="filter-rail-chips"]').click();
   await page.locator('select').filter({ has: page.locator('option', { hasText: /^Paid only$/ }) }).selectOption('yes');
   await page.locator('select').filter({ has: page.locator('option[value="newest"]') }).selectOption('newest');
   await expect.poll(() => state.requests.at(-1)?.view).toMatchObject({ tab: 'all', search_query: PUBLIC_FILTERS.q, paid: 'yes', sort_by: 'newest' });
@@ -454,6 +460,7 @@ test.describe('Results return context', () => {
     const url = page.url();
     const count = net.requests.length;
     for (const [open, close] of [['Draft email', 'Close email editor'], ['Tailor resume', 'Close tailor panel'], ['Renovate resume', 'Close target résumé']]) {
+      if (open !== 'Draft email') await openMore(page);
       await card(page).getByRole('button', { name: open, exact: true }).click();
       await expect(page.getByRole('dialog')).toBeVisible();
       if (exit === 'close button') await page.getByRole('button', { name: close, exact: true }).click();
@@ -472,6 +479,7 @@ test.describe('Results return context', () => {
   test('browser Back keeps supplemental answers in this browser and restores them on reopening', async ({ page }) => {
     const net = await installNetwork(page); await seedProfile(page); await onSecondPage(page, net);
     const url = page.url(); const count = net.requests.length;
+    await openMore(page);
     await card(page).getByRole('button', { name: 'Renovate resume', exact: true }).click();
     await page.getByRole('button', { name: 'Add experience details', exact: true }).click();
     const panel = page.getByRole('region', { name: 'Add experience details', exact: true });
@@ -483,6 +491,7 @@ test.describe('Results return context', () => {
     await expect(page.getByText('2 / 2', { exact: true })).toBeVisible();
     await expect(title(page)).toBeInViewport();
     expect(page.url()).toBe(url);
+    await openMore(page);
     await card(page).getByRole('button', { name: 'Renovate resume', exact: true }).click();
     await expect(answer).toHaveValue('Keep this unconfirmed answer after Back.');
     await expect(panel.getByTestId('supplement-recovery-review')).toContainText('Your unfinished answers were restored from this browser.');
@@ -526,6 +535,7 @@ test.describe('Results return context', () => {
           opportunity_id: request.p_opportunity_id, revision: 1, updated_at, payload } } });
       });
       await onSecondPage(page, net);
+      await openMore(page);
       await card(page).getByRole('button', { name: 'Renovate resume', exact: true }).click();
       await page.getByRole('button', { name: 'Edit résumé bullets', exact: true }).click();
       const dialog = page.getByRole('dialog', { name: 'Résumé bullets', exact: true });

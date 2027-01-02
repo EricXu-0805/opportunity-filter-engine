@@ -23,6 +23,7 @@ import re
 from backend.lib.opportunity_detail import SIMPLIFY_NO_SPONSORSHIP_LABEL
 
 from .ranker import (
+    _ADDED_INTERESTS,
     _NOT_ON_PAGE,
     _OUR_LISTING_AND_READING,
     _OUR_READING,
@@ -129,6 +130,8 @@ _FIT_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
         # Before interests_match, whose terms would otherwise take the ending.
         ("interests_match_ours", r"Matches your interests: (?P<terms>.+)" + re.escape(_OUR_TOPICS)),
         ("interests_match", r"Matches your interests: (?P<terms>.+)"),
+        ("interests_added_ours", re.escape(_ADDED_INTERESTS) + r"(?P<terms>.+)" + re.escape(_OUR_TOPICS)),
+        ("interests_added", re.escape(_ADDED_INTERESTS) + r"(?P<terms>.+)"),
         ("interest_their_work", r"Your interest in (?P<interest>.+?) closely matches their work on (?P<work>.+)"),
         ("interest_lab_work", r"Your interest in (?P<interest>.+?) closely matches (?P<lab>.+)'s work on (?P<work>.+)"),
         ("they_also_work", r"They also work on (?P<work>.+)"),
@@ -202,18 +205,11 @@ def reason_keys(
     kind: str,
     *,
     record: dict | None = None,
-    model_reason: str | None = None,
 ) -> list[ReasonKey | None]:
     """``reason_key`` for each sentence, index-aligned with ``reasons``.
 
     ``record`` is the opportunity the reasons are about (its research
-    summary is one fit line). ``model_reason`` is a sentence a model wrote
-    into the list; it keeps a None key whatever it happens to look like,
-    since model output is never rendered from our table.
+    summary is one fit line).
     """
     summary = _summarize_research(record) if kind == "fit" and record else ""
-    return [
-        None if model_reason and reason == model_reason
-        else reason_key(reason, kind, research_summary=summary)
-        for reason in reasons
-    ]
+    return [reason_key(reason, kind, research_summary=summary) for reason in reasons]

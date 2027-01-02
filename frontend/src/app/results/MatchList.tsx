@@ -3,7 +3,6 @@
 import { Fragment, memo, useMemo } from 'react';
 import MatchCard from '@/components/MatchCard';
 import { matchExperienceEntries } from '@/lib/match-experience';
-import { mixesOpportunityTypes } from '@/lib/match-utils';
 import { RELEASE_SCOPE } from '@/lib/release-scope';
 import { MatchExperienceReceipt } from './MatchExperienceReceipt';
 import { ConciergeCta } from './ConciergeCta';
@@ -43,6 +42,7 @@ const MemoizedMatchCard = memo(MatchCard, (prev, next) => {
     prev.profile === next.profile &&
     prev.feedbackVerdict === next.feedbackVerdict &&
     prev.position === next.position &&
+    prev.showTier === next.showTier &&
     prev.draftEmailReady === next.draftEmailReady &&
     prev.onDraftEmail === next.onDraftEmail &&
     prev.onOpenResume === next.onOpenResume &&
@@ -108,6 +108,8 @@ export interface MatchListProps {
   // 1-based rank of matches[0] minus one within the full filtered list, so
   // each card can report its absolute list position with feedback votes.
   positionOffset: number;
+  /** The list mixes tiers, so each row says its own. */
+  showTier?: boolean;
   page: number;
   totalPages: number;
   paginationReady: boolean;
@@ -141,6 +143,7 @@ export function MatchList({
   onRetryTrackSave,
   onFeedback,
   positionOffset,
+  showTier = false,
   page,
   totalPages,
   paginationReady,
@@ -152,27 +155,7 @@ export function MatchList({
     : [], [ownerReady, profile?.experience_entries, profile?.resume_text]);
   return (
     <>
-      {mixesOpportunityTypes(matches) && (
-        <p data-testid="results-tier-legend" className="mb-4 text-[12px] text-gray-600">
-          {t('results.tierLegend')}
-        </p>
-      )}
-      {/*
-        R69-C: lg:grid-cols-2 at the lg (1024px) breakpoint reclaims the
-        ~50% of horizontal whitespace the single-column layout left on
-        the right side of >= 1440px viewports. Mobile + tablet keep the
-        single-column stack, so this is a desktop-only density bump.
-        items-start prevents grid auto-stretch from forcing both cells
-        in a row to the height of the expanded one — collapsed cards
-        stay compact even when their sibling is expanded.
-
-        Keyboard nav caveat: j/k cycles through `paginated` in document
-        order, so on a 2-col grid the visual progression goes
-        left→right→down rather than purely down. Acceptable trade for
-        the density win; revisit in a future round if keyboard power
-        users object.
-      */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6 items-start">
+      <div className="grid grid-cols-1 gap-2">
         {/* The card titles are h3 and their sections h4; without this the
             outline jumps from the page's h1 to h3 (M59). sr-only is absolute,
             so inside the grid it takes no cell or gap; as a sibling it would
@@ -182,9 +165,9 @@ export function MatchList({
           const alternate = match.opportunity.alternate_listing_id;
           const isNew = highlightSet.has(match.opportunity.id) || (!!alternate && highlightSet.has(alternate));
           const ringClass = focusedIdx === idx
-            ? 'ring-2 ring-indigo-500/40 rounded-2xl'
+            ? 'ring-2 ring-indigo-500/40 rounded-xl'
             : isNew
-            ? 'ring-2 ring-amber-400/70 rounded-2xl'
+            ? 'ring-2 ring-amber-400/70 rounded-xl'
             : '';
           return (
             // Keyed by identityGeneration + opportunity id (not opportunity
@@ -226,14 +209,13 @@ export function MatchList({
                   feedbackVerdict={feedback.get(match.opportunity.id) ?? null}
                   onFeedback={onFeedback}
                   position={positionOffset + idx + 1}
+                  showTier={showTier}
                 />
                 {ownerReady && profile && match.experience_basis && <MatchExperienceReceipt basis={match.experience_basis}
                   eligibleEntries={eligibleEntries} />}
               </div>
               {RELEASE_SCOPE.conciergeRequests && page === 1 && idx === Math.min(3, matches.length - 1) && (
-                <div className="lg:col-span-2">
-                  <ConciergeCta t={t} />
-                </div>
+                <ConciergeCta t={t} />
               )}
             </Fragment>
           );
@@ -246,7 +228,7 @@ export function MatchList({
             type="button"
             disabled={!paginationReady || page <= 1}
             onClick={() => { onPageChange(page - 1); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
-            className="px-4 py-2 text-sm font-medium border border-gray-200 rounded-xl hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+            className="min-h-11 px-4 py-2 text-sm font-medium border border-gray-200 rounded-xl hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
           >
             {t('results.pagination.previous')}
           </button>
@@ -257,7 +239,7 @@ export function MatchList({
             type="button"
             disabled={!paginationReady || page >= totalPages}
             onClick={() => { onPageChange(page + 1); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
-            className="px-4 py-2 text-sm font-medium border border-gray-200 rounded-xl hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+            className="min-h-11 px-4 py-2 text-sm font-medium border border-gray-200 rounded-xl hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
           >
             {t('results.pagination.next')}
           </button>

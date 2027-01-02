@@ -85,7 +85,7 @@ def match_corpus(monkeypatch):
         raise AssertionError("type selection must not call a provider")
 
     monkeypatch.setattr(matches, "chat_completion", no_provider)
-    monkeypatch.setattr(matches, "_llm_score_candidates", no_provider)
+    monkeypatch.setattr(matches.match_ai, "chat_completion", no_provider)
     matches._match_snapshots.clear()
     yield corpus
     matches._match_snapshots.clear()

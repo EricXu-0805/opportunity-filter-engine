@@ -80,6 +80,15 @@
   .no-scrollbar { scrollbar-width: none; -ms-overflow-style: none; }
   .no-scrollbar::-webkit-scrollbar { display: none; }
 
+  /* A text link keeps its size in the line and takes a finger's width around
+     it on a phone. */
+  @media (max-width: 639px) {
+    .tap-area { position: relative; }
+    .tap-area::after {
+      content: ''; position: absolute; left: 0; right: 0; top: 50%; height: max(44px, 100%); transform: translateY(-50%);
+    }
+  }
+
   /* Safe area insets for modern phones */
   .safe-bottom { padding-bottom: max(env(safe-area-inset-bottom), 0.75rem); }
 

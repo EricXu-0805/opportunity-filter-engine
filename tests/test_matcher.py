@@ -874,7 +874,8 @@ class TestHighPriorityBucketing:
 
     def test_high_priority_quality_gated_and_bounded(self, fitted_corpus):
         from src.matcher.config import BUCKET_THRESHOLDS
-        floor_high = float(BUCKET_THRESHOLDS[0][0])
+        # A professor on the topic qualifies from the Good floor (2027-01-01).
+        floor_good = float(BUCKET_THRESHOLDS[1][0])
         opps = fitted_corpus
         prof = {
             "year": "sophomore", "major": "CS",
@@ -887,7 +888,7 @@ class TestHighPriorityBucketing:
         hp = [r for r in results if r.bucket == "high_priority"]
         good = [r for r in results if r.bucket == "good_match"]
         # Every high_priority result clears the quality floor.
-        assert all(r.final_score >= floor_high for r in hp)
+        assert all(r.final_score >= floor_good for r in hp)
         # It's a focused shortlist (not the bulk of results) and not empty for a
         # strong-interest profile.
         assert 0 < len(hp) <= HIGH_PRIORITY_TARGET_COUNT
@@ -895,14 +896,14 @@ class TestHighPriorityBucketing:
 
     def test_sparse_profile_high_priority_still_quality_gated(self):
         from src.matcher.config import BUCKET_THRESHOLDS
-        floor_high = float(BUCKET_THRESHOLDS[0][0])
+        floor_high, floor_good = (float(floor) for floor, _ in BUCKET_THRESHOLDS[:2])
         opps = self._opps()
         prof = {"year": "freshman", "major": "ECE", "research_interests_text": "",
                 "seeking_type": [], "experience_level": "none"}
         hp = [r for r in rank_all(prof, opps) if r.bucket == "high_priority"]
         # A sparse profile must never get a high_priority below the quality floor
         # (an honest empty top bucket is acceptable).
-        assert all(r.final_score >= floor_high for r in hp)
+        assert all(r.final_score >= (floor_good if r.opportunity_type == "research" else floor_high) for r in hp)
 
 
 class TestBucketClassification:

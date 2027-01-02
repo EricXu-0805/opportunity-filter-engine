@@ -22,7 +22,7 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from backend import main
-from backend.lib import ai_ledger, ai_pricing, blocking, llm, writing_trial
+from backend.lib import ai_ledger, ai_pricing, blocking, llm
 from backend.lib.target_resume_ai_schema import FullTargetRequest
 from backend.lib.target_resume_plan_schema import FullTargetPlanRequest
 from backend.routes import ai_usage, tailor, target_resume_ai
@@ -37,8 +37,8 @@ from backend.schemas import (
     TailoredBullet,
     TailorResponse,
 )
+from tests.test_cold_email_calls import BODY, EVIDENCE, answers, calls  # noqa: F401 — the fake provider
 from tests.test_cold_email_writing_quality import OPP, payload
-from tests.test_writing_trial import BODY, EVIDENCE, answers, calls  # noqa: F401 — the fake provider
 
 ROOT = Path(__file__).resolve().parents[1]
 UID = "00000000-0000-4000-8000-000000000001"
@@ -184,6 +184,8 @@ def test_every_route_the_limiter_bills_to_a_model_has_a_class():
             if path not in ai_pricing.ROUTE_CLASSES:
                 missing.append(path)
     assert not missing
+    # The small model behind the lists has day ceilings of its own (match_ai).
+    billed |= {"/api/matches", "/api/matches/view"}
     assert set(ai_pricing.ROUTE_CLASSES) == billed, "a class for a route that is gone or calls no model"
 
 
@@ -192,7 +194,7 @@ def test_every_module_that_calls_a_model_is_known():
     callers = {str(path.relative_to(ROOT)) for folder in ("backend", "src") for path in (ROOT / folder).rglob("*.py")
                if re.search(r"^[^#\n]*(?<!def )\bchat_completion(?:_stream)?\(", path.read_text(), re.M)}
     assert callers == {
-        "backend/lib/llm.py", "backend/lib/evidence_map.py", "backend/lib/target_resume_ai.py",
+        "backend/lib/llm.py", "backend/lib/evidence_map.py", "backend/lib/match_ai.py", "backend/lib/target_resume_ai.py",
         "backend/routes/cold_email.py", "backend/routes/tailor.py", "backend/routes/matches.py",
         "backend/routes/opportunities.py", "src/collectors/url_parser.py", "src/collectors/uiuc_faculty.py"}
 
@@ -236,7 +238,7 @@ def _token(uid) -> dict:
 
 def test_trial_is_on_for_the_trial_account_alone(client, supabase, target, monkeypatch):
     monkeypatch.setenv("OFE_AI_LEDGER", "trial")
-    monkeypatch.setattr(writing_trial, "_TRIAL_UID_SHA256", hashlib.sha256(UID.encode()).hexdigest())
+    monkeypatch.setattr(ai_ledger, "_TRIAL_UID_SHA256", hashlib.sha256(UID.encode()).hexdigest())
     others = [{}, SIGNED_IN, _token("00000000-0000-4000-8000-000000000002"), _token(None), _token([]), _token("\ud800"),
               {"Authorization": "Bearer a." + base64.urlsafe_b64encode(b"[" * 60_000).decode() + ".c"},
               {"Authorization": "Bearer a.bm90IGpzb24.c"}, {"Authorization": "Bearer a.é.c".encode()}, {"Authorization": "Bearer a.W10.c"}]
@@ -254,6 +256,10 @@ def test_trial_is_on_for_the_trial_account_alone(client, supabase, target, monke
     assert client.get("/api/ai-usage", headers=_token(UID)).json()["enabled"] is True
     supabase.auth_status = 401
     assert client.get("/api/ai-usage", headers=_token(UID)).status_code == 401
+
+
+def test_the_shipped_fingerprint_matches_no_empty_or_guest_caller():
+    assert not any(ai_ledger.is_trial_account(uid) for uid in ("", "None", UID))
 
 
 def test_off_gives_worker_threads_no_context(client, monkeypatch):
@@ -393,9 +399,9 @@ def test_no_ai_draft_is_released(client, supabase, answers, monkeypatch, path, c
         assert body["method"] == "template" and body["ai_usage"]["outcome"] == "released"
     assert supabase.outcomes == ["released"]
     if case == "provider_error":
-        # Two drafts, two attempts each, and no stated cost for any: unknown, not zero.
+        # One draft, two attempts, and no stated cost for either: unknown, not zero.
         assert supabase.named("ai_ledger_settle")[0]["p_cost_usd"] is None
-        assert supabase.named("ai_ledger_settle")[0]["p_unpriced"] == 4
+        assert supabase.named("ai_ledger_settle")[0]["p_unpriced"] == 2
 
 
 @pytest.mark.parametrize("path", ["/api/cold-email", "/api/cold-email/stream"])
@@ -490,6 +496,25 @@ def test_a_worker_thread_reports_to_the_log_its_caller_set():
     log: list = []
     assert asyncio.run(scenario(log)) is log
     assert asyncio.run(scenario(None)) is None
+
+
+def test_two_requests_at_once_report_to_their_own_logs():
+    both = threading.Barrier(2)
+
+    def work():
+        both.wait(5)
+        return llm.USAGE_LOG.get()
+
+    async def request(log):
+        llm.USAGE_LOG.set(log)
+        return await blocking.run_blocking(work)
+
+    async def scenario():
+        return await asyncio.gather(request(logs[0]), request(logs[1]))
+
+    logs: tuple[list, list] = [], []
+    one, two = asyncio.run(scenario())
+    assert one is logs[0] and two is logs[1]
 
 
 def test_a_worker_thread_gets_the_callers_context_only_with_a_log():

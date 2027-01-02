@@ -281,7 +281,7 @@ describe('whole draft content planning', () => {
     const p = props(); render(<TargetResumePlanPanel {...p} />); await generate(); await reviewReady(); select('publication-one');
     mocked.generate.mockRejectedValueOnce(new ApiError(status, code, 'PRIVATE PROVIDER MESSAGE', false));
     fireEvent.click(screen.getByRole('button', { name: 'Generate content plan' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent(code === 'budget_exhausted' ? 'allowance is used up' : 'did not finish in time');
+    expect(await screen.findByRole('alert')).toHaveTextContent(code === 'budget_exhausted' ? 'cannot take more requests right now' : 'did not finish in time');
     expect(screen.getByRole('checkbox', { name: 'Use content choice: publication-one' })).toBeChecked(); expect(p.onAuthorityRefusal).not.toHaveBeenCalled();
     expect(screen.queryByText('PRIVATE PROVIDER MESSAGE')).toBeNull(); expect(p.onApply).not.toHaveBeenCalled(); expect(mocked.generate).toHaveBeenCalledTimes(2);
   });
@@ -454,6 +454,11 @@ describe('the usage ledger', () => {
     await generate(); await reviewReady();
     expect(mocked.generate.mock.calls[0][1].usage.actionId).toMatch(/^[0-9a-f-]{36}$/);
     expect(screen.getByTestId('target-plan-usage')).toHaveTextContent('A plan alone uses nothing.');
+  });
+  it('tells a guest to save first: only a saved draft comes along', async () => {
+    mocked.usage.mockRejectedValue(new ApiError(401, 'SIGN_IN_REQUIRED', 'x', false));
+    render(<TargetResumePlanPanel {...props()} />);
+    await waitFor(() => expect(screen.getByTestId('target-plan-usage')).toHaveTextContent('Save this draft first so it comes with you.'));
   });
   it('the daily limit is not read as the used-up AI budget', async () => {
     mocked.usage.mockResolvedValue({ gift: { email: 3, resume: 1, resetsAt: '2027-02-01T00:00:00+00:00' }, package: { email: 0, resume: 0, nextExpiresAt: null },

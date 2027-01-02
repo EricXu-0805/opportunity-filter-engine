@@ -65,6 +65,15 @@ def test_interests_matched_against_inferred_topics_say_so(stamp):
     assert "Matches your interests: nuclear physics" not in fit
 
 
+def test_topics_the_model_added_have_lines_of_their_own():
+    profile = {**PHYSICS, "added_topics": ["particle accelerators", "beam physics"]}
+    for stamp, ending, key in ((None, "", "interests_added"), (STAMPS[0], _OUR_TOPICS, "interests_added_ours")):
+        _, fit, _ = score_upside(profile, _faculty(["particle accelerators"], stamp=stamp), precomputed_sim=0.0)
+        assert _keyed(fit, "Matches topics AI") == (
+            f"Matches topics AI added to your interests: particle accelerators{ending}", key)
+        assert not any(reason.startswith("Matches your interests") for reason in fit)
+
+
 def test_a_profiles_own_keywords_keep_the_plain_line():
     _, fit, _ = score_upside(PHYSICS, _faculty(["physics"]), precomputed_sim=0.0)
     assert _keyed(fit, "Matches your interests") == ("Matches your interests: nuclear physics", "interests_match")
@@ -429,10 +438,10 @@ def test_a_curated_programs_title_counts_as_its_own_words():
     """Our config titles a curated program after the page it links to, so a
     chip its title names is plain, as on main."""
     row = _listing("ucb_research_programs", "campus_program", title="Physics Undergraduate Research (UC Berkeley)",
-                   keywords=("undergraduate research",))
-    profile = {"research_interests_text": "", "desired_fields": ["undergraduate research"]}
+                   keywords=("physics",))
+    profile = {"research_interests_text": "", "desired_fields": ["physics"]}
     _, fit, _ = score_upside(profile, row, precomputed_sim=0.0)
-    assert "Matches your interests: undergraduate research" in fit
+    assert "Matches your interests: physics" in fit
 
 
 @pytest.mark.parametrize("stamp", STAMPS)
@@ -455,7 +464,7 @@ def test_a_chip_inside_the_lines_wording_keeps_its_own_line(chip):
 def test_a_chip_inside_the_focus_area_line_keeps_its_own_line():
     """"research" is inside "Your research interests align with ...'s focus area",
     which names no topic."""
-    profile = {"research_interests_text": "research", "desired_fields": ["research"]}
+    profile = {"research_interests_text": "research, optics", "desired_fields": ["research"]}
     # An NSF award states its PI; a campus program's pi_name names no one in a
     # line (M171).
     row = _listing("nsf_reu", "summer_program", keywords=("research",))

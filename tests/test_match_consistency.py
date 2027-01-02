@@ -4,8 +4,8 @@ One canonical conclusion per (profile, opportunity, corpus generation,
 matcher version, llm flag):
 
   * /matches and /matches/{id}/explain serve the SAME snapshot — identical
-    score (including the LLM blend), bucket (including percentile banding),
-    reasons, and unknowns.
+    score, bucket (a list the small model ordered included), reasons, and
+    unknowns.
   * Excluded opportunities are reported as excluded (in_results=false +
     reason code), never re-scored into a contradictory "normal" verdict.
   * Unknown inputs follow the documented neutral policy — null, missing key,
@@ -16,11 +16,16 @@ matcher version, llm flag):
     by a shard-level duplicate.
 """
 
+import asyncio
 import json
 import os
 import subprocess
 import sys
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime, timedelta
+from types import SimpleNamespace
 
 import pytest
 from fastapi import HTTPException
@@ -28,9 +33,10 @@ from fastapi.testclient import TestClient
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
+import backend.main as main_module
 import backend.routes.matches as m_module
 from backend import data_loader
-from backend.lib import contact_visibility
+from backend.lib import contact_visibility, match_ai
 from backend.main import app
 from backend.routes import responsiveness as resp_mod
 from backend.schemas import ProfileRequest
@@ -135,9 +141,9 @@ def _varied_corpus(n=14):
 
 @pytest.fixture
 def snapshot_env(monkeypatch):
-    """Synthetic corpus + snapshot reuse ON + deterministic fake LLM scorer.
+    """Synthetic corpus + snapshot reuse ON + a stand-in for the small model.
 
-    Returns a dict with the corpus and a call-counter for the fake scorer.
+    Returns a dict with the corpus and how often each of its jobs was asked.
     """
     corpus = _varied_corpus()
     by_id = {o["id"]: o for o in corpus}
@@ -156,27 +162,24 @@ def snapshot_env(monkeypatch):
     monkeypatch.setattr(m_module, "load_opportunities_by_id", lambda: by_id)
     ranker.register_corpus(corpus)
 
-    calls = {"count": 0}
+    calls = {"topics": 0, "order": 0}
 
-    def fake_scores(query, cand):
-        calls["count"] += 1
-        # Deterministic per-id scores; several exact collisions to exercise
-        # the tie-break (ids differ, blended scores equal).
-        return {
-            opp_id: {"s": 60.0 + (int(opp_id.split("-")[1]) % 3) * 10.0, "r": f"why {opp_id}"}
-            for opp_id, _area in cand
-        }
+    def topics(profile, visitor=""):
+        calls["topics"] += 1
+        return ("statistical learning",)
 
-    monkeypatch.setattr(m_module, "_resolve", lambda name: object())
-    monkeypatch.setattr(m_module, "_llm_score_candidates", fake_scores)
+    def order(profile, records, visitor=""):
+        calls["order"] += 1
+        return tuple(sorted((record["id"] for record in records), reverse=True)[:5])
+
+    monkeypatch.setattr(match_ai, "interest_topics", topics)
+    monkeypatch.setattr(match_ai, "order_professors", order)
     monkeypatch.setattr(m_module, "_llm_explanation", lambda *a, **k: None)
     monkeypatch.setattr(m_module, "_SNAPSHOT_TTL_SECONDS", 300)
     m_module._match_snapshots.clear()
-    m_module._llm_rerank_cache.clear()
     m_module._explain_cache.clear()
     yield {"corpus": corpus, "by_id": by_id, "calls": calls}
     m_module._match_snapshots.clear()
-    m_module._llm_rerank_cache.clear()
     m_module._explain_cache.clear()
     with ranker.corpus_generation_lock:
         (
@@ -306,8 +309,8 @@ def _promote_last_result(monkeypatch) -> None:
 class TestExplainServesTheListConclusion:
     """Same profile + same opportunity ⇒ same eligibility, score, bucket,
     reasons, and unknowns on the list and the detail/compare endpoint —
-    INCLUDING when the LLM blend changed the list's numbers (the old bug:
-    explain returned the pure rule score + flat-floor bucket)."""
+    INCLUDING when the small model reordered the list (the old bug: explain
+    returned the pure rule score + flat-floor bucket)."""
 
     def _assert_identical(self, listing, profile, llm_qs=""):
         assert listing["results"]
@@ -329,18 +332,21 @@ class TestExplainServesTheListConclusion:
             assert body["excluded_reason"] is None
             assert body["matcher_version"] == listing["matcher_version"]
 
-    def test_llm_blended_scores_and_buckets_match(self, snapshot_env):
+    def test_a_list_the_model_ordered_matches(self, snapshot_env):
         profile = _profile()
         listing = client.post("/api/matches?llm=true", json=profile).json()
-        # The fake scorer must actually have blended something, or this test
-        # would silently degrade into the rule-only comparison.
-        assert any(r["ai_reason"] for r in listing["results"])
+        # The stand-in must actually have moved someone, or this test would
+        # silently degrade into the rule-only comparison.
+        assert listing["ai_refined"] is True
+        assert listing["interest_topics"] == ["statistical learning"]
+        rules = client.post("/api/matches?llm=false", json=profile).json()
+        assert [r["opportunity_id"] for r in listing["results"]] != [r["opportunity_id"] for r in rules["results"]]
         self._assert_identical(listing, profile, "?llm=true")
 
     def test_llm_false_path_matches(self, snapshot_env):
         profile = _profile()
         listing = client.post("/api/matches?llm=false", json=profile).json()
-        assert all(not r["ai_reason"] for r in listing["results"])
+        assert listing["ai_refined"] is False and listing["interest_topics"] == []
         self._assert_identical(listing, profile, llm_qs="?llm=false")
 
     def test_percentile_bucket_served_not_flat_floor(self, snapshot_env):
@@ -566,8 +572,8 @@ class TestSnapshotPagination:
         assert [r["opportunity_id"] for r in first["results"]] == [
             r["opportunity_id"] for r in second["results"]
         ]
-        # Snapshot reuse: the paid scorer ran for the first request only.
-        assert snapshot_env["calls"]["count"] == 1
+        # Snapshot reuse: the model was asked for the first request only.
+        assert snapshot_env["calls"] == {"topics": 1, "order": 1}
 
     def test_pages_are_disjoint_and_union_is_complete(self, snapshot_env):
         profile = _profile()
@@ -1003,6 +1009,156 @@ class TestSnapshotPagination:
         assert explanation["excluded_reason"] == "below_threshold"
 
 
+class TestRowsListedForCitizensOnly:
+    """The third choice of the international filter (owner's decision,
+    2027-01-01): "Show all (incl. US-only)" changed nothing, because the
+    ranking had already dropped those records."""
+
+    def _serve(self, monkeypatch, profile, llm=False, **view):
+        corpus = _varied_corpus()
+        corpus += [
+            _opp("us-strong", eligibility={**corpus[0]["eligibility"], "international_friendly": "no",
+                                           "citizenship_required": True}),
+            _opp("us-strong-2", eligibility={**corpus[0]["eligibility"], "international_friendly": "no",
+                                             "citizenship_required": True}),
+            _opp("us-other-type", opportunity_type="internship",
+                 eligibility={**corpus[0]["eligibility"], "international_friendly": "no"}),
+        ]
+        ranker.register_corpus(corpus)
+        monkeypatch.setattr(m_module, "load_opportunities_generation", lambda: (corpus, "citizens-fixture"))
+        request = {**TestServerMatchView._request(profile, **view), "page_size": 30}
+        response = client.post("/api/matches/view", params={"llm": llm}, json=request)
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    def test_an_international_student_sees_how_many_are_left_out_and_can_list_them(self, snapshot_env, monkeypatch):
+        profile = _profile(international_student=True)
+        default = self._serve(monkeypatch, profile)
+        listed = {row["opportunity_id"]: row["bucket"] for row in default["results"]}
+        assert not any(ident.startswith("us-") for ident in listed)
+        assert default["view_counts"]["citizens_only"] == 2
+
+        shown = self._serve(monkeypatch, profile, intl="no")
+        rows = {row["opportunity_id"]: row for row in shown["results"]}
+        assert set(rows) == {*listed, "us-strong", "us-strong-2"}
+        assert shown["view_counts"]["all"] == default["view_counts"]["all"] + 2
+        assert shown["view_counts"]["high_priority"] == default["view_counts"]["high_priority"]
+        for ident in ("us-strong", "us-strong-2"):
+            assert rows[ident]["bucket"] in ("good_match", "reach")
+            assert rows[ident]["opportunity"]["eligibility"]["citizenship_required"] is True
+        # The student's own list keeps its order and its labels.
+        assert [ident for ident in rows if ident in listed] == list(listed)
+        assert {ident: rows[ident]["bucket"] for ident in listed} == listed
+
+    def test_they_are_ranked_by_the_words_the_model_read_as_well(self, snapshot_env, monkeypatch):
+        ranked_by, ranked_on = [], set()
+        plain = m_module._rank_citizens_only
+
+        def recording(profile, *rest):
+            ranked_by.append(profile.get("added_topics"))
+            ranked_on.add(threading.current_thread().name.rsplit("_", 1)[0])
+            return plain(profile, *rest)
+
+        monkeypatch.setattr(m_module, "_rank_citizens_only", recording)
+        profile = _profile(international_student=True)
+        for llm in (False, True):
+            shown = self._serve(monkeypatch, profile, llm=llm, intl="no")
+            assert {"us-strong", "us-strong-2"} <= {row["opportunity_id"] for row in shown["results"]}
+        assert ranked_by == [None, ["statistical learning"]]
+        # In the ranking's own job. A thread of the shared pool would wait there
+        # for the ranking in hand, and a few such students would stop every
+        # other request that needs a thread.
+        assert ranked_on == {m_module._match_executor._thread_name_prefix}
+
+    def test_an_explorer_still_gets_the_areas_in_turn(self, snapshot_env, monkeypatch):
+        profile = _profile(international_student=True, exploring=True)
+        calls = []
+        plain = m_module._diversify_explore
+        monkeypatch.setattr(
+            m_module, "_diversify_explore", lambda results, records, **kw: calls.append(set(records)) or plain(results, records, **kw),
+        )
+        default = {row["opportunity_id"] for row in self._serve(monkeypatch, profile)["results"]}
+        calls.clear()
+        shown = {row["opportunity_id"] for row in self._serve(monkeypatch, profile, intl="no")["results"]}
+        assert shown == {*default, "us-strong", "us-strong-2"}
+        assert calls and all({"us-strong", "us-strong-2"} <= records for records in calls)
+
+    def test_the_list_with_them_in_it_is_made_once_and_off_the_event_loop(self, snapshot_env, monkeypatch):
+        """Over every school it takes seconds, and nobody else is answered
+        while the event loop sorts."""
+        made, plain = [], m_module._with_citizens_only
+
+        def recording(own, added, *rest):
+            with pytest.raises(RuntimeError):
+                asyncio.get_running_loop()
+            made.append((len(own), len(added)))
+            return plain(own, added, *rest)
+
+        monkeypatch.setattr(m_module, "_with_citizens_only", recording)
+        profile = _profile(international_student=True)
+        listed = self._serve(monkeypatch, profile, intl="no")
+        for view in ({"intl": "no", "sort_by": "newest"}, {"intl": "no", "tab": "reach"}, {}):
+            assert client.post("/api/matches/view", json=TestServerMatchView._request(profile, **view)).status_code == 200
+        assert made == [(listed["view_counts"]["all"] - 2, 2)]
+
+    def test_a_star_orders_the_starred_rows_alone(self, snapshot_env, monkeypatch):
+        profile = _profile(international_student=True)
+        other = self._serve(monkeypatch, profile)["results"][0]["opportunity_id"]
+        made, plain = [], m_module._with_citizens_only
+        monkeypatch.setattr(
+            m_module, "_with_citizens_only", lambda own, added, *rest: made.append((len(own), len(added))) or plain(own, added, *rest),
+        )
+        self._serve(monkeypatch, profile, tab="starred", favorite_ids=["us-strong", other])
+        assert made == [(1, 1)]
+
+    def test_the_rows_page_through_a_cursor(self, snapshot_env, monkeypatch):
+        profile = _profile(international_student=True)
+        everything = self._serve(monkeypatch, profile, intl="no")
+        request = {**TestServerMatchView._request(profile, intl="no"), "page_size": 3}
+        seen, cursor = [], None
+        while True:
+            page = client.post("/api/matches/view", json={**request, "cursor": cursor}).json()
+            seen += [row["opportunity_id"] for row in page["results"]]
+            cursor = page["next_cursor"]
+            if not cursor:
+                break
+        assert seen == [row["opportunity_id"] for row in everything["results"]]
+
+    def test_the_count_follows_the_other_filters(self, snapshot_env, monkeypatch):
+        profile = _profile(international_student=True)
+        assert self._serve(monkeypatch, profile, search_query="us-strong-2")["view_counts"]["citizens_only"] == 1
+        assert self._serve(monkeypatch, profile, opportunity_type="internship")["view_counts"]["citizens_only"] == 0
+        assert self._serve(monkeypatch, profile, tab="high_priority")["view_counts"]["citizens_only"] == 2
+
+    def test_a_starred_row_stays_in_the_starred_tab_when_the_set_is_hidden(self, snapshot_env, monkeypatch):
+        """A star is the student's own. Hiding the set emptied the Starred tab
+        of a program they had just starred there."""
+        profile = _profile(international_student=True)
+        plain = self._serve(monkeypatch, profile)
+        other = plain["results"][0]["opportunity_id"]
+        favorites = {"favorite_ids": ["us-strong", other]}
+        starred = self._serve(monkeypatch, profile, tab="starred", **favorites)
+        assert {row["opportunity_id"] for row in starred["results"]} == {"us-strong", other}
+        assert starred["filtered_total"] == starred["view_counts"]["starred"] == 2
+        assert next(row for row in starred["results"] if row["opportunity_id"] == "us-strong")["bucket"] != "high_priority"
+
+        everything = self._serve(monkeypatch, profile, **favorites)
+        assert everything["view_counts"] == {**plain["view_counts"], "starred": 2}
+        assert "us-strong" not in {row["opportunity_id"] for row in everything["results"]}
+        # The other filters still hold.
+        assert self._serve(monkeypatch, profile, tab="starred", intl="yes", **favorites)["view_counts"]["starred"] <= 1
+        assert self._serve(monkeypatch, profile, search_query="us-strong-2", **favorites)["view_counts"]["starred"] == 0
+
+    def test_a_student_who_is_not_international_gets_no_count_and_no_change(self, snapshot_env, monkeypatch):
+        default = self._serve(monkeypatch, _profile())
+        assert "citizens_only" not in default["view_counts"]
+        assert "us-strong" in {row["opportunity_id"] for row in default["results"]}
+        shown = self._serve(monkeypatch, _profile(), intl="no")
+        assert [row["opportunity_id"] for row in shown["results"]] == [
+            row["opportunity_id"] for row in default["results"]
+        ]
+
+
 class TestServerMatchView:
     @staticmethod
     def _request(profile, **view_overrides):
@@ -1041,9 +1197,9 @@ class TestServerMatchView:
         seen: list[bool] = []
         original = matches_mod._get_or_compute_snapshot
 
-        async def _record(profile_dict, llm):
+        async def _record(profile_dict, llm, *rest):
             seen.append(llm)
-            return await original(profile_dict, llm)
+            return await original(profile_dict, llm, *rest)
 
         monkeypatch.setattr(matches_mod, "_get_or_compute_snapshot", _record)
 
@@ -1064,30 +1220,20 @@ class TestServerMatchView:
         attestation the client badge has nothing to read but the request flag,
         and claims a paid pass that never ran.
         """
-        from backend.routes import matches as matches_mod
-
         request = self._request(_profile())
 
-        monkeypatch.setattr(matches_mod, "_resolve", lambda *a, **k: None)
-        matches_mod._match_snapshots.clear()
-        degraded = client.post("/api/matches/view?llm=true", json=request)
-        assert degraded.status_code == 200
-        assert degraded.json()["ai_refined"] is False
+        def served(llm, topics, order):
+            monkeypatch.setattr(match_ai, "interest_topics", lambda *_args: topics)
+            monkeypatch.setattr(match_ai, "order_professors", lambda *_args: order)
+            m_module._match_snapshots.clear()
+            response = client.post(f"/api/matches/view?llm={llm}", json=request)
+            assert response.status_code == 200
+            return response.json()["ai_refined"], response.json()["interest_topics"]
 
-        def _applied(profile, results, lookup, **kwargs):
-            for result in results[:1]:
-                result.ai_reason = "Named their imaging work."
-            return matches_mod.RerankOutcome(results, True)
-
-        monkeypatch.setattr(matches_mod, "llm_rerank", _applied)
-        matches_mod._match_snapshots.clear()
-        refined = client.post("/api/matches/view?llm=true", json=request)
-        assert refined.status_code == 200
-        assert refined.json()["ai_refined"] is True
-
-        matches_mod._match_snapshots.clear()
-        rule_only = client.post("/api/matches/view?llm=false", json=request)
-        assert rule_only.json()["ai_refined"] is False
+        assert served("true", (), ()) == (False, [])
+        assert served("true", (), ("opp-04",)) == (True, [])
+        assert served("true", ("robot learning",), ()) == (True, ["robot learning"])
+        assert served("false", ("robot learning",), ("opp-04",)) == (False, [])
 
     def test_unfiltered_cursor_walk_equals_canonical_visible_universe(
         self, snapshot_env
@@ -1836,9 +1982,7 @@ class TestServerMatchView:
             found = view(hidden)
             assert found["results"] == [], hidden
             assert found["filtered_total"] == 0
-            assert found["view_counts"] == {
-                "all": 0, "high_priority": 0, "good_match": 0, "reach": 0, "starred": 0,
-            }
+            assert not any(found["view_counts"].values())
             # Facets describe the universe behind the search, not the search.
             assert found["source_facets"] == everything["source_facets"]
             assert found["deadline_facets"] == everything["deadline_facets"]
@@ -2328,32 +2472,207 @@ class TestCorpusDedup:
         assert data_loader.corpus_version() != "0.000000"
 
 
-class TestLlmRerankCanonicalOrder:
-    def test_blend_ties_resolved_actionable_then_id(self, monkeypatch):
-        monkeypatch.setattr(m_module, "_resolve", lambda name: object())
-        monkeypatch.setattr(
-            m_module, "_llm_score_candidates",
-            lambda q, cand: {i: {"s": 50.0, "r": ""} for i, _ in cand},
+class TestTheSmallModelsPartInAList:
+    """Around one rule ranking: topic phrases before it, the first professors'
+    order after it (match_ai). snapshot_env stands in for the model."""
+
+    def _ask(self, llm="true", **profile):
+        response = client.post(f"/api/matches?llm={llm}", json=_profile(**profile))
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert body["total"] == body["high_priority"] + body["good_match"] + body["reach"] == len(body["results"])
+        return body
+
+    def test_the_list_is_ranked_by_the_added_topics_and_stored_once(self, snapshot_env, monkeypatch):
+        ranked = []
+        rank = m_module._compute_rule_snapshot
+
+        def recorded(key, profile, *rest):
+            ranked.append((profile["research_interests_text"], profile.get("added_topics")))
+            return rank(key, profile, *rest)
+
+        monkeypatch.setattr(m_module, "_compute_rule_snapshot", recorded)
+        self._ask()
+        assert ranked == [("machine learning", ["statistical learning"])]
+        # The rewritten profile's own list is nobody's to ask for again.
+        assert len(m_module._match_snapshots) == 1
+        # Nor is it the list of a student who typed the same.
+        self._ask(llm="false")
+        assert ranked[1:] == [("machine learning", None)]
+
+    @pytest.mark.parametrize("text, rankings, topics", [("machine learning", 1, 0), ("\u673a\u5668\u5b66\u4e60", 2, 1)])
+    def test_a_list_over_every_school_is_ranked_once_unless_the_rules_cannot_read_the_text(
+        self, snapshot_env, monkeypatch, text, rankings, topics,
+    ):
+        ranked = []
+        rank = m_module._compute_rule_snapshot
+        monkeypatch.setattr(m_module, "_compute_rule_snapshot", lambda *args: ranked.append(args) or rank(*args))
+        for llm in ("false", "true"):
+            listed = self._ask(llm, include_cross_school=True, research_interests_text=text, desired_fields=[])
+        assert (len(ranked), snapshot_env["calls"]) == (rankings, {"topics": topics, "order": 1})
+        assert listed["ai_refined"] is True
+
+    def test_the_students_own_list_stays_when_the_model_adds_no_topic(self, snapshot_env, monkeypatch):
+        monkeypatch.setattr(match_ai, "interest_topics", lambda *_args: ())
+        rules = self._ask(llm="false")
+        ordered = self._ask()
+        assert len(m_module._match_snapshots) == 2
+        assert self._ask(llm="false") == rules
+        assert {row["opportunity_id"] for row in ordered["results"]} == {row["opportunity_id"] for row in rules["results"]}
+
+    def test_the_placed_professors_lead_with_their_scores_unchanged(self, snapshot_env, monkeypatch):
+        monkeypatch.setattr(match_ai, "interest_topics", lambda *_args: ())
+        rules = {row["opportunity_id"]: row for row in self._ask(llm="false")["results"]}
+        placed = list(rules)[:1:-1][:3]
+        monkeypatch.setattr(match_ai, "order_professors", lambda *_args: tuple(placed))
+        listed = self._ask()["results"]
+        assert [row["opportunity_id"] for row in listed[:3]] == placed
+        assert [row["opportunity_id"] for row in listed if row["model_placed"]] == placed
+        assert not any(row["model_placed"] for row in rules.values())
+        assert {row["opportunity_id"] for row in listed if row["bucket"] == "high_priority"} == set(placed)
+        assert all(row["final_score"] == rules[row["opportunity_id"]]["final_score"] for row in listed)
+        # The labels moved, so they are counted again.
+        assert sum(row["bucket"] == "high_priority" for row in rules.values()) != len(placed)
+        assert self._ask()["high_priority"] == len(placed)
+
+    def test_it_is_shown_the_first_research_rows_that_say_what_they_are_about(self, monkeypatch):
+        records = {
+            "program": {"opportunity_type": "summer_program", "keywords": ["optics"]},
+            "silent": {"opportunity_type": "research", "keywords": []},
+            "topic": {"opportunity_type": "research", "keywords": ["optics"]},
+            "area": {"opportunity_type": "research", "metadata": {"research_areas_raw": "Photonics"}},
+        }
+        snap = SimpleNamespace(
+            visible=[SimpleNamespace(opportunity_id=ident, opportunity_type=record["opportunity_type"]) for ident, record in records.items()],
+            view_rows={ident: SimpleNamespace(record=record) for ident, record in records.items()},
         )
-        m_module._llm_rerank_cache.clear()
+        assert m_module._professors_to_order(snap) == [records["topic"], records["area"]]
+        monkeypatch.setattr(match_ai, "PROFESSORS_SHOWN", 1)
+        assert m_module._professors_to_order(snap) == [records["topic"]]
 
-        def result(ident, score, actionable):
-            return ranker.MatchResult(
-                opportunity_id=ident, eligibility_score=score, readiness_score=score,
-                upside_score=score, final_score=score, bucket="reach",
-                reasons_fit=[], reasons_gap=[], next_steps=[], actionable=actionable,
-            )
+    def test_a_reach_professor_it_places_takes_a_high_priority_place(self, snapshot_env, monkeypatch):
+        monkeypatch.setattr(match_ai, "interest_topics", lambda *_args: ())
+        rules = self._ask(seeking_type=["research"])["results"]
+        placed = rules[-1]["opportunity_id"]
+        assert rules[-1]["bucket"] != "high_priority"
+        m_module._match_snapshots.clear()
+        monkeypatch.setattr(m_module, "_professors_to_order", lambda snap: [snap.view_rows[placed].record])
+        monkeypatch.setattr(match_ai, "order_professors", lambda *_args: (placed,))
+        first = self._ask(seeking_type=["research"])["results"][0]
+        assert (first["opportunity_id"], first["bucket"], first["final_score"]) == (placed, "high_priority", rules[-1]["final_score"])
 
-        results = [
-            result("c-dead", 60.0, False),
-            result("b-live", 60.0, True),
-            result("a-live", 60.0, True),
-        ]
-        lookup = {r.opportunity_id: _opp(r.opportunity_id) for r in results}
-        out = m_module.llm_rerank(
-            {"research_interests_text": "tie-break-query"}, results, lookup
-        ).results
-        assert [r.opportunity_id for r in out] == ["a-live", "b-live", "c-dead"]
+    def test_a_list_in_score_order_is_not_reordered(self, snapshot_env, monkeypatch):
+        monkeypatch.setattr(m_module, "RESEARCH_ROWS_PER_OTHER", 0)
+        self._ask()
+        assert snapshot_env["calls"] == {"topics": 1, "order": 0}
+
+    @pytest.mark.parametrize("text, asked", [("not sure yet", 0), ("\u8fd8\u6ca1\u60f3\u597d", 0), ("machine learning", 1)])
+    def test_a_list_that_goes_by_the_major_is_not_reordered(self, snapshot_env, monkeypatch, text, asked):
+        monkeypatch.setattr(match_ai, "interest_topics", lambda *_args: ())
+        listed = self._ask(research_interests_text=text, desired_fields=[])
+        assert snapshot_env["calls"]["order"] == asked
+        assert listed["ai_refined"] is bool(asked)
+
+    def test_both_jobs_are_told_whose_request_it_is(self, snapshot_env, monkeypatch):
+        seen = []
+        monkeypatch.setattr(match_ai, "interest_topics", lambda _profile, visitor: seen.append(visitor) or ())
+        monkeypatch.setattr(match_ai, "order_professors", lambda _profile, _records, visitor: seen.append(visitor) or ())
+        monkeypatch.setattr(main_module, "RATE_LIMIT_DISABLED", False)
+        monkeypatch.setattr(main_module, "PROXY_SECRET", "s" * 32)
+        main_module._rate_buckets.clear()
+        for path, body in (("", _profile()), ("/view", TestServerMatchView._request(_profile()))):
+            for headers in ({"cf-connecting-ip": "203.0.113.7"}, {"x-forwarded-for": "203.0.113.7"}):
+                m_module._match_snapshots.clear()
+                assert client.post(f"/api/matches{path}?llm=true", json=body, headers=headers).status_code == 200
+        # An address the caller wrote themselves is no address.
+        assert seen == ["203.0.113.7", "203.0.113.7", "", ""] * 2
+
+    def test_with_no_room_to_ask_the_rule_list_is_served(self, snapshot_env, monkeypatch):
+        rules = self._ask(llm="false")
+        monkeypatch.setattr(m_module, "_refine_capacity", threading.BoundedSemaphore(1))
+        m_module._refine_capacity.acquire()
+        m_module._match_snapshots.clear()
+        asked = self._ask()
+        assert asked["ai_refined"] is False
+        assert asked["results"] == rules["results"]
+        assert snapshot_env["calls"] == {"topics": 0, "order": 0}
+
+    @pytest.mark.parametrize("failure", [TimeoutError(), m_module._match_busy()])
+    def test_a_ranking_late_or_without_room_gives_the_rule_list(self, snapshot_env, monkeypatch, failure):
+        rules = self._ask(llm="false")
+
+        def refuse(*_args):
+            raise failure
+
+        monkeypatch.setattr(m_module, "_compute_refined_snapshot", refuse)
+        asked = self._ask()
+        assert (asked["ai_refined"], asked["results"]) == (False, rules["results"])
+
+    @pytest.mark.parametrize("path, body", [
+        ("?llm=true&limit=5", _profile()),
+        ("/view?llm=true", {"profile": _profile(), "view": {"tab": "all", "today": date.today().isoformat()}, "page_size": 5}),
+    ])
+    def test_the_next_page_of_a_rule_list_is_of_that_list(self, snapshot_env, monkeypatch, path, body):
+        """The model was busy for page 1 and is free for page 2: a list in its
+        order would refuse the cursor and send the student back to the top."""
+        def page(cursor=None):
+            sent = {**body, "cursor": cursor} if "view" in body else body
+            query = f"&cursor={cursor}" if cursor and "view" not in body else ""
+            response = client.post(f"/api/matches{path}{query}", json=sent)
+            assert response.status_code == 200, response.text
+            return response.json()
+
+        with monkeypatch.context() as busy:
+            busy.setattr(m_module, "_refine_capacity", SimpleNamespace(acquire=lambda **_: False))
+            first = page()
+        second = page(first["next_cursor"])
+        assert (first["ai_refined"], second["ai_refined"]) == (False, False)
+        assert first["result_set_id"] == second["result_set_id"]
+        assert not {r["opportunity_id"] for r in first["results"]} & {r["opportunity_id"] for r in second["results"]}
+        assert snapshot_env["calls"] == {"topics": 0, "order": 0}
+        # A new visit gets the model's order, and keeps it from page to page.
+        again = page()
+        assert again["ai_refined"] is True and page(again["next_cursor"])["result_set_id"] == again["result_set_id"]
+
+    def test_it_waits_for_room_to_rank(self, snapshot_env, monkeypatch):
+        full = threading.BoundedSemaphore(1)
+        full.acquire()
+        monkeypatch.setattr(m_module, "_match_capacity", full)
+        threading.Timer(0.3, full.release).start()
+        assert self._ask()["ai_refined"] is True
+
+    def test_a_model_that_never_answers_gives_the_rule_list(self, snapshot_env, monkeypatch):
+        answer = threading.Event()
+        monkeypatch.setattr(m_module, "_REFINE_TIMEOUT_SECONDS", 0.05)
+        monkeypatch.setattr(match_ai, "interest_topics", lambda *_args: answer.wait(10) and ())
+        try:
+            assert self._ask()["ai_refined"] is False
+        finally:
+            answer.set()
+
+    def test_changed_data_is_still_said(self, snapshot_env, monkeypatch):
+        def changed(*_args):
+            raise m_module._MatchGenerationChanged
+
+        monkeypatch.setattr(m_module, "_compute_refined_snapshot", changed)
+        response = client.post("/api/matches?llm=true", json=_profile())
+        assert (response.status_code, response.json()["detail"]["code"]) == (409, "MATCH_DATA_CHANGED")
+
+    def test_its_rankings_take_one_place_in_the_queue(self, snapshot_env, monkeypatch):
+        room = m_module._match_capacity._value
+        finish = threading.Event()
+        rank = m_module._compute_rule_snapshot
+        monkeypatch.setattr(m_module, "_compute_rule_snapshot", lambda *args: finish.wait(10) and rank(*args))
+        with ThreadPoolExecutor(3) as students:
+            asked = [students.submit(self._ask, research_interests_text=text) for text in ("robotics", "genomics", "optics")]
+            deadline = time.monotonic() + 10
+            while snapshot_env["calls"]["topics"] < 3 and time.monotonic() < deadline:
+                time.sleep(0.01)
+            time.sleep(0.05)
+            taken = room - m_module._match_capacity._value
+            finish.set()
+            assert all(list_.result(timeout=20)["ai_refined"] for list_ in asked)
+        assert taken == 1
 
 
 class TestOpportunitiesSurfaceConsistency:

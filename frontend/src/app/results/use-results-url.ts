@@ -4,7 +4,7 @@ import { useEffect } from 'react';
 import type { ReadonlyURLSearchParams } from 'next/navigation';
 import { resultSessionUrl } from '@/lib/result-session';
 import { RELEASE_SCOPE } from '@/lib/release-scope';
-import { SEEKING_TYPES } from '../home/types';
+import { RESULT_TYPES } from '../home/types';
 import { DEFAULT_FILTERS, type Filters, type SortKey, type Tab } from './types';
 
 // Pure reader for the URL → initial-state hydration that runs once on mount
@@ -33,7 +33,7 @@ export function readInitialFiltersFromUrl(
     fallback: T,
   ): T => (raw !== null && values.includes(raw as T) ? raw as T : fallback);
   const topic = searchParams.get('topic')?.trim().slice(0, 100);
-  const opportunityType = SEEKING_TYPES.find(type => type === searchParams.get('type'));
+  const opportunityType = RESULT_TYPES.find(type => type === searchParams.get('type'));
   const rawMinScore = Number(searchParams.get('min') || 0);
   const minScore = Number.isFinite(rawMinScore)
     ? Math.min(100, Math.max(0, Math.trunc(rawMinScore)))
@@ -115,6 +115,10 @@ export function readSemanticRerankUrlPin(
 
 export interface ResultsUrlState {
   activeTab: Tab;
+  /** The student named this tab. High Priority is then written out: without it
+   *  a reload opens the tab the list would choose, which is not High Priority
+   *  while that tab is empty. */
+  tabChosen?: boolean;
   debouncedQuery: string;
   filters: Filters;
   sortBy: SortKey;
@@ -124,12 +128,12 @@ export interface ResultsUrlState {
 
 /** Public filters only; no session, cursor, owner or viewed state is shareable. */
 export function buildResultsUrl(state: ResultsUrlState): string {
-  const { activeTab, debouncedQuery, filters, sortBy, semanticRerank, semanticSettled } = state;
+  const { activeTab, tabChosen, debouncedQuery, filters, sortBy, semanticRerank, semanticSettled } = state;
   const params = new URLSearchParams();
   // R69-A: omit-sentinel is 'high_priority' (the new default). Every other
   // tab — including 'all' — must round-trip through the URL so /favorites
   // "Apply saved search" deep links land on the tab the user saved.
-  if (activeTab !== 'high_priority') params.set('tab', activeTab);
+  if (tabChosen || activeTab !== 'high_priority') params.set('tab', activeTab);
   if (debouncedQuery) params.set('q', debouncedQuery);
   if (filters.paid) params.set('paid', filters.paid);
   if (filters.intl) params.set('intl', filters.intl);
@@ -155,16 +159,16 @@ export function buildResultsUrl(state: ResultsUrlState): string {
 }
 
 export function useResultsUrlSync(state: ResultsUrlState & { sessionId?: string | null; enabled?: boolean }): void {
-  const { activeTab, debouncedQuery, filters, sortBy, semanticRerank, semanticSettled, sessionId, enabled = true } = state;
+  const { activeTab, tabChosen, debouncedQuery, filters, sortBy, semanticRerank, semanticSettled, sessionId, enabled = true } = state;
   useEffect(() => {
     // A retained editor without a live profile may stay mounted, but its
     // outgoing Results state must not compete with the host's navigation.
     if (!enabled) return;
-    const publicUrl = buildResultsUrl({ activeTab, debouncedQuery, filters, sortBy, semanticRerank, semanticSettled });
+    const publicUrl = buildResultsUrl({ activeTab, tabChosen, debouncedQuery, filters, sortBy, semanticRerank, semanticSettled });
     const newUrl = sessionId ? resultSessionUrl(publicUrl, sessionId) : publicUrl;
     // Next owns fields in history.state; preserve them on filter-only changes.
     window.history.replaceState(window.history.state, '', newUrl);
-  }, [activeTab, debouncedQuery, filters, sortBy, semanticRerank, semanticSettled, sessionId, enabled]);
+  }, [activeTab, tabChosen, debouncedQuery, filters, sortBy, semanticRerank, semanticSettled, sessionId, enabled]);
 }
 
 export { DEFAULT_FILTERS };

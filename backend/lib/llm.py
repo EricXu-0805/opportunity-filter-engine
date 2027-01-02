@@ -42,7 +42,7 @@ from __future__ import annotations
 import logging
 import os
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -240,6 +240,10 @@ def strong_model() -> Optional[str]:
 #     cannot prove (a reworded team clause, a moved setting) states only what
 #     its original says. Judgment, like cold_email_review; one call per action.
 #   * extract — background structured parsing (tailor's bullet extraction).
+#   * interest_topics, match_order — the results page's two small jobs
+#     (match_ai.py), run for every visitor and free to them, so they sit on the
+#     cheapest tier. Sonnet ordered the same professors no better in a blind
+#     count: 15.2 of the first 20 rows on topic against Haiku's 14.9.
 # Each is env-overridable (OFE_MODEL_<TASK>) so a model retunes without a deploy
 # — e.g. OFE_MODEL_COLD_EMAIL=openai/gpt-5.6-terra or google/gemini-3.1-pro.
 _TASK_MODEL_DEFAULTS: dict[str, str] = {
@@ -251,6 +255,8 @@ _TASK_MODEL_DEFAULTS: dict[str, str] = {
     "tailor": "anthropic/claude-sonnet-5.6",
     "tailor_review": "anthropic/claude-opus-5.6",
     "extract": "anthropic/claude-sonnet-5.6",
+    "interest_topics": "anthropic/claude-haiku-5.5",
+    "match_order": "anthropic/claude-haiku-5.5",
 }
 
 
@@ -331,13 +337,16 @@ def chat_completion(
     require_complete: bool = False,
     request_timeout: Optional[float] = None,
     deadline: Optional[float] = None,
+    spend: Optional[Callable[[], None]] = None,
 ) -> Optional[str]:
     """Single-turn chat completion against the first configured provider.
 
     ``request_timeout`` replaces the default per-attempt HTTP timeout.
     ``deadline`` is an absolute ``time.monotonic()`` value owned by the caller:
     each attempt's timeout is cut to what is left of it, no attempt starts after
-    it, and a second attempt is not started with under 10 s left.
+    it, and a second attempt is not started with under 10 s left. ``spend`` is
+    called before each request in place of ``llm_budget.spend``, by a caller
+    that keeps a day ceiling of its own.
 
     ``model`` overrides the provider's default model (used by quality-sensitive
     callers via :func:`strong_model`); it must be a model the resolved provider
@@ -410,7 +419,7 @@ def chat_completion(
             with _provider_log_scope(safe_error_logging):
                 client = openai.OpenAI(**client_kwargs)
                 # Count per issued attempt, including failed/retried requests.
-                llm_budget.spend()
+                (spend or llm_budget.spend)()
                 resp = client.chat.completions.create(**call_kwargs)
                 _log_usage(effective_model, resp)
                 if require_complete:

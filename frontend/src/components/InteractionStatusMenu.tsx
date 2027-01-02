@@ -291,7 +291,7 @@ export function InteractionStatusMenu({
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-label={triggerAriaLabel}
-        className={`inline-flex items-center gap-1.5 w-full sm:w-auto justify-center sm:justify-start px-3 py-1.5 rounded-lg text-[12px] font-medium transition-colors duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${disabled ? 'opacity-50 cursor-wait' : ''} ${triggerClass}`}
+        className={`inline-flex items-center gap-1.5 w-full sm:w-auto justify-center sm:justify-start min-h-11 sm:min-h-0 px-3 py-1.5 rounded-lg text-[12px] font-medium transition-colors duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${disabled ? 'opacity-50 cursor-wait' : ''} ${triggerClass}`}
       >
         {interaction && (
           <span
@@ -375,7 +375,7 @@ export function InteractionStatusMenu({
                       pendingFocusRef.current = () => triggerRef.current;
                       closeMenu();
                     }}
-                    className={`flex items-center w-full gap-2 px-3 py-2 text-[13px] text-left transition-colors duration-150 ${
+                    className={`flex items-center w-full gap-2 min-h-11 sm:min-h-0 px-3 py-2 text-[13px] text-left transition-colors duration-150 ${
                       isActive
                         ? 'bg-indigo-50/50 text-gray-900 font-medium cursor-default'
                         : 'text-gray-700 hover:bg-gray-50'
@@ -401,7 +401,7 @@ export function InteractionStatusMenu({
                       setConfirmingRemove(true);
                       pendingFocusRef.current = () => cancelRef.current;
                     }}
-                    className="flex items-center w-full gap-2 px-3 py-2 text-[13px] text-gray-500 hover:bg-gray-50 transition-colors duration-150"
+                    className="flex items-center w-full gap-2 min-h-11 sm:min-h-0 px-3 py-2 text-[13px] text-gray-500 hover:bg-gray-50 transition-colors duration-150"
                   >
                     <X className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                     <span>{t('results.statusMenu.remove')}</span>

@@ -18,8 +18,13 @@ that function across these dimensions:
   - query text search across title/organization/keywords/description,
     read as the card serves them (after the public contact boundary), with
     web addresses in the description left out as the results page does;
-    whole terms only, without the view's accent folding and title-word
-    match (see ``_matches_query``)
+    whole terms only, without the view's accent folding, title-word match
+    and match of every word apart (see ``_matches_query``)
+  - filters.opportunityType, by the view's own types
+
+filters.intl 'no' ("include programs for U.S. citizens only") adds nothing
+here: the route leaves those records out of an international student's refresh
+(hard_exclusion), so the email never counts a program they may not apply to.
 
 Not applied: filters.minScore, nor the results page's low-fit cut (it leaves
 out records the ranking puts in its low_fit bucket), nor its narrowing to
@@ -50,7 +55,12 @@ from datetime import date, datetime
 
 from backend.lib.opportunity_detail import pay_is_inferred
 from backend.lib.public_projection import redact_embedded_emails
-from backend.routes.matches import _has_research_topic, _in_view_scope, _match_view_row
+from backend.routes.matches import (
+    _has_research_topic,
+    _in_view_scope,
+    _match_view_row,
+    without_inner_name_matches,
+)
 from src import reviewed_program_pairs as program_pairs
 from src.evidence import faculty_contact_claims_unverified, record_kind, stated_listing_deadline
 from src.matcher.ranker import _normalize_type_key, _word_re, expand_search_aliases, without_web_addresses
@@ -89,6 +99,21 @@ def _matches_intl(eligibility: dict, want: str) -> bool:
     if want == "yes":
         return eligibility.get("international_friendly") == "yes"
     return True
+
+
+def _matches_type(opp: dict, want: object) -> bool:
+    """The results page's type pills (`_in_view_type` in the match view): a
+    professor's profile and a posted research opening both carry the type
+    "research", and a search saved on "research" keeps reading both."""
+    is_person = record_kind(opp) == "faculty_contact"
+    if want == "professor":
+        return is_person
+    raw_type = opp.get("opportunity_type")
+    if not isinstance(raw_type, str):
+        return False
+    if want == "research_posting":
+        return not is_person and _normalize_type_key(raw_type) == "research"
+    return _normalize_type_key(raw_type) == want
 
 
 def _matches_source(opp_source: str | None, want: str) -> bool:
@@ -230,6 +255,11 @@ def _matches_query(opp: dict, query_lower: str, served: dict | None = None) -> b
     if not query_lower:
         return True
     haystacks = [field.lower() for field in _query_fields(opp, served)]
+    terms = expand_search_aliases(query_lower)
+    if record_kind(opp) == "faculty_contact":
+        # As on the results page: a name answers what it begins with, so a
+        # saved "riss" is the program and not everyone named Morrissey.
+        haystacks = without_inner_name_matches(haystacks[0], haystacks, terms)
     # A term short enough to live inside ordinary English must match a whole
     # word. Every faculty description ends "...opportunities are currently
     # available", which contains av-AI-lable, re-SE-arch and depart-ME-nt, so
@@ -237,8 +267,9 @@ def _matches_query(opp: dict, query_lower: str, served: dict | None = None) -> b
     # rule and same threshold as the /matches/view predicate's whole-term
     # match.
     #
-    # The view also folds accents and reads a term's words in any order in
-    # the title (search_title_words). This does neither: last_result_ids does
+    # The view also folds accents, reads a term's words in any order in the
+    # title (search_title_words) and finds a row that shows every word in
+    # different places. This does none of the three: last_result_ids does
     # not say which rule built it, so the first refresh under a wider rule
     # would report every record the rule added as new (up to 185 for one
     # query, measured 2026-12-30). A saved search therefore reports a subset
@@ -248,7 +279,7 @@ def _matches_query(opp: dict, query_lower: str, served: dict | None = None) -> b
     # tells the student their search is "(also matching: machine learning)",
     # and this digest was then mailing them the bare token: a saved "nlp"
     # matched 37 records here against 324 on the site.
-    for term in expand_search_aliases(query_lower):
+    for term in terms:
         if len(term) <= _WORD_BOUNDARY_TERM_MAX_LEN:
             pattern = _word_re(term)
             if any(pattern.search(h) for h in haystacks):
@@ -273,10 +304,8 @@ def match_filter(opp: dict, filters: dict) -> bool:
         if normalized and not _has_research_topic(opp.get("keywords"), normalized):
             return False
     wanted_type = filters.get("opportunityType")
-    if wanted_type:
-        raw_type = opp.get("opportunity_type")
-        if not isinstance(raw_type, str) or _normalize_type_key(raw_type) != wanted_type:
-            return False
+    if wanted_type and not _matches_type(opp, wanted_type):
+        return False
     is_faculty_contact = faculty_contact_claims_unverified(opp)
     eligibility = opp.get("eligibility") or {}
     if not isinstance(eligibility, dict):

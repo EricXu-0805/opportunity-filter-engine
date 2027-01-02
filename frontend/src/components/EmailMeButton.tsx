@@ -3,6 +3,7 @@
 import { profileInputMessage } from '@/lib/profile-input';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Mail, CheckCircle, AlertCircle, Loader2, X } from 'lucide-react';
 import { ApiError } from '@/lib/api';
 import { getAuthState } from '@/lib/supabase';
@@ -133,7 +134,9 @@ export default function EmailMeButton({
         {label}
       </button>
 
-      {open && (
+      {/* On the body: the button can sit in a small panel, which would put the
+          dialog under the page's own header. */}
+      {open && createPortal(
         <div
           className="fixed inset-0 z-[55] flex items-center justify-center p-4"
           role="dialog"
@@ -237,7 +240,8 @@ export default function EmailMeButton({
               </p>
             </form>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
     </>
   );

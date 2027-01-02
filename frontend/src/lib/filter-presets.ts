@@ -1,11 +1,11 @@
-import type { SeekingType } from '@/app/home/types';
+import type { ResultType } from '@/app/home/types';
 import { STORAGE_KEYS } from './storage-keys';
 import { readLocalStorageJSON, writeLocalStorageJSON } from './use-local-storage-json';
 import type { OwnerToken } from './identity-owner';
 import type { DeadlineFilterValue } from './types';
 
 export interface FilterPresetFilters {
-  opportunityType?: SeekingType;
+  opportunityType?: ResultType;
   researchTopic?: string;
   paid: '' | 'yes' | 'no';
   intl: '' | 'yes' | 'no';

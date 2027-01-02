@@ -283,6 +283,9 @@ def test_refresh_all_status_keys_are_mapped_for_school_audience():
         # rows by their stated title on every run (deactivate_trainee_faculty).
         # It writes no records of its own.
         "trainee_titles",
+        # And for office and school jobs, in the units that list their staff
+        # (deactivate_staff_faculty).
+        "staff_titles",
         # The same kind of pass for rows whose name or title says the person
         # has died (deactivate_deceased_faculty).
         "deceased_listings",

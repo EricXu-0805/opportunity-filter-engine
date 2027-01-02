@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import hashlib
+import hmac
 import json
 import logging
 import os
@@ -32,7 +34,6 @@ from backend.lib import ai_pricing as pricing
 from backend.lib.llm import USAGE_LOG
 from backend.lib.supabase_auth import IdentityUnavailable, SessionIdentity, authenticated_identity
 from backend.lib.target_actionability import prework_refusal
-from backend.lib.writing_trial import is_trial_account
 
 T = TypeVar("T")
 
@@ -41,6 +42,9 @@ logger = logging.getLogger("ofe.ai_ledger")
 _TIMEOUT_SECONDS = 5.0
 _MAX_REQUEST_COST_USD = 1000
 
+# The operated account ``OFE_AI_LEDGER=trial`` is for: the SHA-256 of its uid, a random UUID.
+_TRIAL_UID_SHA256 = "71b982a33074ecbd4dd43a6bd2d179491451dc307df131be946bc5de8e0acf20"
+
 # Chinese, Japanese and Korean are written without spaces: each character counts as a word.
 _CJK = "\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af"
 _WORD_RE = re.compile(rf"[{_CJK}]|[^\W{_CJK}]+(?:['’][^\W{_CJK}]+)*")
@@ -48,6 +52,10 @@ _WORD_RE = re.compile(rf"[{_CJK}]|[^\W{_CJK}]+(?:['’][^\W{_CJK}]+)*")
 
 class LedgerUnavailable(Exception):
     """The ledger did not give an answer that can be acted on."""
+
+
+def is_trial_account(uid: str) -> bool:
+    return hmac.compare_digest(hashlib.sha256(uid.encode()).hexdigest(), _TRIAL_UID_SHA256)
 
 
 def _claims_trial_account(authorization: str | None) -> bool:
@@ -306,11 +314,11 @@ async def metered(action: Action | None, work: Callable[[], Awaitable[T]], earne
     return await asyncio.shield(action.start(work, earned))
 
 
-def with_receipt(payload, action: Action | None, headers: dict | None = None):
+def with_receipt(payload, action: Action | None):
     """The route's answer plus ``ai_usage``; untouched when there is no action."""
     if action is None:
         return payload
-    return JSONResponse({**jsonable_encoder(payload), "ai_usage": action.receipt}, headers=headers)
+    return JSONResponse({**jsonable_encoder(payload), "ai_usage": action.receipt})
 
 
 async def summary(authorization: str | None) -> dict:
