@@ -149,7 +149,9 @@ def _old(short: str, name: str, majors: list[str], host: str, path: str,
 
 def _ref(short: str, name: str, majors: list[str], host: str, path: str,
          id_names: dict | None = None, rank_required: bool = False,
-         also: tuple[str, ...] = (), partial: bool = False) -> dict:
+         also: tuple[str, ...] = (), partial: bool = False,
+         held_elsewhere: dict[str, str] | None = None,
+         wrong_address: tuple[str, ...] = ()) -> dict:
     """A department on the reference-card template. The faculty pages list
     emeriti, so every card that states a rank goes through the rank gate; a
     card with an empty subheading is kept without a rank, as elsewhere, unless
@@ -157,7 +159,10 @@ def _ref(short: str, name: str, majors: list[str], host: str, path: str,
     ``id_names`` maps a name the page now writes another way to the stored
     one, so the record keeps its id. ``also`` names sibling pages of the same
     site read into the unit; ``partial`` marks a listing whose later pages
-    robots.txt keeps us from, so nobody is retired on its evidence."""
+    robots.txt keeps us from, so nobody is retired on its evidence.
+    ``held_elsewhere`` leaves a card to the row another unit holds for that
+    person (profile slug -> that row's id), and ``wrong_address`` names the
+    profiles whose card links somebody else's address, which is not read."""
     url = f"https://{host}.yale.edu/{path}"
     scrape = {"url": url, "selectors": _REF_SELECTORS,
               "ladder_filter": {"require": _KEEP, "drop": _DROP,
@@ -165,6 +170,13 @@ def _ref(short: str, name: str, majors: list[str], host: str, path: str,
               "profile_enrich": _REF_ENRICH}
     if also:
         scrape["extra_urls"] = [f"https://{host}.yale.edu/{page}" for page in also]
+    if held_elsewhere:
+        scrape["held_elsewhere"] = held_elsewhere
+        scrape["link_filter"] = rf"^(?!.*/(?:{'|'.join(held_elsewhere)})$)"
+    if wrong_address:
+        others = ", ".join(f"a[href$='/{slug}']" for slug in wrong_address)
+        scrape["selectors"] = {**_REF_SELECTORS,
+                               "email": f"li.reference-card:not(:has({others})) a[href^='mailto:']"}
     return {"short": short, "name": name, "majors": majors, "directory_url": url,
             "id_names": id_names or {}, "scrape": scrape,
             **({"roster_is_partial": True} if partial else {})}
@@ -317,13 +329,17 @@ SCHOOL: dict = {
         # Everyone on one listing, sixteen to a page; only the first is read.
         _ref("EMST", "Program in Early Modern Studies", ["Early Modern Studies"],
              "earlymodern", "people", rank_required=True, partial=True),
-        # The site moved to reference cards too (a core and an affiliated
-        # page), but two cards on the core page carry another professor's
-        # address. Read as written, the same-address rule would blank it on
-        # both people's rows, so the unit stays on the old table: it reads
-        # nobody and retires nobody.
-        _old("MDVL", "Program in Medieval Studies", ["Medieval Studies"],
-             "medieval", "people", filtered=True),
+        # Two cards on the core page link another professor's address (read
+        # 2027-01-02): Classics holds the one, and the other keeps the stored
+        # address. Three people we hold are on the affiliated page.
+        _ref("MDVL", "Program in Medieval Studies", ["Medieval Studies"],
+             "medieval", "people/core-faculty", rank_required=True,
+             also=("people/affiliated-faculty",),
+             id_names={"AZ (A. Zayaruznaya)": "AZ Zayaruznaya",
+                      "Nina Glibetić": "Nina Glibetic",
+                      "Örgü Dalgiç": "Orgu Dalgic"},
+             held_elsewhere={"john-noel-dillon": "faculty-yale-clss-4a0748be"},
+             wrong_address=("justin-willson",)),
         # ---- SEAS (Worx JSON endpoint, one department term id each) -------
         _seas("CPSC", "Department of Computer Science", ["Computer Science"], 297),
         _seas("ECE", "Department of Electrical & Computer Engineering",
