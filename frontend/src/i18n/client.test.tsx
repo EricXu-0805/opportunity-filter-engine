@@ -1,4 +1,4 @@
-import { StrictMode, useState } from 'react';
+import { StrictMode, startTransition, useState } from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Locale } from './translate';
@@ -25,6 +25,28 @@ beforeEach(() => {
   navigation.refresh.mockReset();
   document.cookie = `${STORAGE_KEYS.LOCALE}=; path=/; max-age=0`;
   document.documentElement.lang = '';
+});
+
+// First in the file: a refresh that never ends, as below, holds up every
+// transition after it.
+describe('the Chinese texts', () => {
+  it('are fetched before a page in Chinese is drawn, and a switch to it keeps what was typed', async () => {
+    vi.resetModules();
+    const { hasTexts } = await import('./translate');
+    const fresh = await import('./client');
+    function Draft() {
+      const { t } = fresh.useT();
+      return <><p>{t('common.back')}</p><input aria-label="draft" /></>;
+    }
+    const page = (locale: Locale) => <fresh.LanguageProvider initialLocale={locale}><Draft /></fresh.LanguageProvider>;
+    const view = render(page('en'));
+    fireEvent.change(screen.getByLabelText('draft'), { target: { value: 'coral reefs' } });
+    expect(hasTexts('zh')).toBe(false);
+    await act(async () => { startTransition(() => view.rerender(page('zh'))); });
+    expect(await screen.findByText('返回')).toBeVisible();
+    expect(screen.getByLabelText('draft')).toHaveValue('coral reefs');
+    expect(hasTexts('zh')).toBe(true);
+  });
 });
 
 describe('language recovery shares the server-rendered locale', () => {

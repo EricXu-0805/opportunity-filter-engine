@@ -1,3 +1,5 @@
+import { readFileSync, readdirSync } from 'node:fs';
+import path from 'node:path';
 import { describe, it, expect } from 'vitest';
 import { translate, resolvePath, interpolate, normalizeLocale, isLocale } from './translate';
 import { dictionaries, en, zh } from './dictionaries';
@@ -29,6 +31,19 @@ describe('resolvePath', () => {
 
   it('still returns undefined for dotted keys absent from the namespace', () => {
     expect(resolvePath(en as never, 'colleges.No Such J. School')).toBeUndefined();
+  });
+});
+
+describe('what a page downloads', () => {
+  it('is one language: only the server and the tests bring in both', () => {
+    const src = path.resolve(__dirname, '..');
+    const importers = readdirSync(src, { recursive: true, encoding: 'utf8' })
+      .filter((file) => /\.tsx?$/.test(file) && !/\.test\.|test-setup/.test(file))
+      .filter((file) => /['"`][@.][^'"`\n]*\/(?:dictionaries|zh)(?:\.tsx?)?['"`]/
+        .test(readFileSync(path.join(src, file), 'utf8')));
+    // client.tsx fetches the Chinese file when a page needs it.
+    expect(importers.sort()).toEqual(['i18n/client.tsx', 'i18n/dictionaries.ts', 'i18n/server.ts']);
+    expect(readFileSync(path.join(src, 'i18n/client.tsx'), 'utf8')).not.toMatch(/from ['"`]\.\/(?:dictionaries|zh)/);
   });
 });
 

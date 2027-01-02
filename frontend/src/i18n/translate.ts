@@ -1,8 +1,21 @@
-import { dictionaries, DEFAULT_LOCALE, LOCALES } from './dictionaries';
-import type { Locale, Dictionary } from './dictionaries';
+import { en } from './en';
 
-export { LOCALES, DEFAULT_LOCALE };
-export type { Locale };
+export const LOCALES = ['en', 'zh'] as const;
+export type Locale = typeof LOCALES[number];
+export const DEFAULT_LOCALE: Locale = 'en';
+export type Dictionary = typeof en;
+
+/** A page in English downloads English alone. The other language is added by
+ *  ./client when the page is in it, and by ./server for every page. */
+const loaded: Partial<Record<Locale, Dictionary>> = { en };
+
+export function hasTexts(locale: Locale): boolean {
+  return locale in loaded;
+}
+
+export function addTexts(locale: Locale, texts: Dictionary): void {
+  loaded[locale] = texts;
+}
 
 type Path = string;
 
@@ -39,10 +52,10 @@ export function translate(
   path: Path,
   vars?: Record<string, string | number>,
 ): string {
-  const dict = dictionaries[locale] ?? dictionaries[DEFAULT_LOCALE];
+  const dict = loaded[locale] ?? en;
   const resolved = resolvePath(dict as DeepObj, path);
   if (resolved === undefined) {
-    const fallback = resolvePath(dictionaries[DEFAULT_LOCALE] as DeepObj, path);
+    const fallback = resolvePath(en as DeepObj, path);
     if (fallback === undefined) return path;
     return vars ? interpolate(fallback, vars) : fallback;
   }
@@ -60,5 +73,3 @@ export function normalizeLocale(v: string | undefined | null): Locale {
   if (lower.startsWith('en')) return 'en';
   return isLocale(v) ? (v as Locale) : DEFAULT_LOCALE;
 }
-
-export type { Dictionary };

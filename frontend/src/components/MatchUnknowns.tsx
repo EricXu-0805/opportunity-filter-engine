@@ -1,5 +1,5 @@
 import { useT } from '@/i18n/client';
-import { en } from '@/i18n/dictionaries';
+import { en } from '@/i18n/en';
 
 // What a posting states about applying. A card that is not a current listing
 // shows none of an offer's terms, so it has none of these to verify.
