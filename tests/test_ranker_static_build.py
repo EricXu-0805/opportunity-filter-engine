@@ -85,11 +85,11 @@ def _record(description: str | None, **overrides) -> dict:
     }
 
 
-def _scan_with_every_pattern(record: dict) -> tuple[int, int]:
+def _scan_with_every_pattern(record: dict) -> tuple[int, list[str]]:
     desc = (record.get("description_raw") or record.get("description_clean") or "").lower()
     stem_scan = ranker._ML_TOPIC_RE.sub(" ", desc)
     mentor = sum(1 for k in ranker._MENTOR_KEYWORDS if ranker._UPSIDE_STEM_RES[k].search(stem_scan))
-    pathway = sum(1 for k in ranker._PATHWAY_KEYWORDS if ranker._UPSIDE_STEM_RES[k].search(stem_scan))
+    pathway = [k for k in ranker._PATHWAY_KEYWORDS if ranker._UPSIDE_STEM_RES[k].search(stem_scan)]
     return mentor, pathway
 
 
@@ -104,6 +104,7 @@ def _scan_with_every_pattern(record: dict) -> tuple[int, int]:
     "_mentor and xteach and 9paper are inside words.",
     "émentor is inside a word; —mentor and (paper) are not.",
     "Return in the summer to continue the work; returning students welcome.",
+    "Students write a research paper, and the program continues to foster their careers.",
     "self-supervised learning, meta learning, federated-learning, training.",
     "mentor mentor mentor training learn guided supervision teach onboard",
     "publication paper co-author return continue conference thesis",
@@ -113,8 +114,10 @@ def test_the_mentor_and_pathway_scores_are_what_every_pattern_finds(description)
     mentor, pathway = _scan_with_every_pattern(record)
     static = ranker._build_opp_static(record)
     assert static.mentor_score == 35.0 + min(55.0, mentor * 20.0)
-    assert static.pathway_score == 40.0 + min(55.0, pathway * 18.0)
-    assert static.pathway_reason == (pathway >= 2)
+    assert static.pathway_score == 40.0 + min(55.0, len(pathway) * 18.0)
+    # The line names publications, conferences and a thesis, so one is there.
+    named = {"publication", "co-author", "conference", "thesis"}
+    assert static.pathway_reason == (len(pathway) >= 2 and not named.isdisjoint(pathway))
 
 
 def test_the_interest_text_is_cut_as_before():

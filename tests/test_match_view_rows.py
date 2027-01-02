@@ -259,6 +259,30 @@ def test_a_redacted_contact_is_not_searchable():
         assert found(query) == [], query
 
 
+def test_our_own_words_around_a_topic_are_not_searchable():
+    """A search for "AI" listed every professor whose line begins "Matches
+    topics AI added to your interests"."""
+    lines = {
+        "one": "Matches topics AI added to your interests: microbial ecology",
+        "two": "Matches your interests: microbial genomics",
+        "three": "Topics AI added to your interests align with topics we inferred for Prof. Lee",
+    }
+    records = [_listing(ident) for ident in lines]
+    rows = {record["id"]: m_module._match_view_row(record) for record in records}
+    results = _results(records)
+    for result in results:
+        result.reasons_fit = [lines[result.opportunity_id]]
+
+    def found(query: str) -> list[str]:
+        view = MatchViewState(today=_TODAY, tab="all", search_query=query)
+        filtered, *_ = m_module._apply_match_view_rows(results, rows, view, "uiuc")
+        return sorted(result.opportunity_id for result in filtered)
+
+    for query in ("AI", "added", "your interests", "inferred"):
+        assert found(query) == [], query
+    assert (found("microbial"), found("ecology")) == (["one", "two"], ["one"])
+
+
 # M104: "illinois.edu" found two results through a professor's homepage and a
 # program short link inside the description, neither of which the card shows.
 WEB_ADDRESS_RECORDS = [

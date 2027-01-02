@@ -497,6 +497,22 @@
       }
     },
     {
+      "kind": "fit",
+      "english": "Topics AI added to your interests align with Prof. Ada Lovelace's focus area",
+      "key": "added_lab_focus",
+      "params": {
+        "lab": "Prof. Ada Lovelace"
+      }
+    },
+    {
+      "kind": "fit",
+      "english": "Topics AI added to your interests align with topics we inferred for Prof. Ada Lovelace",
+      "key": "added_lab_ours",
+      "params": {
+        "lab": "Prof. Ada Lovelace"
+      }
+    },
+    {
       "kind": "gap",
       "english": "Research area looks different from your stated interests",
       "key": "topic_mismatch",

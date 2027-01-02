@@ -1166,6 +1166,7 @@ class TestAlignmentWordFamilies:
         assert stem("battery") == stem("batteries")
         assert stem("electrochemistry") == stem("electrochemical") == stem("electrochemicals")
         assert stem("adolescence") == stem("adolescent") == stem("adolescents")
+        assert stem("literary") == stem("literature") == stem("literatures")
 
     def test_what_stays_apart(self):
         """Each beside the family its ending would put it in."""
@@ -2225,6 +2226,14 @@ class TestMajorTopicBridge:
     def test_secondary_interests_contribute(self):
         kw = _profile_implicit_keywords({"major": "", "secondary_interests": ["Statistics"]})
         assert "statistics" in kw
+
+    def test_a_major_without_topics_borrows_one_of_political_science(self):
+        """With all six, the political scientists of a school stood before its
+        own philosophers and its own Latin American studies."""
+        own = _profile_implicit_keywords({"major": "Political Science"})
+        assert {"political science", "public policy", "international relations"} <= own
+        borrowed = _profile_implicit_keywords({"major": "Philosophy"})
+        assert borrowed & own == {"political science"}
 
     def test_unmapped_major_never_raises(self):
         # A major with no group and no related edge returns a set, never errors.

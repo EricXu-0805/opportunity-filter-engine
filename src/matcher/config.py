@@ -111,8 +111,9 @@ INTEREST_BONUS_CAP = _env_float("OFE_INTEREST_BONUS_CAP", 8.0)
 # above college/home affinity (4.0).
 EMPTY_INTEREST_MAJOR_BONUS = _env_float("OFE_EMPTY_INTEREST_MAJOR_BONUS", 6.0)
 # On top of it when the row names the student's major itself, not only its
-# group; twice for the department of that name.
-OWN_MAJOR_BONUS = _env_float("OFE_OWN_MAJOR_BONUS", 1.0)
+# group; twice for the department of that name. More than the keyword score of
+# one topic of the group, which a neighbouring department's page has as often.
+OWN_MAJOR_BONUS = _env_float("OFE_OWN_MAJOR_BONUS", 2.5)
 INTEREST_BONUS_PER_HIT = _env_float("OFE_INTEREST_BONUS_PER_HIT", 3.0)
 
 DEADLINE_PASSED_PENALTY = _env_float("OFE_DEADLINE_PENALTY", 0.7)
@@ -450,7 +451,14 @@ RESPONSIVENESS_BONUS = _env_float("OFE_RESPONSIVENESS_BONUS", 2.0)
 # to half a year after it. The line on publications says what the page mentions.
 # A department is the student's own under another of its names (accountancy for
 # accounting) and as one of the fields a joint name joins.
-_MATCHER_VERSION_BASE = "51"
+# 52: a topic the small model added is read more narrowly outside the student's
+# own major: a word that two of them have counts alone only where few pages have
+# it, one that says no more than the typed word is looked for as written, and a
+# professor whose page names none of them is compared with the typed text alone.
+# A program is compared with the typed text too. A department named after someone
+# is known by its field, and one that has the whole major goes before one that
+# shares a part of it. "Literary" meets "literature".
+_MATCHER_VERSION_BASE = "52"
 
 
 def _matcher_fingerprint() -> str:
