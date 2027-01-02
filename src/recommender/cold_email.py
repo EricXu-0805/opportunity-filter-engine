@@ -204,6 +204,21 @@ _SHORT_ENTRY_PATTERNS: dict[str, re.Pattern[str]] = {}
 # "remodeling", which is chromatin, bone or cardiac tissue biology.
 _OWN_PATTERN_ENTRIES = {"bio": r"(?<!\w)bio", "modeling": r"(?<!re)modeling"}
 
+# A department that names one of these and no humanities field is not the
+# humanities, whatever its people write about: "design", "education" and
+# "communication" in an engineer's research areas are engineering design,
+# teaching and wireless communication, and "labor" was found in "laboratory".
+# Some 800 such professors got the humanities advice (qualitative coding,
+# surveys, archives), measured 2027-01-02.
+_STEM_DEPARTMENT = re.compile(
+    r"\b(?:engineering|computer science|computing|physics|astronomy|mathematics|mathematical|statistics|chemistry|materials)\b"
+)
+# The exception: someone most of whose topics are teaching itself does run surveys and interviews.
+_EDUCATION_TOPIC = re.compile(r"educat|teach|pedagog|curricul|instruction", re.I)
+# A posting names no department as often as not. There a "laboratory", a
+# "collaborative research" award or a "multimedia" team is no humanities signal.
+_INSIDE_A_LONGER_WORD = re.compile(r"(?<=\w)(?:labor|media)|(?:labor|media)(?=\w)")
+
 
 def _entry_pattern(kw: str) -> re.Pattern[str]:
     if kw not in _SHORT_ENTRY_PATTERNS:
@@ -302,12 +317,15 @@ def _detect_lab_type(opportunity: dict) -> LabType | None:
         + 1 * _score(desc, _DRY_LAB_KEYWORDS)
         + 2 * _score(required_text, _DRY_LAB_KEYWORDS)
     )
+    def own(text: str) -> str:
+        return text if is_faculty else _INSIDE_A_LONGER_WORD.sub("\x00", text)
+
     hum = (
-        3 * _score(department, _HUMANITIES_KEYWORDS)
-        + 2 * _score(title, _HUMANITIES_KEYWORDS)
-        + 2 * _score(lab, _HUMANITIES_KEYWORDS)
-        + 1 * _score(keywords_text, _HUMANITIES_KEYWORDS)
-        + 1 * _score(desc, _HUMANITIES_KEYWORDS)
+        3 * _score(own(department), _HUMANITIES_KEYWORDS)
+        + 2 * _score(own(title), _HUMANITIES_KEYWORDS)
+        + 2 * _score(own(lab), _HUMANITIES_KEYWORDS)
+        + 1 * _score(own(keywords_text), _HUMANITIES_KEYWORDS)
+        + 1 * _score(own(desc), _HUMANITIES_KEYWORDS)
     )
 
     # A business or economics department gets no lab type at all (see
@@ -330,7 +348,14 @@ def _detect_lab_type(opportunity: dict) -> LabType | None:
     # Pick the leader. Ties resolve in order: wet > humanities > dry,
     # which prevents a wet-lab posting with one "machine learning"
     # buzzword from being misrouted to the dry-lab tone.
+    topics = opportunity.get("keywords", []) or []
+    studies_teaching = 2 * sum(bool(_EDUCATION_TOPIC.search(topic)) for topic in topics) > len(topics)
+    if (_STEM_DEPARTMENT.search(department) and not _score(department, _HUMANITIES_KEYWORDS)
+            and not studies_teaching):
+        hum = 0
     best = max(wet, dry, hum)
+    if best == 0:
+        return "dry"
     if wet == best:
         return "wet"
     if hum == best:
