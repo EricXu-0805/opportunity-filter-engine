@@ -126,9 +126,20 @@ export function readAiUsage(value: unknown): 'off' | AiUsage | null {
 
 /** The allowance after one receipt, until the server has been asked again. */
 export function applyReceipt(usage: AiUsage, receipt: AiReceipt, action: Pick<AiAction, 'kind' | 'parentId' | 'opportunityId' | 'freeLeft'>): AiUsage {
-  if (receipt.outcome !== 'charged') return usage;
   const { kind, parentId } = action;
   const known = usage.actions.find(({ id }) => id === receipt.actionId);
+  // Last read while a later step ran: what was set aside for it comes back.
+  if (receipt.outcome === 'released' && known?.state === 'held') {
+    const back = (from: 'gift' | 'package') => known.source === from && kind !== 'edit'
+      ? { ...usage[from], [kind]: usage[from][kind] + 1 } : usage[from];
+    return {
+      ...usage, gift: back('gift') as AiUsage['gift'], package: back('package') as AiUsage['package'],
+      balanceCents: usage.balanceCents + known.cents,
+      actions: usage.actions.map((row) => row === known ? { ...row, state: 'released' }
+        : known.source === 'included' && row.id === parentId ? { ...row, editsUsed: Math.max(0, row.editsUsed - 1) } : row),
+    };
+  }
+  if (receipt.outcome !== 'charged') return usage;
   // Read while the action was held: what it uses is already taken off.
   if (known && known.state !== 'released') {
     return { ...usage, actions: usage.actions.map((row) => row === known ? { ...row, state: 'charged', freeLeft: action.freeLeft } : row) };

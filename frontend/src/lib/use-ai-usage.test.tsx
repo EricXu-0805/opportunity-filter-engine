@@ -168,6 +168,20 @@ describe('drafts', () => {
     expect((await open('resume', view.id)).ai().draftLine()).toBe('Uses your last free résumé this month.');
     expect((await begin(other))!.usage!.actionId).not.toBe(write.usage!.actionId);
   });
+  it('a later step that rewrote nothing does not read as still being written while the page reads again', async () => {
+    mocks.read.mockResolvedValue(usage());
+    const view = await open('resume');
+    const call = (await begin(view))!;
+    // The read after the first step meets the second one running, with the unit set aside.
+    mocks.read.mockResolvedValue(usage({ gift: gift(3, 0), actions: [row({ kind: 'resume', id: call.usage!.actionId, opportunityId: view.id, state: 'held', settledAt: null, freeLeft: 0 })] }));
+    await act(async () => call.usage!.onReceipt({ actionId: call.usage!.actionId, outcome: 'released', source: 'gift', cents: 0 }));
+    let answer!: (value: AiUsage) => void;
+    mocks.read.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    await receive(call, { outcome: 'released' });
+    const before = view.ai().draftLine();
+    await act(async () => answer(usage()));
+    expect([before, view.ai().draftLine()]).toEqual(Array(2).fill('No line was rewritten, so nothing was used. Uses your last free résumé this month.'));
+  });
   it('a later step that got no answer is not read as an unchanged résumé', async () => {
     mocks.read.mockResolvedValue(usage());
     const view = await open('resume');
