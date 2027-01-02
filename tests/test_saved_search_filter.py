@@ -481,3 +481,12 @@ class TestASavedSearchKeepsTheWholeTermRule:
                    "description_clean": "Ten weeks in a laboratory."}
         assert _matches_query(program, "summer research") is False
         assert _matches_query({**program, "title": "Summer Research Fellowship"}, "summer research") is True
+
+    def test_a_name_answers_what_it_begins_with_only(self):
+        """As on the results page: a saved "riss" mailed everyone named Morrissey."""
+        person = {**self.OPP, "source_type": "faculty_research", "title": "Avery Morrissey — ECE",
+                  "description_clean": "Research profile for Avery Morrissey."}
+        assert _matches_query(person, "riss") is False
+        assert _matches_query(person, "morris") is True
+        program = {**self.OPP, "title": "Robotics Institute Summer Scholars (RISS)", "description_clean": "A summer of robotics."}
+        assert _matches_query(program, "riss") is True

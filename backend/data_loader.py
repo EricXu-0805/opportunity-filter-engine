@@ -116,7 +116,7 @@ def _sanitize_opportunity(opp: dict) -> dict:
     # (llm_tagger reads eligibility_text_raw, enrichment audits read notes)
     # open the file directly, never through this loader.
     # NB: research_areas_raw is NOT dropped — it has real serving consumers
-    # (matches.llm_rerank candidate text, cold_email professor brief +
+    # (the line match_ai shows the model, cold_email professor brief +
     # anti-fabrication allowlist, and the ranker similarity corpus). An earlier
     # comment mislabeled it "zero consumers" and this pop silently blanked the
     # richest topical signal for every faculty record that carries it.

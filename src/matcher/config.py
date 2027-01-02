@@ -215,38 +215,9 @@ THIN_INVENTORY_FLOOR = int(_env_float("OFE_THIN_INVENTORY_FLOOR", 8))
 RESPONSIVENESS_MIN_N = 3
 RESPONSIVENESS_BONUS = _env_float("OFE_RESPONSIVENESS_BONUS", 2.0)
 
-# ── LLM rerank knobs (consumed by backend/routes/matches.py) ────────────────
-# Centralized here with every other score-shaping tunable so they participate
-# in the matcher fingerprint below: re-pointing the model or weight via env
-# changes conclusions and must therefore change MATCHER_VERSION.
-LLM_RERANK_MODEL = os.environ.get("OFE_LLM_RERANK_MODEL", "anthropic/claude-sonnet-5.6")
-LLM_RERANK_TOPK = int(_env_float("OFE_LLM_RERANK_TOPK", 20))
-# Candidates per provider call. The batches run concurrently, so this is the
-# refine pass's wall-clock knob, not a cost knob: the candidate payload is
-# split across the calls rather than duplicated, and only the system prompt and
-# the student's interest text repeat (~450 tokens, well under a cent per extra
-# call). Ten candidates means ten 25-word sentences from one completion, and
-# output tokens are what the student waits on — measured at about 12 of the 18
-# seconds a cold refine took. Five halves the longest call without changing any
-# judgement: the prompt asks for an absolute 0-100 topical fit, so a candidate
-# is scored the same whether it sits beside four peers or nine.
-LLM_RERANK_BATCH = int(_env_float("OFE_LLM_RERANK_BATCH", 5))
-# How much of the ORDER inside the reranked slice comes from the model. The
-# number moved with the scale it acts on: the pass used to blend a raw 0..100
-# model score against rule scores whose whole top-20 spread is about ten
-# points, so 0.35 bought 35 points of authority and flung candidates out of the
-# result set entirely. The model's score is now mapped onto that slice's own
-# band first (backend/routes/matches.py:llm_rerank), which makes 0.35 mean 35%
-# of ten points — a tenth of the influence, too little to correct the ordering
-# this pass is paid to correct. 0.7 lets the model lead inside the slice while
-# the rule score still breaks near-ties, and the band keeps it from reaching
-# past the candidates it was shown.
-LLM_RERANK_WEIGHT = _env_float("OFE_LLM_RERANK_W", 0.7)
-LLM_RERANK_CACHE_MAX = int(_env_float("OFE_LLM_RERANK_CACHE_MAX", 1000))
-
 # ── Matcher version ──────────────────────────────────────────────────────────
 # One authoritative version string for the whole matching decision (scoring,
-# bucketing, reasons, unknown semantics, LLM blend). Served on every match
+# bucketing, reasons, unknown semantics, the small model's order). Served on every match
 # response and folded into every match cache key (server snapshots, the
 # frontend localStorage cache, the explain caches) so results computed under
 # different logic can never silently coexist.
@@ -254,7 +225,7 @@ LLM_RERANK_CACHE_MAX = int(_env_float("OFE_LLM_RERANK_CACHE_MAX", 1000))
 # Bump _MATCHER_VERSION_BASE whenever matching LOGIC changes (new formula,
 # new bucket algorithm, new unknown policy). The fingerprint suffix covers
 # CONFIG drift automatically: every tunable above is hashed, so an env-var
-# override (OFE_BUCKET_HIGH=75, a different rerank weight, …) yields a
+# override (OFE_BUCKET_HIGH=75, a different topic penalty, …) yields a
 # distinct version without anyone remembering to bump — two processes with
 # different knobs can no longer emit identical-looking results.
 # 4: truthfulness W11 — the actionability tie-break now uses the shared
@@ -465,7 +436,16 @@ LLM_RERANK_CACHE_MAX = int(_env_float("OFE_LLM_RERANK_CACHE_MAX", 1000))
 # the professors of the major follow them. A joint major the table does not have
 # counts as each field it joins. An NSF award's start date is not read as a
 # program that has begun.
-_MATCHER_VERSION_BASE = "48"
+# 49: a major's name cut short ("econ") is read as the name, and a chosen plural
+# ("languages", "cells") meets its singular again.
+# 50: a small model's two jobs (backend/lib/match_ai.py) replace the LLM
+# rerank. Topic phrases for what the student typed join the interests a list is
+# ranked by, outside the student's own major only where a page has a phrase
+# whole, and the professors the model places lead it at the rules' own scores.
+# Nothing blends a model score into a rule score any more. By the rules alone, a
+# professor with one area that holds all of something the student typed comes
+# before one with a part of it.
+_MATCHER_VERSION_BASE = "50"
 
 
 def _matcher_fingerprint() -> str:
@@ -491,7 +471,6 @@ def _matcher_fingerprint() -> str:
         "tfidf_max_features": TFIDF_MAX_FEATURES,
         "implicit_major": (IMPLICIT_MAJOR_KEYWORD_CEILING, IMPLICIT_MAJOR_PER_HIT),
         "elig_major_w": ELIG_MAJOR_WEIGHT,
-        "llm_rerank": (LLM_RERANK_MODEL, LLM_RERANK_TOPK, LLM_RERANK_WEIGHT),
     }
     payload = json.dumps(knobs, sort_keys=True, default=str).encode()
     return hashlib.sha256(payload).hexdigest()[:8]

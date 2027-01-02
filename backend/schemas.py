@@ -311,8 +311,15 @@ class MatchViewState(BaseModel):
     tab: Literal["all", "high_priority", "good_match", "reach", "starred"] = "all"
     search_query: str = Field(default="", max_length=200)
     research_topic: str = Field(default="", max_length=100)
-    opportunity_type: Literal["", "research", "internship", "summer_program", "fellowship"] = ""
+    # "professor" and "research_posting" split what the records call "research":
+    # a faculty profile and a posted research opening. "research" stays both,
+    # for links and saved searches made before the split.
+    opportunity_type: Literal[
+        "", "research", "internship", "summer_program", "fellowship", "professor", "research_posting",
+    ] = ""
     paid: Literal["", "yes", "no"] = ""
+    # "no" adds, for an international student, the records left out because they
+    # are listed for U.S. citizens and permanent residents only.
     intl: Literal["", "yes", "no"] = ""
     source: str = Field(default="", max_length=100)
     on_campus: Literal["", "yes", "no"] = ""
@@ -396,14 +403,15 @@ class MatchResultResponse(BaseModel):
     reasons_gap_keys: list[MatchReasonKey | None] | None = None
     next_steps: list[str]
     next_step_keys: list[MatchReasonKey | None] | None = None
-    # One concrete, student-specific sentence from the LLM rerank pass — the
-    # card's lead line for top-K results; None outside the reranked window.
-    ai_reason: str | None = None
     # Canonical unknown-semantics trace: dotted "profile.*" / "opportunity.*"
     # names of inputs whose missing/unknown state made this decision less
     # certain. Each was scored with its documented neutral policy — surfaces
     # may render "verify" hints from these but must not reinterpret them.
     unknowns: list[str] = Field(default_factory=list)
+    # The small model placed this professor from their topics and papers. The
+    # page may share no word with what the student typed, so a surface must not
+    # say that it is about something else.
+    model_placed: bool = False
     opportunity: dict
 
 
@@ -426,13 +434,16 @@ class MatchesResponse(BaseModel):
     # (src.matcher.config.MATCHER_VERSION). Clients key their caches on it so
     # results from two matcher generations can never silently coexist.
     matcher_version: str = ""
-    # Server attestation of the EFFECTIVE match mode: true only when the paid
-    # refine actually produced judgements for this result set. The client asks
-    # for a mode with ?llm=; this reports the one it got. They differ whenever
-    # the provider is unconfigured, the day budget degraded the request, or a
-    # batch came back unusable — and a badge that reads the request instead of
-    # this one claims work that never happened.
+    # Server attestation of the EFFECTIVE match mode: true only when the small
+    # model changed what this result set was ranked by, or its order. The
+    # client asks for a mode with ?llm=; this reports the one it got. They
+    # differ whenever the provider is unconfigured, a day ceiling is reached,
+    # or the reply came back unusable, and a badge that reads the request
+    # instead of this one claims work that never happened.
     ai_refined: bool = False
+    # The topic phrases the small model read in what the student typed. The
+    # ranking matched them as well, and the reasons may quote them.
+    interest_topics: list[str] = Field(default_factory=list)
     # Bounded paging contract. ``total`` remains the complete visible
     # universe; these fields describe only this response window.
     returned_count: int = 0

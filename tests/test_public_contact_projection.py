@@ -407,7 +407,7 @@ def test_saved_search_reads_query_fields_as_the_card_serves_them(contact: str, f
     assert matching_ids([record], {}, "controls") == [record["id"]]
 
 
-def test_match_result_projection_covers_reasons_next_steps_unknowns_and_ai_reason():
+def test_match_result_projection_covers_reasons_next_steps_and_unknowns():
     result = MatchResult(
         opportunity_id="contact-bearing",
         eligibility_score=70,
@@ -418,7 +418,6 @@ def test_match_result_projection_covers_reasons_next_steps_unknowns_and_ai_reaso
         reasons_fit=["Write jane@example.edu"],
         reasons_gap=["Ask jane at example dot edu"],
         next_steps=["Open https://example.edu/people/jane@example.edu"],
-        ai_reason="The contact is jane%40example%2Eedu",
         unknowns=["owner@example.edu"],
     )
 
@@ -431,7 +430,6 @@ def test_match_result_projection_covers_reasons_next_steps_unknowns_and_ai_reaso
     assert response["reasons_fit"] == ["[email redacted]"]
     assert response["reasons_gap"] == ["[email redacted]"]
     assert response["next_steps"] == ["[email redacted]"]
-    assert response["ai_reason"] == "[email redacted]"
     assert response["unknowns"] == ["[email redacted]"]
 
 

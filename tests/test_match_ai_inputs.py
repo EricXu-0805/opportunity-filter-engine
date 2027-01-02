@@ -1,6 +1,6 @@
-"""M22: the optional AI rerank and AI explanation read the student's accepted
-interests, skills and courses in full, and refuse an over-limit input
-explicitly instead of cutting it. Offline: every provider is a local mock."""
+"""M22: the AI explanation of a match reads the student's accepted interests,
+skills and courses in full, and refuses an over-limit input explicitly instead
+of cutting it. Offline: every provider is a local mock."""
 import json
 import socket
 
@@ -10,11 +10,10 @@ from fastapi.testclient import TestClient
 from backend import main
 from backend.lib.prompt_budget import PromptInputTooLarge
 from backend.routes import matches
-from src.matcher.ranker import MatchResult, _profile_query_text
+from src.matcher.ranker import _profile_query_text
 from tests.test_match_consistency import snapshot_env  # noqa: F401
 
 REAL_EXPLANATION = matches._llm_explanation
-REAL_RERANK = matches._llm_score_candidates
 
 INTERESTS = "robot learning for surgical tools\nand tactile sensing"
 PROFILE = {
@@ -49,38 +48,11 @@ def offline(monkeypatch):
     monkeypatch.setattr(main, "RATE_LIMIT_DISABLED", True)
     monkeypatch.setattr(main, "feature_enabled", lambda _name: True)
     monkeypatch.setattr(matches, "feature_enabled", lambda _name: True)
-    matches._llm_rerank_cache.clear()
-    yield
-    matches._llm_rerank_cache.clear()
-
-
-def _results(ids):
-    return [MatchResult(opportunity_id=i, eligibility_score=50, readiness_score=50, upside_score=50,
-                        final_score=50.0, bucket="good_match", reasons_fit=[], reasons_gap=[], next_steps=[])
-            for i in ids]
-
-
-def _lookup(ids):
-    return {i: {"id": i, "title": f"Lab {i}", "keywords": ["robotics"]} for i in ids}
 
 
 def _student(user: str) -> dict:
     line = next(line for line in user.splitlines() if "(JSON data" in line)
     return json.loads(line.split("): ", 1)[1])
-
-
-def _rerank_user(monkeypatch, profile) -> str:
-    calls = []
-
-    def provider(messages, **_kwargs):
-        calls.append(messages)
-        return '{"0": {"s": 80, "r": "Their tactile sensing work matches your interest."}}'
-
-    monkeypatch.setattr(matches, "_resolve", lambda *_a, **_k: object())
-    monkeypatch.setattr(matches, "chat_completion", provider)
-    outcome = matches.llm_rerank(profile, _results(["a"]), _lookup(["a"]))
-    assert outcome.applied and len(calls) == 1
-    return calls[0][1]["content"]
 
 
 def _explain_user(monkeypatch, profile) -> str:
@@ -122,9 +94,8 @@ def _courses_by_status(student: dict) -> dict[str, list[str]]:
     return out
 
 
-@pytest.mark.parametrize("build", [_rerank_user, _explain_user], ids=["rerank", "explain"])
-def test_prompt_carries_accepted_skills_and_courses_with_status(monkeypatch, build):
-    user = build(monkeypatch, PROFILE)
+def test_prompt_carries_accepted_skills_and_courses_with_status(monkeypatch):
+    user = _explain_user(monkeypatch, PROFILE)
     student = _student(user)
     assert student["research_interests_text"] == INTERESTS
     # Student text stays JSON data: its newline cannot start a prompt line.
@@ -160,9 +131,8 @@ LEGACY_SKILLS = [
 ]
 
 
-@pytest.mark.parametrize("build", [_rerank_user, _explain_user], ids=["rerank", "explain"])
-def test_legacy_skill_the_form_asks_to_confirm_is_left_out(monkeypatch, build):
-    user = build(monkeypatch, {**PROFILE, "hard_skills": LEGACY_SKILLS})
+def test_legacy_skill_the_form_asks_to_confirm_is_left_out(monkeypatch):
+    user = _explain_user(monkeypatch, {**PROFILE, "hard_skills": LEGACY_SKILLS})
     assert _student(user)["skills"] == [{"name": "ROS", "level": "beginner"},
                                         {"name": "Git", "level": "beginner"},
                                         {"name": "OpenCV", "level": "expert"},
@@ -186,19 +156,10 @@ def _course_profile(count: int) -> dict:
                         for i in range(count)]}
 
 
-@pytest.mark.parametrize("build", [_rerank_user, _explain_user], ids=["rerank", "explain"])
-def test_long_course_list_reaches_the_model_whole(monkeypatch, build):
+def test_long_course_list_reaches_the_model_whole(monkeypatch):
     profile = _course_profile(100)
-    student = _student(build(monkeypatch, profile))
+    student = _student(_explain_user(monkeypatch, profile))
     assert _courses_by_status(student)["planned"] == [course["name"] for course in profile["courses"]]
-
-
-def test_over_limit_rerank_is_refused_not_cut(monkeypatch):
-    monkeypatch.setattr(matches, "_resolve", lambda *_a, **_k: object())
-    monkeypatch.setattr(matches, "chat_completion", lambda *_a, **_k: pytest.fail("over-limit input reached the model"))
-    with pytest.raises(PromptInputTooLarge) as error:
-        matches.llm_rerank(_course_profile(125), _results(["a"]), _lookup(["a"]))
-    assert error.value.detail["code"] == "MATCH_RERANK_INPUT_TOO_LARGE"
 
 
 def test_over_limit_explanation_is_refused_not_cut(monkeypatch):
@@ -208,7 +169,7 @@ def test_over_limit_explanation_is_refused_not_cut(monkeypatch):
     assert error.value.detail["code"] == "MATCH_EXPLANATION_INPUT_TOO_LARGE"
 
 
-def test_over_limit_routes_refuse_explicitly(monkeypatch, snapshot_env):  # noqa: F811
+def test_over_limit_route_refuses_explicitly(monkeypatch, snapshot_env):  # noqa: F811
     client = TestClient(main.app)
     profile = _course_profile(125)
     monkeypatch.setattr(matches, "chat_completion", lambda *_a, **_k: pytest.fail("over-limit input reached the model"))
@@ -216,11 +177,5 @@ def test_over_limit_routes_refuse_explicitly(monkeypatch, snapshot_env):  # noqa
     response = client.post("/api/matches/opp-00/explain?llm=true", json=profile)
     assert response.status_code == 413, response.text
     assert response.json()["detail"]["code"] == "MATCH_EXPLANATION_INPUT_TOO_LARGE"
-    # The explain request ranked with the fixture's scorer; drop what it cached.
-    monkeypatch.setattr(matches, "_llm_score_candidates", REAL_RERANK)
-    matches._match_snapshots.clear()
-    matches._llm_rerank_cache.clear()
-    assert client.post("/api/matches?llm=false", json=profile).status_code == 200
-    response = client.post("/api/matches?llm=true", json=profile)
-    assert response.status_code == 413, response.text
-    assert response.json()["detail"]["code"] == "MATCH_RERANK_INPUT_TOO_LARGE"
+    # The list shows the model no courses, so their length refuses nothing there.
+    assert client.post("/api/matches?llm=true", json=profile).status_code == 200

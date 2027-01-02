@@ -997,3 +997,121 @@ def test_a_professor_who_meets_the_student_is_never_off_topic():
     row = _faculty("x", keywords=["compilers"], opportunity_type="research")
     result = ranker.rank_opportunity(OWNER, row)
     assert ranker.TOPIC_MISMATCH_GAP not in result.reasons_gap and result.off_topic is False
+
+
+# --- The results page's rows by kind, its search and the rows left out for
+# citizenship (owner's decision, 2027-01-01).
+
+
+def test_a_name_answers_what_it_begins_with_and_not_what_it_contains():
+    """"RISS" is a program. It was also everyone named Morrissey, whose name
+    their department line and description repeat."""
+    people = [
+        _faculty("morrissey", title="Colleen Morrissey — ECE", pi_name="Colleen Morrissey",
+                 description_clean="Faculty research profile for Colleen Morrissey in ECE. Research areas: optics.",
+                 keywords=["optics", "Morrissey group"]),
+        _faculty("accent", title="Nérissa Vale — ECE", pi_name="Nérissa Vale",
+                 description_clean="Faculty research profile for Nérissa Vale in ECE.", keywords=["optics"]),
+    ]
+    program = _listing("riss", title="Robotics Institute Summer Scholars (RISS)", keywords=["robotics"],
+                       description_clean="A summer of robotics.")
+    assert _found([*people, program], "RISS") == ["riss"]
+    assert _found([*people, program], "morris") == ["morrissey"]
+    assert _found([*people, program], "Nerissa") == ["accent"]
+    # The name alone is read from its start. What a person works on still
+    # answers a word inside a longer one.
+    assert _found(people, "ptics") == ["accent", "morrissey"]
+
+
+def test_several_words_find_a_row_that_shows_them_in_different_places():
+    records = [
+        _faculty("ada", title="Ada Sample — ME", pi_name="Ada Sample", organization="Example State University",
+                 metadata={"is_active": True, "research_areas_raw": "soft robotics, haptics"}, keywords=["haptics"]),
+        _listing("vision", title="Summer Vision Program", organization="Example University", keywords=["robotics"],
+                 description_clean="Housing is included."),
+        _listing("other", title="Summer Chemistry Program", organization="Example University", keywords=["chemistry"],
+                 description_clean="Housing is included, and a robotics tour."),
+    ]
+    assert _found(records, "robotics example state") == ["ada"]
+    assert _found(records, "sample haptics") == ["ada"]
+    assert _found(records, "vision robotics") == ["vision"]
+    assert _found(records, "robotics and vision") == ["vision"]
+    assert _found(records, "vision chemistry") == []
+
+
+def test_a_persons_name_does_not_meet_half_a_universitys():
+    """"John Smith" listed every Smith at Johns Hopkins, and John Smith last."""
+    smiths = [
+        _faculty("avery", title="Avery Smith — ME", pi_name="Avery Smith", organization="Johns Hopkins University"),
+        _faculty("john", title="John Smith — ME", pi_name="John Smith", organization="Example University"),
+    ]
+    assert _found(smiths, "John Smith") == ["john"]
+    assert _found(smiths, "smith johns hopkins") == ["avery"]
+    # Without a name in it the university is read from its start, as before.
+    areas = [_faculty("jo", title="Jo Vale — ME", pi_name="Jo Vale", organization="Johns Hopkins University", keywords=["haptics"])]
+    assert _found(areas, "john hopkins haptics") == ["jo"]
+
+
+def _view_counts(records: list[dict], **view) -> dict:
+    rows = {record["id"]: m_module._match_view_row(record) for record in records}
+    state = MatchViewState(today=_TODAY, **{"tab": "all", **view})
+    _, counts, *_ = m_module._apply_match_view_rows(_results(records), rows, state, "ucb")
+    return counts
+
+
+KINDS = [
+    _faculty("prof-a"), _faculty("prof-b"), _listing("opening"),
+    _listing("summer", opportunity_type="summer_program"), _listing("job", opportunity_type="internship"),
+]
+
+
+def test_the_view_counts_each_kind_and_keeps_the_counts_while_a_type_is_chosen():
+    by_kind = {"professors": 2, "research_postings": 1, "summer_programs": 1, "internships": 1, "other_kinds": 0}
+    for chosen, listed in (("", 5), ("professor", 2), ("research_posting", 1), ("research", 3),
+                           ("summer_program", 1), ("internship", 1)):
+        counts = _view_counts(KINDS, opportunity_type=chosen)
+        assert counts["all"] == listed, chosen
+        assert {key: counts[key] for key in by_kind} == by_kind, chosen
+
+
+def test_the_professors_counted_as_close_are_the_ones_the_ranking_found_on_topic():
+    rows = {record["id"]: m_module._match_view_row(record) for record in KINDS}
+    near, below, *others = _results(KINDS)
+    near.on_topic, near.field_relevant = True, False
+    below.on_topic, below.field_relevant = None, True
+    state = MatchViewState(today=_TODAY, tab="all")
+    _, counts, *_ = m_module._apply_match_view_rows([near, below, *others], rows, state, "ucb")
+    assert (counts["professors"], counts["professors_on_topic"]) == (2, 1)
+
+
+def test_a_saved_type_reads_as_the_results_page_reads_it():
+    from src.saved_searches.filter import match_filter
+
+    for chosen in ("professor", "research_posting", "research", "summer_program", "internship"):
+        rows = {record["id"]: m_module._match_view_row(record) for record in KINDS}
+        state = MatchViewState(today=_TODAY, tab="all", opportunity_type=chosen)
+        filtered, *_ = m_module._apply_match_view_rows(_results(KINDS), rows, state, "ucb")
+        assert {r.opportunity_id for r in filtered} == {
+            record["id"] for record in KINDS if match_filter(record, {"opportunityType": chosen})
+        }, chosen
+
+
+def test_a_professor_card_carries_the_stated_research_areas_and_only_those():
+    stated = _faculty("stated", metadata={"is_active": True, "research_areas_raw": "Robotics, Computer Vision"})
+    assert m_module._match_card(stated)["research_areas"] == "Robotics, Computer Vision"
+    matched = _faculty("matched", keywords=["Flickr30K"],
+                       metadata={"is_active": True, "inferred_fields": {"keywords": "derived:openalex_topics"}})
+    assert "research_areas" not in m_module._match_card(matched)
+    assert "research_areas" not in m_module._match_card(_listing("posting"))
+
+
+def test_a_program_card_says_which_terms_its_own_page_states(monkeypatch):
+    listed = _listing("listed", opportunity_type="summer_program")
+    assert "official_terms" not in m_module._match_card(listed)
+    quote = {"text": "international students may apply", "source_url": "https://example.edu/faq",
+             "observed_at": "2026-12-01"}
+    monkeypatch.setattr(
+        m_module.host_program_terms, "quote",
+        lambda record, field: quote if field == "international_students" else None,
+    )
+    assert m_module._match_card(listed)["official_terms"] == {"international": quote}

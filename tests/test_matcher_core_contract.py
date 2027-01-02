@@ -291,31 +291,84 @@ class TestHighPriorityIsAStrictStableShortlist:
         assert result[0].opportunity_id == "row-029"
         assert [r.bucket for r in result] == ["high_priority"] * 20 + ["good_match"] * 10
 
-    def test_llm_rerank_reassigns_the_cap_after_mapping_scores_into_a_tie(self, monkeypatch):
-        from backend.routes import matches
 
-        rows = [_result(f"row-{i:03}", 100.0 - i, 2 if i == 29 else 1) for i in range(30)]
+class TestTheModelsOrderOfProfessors:
+    """``with_model_order``: the professors the small model placed lead the
+    research rows of the list the rules served."""
+
+    @staticmethod
+    def _listed(professors=30, programs=3):
+        rows = [_program(f"prof-{n:02}", 90.0 - n, kind="research", topic_sim=0.5) for n in range(professors)]
+        rows += [_program(f"prog-{n}", 80.0 - n, topic_sim=0.3) for n in range(programs)]
         ranker._assign_buckets(rows)
-        monkeypatch.setattr(matches, "_resolve", lambda name: object())
-        monkeypatch.setattr(matches, "_llm_rerank_cache", {})
-        monkeypatch.setattr(matches, "_llm_score_candidates", lambda q, candidates: {
-            ident: {"s": 100.0 if int(ident[-3:]) >= 7 else 0.0, "r": ""}
-            for ident, _ in candidates
-        })
-        outcome = matches.llm_rerank(
-            _profile(research_interests_text="computer vision"), rows,
-            {r.opportunity_id: _opp(r.opportunity_id) for r in rows}, top_k=30, weight=1.0,
-        )
-        assert outcome.applied is True
-        assert outcome.results[0].opportunity_id == "row-029"
-        high = [r for r in outcome.results if r.bucket == "high_priority"]
-        assert len(high) == 20
-        assert all(r.final_score == 100.0 for r in high)
-        assert sum(r.final_score == 100.0 and r.bucket == "good_match" for r in outcome.results) == 3
+        return ranker.served_order(rows)
+
+    def test_placed_professors_lead_and_hold_the_research_places(self):
+        listed = self._listed()
+        placed = ["prof-25", "prof-02", "prof-19"]
+        out = ranker.with_model_order(listed, placed)
+        research = [row for row in out if row.opportunity_type == "research"]
+        assert [row.opportunity_id for row in research[:3]] == placed
+        assert sorted(row.opportunity_id for row in out) == sorted(row.opportunity_id for row in listed)
+        # High Priority's research rows are the placed professors and nobody else.
+        high = {row.opportunity_id for row in out if row.bucket == "high_priority"}
+        assert {ident for ident in high if ident.startswith("prof")} == set(placed)
+        # Who loses a place is a Good Match; nobody else's label moves.
+        before = {row.opportunity_id: row.bucket for row in listed}
+        assert "high_priority" in {before[ident] for ident in before if ident not in high}
+        assert {row.opportunity_id: row.bucket for row in out if row.opportunity_id not in high} == {
+            ident: "good_match" if label == "high_priority" else label
+            for ident, label in before.items() if ident not in high
+        }
+
+    def test_programs_keep_their_turns_and_the_list_its_length_limit(self):
+        listed = self._listed()
+        out = ranker.with_model_order(listed, [f"prof-{n:02}" for n in range(29, 9, -1)])
+        high = [row for row in out if row.bucket == "high_priority"]
+        assert len(high) == ranker.HIGH_PRIORITY_TARGET_COUNT
+        assert high == out[:len(high)]
+        assert [n for n, row in enumerate(high) if row.opportunity_type != "research"] == [3, 7, 11]
+
+    def test_scores_stay_and_the_rules_own_list_is_untouched(self):
+        listed = self._listed()
+        before = deepcopy(listed)
+        out = ranker.with_model_order(listed, ["prof-25", "prof-02"])
+        assert listed == before
+        scores = {row.opportunity_id: row.final_score for row in listed}
+        assert all(row.final_score == scores[row.opportunity_id] for row in out)
+
+    def test_a_placed_professor_is_not_called_a_different_area(self):
+        mismatch = ranker.TOPIC_MISMATCH_GAP
+        odd = replace(_result("odd", 60.0), bucket="good_match", off_topic=True, reasons_gap=[mismatch, "Prefers juniors"])
+        left = replace(odd, opportunity_id="left", reasons_gap=[mismatch])
+        rows = {row.opportunity_id: row for row in ranker.with_model_order([odd, left], ["odd"])}
+        assert rows["odd"].reasons_gap == ["Prefers juniors"] and rows["odd"].off_topic is False
+        assert rows["left"].reasons_gap == [mismatch] and rows["left"].off_topic is True
+
+    def test_a_row_the_rules_held_back_takes_its_place_once_the_model_names_it(self):
+        listed = self._listed(professors=18, programs=0)
+        held_back = [
+            _program("posting", 50.0, kind="research", on_topic=False, bucket="reach"),
+            _program("own-major", 45.0, kind="research", professor="uiuc B", own_major=3, bucket="good_match"),
+        ]
+        out = ranker.with_model_order(ranker.served_order([*listed, *held_back]), ["posting", "own-major", "prof-04"])
+        assert [(row.opportunity_id, row.bucket) for row in out[:3]] == [
+            ("posting", "high_priority"), ("own-major", "high_priority"), ("prof-04", "high_priority")]
+
+    def test_a_professor_named_from_two_departments_takes_one_place(self):
+        twice = [
+            _program(ident, 80.0, kind="research", professor="uiuc B", bucket="high_priority")
+            for ident in ("first", "second")
+        ]
+        out = ranker.with_model_order([*self._listed(professors=4, programs=0), *twice], ["second", "prof-03", "first"])
+        labels = {row.opportunity_id: row.bucket for row in out}
+        assert [row.opportunity_id for row in out[:2]] == ["second", "prof-03"]
+        assert labels["second"] == "high_priority" and labels["first"] == "good_match"
+        assert out[-1].opportunity_id == "first"
 
 
-def _program(ident, score, *unknowns, kind="summer_program"):
-    return replace(_result(ident, score), opportunity_type=kind, unknowns=list(unknowns))
+def _program(ident, score, *unknowns, kind="summer_program", **fields):
+    return replace(_result(ident, score), opportunity_type=kind, unknowns=list(unknowns), **fields)
 
 
 class TestASummerProgramWithoutAStatedDeadlineIsNotHighPriority:
@@ -499,6 +552,24 @@ class TestHighPriorityIsAboutTheStudentsTopic:
         assert _places(ranked) == ["exactly", "mostly"]
         assert ranked[0].topic_sim > ranked[1].topic_sim > 0
 
+    def test_a_page_with_the_whole_topic_comes_before_one_with_a_part_of_it(self, pinned_scores):
+        areas = {"part": ["signal processing"], "pieces": ["neural engineering", "signal processing"],
+                 "whole": ["adaptive neural signal processing"], "second": ["radar"]}
+        corpus = [_professor(ident, keywords) for ident, keywords in areas.items()]
+        corpus.append(_professor("from-page", [], metadata={
+            "is_active": True, "research_areas_raw": "Optics; Neural signal processing | Circuits"}))
+        corpus.append(_opp("posting", title="Neural signal processing for prosthetics", keywords=["undergraduate research"]))
+        pinned_scores.update({"posting": (99.0, 1), "part": (95.0, 2), "pieces": (90.0, 2), "whole": (74.0, 1),
+                              "second": (73.0, 1), "from-page": (72.0, 1)})
+        typed = _profile(major="Computer Science", research_interests_text="neural signal processing, radar", desired_fields=[])
+        ranked = ranker.rank_all(typed, corpus)
+        assert _places(ranked) == ["posting", "whole", "second", "from-page", "part", "pieces"]
+        # Nor does a card about the topic say that it is about something else.
+        assert not any(ranker.TOPIC_MISMATCH_GAP in row.reasons_gap for row in ranked)
+        # Who typed nothing has no topic to be met in part.
+        blank = ranker.rank_all(_profile(major="Computer Science", research_interests_text="", desired_fields=[]), corpus)
+        assert not any(row.part_topic for row in blank)
+
     def test_a_professor_of_something_else_takes_no_place(self, pinned_scores, monkeypatch):
         corpus = [_professor("sees", ["computer vision"]), _professor("routes", ["computer networks"])]
         pinned_scores.update({"sees": (64.0, 1), "routes": (90.0, 2)})
@@ -544,6 +615,67 @@ class TestHighPriorityIsAboutTheStudentsTopic:
     def test_what_makes_a_professor_on_topic(self, judge, keywords, areas, text, chips, about):
         row = _professor("p", keywords, metadata={"is_active": True, "research_areas_raw": areas})
         assert judge(row, text, chips) == about
+
+    @pytest.mark.parametrize("department, keywords, areas, about", [
+        # Another field: one word of a phrase is not its topic, the phrase is.
+        ("Architecture", ["spatial design"], "", [False, False]),
+        ("Architecture", ["spatial memory in museums"], "", [True, True]),
+        ("Architecture", ["museums"], "Museums; Spatial memory", [True, True]),
+        ("Architecture", ["museums"], "Spatial planning; Cultural memory", [False, False]),
+        # A word the student typed counts alone, and from the High floor up so
+        # does one that two phrases have.
+        ("Engineering", ["hippocampus imaging"], "", [True, True]),
+        ("Engineering", ["synaptic transistors"], "", [False, True]),
+        # Words that name a field only together, or beside one that says little.
+        ("Engineering", ["information theory"], "", [True, True]),
+        ("Engineering", ["information systems"], "", [False, False]),
+        ("Engineering", ["machine learning methods"], "", [True, True]),
+        ("Engineering", ["machine tools"], "", [False, False]),
+        # One word twice, and half of many other topics.
+        ("Engineering", ["sex differences"], "", [False, False]),
+        # The student's own field: every word.
+        ("Psychology", ["spatial cognition"], "", [False, True]),
+    ])
+    def test_where_a_word_of_an_added_topic_counts_alone(self, judge, department, keywords, areas, about):
+        added = [
+            "spatial memory", "synaptic plasticity", "synaptic transmission", "information theory", "machine learning",
+            "difference-in-differences",
+        ]
+        row = _professor("p", keywords, department, metadata={"is_active": True, "research_areas_raw": areas})
+        assert judge(row, "hippocampus", ["hippocampus"], major="Psychology", added_topics=added) == about
+
+    def test_an_added_topic_broader_than_the_typed_one_is_looked_for_whole(self, judge):
+        typed = {"text": "open source software", "chips": ["open source software"], "added_topics": ["open source development"]}
+        assert judge(_professor("p", ["light sources"], "Physics"), **typed) == [False, True]
+        assert judge(_professor("p", ["open source development tools"], "Physics"), **typed) == [True, True]
+
+    def test_added_topics_count_as_typed_where_the_rules_cannot_read_the_text(self, judge):
+        row = _professor("p", ["spatial design"], "Architecture")
+        added = ["spatial memory", "synaptic plasticity"]
+        assert judge(row, "\u6d77\u9a6c\u4f53", major="Psychology", added_topics=added) == [False, True]
+
+    def test_each_added_topic_on_the_page_raises_the_score_and_comes_first(self):
+        def read(**fields):
+            return ranker.rank_opportunity(_profile(major="Psychology", research_interests_text="hippocampus", **fields), row)
+
+        row = _professor("p", ["spatial memory", "place cells"], "Biology")
+        added = ["spatial memory", "place cells", "synaptic plasticity"]
+        plain, one, two = read(), read(added_topics=added[:1]), read(added_topics=added[:2])
+        assert plain.final_score < one.final_score < two.final_score == read(added_topics=added).final_score
+        assert (plain.on_topic, plain.part_topic) == (False, True) and (two.on_topic, two.part_topic) == (True, False)
+
+    def test_the_reasons_tell_added_topics_from_what_the_student_typed(self):
+        row = _professor("p", ["robotics", "motion planning", "optics"])
+        typed = {"major": "Computer Science", "research_interests_text": "robotics", "desired_fields": ["robotics"]}
+        fit = ranker.rank_opportunity(_profile(**typed, added_topics=["motion planning", "robot learning"]), row).reasons_fit
+        assert fit[:3] == [
+            "Your interest in robotics closely matches Professor p's work on robotics, motion planning, optics",
+            "Matches topics AI added to your interests: motion planning",
+            "Professor p (Department of Computer Science) \u2014 robotics, motion planning, optics",
+        ]
+        # A page that says "planning" does not name the topic.
+        fit = ranker.rank_opportunity(_profile(**typed, added_topics=["motion planning"]), _professor("p", ["planning"])).reasons_fit
+        assert not any(line.startswith("Matches topics AI added") for line in fit)
 
     def test_the_department_is_one_of_a_professors_areas(self, judge):
         row = _professor("p", ["string theory"], "Physics")
@@ -790,7 +922,8 @@ class TestWhatTheStudentTypedIsRead:
         ("lasers", "laser physics", True), ("compiler", "compilers", True), ("soft robots", "soft robot design", True),
         ("galaxies", "galaxy formation", True), ("viral disease", "viral diseases", True), ("stem cell", "stem cells", True),
         # Two subjects, unless another word says which.
-        ("language", "programming languages", False), ("securities", "food security", False), ("films", "thin film growth", False),
+        ("language", "programming languages", False), ("securities", "food security", False), ("film", "thin films", False),
+        ("languages", "language acquisition", True), ("cells", "cell biology", True), ("films", "film history", True),
         # Another word, or one that names no topic by itself.
         ("news", "new materials", False), ("genetics", "genetic counseling", False), ("systems", "system identification", False),
     ])
@@ -831,6 +964,9 @@ class TestWhatTheStudentTypedIsRead:
         ("Applied Mathematics", "applied maths"), ("Computer Science", "CS"), ("Art History", "art history"),
         ("Physics", "I want to learn more about physics"), ("Artificial Intelligence", "Artificial Intelligence"),
         ("Civil and Environmental Engineering", "civil and environmental engineering"),
+        # Cut short.
+        ("Economics", "econ"), ("Psychology", "Psych!"), ("Biological Sciences", "bio"), ("Chemical Engineering", "chem eng"),
+        ("Materials Science and Engineering", "materials"),
     ])
     def test_the_majors_own_name_is_a_topic_beside_the_major(self, major, text):
         read = ranker._ProfileInterests(_profile(major=major, research_interests_text=text, desired_fields=[text]))
@@ -847,12 +983,20 @@ class TestWhatTheStudentTypedIsRead:
         assert {row.opportunity_id for row in ranked if row.on_topic} == {"prints-it", "narrower"}
         assert not any(row.off_topic for row in ranked)
 
-    @pytest.mark.parametrize("major, half", [
+    def test_a_name_of_one_broad_word_counts_its_department_too(self, pinned_scores):
+        """"Design" meets no area by itself, as "systems" does not."""
+        corpus = [_professor("own", ["typography"], "Design"), _professor("elsewhere", ["circuit design"], "Electrical Engineering")]
+        pinned_scores.update({row["id"]: (60.0, 1) for row in corpus})
+        ranked = ranker.rank_all(_profile(major="Design", research_interests_text="design", desired_fields=["design"]), corpus)
+        assert {row.opportunity_id for row in ranked if row.on_topic} >= {"own"}
+
+    @pytest.mark.parametrize("major, part", [
         ("Computer Science + Education", "education"), ("Mathematics & Computer Science", "computer science"),
         ("Business + Data Science", "business"), ("Electrical Engineering and Computer Science", "electrical engineering"),
+        ("Computer Science + Economics", "econ"), ("Art History", "art"),
     ])
-    def test_one_half_of_a_joint_major_is_a_topic_like_any_other(self, major, half):
-        read = ranker._ProfileInterests(_profile(major=major, research_interests_text=half, desired_fields=[half]))
+    def test_a_part_of_the_majors_name_is_a_topic_like_any_other(self, major, part):
+        read = ranker._ProfileInterests(_profile(major=major, research_interests_text=part, desired_fields=[part]))
         assert (read.stated, read.only_major) == (True, False)
 
     @pytest.mark.parametrize("word", [
