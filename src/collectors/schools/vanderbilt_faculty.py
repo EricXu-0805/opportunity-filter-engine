@@ -210,6 +210,66 @@ def _fv(short: str, name: str, majors: list[str], host: str, school: int,
                      "profile_base": f"https://{host}/bio/", "ladder_filter": _LADDER}}
 
 
+# The feed the A&S directory pages fill their lists from, one group a list.
+_AS_FEED = ("https://as.vanderbilt.edu/wp-content/themes/anchordown-futurevu/library/remote/"
+            "peoplemanager-directory-remote-webcomm.php?option=choose-department&school=1"
+            "&department={department}&group={group}&affiliated=all&neighborhood=none&showdept=true")
+
+
+def _as_directory(short: str, name: str, majors: list[str], slug: str, department: int,
+                  group: int, home: str, *, second_group: int | None = None,
+                  units: list[str] | None = None, id_names: dict[str, str] | None = None) -> dict:
+    """An A&S department whose page (as.vanderbilt.edu/<slug>/people/faculty/)
+    fills its lists by script. Its profile pages are filled the same way, so
+    a plain read of them finds no address or interests.
+
+    ``group`` is the page's list of primary faculty, ``second_group`` another
+    list of the department's own people. ``home`` is the department's name as
+    the feed prints it: a person's first appointment line names their home,
+    and a list also holds people whose home is another department.
+    ``units`` are the units that share the directory."""
+    first_line = r"\A\s*[^\n]*"
+    at_home = rf", {re.escape(home)}\s*<br"
+    drop = r"emerit|retired|visiting|adjunct|adjoint"
+    bio = f"https://as.vanderbilt.edu/{slug}/bio/"
+    dept = {"short": short, "name": name, "majors": majors,
+            "directory_url": f"https://as.vanderbilt.edu/{slug}/people/faculty/",
+            "json_dir": {
+                "url": _AS_FEED.format(department=department, group=group),
+                "records_key": "data",
+                # The feed is one page. Only a paged read is split between
+                # units and reports a failed read.
+                "paginate": {"max": 1}, "report_page_failures": True,
+                "name_fields": ["full_name"], "title_field": "titles",
+                "link_template": bio + "{slug}/",
+                "field_filters": [{"field": "titles", "include": first_line + at_home}],
+                "ladder_filter": {"require": r"\bprofessor\b|\blecturer\b", "drop": drop},
+            }}
+    if units:
+        dept["json_dir"]["id_namespaces"] = units
+    if id_names:
+        dept["id_names"] = id_names
+    if second_group:
+        dept["ajax"] = {"type": "futurevu", "host": "as.vanderbilt.edu", "school": 1,
+                        "department": department, "affiliated": "all", "group": second_group,
+                        "profile_base": bio,
+                        "ladder_filter": {
+                            "require": first_line + r"\b(?:professor|lecturer)\b[^\n]*" + at_home,
+                            "drop": drop}}
+    return dept
+
+
+_CLASSICAL_RELIGIOUS = ("Department of Classical and Religious Studies",
+                        ["Classical & Mediterranean Studies", "Religious Studies"])
+# Today's spelling -> the one their record was first read with (RLST and CMS).
+_CLASSICAL_RELIGIOUS_NAMES = {
+    "Jason Harris": "Jason R. Harris",
+    "Joseph Rife": "Joseph L. Rife",
+    "Daniel Solomon": "Daniel P. Solomon",
+    "Anand Taneja": "Anand V. Taneja",
+}
+
+
 SCHOOL: dict = {
     "school_slug": "vanderbilt",
     "source": "vanderbilt_faculty",
@@ -234,16 +294,33 @@ SCHOOL: dict = {
              "medicine-health-society", "faculty/"),
         _cas("NSC", "Program in Neuroscience", ["Neuroscience"], "neuroscience", "faculty/"),
         _cas("PHIL", "Department of Philosophy", ["Philosophy"], "philosophy", "people/"),
-        _cas("PHYS", "Department of Physics & Astronomy", ["Physics", "Astronomy"],
-             "physics-astronomy", "people/"),
+        # The second list is the instructional faculty, on a page of their own.
+        _as_directory("PHYS", "Department of Physics & Astronomy", ["Physics", "Astronomy"],
+                      "physics-astronomy", 410, 328, "Physics and Astronomy", second_group=338,
+                      id_names={"John C Gore": "John Gore",
+                                "Keivan Stassun": "Keivan G. Stassun"}),
         _cas("PSCI", "Department of Political Science", ["Political Science"],
              "political-science", "people/"),
         _cas("PSY", "Department of Psychology", ["Psychology"], "psychology", "faculty/"),
-        _cas("RLST", "Department of Religious Studies", ["Religious Studies"],
-             "religious-studies", "faculty/"),
+        # RLST and CMS below have merged into this department.
+        _as_directory("RLST", *_CLASSICAL_RELIGIOUS,
+                      "classical-religious", 456, 317, "Classical and Religious Studies",
+                      units=["RLST", "CMS"], id_names=_CLASSICAL_RELIGIOUS_NAMES),
         _cas("SOC", "Department of Sociology", ["Sociology"], "sociology", "people/"),
-        _cas("SPAN", "Department of Spanish & Portuguese", ["Spanish", "Portuguese"],
-             "spanish-portuguese", "people/"),
+        # Merged with FRIT above, which reads its own reviewed people.
+        _as_directory("SPAN", MERGED_UNITS["FRIT"].department, ["Spanish", "Portuguese"],
+                      "romance-languages", 457, 320, "Romance Languages, Cultures, and Diasporas",
+                      units=["SPAN", "FRIT"],
+                      id_names={"Jose Cardenas Bunsen": "Jose Cardenas-Bunsen",
+                                "Lorraine Catanzaro": "Lori Catanzaro",
+                                "Sarah Delassus": "Sarah S. Delassus",
+                                "Heraldo Falconi": "Heraldo Falconí",
+                                "Earl Fitz": "Earl E. Fitz",
+                                "Luis Lopez Gonzalez": "Luis F. López González",
+                                "Alicia Lorenzo-Garcia": "Alicia Lorenzo",
+                                "Patrick Murphy": "Patrick R. Murphy",
+                                "Philip Rasico": "Philip D. Rasico",
+                                "Robert Franklin Barsky": "Robert Barsky"}),
         _merged_department("THTR", ["Theatre"]),
         _cas("JS", "Program in Jewish Studies", ["Jewish Studies"], "jewish-studies", "faculty/"),
         _cas("ART", "Department of Art", ["Art", "Studio Art", "History of Art"], "art", "faculty/"),
@@ -251,13 +328,18 @@ SCHOOL: dict = {
         # ---- A&S depts on the striped table but at other paths -----------
         _cas("AADS", "Department of African American & Diaspora Studies",
              ["African American & Diaspora Studies"], "african-american-diaspora-studies", "faculty/"),
-        _cas("GRES", "Department of German, Russian & East European Studies",
-             ["German Studies", "Russian Studies"], "german-russian-studies", "people/"),
+        _as_directory("GRES", "Department of European, German, and Russian Studies",
+                      ["German Studies", "Russian Studies"], "european-german-russian", 455, 315,
+                      "European, German, and Russian Studies",
+                      id_names={"Meike G. Werner": "Meike Werner"}),
         _cas("HART", "Department of History of Art & Architecture",
              ["History of Art", "Architecture"], "history-art-architecture", "faculty/"),
         _mathematics_department(),
-        _cas("CMS", "Department of Classical & Mediterranean Studies",
-             ["Classical & Mediterranean Studies"], "classical-mediterranean-studies", "people/"),
+        # The second list is the secondary faculty: one person's only
+        # appointment is in the department.
+        _as_directory("CMS", *_CLASSICAL_RELIGIOUS, "classical-religious", 456, 317,
+                      "Classical and Religious Studies", second_group=318, units=["RLST", "CMS"],
+                      id_names=_CLASSICAL_RELIGIOUS_NAMES),
         # ---- School of Engineering (FutureVU peoplemanager JSON) ---------
         _fv("ENG", "School of Engineering",
             ["Biomedical Engineering", "Chemical Engineering", "Civil Engineering",

@@ -68,6 +68,10 @@ _SELECTORS = {
     "title": "div.faculty-title",
 }
 
+# Two programs' pages put the title field inside the link, not around it.
+_LINKED_TITLE = {**_SELECTORS, "name": "a:has(> span.field--name-title)",
+                 "link": "a:has(> span.field--name-title)"}
+
 # Keep professorial / lecturer / instructor ranks; drop emeriti (also a
 # separate node type), visiting, and adjunct appointments, plus staff whose
 # titles carry no professorial rank.
@@ -87,7 +91,7 @@ _ENRICH = {"email_selector": "a[href^='mailto:']", "throttle": 0.2,
 
 
 def _dept(short: str, name: str, majors: list[str], slug: str,
-          path: str = "faculty") -> dict:
+          path: str = "faculty", selectors: dict = _SELECTORS) -> dict:
     """A Vassar department on the shared faculty_list card family."""
     url = f"{_BASE}/{slug}/{path}"
     return {
@@ -97,7 +101,7 @@ def _dept(short: str, name: str, majors: list[str], slug: str,
         "directory_url": url,
         "scrape": {
             "url": url,
-            "selectors": _SELECTORS,
+            "selectors": selectors,
             "ladder_filter": _LADDER,
             "profile_enrich": _ENRICH,
         },
@@ -172,7 +176,7 @@ SCHOOL: dict = {
         _dept("FILM", "Department of Film", ["Film"], "film"),
         # ---- Interdisciplinary & multidisciplinary programs ---------------
         _dept("AFRS", "Program in Africana Studies", ["Africana Studies"],
-              "africana-studies"),
+              "africana-studies", selectors=_LINKED_TITLE),
         _dept("AMNA",
               "Program in American and Native American Studies",
               ["American Studies", "Native American Studies"],
@@ -185,7 +189,8 @@ SCHOOL: dict = {
               ["Global Nineteenth-Century Studies"],
               "global-nineteenth-century-studies"),
         _dept("INTL", "Program in International Studies",
-              ["International Studies"], "internationalstudies"),
+              ["International Studies"], "internationalstudies",
+              selectors=_LINKED_TITLE),
         _dept("JWST", "Program in Jewish Studies", ["Jewish Studies"],
               "jewish-studies"),
         _dept("LALS",

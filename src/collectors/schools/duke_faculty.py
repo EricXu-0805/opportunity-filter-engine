@@ -20,6 +20,7 @@ Two directory themes:
   (``render`` units; their hosts served a plain request on 2026-12-24):
   ``.views-row`` cards with name + ``/profile`` link and
   the rank on the listing; email comes from the gated per-profile pass.
+  Biochemistry and Cell Biology share the merged department's lists (``_bcb``).
 
 * **Trinity humanities** — the same ``.member-card`` + Scholars theme as the
   sciences, at each department's own faculty-listing path.
@@ -102,6 +103,35 @@ def _basic_sci(short: str, name: str, majors: list[str], url: str) -> dict:
                                           "email_selector": "a[href^='mailto:']"}}}
 
 
+# Biochemistry and Cell Biology have merged: both old sites lead to this one (the
+# same theme, read with a plain request on 2027-01-02). Its secondary list, which
+# has pages, and its primary & joint list are read together. Six home departments
+# a card can name are units here and keep their people.
+_BCB = "https://bcb.duke.edu/about-us"
+_BCB_LADDER = {
+    "require": r"\bprofessor\b|^chair$",
+    "drop": (r"\bemerit|\badjunct|\b(?:of|in) (?:Computer Science|Biology|Biomedical Engineering"
+             r"|Neurobiology|Pharmacology|Psychology)"),
+}
+
+
+def _bcb(short: str) -> dict:
+    """One of the two units the merged department's people are stored under."""
+    primary = f"{_BCB}/primary-joint-faculty"
+    return {"short": short, "name": "Department of Biochemistry & Cell Biology",
+            "majors": ["Biochemistry", "Cell Biology"], "directory_url": primary,
+            "scrape": {"url": f"{_BCB}/people-department/secondary-faculty",
+                       "paginate": {"param": "page", "start": 1}, "extra_urls": [primary],
+                       "id_namespaces": ["BIOCHEM", "CELLBIO"],
+                       "selectors": _BASIC_SCI_SEL, "ladder_filter": _BCB_LADDER,
+                       # The card has no address and calls the chair only "Chair";
+                       # the address also tells a joint member another unit holds.
+                       "profile_enrich": {
+                           "always": True, "throttle": 0.25,
+                           "title_selector": ".scholars-profile-content li.title:-soup-contains('Professor')",
+                           "email_selector": ".duke-scholars-profile-email a[href^='mailto:']"}}}
+
+
 def _trinity_at(short: str, name: str, majors: list[str], url: str) -> dict:
     """A Trinity ``.member-card`` department whose faculty listing is at a
     non-standard path (the humanities depts vary: /people/faculty,
@@ -151,10 +181,8 @@ SCHOOL: dict = {
         _trinity("STAT", "Department of Statistical Science",
                  ["Statistical Science"], "stat"),
         # --- School of Medicine (basic sciences; Drupal Views + Scholars) ---
-        _basic_sci("BIOCHEM", "Department of Biochemistry", ["Biochemistry"],
-                   "https://www.biochem.duke.edu/faculty"),
-        _basic_sci("CELLBIO", "Department of Cell Biology", ["Cell Biology"],
-                   "https://www.cellbio.duke.edu/about-us/primary-faculty"),
+        _bcb("BIOCHEM"),
+        _bcb("CELLBIO"),
         _basic_sci("MGM", "Department of Molecular Genetics & Microbiology", ["Molecular Genetics", "Microbiology"],
                    "https://mgm.duke.edu/about-us/faculty-and-staff/primary-faculty"),
         _basic_sci("NEURO", "Department of Neurobiology", ["Neurobiology", "Neuroscience"],

@@ -366,12 +366,11 @@ def test_profiles_that_are_rendered_are_not_read_on_a_host_that_refuses(monkeypa
     and the host refuses the plain request for the first of them."""
     from bs4 import BeautifulSoup
 
-    from src.collectors.schools.upenn_faculty import SCHOOL as UPENN
-
-    dept = next(d for d in UPENN["departments"] if d["short"] == "PHGY")
-    assert dept["sitemap"]["profile_render"] and not dept["sitemap"].get("render")
-    [listing] = dept["sitemap"]["list_pages"]
-    links = "".join(f'<a href="/physiol/people/person-{n}">Person {n}</a>' for n in range(3))
+    school, carey = _rendered_units()["sitemap"]
+    listing = "https://carey.jhu.edu/faculty/faculty-directory"
+    dept = dict(carey, sitemap={**carey["sitemap"], "sitemaps": [], "list_pages": [listing],
+                                "render": False, "profile_render": True})
+    links = "".join(f'<a href="{listing}/person-{n}">Person {n}</a>' for n in range(3))
     monkeypatch.setattr(ucb_common, "fetch_soup",
                         lambda url, **_: BeautifulSoup(links, "html.parser") if url == listing else None)
     monkeypatch.setattr(fg.time, "sleep", lambda _s: None)
@@ -380,9 +379,9 @@ def test_profiles_that_are_rendered_are_not_read_on_a_host_that_refuses(monkeypa
     started = _no_browser(monkeypatch)
 
     ledger = {}
-    assert fg.fetch_and_normalize(dict(UPENN, departments=[dept]), deep=True, unit_ledger=ledger) == []
+    assert fg.fetch_and_normalize(dict(school, departments=[dept]), deep=True, unit_ledger=ledger) == []
 
-    assert asked == ["https://www.med.upenn.edu/physiol/people/person-0"] and started == []
+    assert asked == [f"{listing}/person-0"] and started == []
     [unit] = ledger.values()
     assert (unit["fetch_status"], unit["parse_status"]) == ("failed", "zero_rows")
     assert unit["failure_reason"] == unit["directory_fetch_failure"] == "http_403"

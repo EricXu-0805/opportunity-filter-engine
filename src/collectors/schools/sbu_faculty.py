@@ -2,14 +2,15 @@
 
 No WAF anywhere — every directory is server-rendered and fetchable with a
 plain request (quirk: some /commcms/ paths 403 when a trailing slash is
-APPENDED, so URLs are kept exactly as verified). Nine markup families across
+APPENDED, so URLs are kept exactly as verified). Eight markup families across
 29 departments, all selectors live-verified 2026-07-18:
 
 * New OmniUpdate "dept-faculty-directory" theme (11 CAS/CEAS depts: AMS,
   Physics, Psychology, Geosciences, Biochem, Neurobiology, Sociology, English,
   History, Philosophy, Anthropology; since 2026-11 also ECE, MatSci, MechEng,
-  WGSS and the College of Business, whose /commcms/ pages were retired — ECE
-  and MechEng by group heading, WGSS and Business by tab, see the units).
+  WGSS and the College of Business, whose /commcms/ pages were retired, and
+  since 2026-12 Linguistics — ECE and MechEng by group heading, WGSS,
+  Business and Linguistics by tab, see the units).
   Cards carry name/profile-link/title AND
   a plain mailto on the listing, so no profile pass is needed. Grids are
   role-grouped: where ``h3.dept-faculty-directory__group-title`` headings
@@ -21,10 +22,6 @@ APPENDED, so URLs are kept exactly as verified). Nine markup families across
   ``research`` there; elsewhere it is the unit name (skipped). Psychology
   cards carry NO title element (records default to "Professor"; its area
   grids are already faculty-only).
-
-* Legacy commcms "person-wrapper" listing (Linguistics). Name, title
-  (td.item-title) and mailto all on the listing; rank/degree/research are
-  nested inside ``.views-field-value-5`` divs.
 
 * "dept-people-profile" cards (BME and Technology and Society since 2026-11,
   Ecology and Evolution with its own tabbed variant): name, title and mailto
@@ -147,29 +144,6 @@ def _deptdir(short: str, name: str, majors: list[str], url: str, *,
         scrape["section_filter"] = {"heading": "h3", **section}
     if enrich:
         scrape["profile_enrich"] = enrich if isinstance(enrich, dict) else _MAILTO_ENRICH
-    return {"short": short, "name": name, "majors": majors,
-            "directory_url": url, "scrape": scrape}
-
-
-# ---- Legacy commcms "person-wrapper" family --------------------------------
-_COMMCMS_SELECTORS = {
-    "card": "div.person-wrapper",
-    "name": ".data p strong",
-    "title": "td.item-title",
-    "email": ".data a[href^='mailto:']",
-}
-
-
-def _commcms(short: str, name: str, majors: list[str], url: str,
-             **scrape_extra) -> dict:
-    """A core-faculty page on the legacy commcms person-wrapper markup.
-
-    No link selector by default: records key on the listing mailto and point
-    at the directory.
-    """
-    sel = {**_COMMCMS_SELECTORS, **scrape_extra.pop("selectors", {})}
-    scrape = {"url": url, "selectors": sel, "ladder_filter": _LADDER_LIGHT,
-              **scrape_extra}
     return {"short": short, "name": name, "majors": majors,
             "directory_url": url, "scrape": scrape}
 
@@ -491,17 +465,14 @@ SCHOOL: dict = {
         _deptdir("PHIL", "Department of Philosophy", ["Philosophy"],
                  "https://www.stonybrook.edu/philosophy/people/",
                  section={"include": r"^faculty$|^leadership team$"}),
-        _commcms("LIN", "Department of Linguistics", ["Linguistics"],
-                 "https://linguistics.stonybrook.edu/people/faculty.php",
-                 selectors={
-                     # Rank/degree/research are nested views-field divs; the
-                     # first inner div is the rank. The research line has no
-                     # stable element (spans wrap arbitrary lines, incl. role
-                     # lines) — not extracted, records land emailed but broad.
-                     "title": ("td.item-title div.views-field-value-5 "
-                               "div.views-field-value-5"),
-                     "link": ".data a[href*='/faculty/']",
-                 }),
+        # Retired professors have a tab of their own. Three people we hold are
+        # on the affiliated tab and on no other roster we read.
+        _deptdir("LIN", "Department of Linguistics", ["Linguistics"],
+                 "https://www.stonybrook.edu/linguistics/people/index.html",
+                 section={"tabs": True,
+                          "include": r"^(?:(?:linguistics|tesol|affiliated) faculty|lecturers)$"},
+                 ladder=_LADDER_LIGHT,
+                 selectors={"research_re": r"<strong>Research:</strong>(.*?)</p>"}),
         {
             **_deptdir("GEO", "Department of Geosciences", ["Geosciences"],
                        "https://www.stonybrook.edu/geosciences/people/faculty.html",

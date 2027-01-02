@@ -101,6 +101,20 @@ def _uw_rank_part(records: list) -> list:
 _UW_META = {"filter_records": _uw_meta, "meta_title_field": "_uw_title",
             "meta_email_field": "_uw_email"}
 
+
+def _cals_people(short: str, name: str, majors: list[str], base: str,
+                 terms: list[int], directory_url: str, **extra) -> dict:
+    """A CALS department whose page fills its directory block by script from
+    the site's own `cals-person` posts. ``terms`` are the people types the
+    block lists; rank and address are in the post's ``meta``."""
+    return {"short": short, "name": name, "majors": majors, "directory_url": directory_url,
+            "api": {"type": "wp", "base": base, "post_type": "cals-person",
+                    "query": f"&people-type={','.join(map(str, terms))}",
+                    "category_include": {"people-type": terms},
+                    "filter_records": _uw_meta, "meta_title_field": "person_position",
+                    "meta_email_field": "person_email", **extra}}
+
+
 # The School of Education's area types are also carried by teaching and
 # clinical staff, so a record without a professor's rank is not read.
 _EDU_LADDER = {"require": "professor", "require_present": True,
@@ -424,17 +438,20 @@ SCHOOL: dict = {
                                   'name': 'h3.name a',
                                   'link': 'h3.name a',
                                   'title': 'h4.job'}}},
-        {'short': 'FWE',
-         'name': 'Department of Forest & Wildlife Ecology',
-         'majors': ['Forest Science', 'Wildlife Ecology'],
-         'directory_url': 'https://forestandwildlifeecology.wisc.edu/people/faculty-and-staff/',
-         'scrape': {'url': 'https://forestandwildlifeecology.wisc.edu/people/faculty-and-staff/',
-                    'ladder_filter': {'require': 'profess', 'drop': 'emerit'},
-                    'selectors': {'card': 'div.flex-rightCol',
-                                  'name': 'h2 strong',
-                                  'title': 'p',
-                                  'title_strip_after': 'Phone|Email|Expertise',
-                                  'email': "a[href^='mailto:']"}}},
+        _cals_people(
+            'FWE', 'Department of Forest & Wildlife Ecology',
+            ['Forest Science', 'Wildlife Ecology'],
+            'https://forestandwildlifeecology.wisc.edu', [156, 162],
+            'https://forestandwildlifeecology.wisc.edu/people/faculty-and-staff/',
+            ladder_filter={'require': 'profess', 'drop': 'emerit'},
+            # The site keeps each person's expertise in this field.
+            meta_research_field='person_credentials',
+        ) | {
+            # Today's spelling -> the stored one (same address).
+            'id_names': {'Jim Berkelman': 'James D. Berkelman',
+                         'Tim Van Deelen': 'Timothy Van Deelen',
+                         'Marcus Peery': 'M. Zachariah (Zach) Peery'},
+        },
         _uw_people(
             'GEN', 'Department of Genetics',
             ['Genetics', 'Biology'],
@@ -624,16 +641,12 @@ SCHOOL: dict = {
                                       'drop': 'teaching|lecturer|adjunct|emerit|clinical|of '
                                               'practice|director|assistant dean|associate dean for '
                                               'learning|associate dean for diversity'}}},
-        {'short': 'PAS',
-         'name': 'Department of Plant and Agroecosystem Sciences',
-         'majors': ['Agronomy', 'Horticulture', 'Plant Sciences'],
-         'directory_url': 'https://pasdept.wisc.edu/people/faculty/',
-         'scrape': {'url': 'https://pasdept.wisc.edu/people/faculty/',
-                    'selectors': {'card': 'li.faculty',
-                                  'name': 'div.name',
-                                  'link': 'a.biocardLink',
-                                  'title': 'em.jobtitle',
-                                  'email': "div.email a[href^='mailto:']"}}},
+        _cals_people(
+            'PAS', 'Department of Plant and Agroecosystem Sciences',
+            ['Agronomy', 'Horticulture', 'Plant Sciences'],
+            'https://pasdept.wisc.edu', [217],
+            'https://pasdept.wisc.edu/people/faculty/',
+        ),
         {'short': 'PHARMSCI',
          'name': 'School of Pharmacy — Pharmaceutical Sciences Division',
          'majors': ['Pharmaceutical Sciences', 'Pharmacology', 'Pharmacy'],
@@ -817,7 +830,6 @@ _CEE_SEL = "#collapse-research_interests ul li"
 _CARD_RESEARCH_RE = {
     "ECON": r'<p>\s*Fields?:\s*(.*?)\s*</p>',
     "BME": _BME_RE, "ECE": _BME_RE, "ME": _BME_RE,
-    "FWE": r'Expertise:\s*(.*?)\s*(?:<br|</p>)',
     "GEN": r'<br\s*/?>\s*([^<>]+?)\s*</br>\s*</p>',
     "NUTRSCI": r'<div class="expertise">(.*?)</div>',
 }

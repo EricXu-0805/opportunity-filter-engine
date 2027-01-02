@@ -10,7 +10,7 @@ non-faculty), so these departments opt into the engine's ``api`` block:
     Staff, Lecturer, Postdoc and Graduate-student categories. Keywords come from
     the clean ``specialties`` research taxonomy (Biochemistry, Biophysics,
     Chemical Biology, Catalysis, …), dropping the two teaching-track terms.
-  * **MCDB** (Molecular, Cell & Developmental Biology, ``facultyinfo`` post type)
+  * **MCDB** (Molecular, Cell & Developmental Biology, ``faculty-member`` post type)
     — keywords from the ``model`` (organism) and ``research-area`` taxonomies.
   * **Psychology** (``faculty-page`` post type) — no research taxonomy, so a
     bounded per-profile enrich reads the rank ("…Professor" vs "Lecturer", which
@@ -74,10 +74,18 @@ SCHOOL: dict = {
                 "Biochemistry",
             ],
             "directory_url": "https://www.mcdb.ucla.edu/faculty/",
+            "id_names": {"Amjad Askary": "AMJAD ASKARY"},
             "api": {
                 "type": "wp",
                 "base": "https://www.mcdb.ucla.edu",
-                "post_type": "facultyinfo",
+                "post_type": "faculty-member",
+                # Professors, lecturers, adjuncts, research professors and the
+                # biomedical research minor's teachers; not 34, active emeriti.
+                "category_include": {"group-with": [33, 114, 35, 135, 64]},
+                "category_exclude": {"group-with": [34]},
+                # A joint professor EEB holds (ucla-eeb-d679cac4). The feed has
+                # no address that would join the two rows.
+                "filter_records": lambda records: [r for r in records if r.get("slug") != "karen-sears"],
                 "keyword_tax": ["model", "research-area"],
             },
         },
@@ -257,12 +265,17 @@ SCHOOL: dict = {
          'name': 'Comparative Literature',
          'majors': ['Comparative Literature'],
          'directory_url': 'https://complit.ucla.edu/faculty/',
-         'scrape': {'url': 'https://complit.ucla.edu/faculty/',
-                    'selectors': {'card': 'li.person-item.faculty',
-                                  'name': 'dt.name',
-                                  'link': 'a',
-                                  'title': 'dd.position',
-                                  'title_strip_after': ';'}}},
+         # The bare page mixes in affiliated and retired people; this is its own
+         # "Faculty" filter.
+         'scrape': {'url': 'https://complit.ucla.edu/faculty/'
+                           '?wpv_view_count=1017&wpv-faculty-category=ladder',
+                    'selectors': {'card': 'li.faculty-list',
+                                  'name': 'h3.faculty-name',
+                                  'link': '.faculty-img-container a',
+                                  'title': 'p.faculty-position',
+                                  'title_strip_after': ';',
+                                  'email': "a[href^='mailto:']"},
+                    'ladder_filter': {'drop': 'emerit'}}},
         {'short': 'LING',
          'name': 'Department of Linguistics',
          'majors': ['Linguistics',
@@ -410,13 +423,15 @@ SCHOOL: dict = {
         {'short': 'GENDER',
          'name': 'Department of Gender Studies',
          'majors': ['Gender Studies', "Women's Studies", 'Feminist Studies'],
-         'directory_url': 'https://gender.ucla.edu/people/faculty/',
-         'scrape': {'url': 'https://gender.ucla.edu/people/faculty/',
-                    'selectors': {'card': 'div.av-special-heading',
-                                  'name': 'h2 a',
-                                  'link': 'h2 a',
-                                  'title': '.av-subheading'},
-                    'link_filter': '/person/'}},
+         'directory_url': 'https://gender.ucla.edu/core-faculty/',
+         'id_names': {'Sherene H. Razack': 'Sherene Razack'},
+         'scrape': {'url': 'https://gender.ucla.edu/core-faculty/',
+                    'selectors': {'card': 'ul.wpv-loop > li',
+                                  'name': 'h3.person-name a',
+                                  'link': 'h3.person-name a',
+                                  'title': 'p.person-position'},
+                    'link_filter': '/person/',
+                    'ladder_filter': {'drop': 'emerit'}}},
         {'short': 'AOS',
          'name': 'Atmospheric & Oceanic Sciences',
          'majors': ['Atmospheric Sciences',
@@ -653,8 +668,8 @@ _PROFILE_ENRICH = {
     "AOS": {"research_items_selector": "div.span_7_of_12 p a[href^='/research/']"},
     "SLAVIC": {"research_items_selector": "section#research li"},
     "NURS": {"research_html_re": r'Areas of (?:Scholarly )?Expertise[^<]*</h2>\s*<p>(.*?)</p>'},
-    "GENDER": {"research_html_re": r'<a id="research"></a>\s*Research Interests\s*</h1>\s*<p>(.*?)</p>'},
-    "COMPLIT": {"research_html_re": r'<section[^>]*\bid="interest"[^>]*>.*?</h2>(.*?)</section>'},
+    "GENDER": {"research_html_re": r'<p class="research-interest">\s*<p>(.*?)</p>'},
+    "COMPLIT": {"research_html_re": r'<p class="research-interests">\s*<strong>[^<]*</strong>(.*?)</p>'},
 }
 for _dept in SCHOOL["departments"]:
     _short = _dept["short"]

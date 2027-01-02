@@ -18,18 +18,19 @@ live 2026-07-17:
   Profile bios are prose (POISON as tags) — no research enrich here; topics
   come from the OpenAlex pass.
 
-* College of Liberal Arts modern "teaser-grid" (11 depts): ``/people/faculty``
+* College of Liberal Arts modern "teaser-grid" (12 depts): ``/people/faculty``
   pages of ``article.user--view-mode-teaser-grid`` cards (name on
   ``h3.user--display-name a``, rank on ``.field--name-field-role-title``); no
   email or research is read at listing tier. Nine are faculty-only pages;
-  Anthropology and American Studies also list affiliates, emeriti and fellows
-  under their own ``h2``, so those two read one named section. American
+  Anthropology, American Studies and Statistics also list affiliates, emeriti
+  and fellows under their own ``h2``, so those three read one named section,
+  and the Statistics cards also give an address and specialties. American
   Studies shows its chair in a featured block above that section, read as a
   second pass over the same page. Profiles (shared
   ``/about/directory/profile/<uid>``) carry a CLEAN specialties tag list and a
   shielded email — recovered by the gated per-profile pass.
 
-* College of Liberal Arts legacy directory-table (4 depts): ``main table tr``
+* College of Liberal Arts legacy directory-table (3 depts): ``main table tr``
   rows (Name+rank cell | contact | specialty). The core-faculty table's nearest
   preceding ``h2`` is sidebar nav ("In This Section"), while Affiliate /
   Adjunct & Visiting / Emeritus tables sit under their own ``h2`` headings —
@@ -197,16 +198,22 @@ def _cse(short: str, name: str, majors: list[str], path: str) -> dict:
 
 
 def _grid(short: str, name: str, majors: list[str], slug: str,
-          section: str | None = None, chair_block: bool = False) -> dict:
+          section: str | None = None, chair_block: bool = False,
+          card_fields: bool = False) -> dict:
     """A CLA department on the modern teaser-grid theme. ``section`` names the
     ``h2`` whose cards are the department's own faculty, on a page that also
     lists affiliates from other departments under their own headings.
     ``chair_block`` reads the featured block a page puts above that section
-    for a chair it otherwise lists only among the affiliates."""
+    for a chair it otherwise lists only among the affiliates.
+    ``card_fields`` reads the address and the specialties off the cards."""
     url = f"https://cla.umn.edu/{slug}/people/faculty"
     scrape = {"url": url, "selectors": _CLA_GRID_SELECTORS,
               "ladder_filter": _LADDER, "profile_enrich": _CLA_ENRICH,
               "pre_delay": 1.5}
+    if card_fields:
+        scrape["selectors"] = {**_CLA_GRID_SELECTORS,
+                               "email": ".field--name-mail [data-cfemail]",
+                               "research": "p.user--specialties"}
     if section:
         scrape["section_filter"] = {"heading": "h2", "include": section}
     if chair_block:
@@ -304,12 +311,14 @@ SCHOOL: dict = {
                       "Erin L. Durban": "Erin Durban"}},
         _grid("AmStud", "American Studies", ["American Studies"], "american-studies",
               section=r"^core faculty$", chair_block=True),
+        # Also off the table, by January 2027; the grid writes one name fuller.
+        {**_grid("Stat", "School of Statistics", ["Statistics", "Data Science"],
+                 "statistics", section=r"^regular faculty$", card_fields=True),
+         "id_names": {"Xiaotong T Shen": "Xiaotong Shen"}},
         # ---- College of Liberal Arts (directory-table) ---------------------
         _table("Econ", "Economics", ["Economics"], "economics"),
         _table("PolSci", "Political Science", ["Political Science"], "polisci"),
         _table("Phil", "Philosophy", ["Philosophy"], "philosophy"),
-        _table("Stat", "School of Statistics", ["Statistics", "Data Science"],
-               "statistics"),
         # ---- Hubbard School (its own site) ---------------------------------
         {
             "short": "HSJMC",

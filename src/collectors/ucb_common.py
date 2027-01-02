@@ -650,13 +650,18 @@ def _reset_rate_limit_circuit() -> None:
 # Texas A&M's three WP Engine sites state "Crawl-delay: 10" (read 2026-12-22):
 # asked for about 75 pages a minute in that day's refresh, each answered 429
 # inside the first minute and its unit's read was lost. Georgia's public
-# affairs and public health sites state the same (read 2027-01-02).
+# affairs and public health sites, MIT's music and theater sites and Carnegie
+# Mellon's computer science site state the same (read 2027-01-02).
 HOST_CRAWL_DELAY: dict[str, float] = {
     "mays.tamu.edu": 10.0,
+    "music.mit.edu": 10.0,
+    "musictech.mit.edu": 10.0,
     "publichealth.uga.edu": 10.0,
     "pvfa.tamu.edu": 10.0,
     "spia.uga.edu": 10.0,
+    "theater.mit.edu": 10.0,
     "www.arch.tamu.edu": 10.0,
+    "www.cs.cmu.edu": 10.0,
 }
 _host_last_answer: dict[str, float] = {}
 

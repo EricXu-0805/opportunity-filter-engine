@@ -22,8 +22,8 @@ the Schwarzman College of Computing, all selectors live-verified 2026-07-15:
   History + IDSS (wp-block-post family, role in the ``li`` class list),
   Linguistics (bare link list under role headings), Philosophy (content boxes
   under ``h1`` role headings), Literature (WordPress people grid), Music & Theater Arts
-  (Drupal 7 views, one mixed faculty+staff list — title filter), STS (WP-VIP
-  host that 429s BROWSER UAs — ``ua: curl`` override; /people/sts-faculty/).
+  (three WordPress program sites of one theme, lecturers in between — title
+  filter), STS (WP-VIP host that 429s BROWSER UAs — ``ua: curl`` override; /people/sts-faculty/).
 * Sloan: one giant static A-Z ``<dl>`` — the rank lives in the card's
   FOLLOWING ``<dd>`` sibling (engine ``title_sibling``). The directory lists
   each person once per ROLE (Joanne Yates ×4), so the parse count (~300)
@@ -381,12 +381,25 @@ SCHOOL: dict = {
               ladder=None,
               section_filter={"heading": "h1", "include": r"^faculty$"}),
         _literature_department(),
-        _dept("MTA", "Music and Theater Arts Section", ["Music", "Theater Arts"],
-              "https://mta.mit.edu/faculty-staff",
-              {"card": ".views-row", "name": ".views-field-nothing-1 a",
-               "link": ".views-field-nothing-1 a",
-               "title": ".views-field-nothing .field-content",
-               "email": ".views-field-field-person-email a[href^='mailto:']"}),
+        {**_dept("MTA", "Music and Theater Arts Section", ["Music", "Theater Arts"],
+                 # mta.mit.edu now only points to three program sites of one theme.
+                 "https://music.mit.edu/people/faculty/",
+                 {"card": "article.tease-people", "name": "h3.tease__title a",
+                  "link": "h3.tease__title a", "title": "p.tease__role",
+                  # One role a line: take the professorship in this section's own
+                  # field, not a named chair or an office printed above it.
+                  "title_html_re": (r"<p class=\"tease__role\">(?:(?!</p>).)*?"
+                                    r"([^<>]*\b(?:Institute Professor\b|Professor\b"
+                                    r"[^<>]*\b(?:Music|Theater Arts)\b)[^<>]*)")},
+                 extra_urls=["https://musictech.mit.edu/people/faculty-staff/",
+                             "https://theater.mit.edu/people/"],
+                 section_filter={"heading": "h2", "exclude": r"^emerit"},
+                 # Joint professors EECS holds.
+                 field_filter={"selector": "p.tease__role", "exclude": r"Electrical Engineering"},
+                 enrich={"profile_url_re": r"^https://(?:music|musictech|theater)\.mit\.edu/people/[^/?#]+/?$",
+                         "email_selector": ".hero__contact-value a[href^='mailto:']",
+                         "email_drop": r"^[^@]*$"}),
+         "id_names": {"Leslie Tilley": "Leslie A. Tilley"}},
         _dept("POLISCI", "Department of Political Science", ["Political Science"],
               "https://polisci.mit.edu/people/faculty",
               {"card": "article.item", "name": ".namearea h2 a", "link": ".namearea h2 a",

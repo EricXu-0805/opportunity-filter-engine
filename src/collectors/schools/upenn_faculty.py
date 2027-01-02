@@ -623,19 +623,19 @@ SCHOOL: dict = {
             "short": "PHGY", "name": "Department of Physiology (PSOM)",
             "majors": ["Physiology", "Metabolism"],
             "directory_url": "https://www.med.upenn.edu/physiol/faculty/",
-            # WPBakery grid links to /physiol/people/<slug>/ profiles; harvest
-            # them from the listing and read name+email off each profile.
-            # Imperva rate-limits ~6 rapid plain hits per burst and its bans
-            # outlast polite spacing — render the profile fetches (a real
-            # browser session passes clean, as NGG's FIS table shows) and keep
-            # the 3s spacing.
-            "sitemap": {
-                "list_pages": ["https://www.med.upenn.edu/physiol/faculty/"],
-                "include": r"/physiol/people/[^/]+",
-                "profile_render": True,
-                "selectors": {"name": "h1", "email": "a[href^='mailto:']"},
-                "cap": 100,
-                "throttle": 3.0,
+            # A card carries the title, the address and, but for one, the research themes;
+            # a chair's or a dean's office may follow the rank in the title.
+            "scrape": {
+                "url": "https://www.med.upenn.edu/physiol/faculty/",
+                "pre_delay": _MED_DELAY,
+                "selectors": {"card": "div.post-type-pendari_people",
+                              "name": "h3", "link": "h3 a",
+                              "title": "span.pendari_people_title-item",
+                              "email": "span.pendari_people_email-item",
+                              "research_items": ("div.post_categories "
+                                                 "span.term:not(:-soup-contains('Faculty'))"),
+                              "name_strip": r",\s*(?:Ph\.?D|M\.?D)\b.*$"},
+                "ladder_filter": _MED_LADDER,
             },
         },
         {

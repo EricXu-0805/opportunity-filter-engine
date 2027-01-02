@@ -2519,6 +2519,9 @@ def _scrape_directory(dept: dict, walks: dict | None = None,
                 barren = 0
                 seen.update((p["name"], p["url"]) for p in fresh)
                 people.extend(fresh)
+            if start and read and not soup.select(card_sel):
+                # The directory itself is the page before ``start``.
+                not_read.add(start - 1)
             last_read = max(read, default=start - 1)
             not_read |= {pg for pg in walked if pg not in read and pg < last_read}
             not_read |= {pg for pg in linked if pg >= start and pg not in read}
@@ -2527,6 +2530,12 @@ def _scrape_directory(dept: dict, walks: dict | None = None,
                 logger.warning(
                     "faculty_graph: %s roster page(s) %s were not read; the unit "
                     "retires nobody this run", dept.get("short"), sorted(not_read))
+        # A page that opens without a card was rebuilt, or lists nobody by
+        # mistake: it says nothing of the people it held.
+        if cfg.get("extra_urls") and not soup.select(sel.get("card", "")):
+            _cover("partial_render_rows")
+            logger.warning("faculty_graph: %s roster page %s was not read; the "
+                           "unit retires nobody this run", dept.get("short"), base)
         for extra in cfg.get("extra_urls", []):
             _extra_url = extra["url"] if isinstance(extra, dict) else extra
             page_config = extra if isinstance(extra, dict) else {}
@@ -2541,7 +2550,10 @@ def _scrape_directory(dept: dict, walks: dict | None = None,
             if cfg.get("pre_delay"):
                 time.sleep(cfg["pre_delay"])
             _es = fetch(_extra_url) or fetch(_extra_url)
-            if _es is None or challenge_page(_es) or not _es.get_text(strip=True):
+            # The same address again is read for another block of the page,
+            # which may be gone without anything being missed.
+            if _es is None or challenge_page(_es) or (
+                    _extra_url != base and not _es.select(page_config.get("selectors", sel).get("card", ""))):
                 _cover("partial_render_rows")
                 logger.warning("faculty_graph: %s roster page %s was not read; the "
                                "unit retires nobody this run", dept.get("short"), _extra_url)

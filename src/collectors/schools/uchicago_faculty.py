@@ -115,7 +115,7 @@ def _views(short: str, name: str, majors: list[str], url: str, *,
 # card to the row another unit already holds for that person: the unit would
 # list them a second time under a new id. Those cards are left to the stored
 # row: profile slug -> the id of the row that holds the person. Each was
-# reviewed on 2026-12-07: the same full name (one with a middle initial added)
+# reviewed on 2026-12-07, East Asian Languages on 2027-01-02: the same full name (one with a middle initial added)
 # and an appointment line naming the holding unit's department, or the stored
 # row's address on the profile page.
 def _held_elsewhere(holders: dict[str, str]) -> dict:
@@ -312,10 +312,24 @@ SCHOOL: dict = {
         _tile("CMLT", "Department of Comparative Literature", ["Comparative Literature"],
               "https://complit.uchicago.edu/people/profiles",
               ladder_filter={"require": r"\bprofessor\b", "drop": _HUM_DROP}),
-        _tile("EALC", "Department of East Asian Languages and Civilizations",
-              ["East Asian Languages and Civilizations"],
-              "https://ealc.uchicago.edu/people/core-faculty",
-              ladder_filter={"require": r"\bprofessor\b", "drop": _HUM_DROP}),
+        _views("EALC", "Department of East Asian Languages and Civilizations",
+               ["East Asian Languages and Civilizations"],
+               "https://ealc.uchicago.edu/department/"
+               "department-east-asian-languages-and-civilizations/people/faculty-lecturers",
+               max_pages=7,
+               ladder_filter={"require": r"\bprofessor\b", "drop": _HUM_DROP},
+               held_elsewhere={"chelsea-foxwell": "faculty-uchicago-arth-7ca3fc94",
+                               "jacob-eyferth": "faculty-uchicago-hist-0c13e8c7",
+                               "johanna-s-ransmeier": "faculty-uchicago-hist-d637f061",
+                               "kenneth-pomeranz": "faculty-uchicago-hist-c8fd351e",
+                               "susan-l-burns": "faculty-uchicago-hist-a0cdee88",
+                               "wu-hung": "faculty-uchicago-arth-b299e924"}) | {
+            "id_names": {
+                "Edward Louis Shaughnessy": "Edward L. Shaughnessy",
+                "Michael Bourdaghs": "Michael K. Bourdaghs",
+                "Wei-cheng Lin": "Wei-Cheng Lin",
+            },
+        },
         _views("RLL", "Department of Romance Languages and Literatures",
                ["Romance Languages and Literatures"],
                "https://rll.uchicago.edu/people/faculty-instructors", max_pages=7,
