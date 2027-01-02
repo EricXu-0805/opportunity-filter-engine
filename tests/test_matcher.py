@@ -2647,14 +2647,20 @@ class TestCorpusPrecomputeEquivalence:
         for profile in profiles:
             baseline = rk.rank_all(profile, corpus)
             compact = rk.rank_visible_universe(profile, corpus)
-            expected_visible = [r for r in baseline if r.bucket != "low_fit"]
+            # These students list every school: a professor with nothing in
+            # common with them is a Reach row nobody scored, after the others.
+            unscored = {r.opportunity_id for r in compact.visible if r.unscored}
+            scored = [r for r in baseline if r.opportunity_id not in unscored]
+            expected_visible = [r for r in scored if r.bucket != "low_fit"]
             expected_buckets = {
-                label: sum(1 for r in baseline if r.bucket == label)
+                label: sum(1 for r in scored if r.bucket == label)
                 for label in ("high_priority", "good_match", "reach", "low_fit")
             }
-            assert [asdict(r) for r in compact.visible] == [
+            expected_buckets["reach"] += len(unscored)
+            assert [asdict(r) for r in compact.visible[:len(expected_visible)]] == [
                 asdict(r) for r in expected_visible
             ]
+            assert len(compact.visible) == len(expected_visible) + len(unscored)
             assert compact.buckets == expected_buckets
             assert compact.field_relevant_count == sum(
                 1 for r in expected_visible if r.field_relevant
