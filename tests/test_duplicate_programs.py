@@ -84,6 +84,20 @@ def test_a_program_that_closed_does_not_come_back_as_a_row_without_a_date(deadli
     assert rows[1] == _closed(deadline)
 
 
+@pytest.mark.parametrize(("day", "hidden"), [("2027-02-01", 0), ("2027-02-02", 1), ("2027-08-01", 0)])
+def test_a_program_its_school_keeps_off_without_a_reason_is_closed_from_its_date_on(day, hidden):
+    """A campus refresh after the deadline keeps the row off and drops the reason."""
+    rows = [_row(CAMPUS), _row(DIRECTORY, "2027-02-01", is_active=False)]
+    assert dup.hide(rows, {}, date.fromisoformat(day)) == hidden
+
+
+def test_a_listed_row_past_an_estimated_date_is_not_closed():
+    """Nothing is retired on a date the system guessed."""
+    rows = [_row(CAMPUS), {**_row(DIRECTORY, "2027-02-01"), "deadline_is_estimate": True}]
+    dup.hide(rows, {}, date(2027, 2, 2))
+    assert [_stamps(row) for row in rows] == [_hidden("2027-02-02"), {"is_active": True}]
+
+
 @pytest.mark.parametrize("estimate", [False, True])
 def test_a_row_with_a_date_of_its_own_ahead_is_listed_when_the_other_closed(monkeypatch, estimate):
     monkeypatch.setattr(dup, "GIVES_WAY", {CAMPUS: DIRECTORY, "second-row": DIRECTORY})
@@ -105,7 +119,7 @@ def test_a_program_that_takes_applications_after_its_date_comes_back(monkeypatch
 
 
 @pytest.mark.parametrize("rows", [
-    [_row(CAMPUS), _row(DIRECTORY, "2027-02-01", is_active=False, deactivation_reason="no_longer_listed")],
+    [_row(CAMPUS), _row(DIRECTORY, "2027-01-08", is_active=False, deactivation_reason="no_longer_listed")],
     [_row(CAMPUS)],
     [_row(CAMPUS, is_active=False, status="closed"), _row(DIRECTORY)],
 ], ids=["the other is retired", "the other is missing", "closed by its own page"])

@@ -99,12 +99,15 @@ OPEN_AFTER_THE_DATE = frozenset({"sro-ecf4a6c1"})
 
 
 def _closed_this_season(row: dict, today: date) -> bool:
-    """Whether ``row`` left because its deadline passed and the summer it was
+    """Whether ``row`` is off because its deadline passed, and the summer it was
     for is not over. A deadline from August on is for the next summer."""
-    if row["id"] in OPEN_AFTER_THE_DATE or (row.get("metadata") or {}).get("deactivation_reason") != "deadline_passed":
+    metadata = row.get("metadata") or {}
+    # A campus collector keeps such a row off and drops the reason.
+    if (row["id"] in OPEN_AFTER_THE_DATE or metadata.get("is_active") is not False
+            or metadata.get("deactivation_reason") not in (None, "deadline_passed")):
         return False
     closed = parse_to_date(row.get("deadline"))
-    return closed is not None and today < date(closed.year + (closed.month >= 8), 8, 1)
+    return closed is not None and closed < today < date(closed.year + (closed.month >= 8), 8, 1)
 
 
 def _states_no_date(row: dict) -> bool:
