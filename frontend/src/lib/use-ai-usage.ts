@@ -152,7 +152,7 @@ interface BeginOptions {
  */
 export function useAiWriting({ active, kind, opportunityId, locale, slot = '', slotTaken = false, guestLine = 'guest' }: {
   active: boolean; kind: AiKind; opportunityId: string; locale: Locale; slot?: string;
-  /** The button of this slot shows the AI draft it already has: a new one takes another slot. */
+  /** The button of this slot shows the AI draft it already has and makes no new one. */
   slotTaken?: boolean;
   /** 'guestSave' where a sign-in brings along only what was saved. */
   guestLine?: 'guest' | 'guestSave';

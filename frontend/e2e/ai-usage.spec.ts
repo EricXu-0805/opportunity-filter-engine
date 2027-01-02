@@ -179,6 +179,30 @@ test('on: an e-mail, its three edits, the end of the allowance, and the account 
   await expect(page).toHaveURL(/\/account$/);
 });
 
+test('on: with the edits used up, the same tone takes a new draft once the window is opened again', async ({ page, request }, info) => {
+  const ui = await setup(page, info.project.name);
+  const { aiUsage } = ui.copy;
+  const state = await ledger(page, { emails: 2 });
+  await signedIn(page, (await account(request)).session);
+  await ui.openEmail();
+  await expect(ui.line).toHaveText(ui.say(aiUsage.email.gift, { n: 2 }));
+  await ui.generate.click();
+  await expect(ui.edits).toHaveText(ui.say(aiUsage.edit.left, { n: 3, total: 3 }));
+  for (const left of [2, 1]) {
+    await ui.ask(`Edit, ${left} left`);
+    await expect(ui.edits).toHaveText(ui.say(aiUsage.edit.left, { n: left, total: 3 }));
+  }
+  await ui.ask('The last edit');
+  await expect(ui.edits).toHaveText(ui.say(aiUsage.edit.usedOtherTone, { total: 3 }));
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#cold-email-body')).toHaveCount(0);
+  await page.getByRole('button', { name: ui.locale === 'zh' ? '起草邮件' : 'Draft email', exact: true }).click();
+  await expect(ui.line).toHaveText(aiUsage.email.giftLast);
+  await ui.generate.click();
+  await expect(ui.edits).toHaveText(ui.say(aiUsage.edit.left, { n: 3, total: 3 }));
+  expect(state.calls).toHaveLength(5);
+});
+
 test('on: a template and every refusal say what happened, and none reads as an AI failure', async ({ page, request }, info) => {
   const ui = await setup(page, info.project.name);
   const { aiUsage } = ui.copy;
