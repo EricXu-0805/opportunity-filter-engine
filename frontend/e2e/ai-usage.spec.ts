@@ -142,19 +142,20 @@ test('on: an e-mail, its three edits, the end of the allowance, and the account 
   await expect(ui.line).toHaveText(ui.say(aiUsage.email.used, { n: 1 }));
   for (const [index, left] of [2, 1, 0].entries()) {
     await ui.ask(`Edit ${index}`);
-    await expect(ui.edits).toHaveText(left ? ui.say(aiUsage.edit.left, { n: left, total: 3 }) : ui.say(aiUsage.edit.usedNewDraft, { total: 3 }));
+    await expect(ui.edits).toHaveText(left ? ui.say(aiUsage.edit.left, { n: left, total: 3 }) : ui.say(aiUsage.edit.usedOtherTone, { total: 3 }));
   }
   const draft = state.calls[0];
   expect(draft.authorization).toMatch(/^Bearer /);
   expect(state.calls.slice(1).map(({ body }) => body.parent_action_id)).toEqual(Array(3).fill(draft.body.action_id));
   expect(new Set(state.calls.map(({ body }) => body.action_id)).size).toBe(4);
   await ui.ask('A fourth edit');
-  await expect(page.getByTestId('cold-email-chat-history')).toContainText(ui.say(aiUsage.edit.usedNewDraft, { total: 3 }));
+  await expect(page.getByTestId('cold-email-chat-history')).toContainText(ui.say(aiUsage.edit.usedOtherTone, { total: 3 }));
   expect(state.calls).toHaveLength(4);
 
   // Another tone is another e-mail, and the last one.
   await page.getByRole('button', { name: ui.copy.coldEmail.tone.lively, exact: true }).click();
   await expect(ui.line).toHaveText(aiUsage.email.giftLast);
+  await expect(ui.edits).toHaveText(ui.say(aiUsage.edit.usedNewDraft, { total: 3 }));
   await ui.generate.click();
   await expect(ui.line).toHaveText(ui.say(aiUsage.email.usedLast, { date: ui.resets }));
   await page.getByRole('button', { name: ui.copy.coldEmail.tone.friendly, exact: true }).click();
@@ -257,6 +258,7 @@ for (const existing of [false, true]) {
     await open();
     await expect(page.locator('#cold-email-body')).toHaveValue(/Ledger student/);
     await expect(ui.line).toHaveText(aiUsage.guest);
+    await expect(ui.edits).toHaveText(aiUsage.edit.guest);
     await page.locator('#cold-email-body').fill('Written before signing in.');
     await ui.generate.click();
     const signIn = page.locator('[role=dialog][aria-labelledby=auth-modal-title]');
