@@ -17,7 +17,7 @@ throttle suffice), across seven markup families, live-verified 2026-07-18:
   staff and History's page embeds a publications sidebar in the same
   ``div.news`` markup — a require-gate and a ``link_filter`` keep them out.
 
-* Shared "rutgers" Drupal 10 person-card install (all 7 SoE depts, 4 SEBS
+* Shared "rutgers" Drupal 10 person-card install (all 7 SoE depts, 5 SEBS
   Drupal sites, pharmacy): ``section.cc--person-card`` with name on
   ``.f--sub-title``, rank on ``p.title``, plain mailto on ``p.email a``.
   DBM/PLBIO/DEENR group emeriti under an "Emeriti Faculty" ``h2`` (section
@@ -38,7 +38,7 @@ throttle suffice), across seven markup families, live-verified 2026-07-18:
   and emeriti carry their real rank on the profile). ~450 throttled profile
   fetches per refresh — the Medill pattern.
 
-* Legacy SEBS/NJAES Foundation-grid static sites (envsci, nutrition:
+* Legacy SEBS/NJAES Foundation-grid static sites (envsci:
   name+title+email+research all on the listing; entomology: no listing
   emails — profile mailtos are HTML-entity-obfuscated, which bs4 decodes for
   free in the gated enrich pass).
@@ -157,8 +157,9 @@ _RUD_ENRICH = {
 
 def _rud(short: str, name: str, majors: list[str], url: str, *,
          ladder: dict = _LADDER, section_filter: dict | None = None,
-         paginate: dict | None = None) -> dict:
-    scrape: dict = {"url": url, "selectors": _RUD_SELECTORS,
+         paginate: dict | None = None,
+         selectors: dict = _RUD_SELECTORS) -> dict:
+    scrape: dict = {"url": url, "selectors": selectors,
                     "ladder_filter": ladder, "profile_enrich": _RUD_ENRICH}
     if section_filter:
         scrape["section_filter"] = section_filter
@@ -172,8 +173,17 @@ def _rud(short: str, name: str, majors: list[str], url: str, *,
 # "Emeriti Faculty" h2 marks a section, so the gate is exclude-only.
 _SEC_NO_EMERITI = {"heading": "h2", "exclude": r"emerit"}
 
+# Nutrition states the research line on the card, and one rank line runs on
+# into an earlier post at another university.
+_NUTR_SELECTORS = {
+    **_RUD_SELECTORS,
+    "name_strip": r",.*$",
+    "title_strip_after": r",\s*Rutgers\b",
+    "research_re": r'f--description"[^>]*>\s*<p[^>]*>\s*(?:<em>)?\s*Research:(.*?)</p>',
+}
+
 # ---- Legacy SEBS Foundation-grid static sites -------------------------------
-# envsci/nutrition: <p><a><strong>Name</strong></a>, degree<br><strong>Title
+# envsci: <p><a><strong>Name</strong></a>, degree<br><strong>Title
 # </strong>…<span class="icon i-email"><a mailto></a></span><br> research areas</p>
 _SEBS_STATIC_SELECTORS = {
     "card": "div.contact",
@@ -324,13 +334,13 @@ SCHOOL: dict = {
              section_filter={"heading": "h2",
                              "include": r"^faculty$|department chair",
                              "exclude": r"emerit|staff"}),
+        _rud("NUTR", "Department of Nutritional Sciences", ["Nutritional Sciences"],
+             "https://nutrition.rutgers.edu/faculty", ladder=_LADDER_SEBS,
+             section_filter=_SEC_NO_EMERITI, selectors=_NUTR_SELECTORS),
         # ---- SEBS legacy static + WordPress sites ---------------------------
         _sebs_static("ENVSCI", "Department of Environmental Sciences",
                      ["Environmental Sciences"],
                      "https://envsci.rutgers.edu/people/faculty/"),
-        _sebs_static("NUTR", "Department of Nutritional Sciences",
-                     ["Nutritional Sciences"],
-                     "https://nutrition.rutgers.edu/faculty/index.html"),
         {
             "short": "ENTO", "name": "Department of Entomology", "majors": ["Entomology"],
             "directory_url": "https://entomology.rutgers.edu/personnel/faculty.html",
