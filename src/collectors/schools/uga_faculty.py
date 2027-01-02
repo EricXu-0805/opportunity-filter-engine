@@ -124,19 +124,17 @@ def _eng(short: str, name: str, majors: list[str], school_class: str) -> dict:
                        "ladder_filter": _UGA_LADDER}}
 
 
-def _sections(title: str, body: str, throttle: float = 10.0) -> dict:
+def _sections(title: str, body: str) -> dict:
     """The profile pass for a page that keeps each subject in a section under
     its own heading. "Education" is the first on every page: read as the
     research areas, it made 2006 and "Athens GA" topics. "Areas of Expertise"
-    is a list, "Research Interests" a list or prose. The robots.txt of the
-    public affairs and public health sites asks for ten seconds between
-    requests (read 2027-01-02)."""
+    is a list, "Research Interests" a list or prose."""
     research = f"{title}:-soup-contains('Research Interests') + {body}"
     expertise = f"{title}:-soup-contains('Areas of Expertise') + {body}"
     return {"research_items_selector": f"{research} li, {expertise} li",
             "research_topics_selector": expertise,
             "research_selector": f"{research}, body:not(:has({title}:-soup-contains('Research Interests'))) {expertise}",
-            "throttle": throttle}
+            "throttle": 0.2}
 
 
 def _spia(short: str, name: str, majors: list[str], dept_class: str) -> dict:
@@ -428,7 +426,7 @@ SCHOOL: dict = {
                     "name": ".bio-info h5 a", "link": ".bio-info h5 a",
                     "title": "span.title", "email": "span.email-address a"},
                 "ladder_filter": _UGA_LADDER,
-                "profile_enrich": {**_sections(".expList-title", ".exp-content", throttle=0.2),
+                "profile_enrich": {**_sections(".expList-title", ".exp-content"),
                                    "identity_selector": "h2.single-title"},
             },
         },

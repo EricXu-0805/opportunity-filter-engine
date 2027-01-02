@@ -1819,7 +1819,7 @@ class TestResearchBlockText:
     """A block of topics keeps its lines apart: run together, "Ecology Disease
     Ecology Conservation" names nothing. Prose stays prose."""
 
-    PROSE = "We study how the water that moves through old wells carries microbes from farm soil to town."
+    PROSE = "The water that moves through old wells carries microbes from soil to town."
 
     @pytest.mark.parametrize("html,text", [
         ("<ul><li>Ecology</li><li> Disease\n Ecology. </li></ul>", "Ecology; Disease Ecology."),
@@ -1830,20 +1830,58 @@ class TestResearchBlockText:
         ("<p>Ecology of <em>Vibrio</em> species</p><p>Wells</p>", "Ecology of Vibrio species; Wells"),
         (f"<p>{PROSE}</p><p>{PROSE}</p>", f"{PROSE} {PROSE}"),
         (f"<p>{PROSE}</p><ul><li>Ecology</li><li>Wells</li></ul>", f"{PROSE.rstrip('.')}; Ecology; Wells"),
+        (f"<ul><li><p>{PROSE}</p></li><li><p>{PROSE}</p></li></ul>", f"{PROSE.rstrip('.')}; {PROSE}"),
         ("<p>Topics:</p><ul><li>Ecology</li><li>Wells</li></ul>", "Topics: Ecology; Wells"),
+        ("<table><tr><td>Ecology</td><td>Wells</td></tr></table>", "Ecology; Wells"),
         ("<p>Ecology, wells</p>", "Ecology, wells"),
         ("<!-- note --><p> </p>", ""),
+        # A heading names what follows it; one after another they are a list.
+        ("<h3>Current projects</h3><ul><li>Ecology</li><li>Wells</li></ul>", "Current projects: Ecology; Wells"),
+        (f"<h4>Wells</h4><p>{PROSE}</p><h4>Towns</h4><p>{PROSE}</p>", f"Wells: {PROSE} Towns: {PROSE}"),
+        ("<h4>Ecology</h4><h4>Wells</h4>", "Ecology; Wells"),
+        # A sentence that runs over several short lines.
+        ("Ecology<br>I study the history<br>of the early modern<br>Atlantic world.<br>Wells",
+         "Ecology; I study the history of the early modern Atlantic world; Wells"),
+        ("The history<br>of wells", "The history of wells"),
     ])
     def test_lines_and_bullets_are_kept_apart(self, html, text):
         from bs4 import BeautifulSoup
         assert fg._block_text(BeautifulSoup(f"<div>{html}</div>", "html.parser").div) == text
 
-    def test_of_a_research_and_teaching_block_only_the_research_is_read(self):
-        person = {"research_areas": "Research: Courts; Elections; Teaching: American government, statistics"}
-        assert fg._research_text(person) == "Courts; Elections"
-        assert fg._clean_keywords(person) == ["Courts", "Elections"]
-        whole = {"research_areas": "The teaching of history; research methods"}
-        assert fg._research_text(whole) == "The teaching of history; research methods"
+    @pytest.mark.parametrize("html,topics", [
+        ("<h3>Areas of Interest</h3><ul><li>Distributed computing</li><li>Wells</li></ul>", ["Distributed computing", "Wells"]),
+        ("<p>Research Fields</p><p>Courts, Elections, Parties, Public opinion, Political behavior, Legislatures</p>",
+         ["Courts", "Elections", "Parties", "Public opinion", "Political behavior", "Legislatures"]),
+        ("<p>Interests</p><p>Courts</p><p>Elections</p>", ["Courts", "Elections"]),
+        ("Courts • \u200b\u200b\u200b • Elections", ["Courts", "Elections"]),
+    ])
+    def test_the_heading_of_the_block_is_no_topic(self, monkeypatch, html, topics):
+        from bs4 import BeautifulSoup
+
+        from src.collectors import ucb_common
+        page = BeautifulSoup(f"<h1>Avery Sample</h1><div id='r'>{html}</div>", "html.parser")
+        monkeypatch.setattr(ucb_common, "fetch_soup", lambda *_args, **_kwargs: page)
+        _title, text, items, _mail, _read = fg._enrich_profile(
+            "https://example.edu/avery", {"research_selector": "#r"}, expected_name="Avery Sample")
+        assert text.startswith(topics[0])
+        assert fg._clean_keywords({"keywords": items, "research_areas": text}) == topics
+
+    @pytest.mark.parametrize("text", [
+        "Research: Courts; Elections; Teaching: American government, statistics",
+        "Teaching: American government, statistics; Research: Courts; Elections",
+    ])
+    def test_of_a_research_and_teaching_block_only_the_research_is_read(self, text):
+        person = {"name": "Avery Sample", "url": "https://example.edu/avery", "research_areas": text}
+        row = fg._normalize(SCHOOL, SCHOOL["departments"][0], person)
+        assert (row["metadata"]["research_areas_raw"], row["keywords"]) == ("Courts; Elections", ["Courts", "Elections"])
+
+    @pytest.mark.parametrize("text", [
+        "The teaching of history; research methods",
+        "Language teaching: theory and practice; second language acquisition",
+    ])
+    def test_teaching_as_a_subject_stays(self, text):
+        assert fg._research_text({"research_areas": text}) == text
+        assert fg._research_text({"research_areas": f"Research: {text}"}) == text
 
 
 class TestCuratedKeywordHygiene:

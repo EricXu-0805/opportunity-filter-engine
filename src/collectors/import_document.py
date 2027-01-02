@@ -5,7 +5,6 @@ The caller owns fetch limits and the complete downstream model-input budget.
 """
 from __future__ import annotations
 
-import codecs
 import re
 from itertools import islice
 
@@ -309,11 +308,22 @@ def _declared_encoding(markup: bytes) -> str | None:
     return value.decode('ascii', 'replace').lower() if value else None
 
 
-def _windows_1252(error: UnicodeError) -> tuple[str, int]:
-    return error.object[error.start:error.end].decode('windows-1252', 'replace'), error.end
+_STRAY_BYTES = re.compile('[\udc80-\udcff]+')
 
 
-codecs.register_error('windows-1252', _windows_1252)
+def _as_utf_8(body: bytes) -> str | None:
+    """``body`` read as UTF-8 and its stray bytes as windows-1252. None where
+    those are the letters of another encoding: most of them side by side, and
+    no fewer than the letters read as UTF-8. Nor does UTF-8 text hold a NUL, as
+    every other byte of UTF-16 is."""
+    text = body.decode('utf-8', 'surrogateescape')
+    runs = _STRAY_BYTES.findall(text)
+    stray, alone = sum(map(len, runs)), sum(len(run) == 1 for run in runs)
+    letters = len(text) - len(text.encode('ascii', 'ignore')) - stray
+    if b'\0' in body or stray > 2 * alone and stray >= letters:
+        return None
+    return _STRAY_BYTES.sub(
+        lambda run: run[0].encode('utf-8', 'surrogateescape').decode('windows-1252', 'replace'), text)
 
 
 def decode_page(markup: bytes) -> str:
@@ -324,20 +334,15 @@ def decode_page(markup: bytes) -> str:
     that names its charset in the HTTP header only, and one that names it but
     holds a stray byte of windows-1252 (a comment in the stylesheet of every
     page at Georgia's public health school). Each apostrophe then read as three
-    letters. Both are read as UTF-8 here, the stray byte as windows-1252. For
-    any other page the declared encoding is found here and handed to bs4 to try
-    in its place; told the page is not HTML, bs4's own detector reads only the
-    XML declaration, not the <meta> charset again.
+    letters. Both are read as UTF-8 here. For any other page the declared
+    encoding is found here and handed to bs4 to try in its place; told the page
+    is not HTML, bs4's own detector reads only the XML declaration, not the
+    <meta> charset again.
     """
     body, marked = EncodingDetector.strip_byte_order_mark(markup)
     declared = _declared_encoding(body)
-    if (marked or declared) in ('utf-8', 'utf8'):
-        return body.decode('utf-8', 'windows-1252')
-    if not marked and not declared:
-        try:
-            return body.decode('utf-8')
-        except UnicodeDecodeError:
-            pass
+    if (marked or declared or 'utf-8') in ('utf-8', 'utf8') and (text := _as_utf_8(body)) is not None:
+        return text
     text = UnicodeDammit(markup, user_encodings=[declared] if declared else None, is_html=False).unicode_markup
     if text is None:
         raise ImportDocumentError('invalid_html')

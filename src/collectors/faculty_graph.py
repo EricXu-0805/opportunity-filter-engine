@@ -608,12 +608,13 @@ def _hygiene_keywords(kws: list[str]) -> list[str]:
     return out
 
 
-_RESEARCH_HALF_RE = re.compile(r"research\s*:\s*(.+?)(?:\W*\bteaching\s*:.*)?", re.I | re.S)
+_RESEARCH_HALF_RE = re.compile(
+    r"(?:Teaching\s*:.*?\W)?\bResearch\s*:\s*(.+?)(?:\W*\bTeaching\s*:.*)?", re.S)
 
 
 def _research_text(person: dict) -> str:
     """The stated research areas without page furniture. Of a block that says
-    "Research: ... Teaching: ..." only the first half is research."""
+    "Research: ... Teaching: ...", in either order, only one half is research."""
     text = _strip_nav_furniture(person.get("research_areas", ""))
     half = _RESEARCH_HALF_RE.fullmatch(text)
     return half[1] if half else text
@@ -666,7 +667,7 @@ def _clean_keywords(person: dict) -> list[str]:
     # interactions" tail left dangling when a parenthetical itself got comma-split.
     # Bullet markers count: a research block written as a list flattens to text
     # with them still attached ("- Synthesis, processing…").
-    parts = [p.strip(" .,:;-–—•*") for p in parts]
+    parts = [p.strip(" .,:;-–—•*\u200b\ufeff") for p in parts]
     parts = [p for p in parts if p.count("(") == p.count(")")]
     # A research-area keyword is a short noun phrase; a part that runs long or to
     # many words is a prose bio fragment (some directories put free text in the
@@ -2867,15 +2868,20 @@ def _research_by_label(soup, pattern: str) -> tuple[list[str], str]:
     return ([], "")
 
 
-_LINE_TAGS = ("li", "p", "div", "dd", "td", "h2", "h3", "h4", "h5", "h6")
+_HEADING_TAGS = ("h2", "h3", "h4", "h5", "h6")
+_LINE_TAGS = ("li", "p", "div", "dd", "td", *_HEADING_TAGS)
+# A line that goes on with the one before it, and one that begins a sentence.
+_LINE_GOES_ON_RE = re.compile(r"(?:of|and|or|in|the|for|to|with|on|from|by|as|that|which)\s")
+_SENTENCE_LINE_RE = re.compile(r"(?:I|We|My|Our)\s+[a-z]")
 
 
 def _block_text(block) -> str:
     """A research block's text on one line. Bullets are kept apart, and so are
     lines when each is short enough to be a topic: run together, "Ecology
-    Disease Ecology Conservation" is one keyword that names nothing."""
+    Disease Ecology Conservation" is one keyword that names nothing. A heading
+    is followed by a colon, by which its readers tell a label from a topic."""
     from bs4 import CData, NavigableString
-    lines: list[list] = []  # [text, whether it is a bullet]
+    lines: list[list] = []  # [text, whether it is a bullet, whether it is a heading]
     line = None
     for node in block.descendants:
         if node.name == "br":
@@ -2886,15 +2892,20 @@ def _block_text(block) -> str:
         raw = " ".join(node.split())
         text = raw.lstrip("• ")
         if home is not line or text != raw:
-            lines.append(["", text != raw or "li" in (home.name, getattr(home.parent, "name", None))])
+            lines.append(["", text != raw or "li" in (home.name, getattr(home.parent, "name", None)),
+                          home.name in _HEADING_TAGS])
         lines[-1][0] = f"{lines[-1][0]} {text}".strip()
         line = home
-    short = all(len(text) <= 70 for text, _ in lines)
-    out, bullet = "", False
-    for text, is_bullet in lines:
-        if text and out and (short or bullet or is_bullet) and not out.endswith(":"):
-            out = out.rstrip(" ;,.") + ";"
-        out, bullet = f"{out} {text}".strip(), is_bullet
+    lines = [line for line in lines if line[0]]
+    short = all(len(text) <= 70 for text, *_ in lines)
+    out, bullet, heading, sentence = "", False, False, False
+    for text, is_bullet, is_heading in lines:
+        label = heading and not is_heading
+        new = short and not sentence and not _LINE_GOES_ON_RE.match(text)
+        if out and (new or label or bullet or is_bullet) and not out.endswith(":"):
+            out = out.rstrip(" ;,.") + (":" if label else ";")
+        out, bullet, heading = f"{out} {text}".strip(), is_bullet, is_heading
+        sentence = (sentence or bool(_SENTENCE_LINE_RE.match(text))) and not text.endswith((".", "!", "?"))
     return out
 
 
@@ -3419,7 +3430,8 @@ def _enrich_profile(
             kw = re.sub(r"\s+", " ", text).strip()
             # The block often embeds its own heading ("Research Summary
             # Geochemical investigations…") — strip the label, keep the prose.
-            kw = re.sub(r"^(?:research\s+(?:summary|interests?|areas?)\s*[:;]?|(?:research\s+fields?|interests?)\s*[:;])\s*",
+            kw = re.sub(r"^(?:(?:research\s+(?:summary|interests?|areas?|fields?)"
+                        r"|(?:areas?|fields?)\s+of\s+(?:interest|expertise))\s*[:;]?|interests?\s*[:;])\s*",
                         "", kw, flags=re.I)
     if not items and not kw and enrich.get("research_label_re"):
         items, kw = _research_by_label(soup, enrich["research_label_re"])

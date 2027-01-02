@@ -47,8 +47,21 @@ def test_either_section_alone_is_enough(monkeypatch):
     assert _read(monkeypatch, "EPIB", _EDUCATION, listed) == (["Soil microbes", "Wells"], "Soil microbes; Wells")
 
 
-def test_topics_written_as_a_line_are_split(monkeypatch):
-    line = ("Areas of Expertise", "<p>Soil microbes, waterborne disease, wells</p>")
+@pytest.mark.parametrize("line", ["Soil microbes, waterborne disease, wells", "Soil microbes<br>waterborne disease<br>wells"])
+def test_topics_written_as_a_line_are_split(monkeypatch, line):
+    line = ("Areas of Expertise", f"<p>{line}</p>")
     topics, text = _read(monkeypatch, "HPM", _EDUCATION, line, _INTERESTS)
     assert topics == ["Soil microbes", "waterborne disease", "wells"]
     assert text == "The lab studies how soil microbes move through wells."
+
+
+def test_the_two_sites_that_ask_for_a_pause_are_read_slowly():
+    """Their robots.txt states "Crawl-delay: 10"."""
+    hosts = {d["short"]: ucb_common.stated_crawl_delay(d["directory_url"]) for d in SCHOOL["departments"]}
+    assert {short for short, delay in hosts.items() if delay == 10} == {
+        "POLS", "PADP", "INTL", "EPIB", "EHS", "HPB", "HPM", "GERO"}
+
+
+def test_a_held_page_is_known_by_every_key_research_is_read_with():
+    keys = {key for d in SCHOOL["departments"] for key in (d.get("scrape") or {}).get("profile_enrich") or ()}
+    assert {key for key in keys if key.startswith("research")} <= set(faculty_graph._PROFILE_RESEARCH_KEYS)
