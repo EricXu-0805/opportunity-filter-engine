@@ -6,6 +6,7 @@ per-profile research-area enrichment that lifts Carle + Law off their bare
 department broad field."""
 from __future__ import annotations
 
+import pytest
 from bs4 import BeautifulSoup
 
 import src.collectors.uiuc_html_faculty as h
@@ -252,6 +253,50 @@ def test_only_the_three_faa_sites_are_fetched_with_the_lets_encrypt_certificates
     assert {host for host, kwargs in calls if not kwargs} == {
         "medicine.illinois.edu", "law.illinois.edu", "ler.illinois.edu",
         "media.illinois.edu", "vetmed.illinois.edu"}
+
+
+def _lists_answer(monkeypatch, answer):
+    """Every list of this module answered with ``answer(url)``, a status and headers, and an empty page."""
+    import requests
+
+    import src.collectors.uiuc_faculty as f
+
+    asked = []
+
+    def get(url, **_kwargs):
+        asked.append(url)
+        response = requests.Response()
+        response.url, response._content = url, b"<html><body><main></main></body></html>"
+        response.status_code, headers = answer(url)
+        response.headers.update(headers)
+        return response
+
+    monkeypatch.setattr(f.requests, "get", get)
+    monkeypatch.setattr(f, "_REFUSED_URLS", {})
+    monkeypatch.setattr(h, "_REFUSED_URLS", f._REFUSED_URLS)
+    monkeypatch.setattr(h, "_faa_ca_bundle", lambda: None)
+    assert h.fetch_and_normalize() == []
+    return asked
+
+
+def test_the_units_of_a_site_that_challenges_are_named(monkeypatch):
+    asked = _lists_answer(monkeypatch, lambda url: (202, {"x-amzn-waf-action": "challenge"})
+                          if "media.illinois.edu" in url else (200, {}))
+    assert h.refused_units() == {
+        "Department of Advertising": "challenge_page", "Department of Journalism": "challenge_page",
+        "Department of Media and Cinema Studies": "challenge_page"}
+    assert [url for url in asked if "media.illinois.edu" in url] == [
+        h.MEDIA_URL.format(slug=unit["slug"]) for unit in h.MEDIA_UNITS]
+
+
+@pytest.mark.parametrize("status", [401, 403])
+def test_every_unit_whose_list_is_forbidden_is_named_by_itself(monkeypatch, status):
+    _lists_answer(monkeypatch, lambda url: (status, {}))
+    units = {h.CARLE_CFG["name"], h.LAW_CFG["name"], h.LER_CFG["name"],
+             *(unit["name"] for unit in [*h.FAA_UNITS, *h.MEDIA_UNITS, *h.VETMED_UNITS])}
+    assert len(units) == 12 and h.refused_units() == dict.fromkeys(units, f"http_{status}")
+    _lists_answer(monkeypatch, lambda url: (status if "journalism" in url else 200, {}))
+    assert h.refused_units() == {"Department of Journalism": f"http_{status}"}
 
 
 def test_a_fetch_verifies_against_the_ca_file_it_is_given_and_otherwise_as_before(monkeypatch):

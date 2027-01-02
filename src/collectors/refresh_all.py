@@ -422,6 +422,7 @@ from .uiuc_faculty import merge_into_processed as merge_faculty
 from .uiuc_faculty import missing_departments as faculty_missing_departments
 from .uiuc_faculty import refused_departments as faculty_refused_departments
 from .uiuc_html_faculty import fetch_and_normalize as fetch_html_faculty
+from .uiuc_html_faculty import refused_units as html_refused_units
 from .uiuc_js_faculty import fetch_and_normalize as fetch_js_faculty
 from .uiuc_json_faculty import fetch_and_normalize as fetch_json_faculty
 from .uiuc_other import fetch_and_normalize as fetch_other
@@ -994,6 +995,7 @@ def refresh_all(
                 "empty_departments": empty_depts,
                 "empty_department_baselines": empty_baselines,
                 "empty_departments_refused": empty_refused,
+                "refused_units": html_refused_units() if deep else {},
                 "components": components,
                 # The four producer families share one source value, so the
                 # corpus cannot prove which component owned an old row, and a
@@ -2031,7 +2033,8 @@ def refresh_all(
         # names nobody. A department whose list page read empty in this run
         # listed nobody, so its rows are not asked about: the release verdict
         # reports them as preserved untouched, and it counts them to tell that
-        # department from one that never had rows.
+        # department from one that never had rows. A unit whose site refused
+        # its list page is not asked for its people's pages either.
         if "uiuc_faculty" in summary["sources"]:
             # First, so a row retired on its stored emeritus title is not
             # asked about below. Only rows of a department this run read.
@@ -2040,7 +2043,8 @@ def refresh_all(
             )
             profile_gone = deactivate_gone_profiles(
                 all_opps,
-                unread_departments=summary["sources"]["uiuc_faculty"].get("empty_departments") or (),
+                unread_departments=[*(summary["sources"]["uiuc_faculty"].get("empty_departments") or ()),
+                                    *(summary["sources"]["uiuc_faculty"].get("refused_units") or ())],
             )
             summary["sources"]["uiuc_faculty"]["profile_gone"] = profile_gone
             logger.info(

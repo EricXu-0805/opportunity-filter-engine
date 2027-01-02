@@ -38,6 +38,7 @@ from ..evidence import is_unit_mailbox_email
 from .ucb_common import EMAIL_RE, NOISE_EMAILS
 from .uiuc_faculty import (
     _LAW_ASSISTANT_EMAILS,
+    _REFUSED_URLS,
     DELAY,
     _clean_name,
     _directory_role_title,
@@ -54,6 +55,8 @@ CARLE_URL = (
 CARLE_PROFILE = "https://medicine.illinois.edu/about/directory/faculty/profile/{netid}"
 LAW_URL = "https://law.illinois.edu/faculty-research/faculty-profiles/"
 LER_URL = "https://ler.illinois.edu/people/faculty/"
+MEDIA_URL = "https://media.illinois.edu/{slug}-faculty/"
+VETMED_URL = "https://vetmed.illinois.edu/about-the-college/{path}/"
 
 CARLE_CFG = {
     "short": "Carle Medicine",
@@ -484,7 +487,7 @@ MEDIA_UNITS = [
 def fetch_media() -> list[dict]:
     out: list[dict] = []
     for unit in MEDIA_UNITS:
-        soup = _fetch_soup(f"https://media.illinois.edu/{unit['slug']}-faculty/")
+        soup = _fetch_soup(MEDIA_URL.format(slug=unit["slug"]))
         items = soup.select("div.pt-cv-content-item") if soup else []
         n0 = len(out)
         for i, item in enumerate(items):
@@ -546,7 +549,7 @@ VETMED_UNITS = [
 def fetch_vetmed() -> list[dict]:
     out: list[dict] = []
     for unit in VETMED_UNITS:
-        soup = _fetch_soup(f"https://vetmed.illinois.edu/about-the-college/{unit['path']}/")
+        soup = _fetch_soup(VETMED_URL.format(path=unit["path"]))
         teasers = soup.select("div.person-teaser") if soup else []
         n0 = len(out)
         for t in teasers:
@@ -576,6 +579,19 @@ def fetch_vetmed() -> list[dict]:
                 out.append(rec)
         logger.info(f"VetMed/{unit['path'].split('/')[0]}: {len(out) - n0} faculty")
     return out
+
+
+def refused_units() -> dict[str, str]:
+    """The units whose directory has refused this run, with the refusal. They
+    are in no list of declared departments, so nothing else names one that
+    read nobody."""
+    directories = {
+        CARLE_CFG["name"]: CARLE_URL, LAW_CFG["name"]: LAW_URL, LER_CFG["name"]: LER_URL,
+        **{unit["name"]: unit["base"] + unit["path"] for unit in FAA_UNITS},
+        **{unit["name"]: MEDIA_URL.format(slug=unit["slug"]) for unit in MEDIA_UNITS},
+        **{unit["name"]: VETMED_URL.format(path=unit["path"]) for unit in VETMED_UNITS},
+    }
+    return {name: _REFUSED_URLS[url] for name, url in directories.items() if url in _REFUSED_URLS}
 
 
 def fetch_and_normalize() -> list[dict]:
