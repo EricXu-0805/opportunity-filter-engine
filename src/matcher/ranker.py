@@ -221,6 +221,10 @@ class MatchResult:
     # The record's normalised opportunity type, the same key the type filter
     # reads. Buckets are cut per type (see _assign_buckets).
     opportunity_type: str = ""
+    # A professor of another school and another field whose page has none of the
+    # student's words: the last Reach rows of a list over every school, scored
+    # only when one is shown (rank_visible_universe).
+    unscored: bool = False
     experience_basis: dict | None = None
     # The row carries TOPIC_MISMATCH_GAP and nothing else it says of its areas
     # meets the student's either (_area_may_match). The results view may leave
@@ -239,9 +243,10 @@ class MatchResult:
     # is read as a program is, by its text.
     professor: str = ""
     # A professor listed for the student's major, since what the student typed
-    # meets too few (_list_own_major): how close, as _major_tie counts it. 1.5
-    # is one of another department who has a word in common, 0.5 one whose
-    # department's name has it.
+    # meets too few (_list_own_major): how close, as _major_tie counts it. One
+    # of another department, or of the rest of the major's group, who has a word
+    # in common counts 1.5, as a department with a joint name does; one of
+    # another department whose name alone has the word, 0.5.
     own_major: float = 0
     # A professor whose page has what the student typed only in part, or in
     # pieces: "signal processing" and "neural engineering" for "neural signal
@@ -325,14 +330,17 @@ def _take_turns(
 def served_order(results: "Iterable[MatchResult]") -> "list[MatchResult]":
     """The order a selection is listed in once its labels are assigned: High
     Priority, then Good Match, then Reach, the types taking turns inside each
-    (_take_turns) before the rows that take none; then the rows no label
-    shows, in canonical_sort_key order."""
+    (_take_turns) before the rows that take none; then the unscored rows as
+    they come, and the rows no label shows in canonical_sort_key order."""
     bands: dict[str, list[MatchResult]] = {label: [] for label in _BUCKET_ORDER}
+    unscored: list[MatchResult] = []
     for row in results:
-        bands[row.bucket].append(row)
+        (unscored if row.unscored else bands[row.bucket]).append(row)
     unlabelled = sorted(bands.pop("low_fit"), key=canonical_sort_key)
     people: set[str] = set()
-    return [row for band in bands.values() for part in _take_turns(band, people) for row in part] + unlabelled
+    return [
+        row for band in bands.values() for part in _take_turns(band, people) for row in part
+    ] + unscored + unlabelled
 
 
 def with_model_order(visible: "list[MatchResult]", order: "Sequence[str]") -> "list[MatchResult]":
@@ -5674,10 +5682,105 @@ def _chunk_similarities(
         return [None] * len(opportunities)
 
 
+# The text every professor comes with has them: "Faculty research profile for …
+# Contact this faculty member to ask whether undergraduate research
+# opportunities are currently available."
+_ON_EVERY_PAGE = frozenset(map(_stem_align_token, (
+    "faculty", "profile", "department", "contact", "member", "ask", "whether", "currently", "available",
+)))
+
+
+class _WordsInCommon:
+    """Whether a page has a word the interests are looked for by, or all the
+    words of a phrase that counts whole. A quick test before the page is
+    scored: it looks for the letters a word family begins with, so it may say
+    yes to a page that has only a lookalike ("handbook" for "hand")."""
+
+    __slots__ = ("alone", "short", "together")
+
+    def __init__(self, interests: "_ProfileInterests") -> None:
+        text = interests.query_text
+        initialisms = {letters for letters, meaning in _INTEREST_INITIALISMS.items() if meaning in text}
+        if "artificial intelligence" in text:
+            initialisms.add("ai")
+        alone = {
+            *interests.area_stems, *interests.topic_stems, *interests.broad_stems, *initialisms,
+            *map(_stem_align_token, interests.bonus_tokens),
+        } - _ON_EVERY_PAGE
+        self.alone = tuple({_beginning(word) for word in alone if len(word) > 3})
+        # A short word is looked for as it is written, in each of its forms.
+        self.short = tuple(
+            form for word in alone if len(word) <= 3
+            for form in (word, word + "s", *(other for other, same in _SAME_WORD.items() if same == word))
+            if form == word or _stem_align_token(form) == word
+        )
+        together = {*map(frozenset, interests.area_pairs | interests.added_pairs), *interests.added_items}
+        # Of "AI" the query text says what it stands for.
+        if "artificial intelligence" in text:
+            together.add(frozenset({"artificial", "intelligence"}))
+        self.together = tuple(tuple(map(_beginning, words)) for words in together)
+
+    def __call__(self, text: str) -> bool:
+        for beginning in self.alone:
+            if beginning in text:
+                return True
+        return (
+            any(word in text and _between_letters_re(word).search(text) for word in self.short)
+            or "ai" in self.short and bool(_ai_word(text))
+            or any(all(beginning in text for beginning in words) for words in self.together)
+        )
+
+
+def _beginning(stem: str) -> str:
+    return stem[:max(4, min(6, len(stem) - 2))]
+
+
+@lru_cache(maxsize=4096)
+def _between_letters_re(word: str) -> "re.Pattern[str]":
+    """A word with no letter beside it. A digit may stand there: the scoring
+    reads "20th" as the word "th"."""
+    return re.compile(rf"(?<![^\W\d]){re.escape(word)}(?![^\W\d])")
+
+
+def _nothing_in_common(
+    profile: dict, interests: "_ProfileInterests", major_keywords: set[str],
+) -> "Callable[[dict], bool]":
+    """Whether a professor is not of the student's major or a related one, and
+    has no word or topic of what the student typed on the page either."""
+    majors = [profile.get("major", ""), *(profile.get("secondary_interests") or ())]
+    typed = _WordsInCommon(interests) if interests.stated else None
+    of_the_major: dict[tuple, bool] = {}
+
+    def nothing(opportunity: dict) -> bool:
+        # One answer for a department: 130,000 professors are in 2,500 of them.
+        unit = (opportunity.get("department"), *faculty_positive_major_labels(opportunity))
+        own = of_the_major.get(unit)
+        if own is None:
+            own = of_the_major[unit] = (
+                _major_tie(profile, opportunity) > 0
+                or _major_match_score(majors, faculty_positive_major_labels(opportunity), label_only=True) >= 70
+            )
+        if own:
+            return False
+        keywords = [word for keyword in opportunity.get("keywords") or () if (word := str(keyword).lower().strip())]
+        if typed is None:
+            # What was typed may be no topic to the rules and yet be one a page
+            # lists: "well-being", "K-12".
+            return major_keywords.isdisjoint(keywords) and not interests.chips.overlap(keywords)
+        # The similarity text leaves the common keywords out. A topic also
+        # meets its other names: "CV" a page's "computer vision".
+        return not typed(
+            " ".join((*keywords, _similarity_corpus(opportunity), str(opportunity.get("department") or ""))).lower()
+        ) and not interests.chips.overlap(keywords)
+
+    return nothing
+
+
 def _iter_scored_results_unlocked(
     profile: dict,
     opportunities: list[dict],
     responsiveness: dict[str, dict] | None = None,
+    score_everyone: bool = True,
 ):
     """Yield every canonical result while bounding per-request transients.
 
@@ -5687,6 +5790,14 @@ def _iter_scored_results_unlocked(
     from a partial layer score: interest, school, responsiveness and seasonal
     bonuses are applied later, so only the fully-computed final score may be
     compared with the profile's minimum threshold.
+
+    Without ``score_everyone`` a professor of another school who has
+    ``_nothing_in_common`` with the student is yielded ``unscored``. In 38
+    lists over every school they were 61 to 99 of 100 professors. Scored, all
+    but 1,329 of those 3.9 million rows were Reach or below. Those had been
+    Good Match by one word of a phrase ("systems", for "autonomous systems")
+    or by the whole text: none was on the topic, and the first of them stood
+    at place 1,272.
     """
     search_weight = profile.get("search_weight", 50)
     exploring = bool(profile.get("exploring"))
@@ -5740,8 +5851,26 @@ def _iter_scored_results_unlocked(
     candidates = opportunities
     if ctx.hide_cross_school:
         candidates = (opp for opp in opportunities if not _outside_home_scope(opp, ctx.home_school))
+    nothing_in_common = None
+    # Above the 25 every profile comes with, a row has to show its score. Who
+    # named neither a topic nor a major has nothing in common with anyone.
+    if not (
+        score_everyone or ctx.hide_cross_school or exploring or min_threshold > 25
+        or not (interests.stated or _major_topics(profile)[0])
+    ):
+        nothing_in_common = _nothing_in_common(profile, interests, implicit_kw)
     for opp in candidates:
         if hard_exclusion(opp, ctx) is not None:
+            continue
+        if (
+            nothing_in_common is not None and opp.get("school") != ctx.home_school
+            and faculty_contact_claims_unverified(opp) and nothing_in_common(opp)
+        ):
+            yield MatchResult(
+                opportunity_id=opp.get("id", ""), eligibility_score=0.0, readiness_score=0.0, upside_score=0.0,
+                final_score=0.0, bucket="reach", reasons_fit=[], reasons_gap=[], next_steps=[],
+                opportunity_type="research", unscored=True, off_topic=True,
+            )
             continue
 
         elig_triple = score_eligibility(profile, opp, skill_map=profile_skill_map)
@@ -5757,6 +5886,7 @@ def _iter_scored_results(
     profile: dict,
     opportunities: list[dict],
     responsiveness: dict[str, dict] | None = None,
+    score_everyone: bool = True,
 ):
     """Yield one complete score traversal from a single corpus generation."""
     with corpus_generation_lock:
@@ -5764,6 +5894,7 @@ def _iter_scored_results(
             profile,
             opportunities,
             responsiveness,
+            score_everyone,
         )
 
 
@@ -5799,6 +5930,20 @@ def _collector_paused():
                 gc.enable()
 
 
+def score_unscored(
+    profile: dict, opportunities: list[dict], responsiveness: dict[str, dict] | None = None,
+) -> list[MatchResult]:
+    """Rows rank_visible_universe left ``unscored``, scored to be shown: the
+    Reach rows they were listed as, whatever they score. A list may hold those
+    for citizens only too (_rank_citizens_only)."""
+    listed = {"min_match_threshold": 0, "exclude_citizenship_restricted": False}
+    profile = {**profile, "preferences": {**(profile.get("preferences") or {}), **listed}}
+    rows = list(_iter_scored_results(profile, opportunities, responsiveness))
+    for row in rows:
+        row.bucket = "reach"
+    return rows
+
+
 def _opportunity_lookup_for_results(
     opportunities: list[dict],
     results: list[MatchResult],
@@ -5831,7 +5976,12 @@ def _list_own_major(
     such professors were on the topic and 62 in another field altogether (577
     in 129 lists), against 12 and 13 of the student's own department (1,712).
     Nothing measured told the 11 from the 62: not the similarity, nor how many
-    of the typed words, how rare or which ones."""
+    of the typed words, how rare or which ones.
+
+    Where no professor is in a department of the major's own name or lists the
+    major, they stand first. Of 4,920 pairs of school and major 331 are so,
+    such as biology at Michigan State, whose department is "Integrative
+    Biology"."""
     ctx = _filter_context(profile)
     if (
         RESEARCH_ROWS_PER_OTHER <= 0 or profile.get("exploring") or not _names_a_topic(profile)
@@ -5905,21 +6055,26 @@ def rank_visible_universe(
 ) -> RankedMatchUniverse:
     """Return the exact non-low-fit universe with bounded result retention.
 
-    Every survivor of the canonical hard/minimum filters is still scored.  One
-    compact histogram per opportunity type retains the complete score
-    distribution its percentile bands need, while full ``MatchResult`` objects
-    below the absolute Reach floor are released immediately.  Because every
-    type's effective Reach threshold is at least that floor, no discarded
-    object could become visible.
+    Every survivor of the canonical hard/minimum filters is still scored,
+    except the professors of other schools who have nothing in common with the
+    student (``MatchResult.unscored``): they follow the Reach rows and count
+    as the lowest scores.  One compact histogram per opportunity type retains
+    the complete score distribution its percentile bands need, while full
+    ``MatchResult`` objects below the absolute Reach floor are released
+    immediately.  Because every type's effective Reach threshold is at least
+    that floor, no discarded object could become visible.
     """
     floor_reach = float(BUCKET_THRESHOLDS[2][0])
     score_counts: defaultdict[str, Counter[float]] = defaultdict(Counter)
     retained: list[MatchResult] = []
+    unscored: list[MatchResult] = []
 
     with _collector_paused():
-        for result in _iter_scored_results(profile, opportunities, responsiveness):
+        for result in _iter_scored_results(profile, opportunities, responsiveness, score_everyone=False):
             score_counts[result.opportunity_type][result.final_score] += 1
-            if result.final_score >= floor_reach:
+            if result.unscored:
+                unscored.append(result)
+            elif result.final_score >= floor_reach:
                 retained.append(result)
 
     result_count = sum(sum(counts.values()) for counts in score_counts.values())
@@ -5929,6 +6084,7 @@ def rank_visible_universe(
         {kind: _histogram_thresholds(counts) for kind, counts in score_counts.items()},
     )
     _list_own_major(profile, opportunities, responsiveness, retained)
+    retained.extend(unscored)
     for result in retained:
         buckets[result.bucket] += 1
 
