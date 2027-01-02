@@ -29,8 +29,9 @@ Scrape coverage (selectors verified live via headless render, Jul 2026):
     shared "eecs_person" template, names "Last, First"), and Materials Science
     (mse.engin, a Plone ``div.people-details`` directory). Ship emailed;
     keywords mined from the free-text interests block.
-  * Curated-seed-only (no scrape yet): Robotics (data-attribute cards, no
-    listing email), BME & Aerospace (their /people/faculty/ path 404s — the
+  * Robotics — its own site, read without a render (data-attribute cards, no
+    listing email; the address is on the profile).
+  * Curated-seed-only (no scrape yet): BME & Aerospace (their /people/faculty/ path 404s — the
     seed's directory_url is the human landing page). The newer engin
     "post-people-archive" theme (CEE, ChE, IOE, NAME, NERS, CLaSP; an
     ``article.type-people`` grid under ``/role/…-faculty/``) and the five
@@ -105,6 +106,39 @@ _MSE_SELECTORS = {
     "title": "p.people-title",
     "email": "p.people-email a[href^='mailto:']",
     "research": "p.people-desc",
+}
+
+
+# Robotics (robotics.umich.edu) answers a plain request with every card on one
+# page. The card's own attributes hold its departments and research line; one
+# that does not name Robotics among its departments is another unit's person.
+_ROB_SELECTORS = {
+    "card": "div.faculty-card[data-department-display*='Robotics']",
+    "name": "h2",
+    "link": "a",
+    "title": "div.space-y-1 > p",
+    "research_re": r'data-research-display="([^"]*)"',
+}
+
+# The card prints no address, so the school-wide de-dup cannot join it to the
+# row another unit holds for that person: profile slug -> the id of that row.
+# Reviewed 2027-01-02: the same name (two with another form of the first name),
+# and a stored title or topics that name robotics or the card's other
+# department, or the stored address or lab site on the profile page.
+_ROB_HELD_ELSEWHERE = {
+    "kira-barton": "faculty-umich-me-d305b3d4",
+    "bernadette-bucher": "faculty-umich-cse-12e04515",
+    "cynthia-chestek": "faculty-umich-bme-137c8a08",
+    "jason-corso": "faculty-umich-cse-73132f12",
+    "brent-gillespie": "faculty-umich-me-1da97490",
+    "ankit-goyal": "faculty-umich-cse-aac681a9",
+    "robert-gregg": "faculty-umich-ece-437cfa88",
+    "talia-moore": "faculty-umich-me-2d6ab445",
+    "necmiye-ozay": "faculty-umich-ece-082cde01",
+    "elliott-rouse": "faculty-umich-me-29e91f7f",
+    "dawn-tilbury": "faculty-umich-me-7c09be37",
+    "ram-vasudevan": "faculty-umich-me-bcc67d85",
+    "y-z": "faculty-umich-ece-7a94f3d9",
 }
 
 
@@ -707,9 +741,19 @@ SCHOOL: dict = {
             "name": "Robotics",
             "majors": ["Robotics", "Computer Science", "Electrical Engineering", "Mechanical Engineering"],
             "directory_url": "https://robotics.umich.edu/people/faculty/",
+            "id_names": {"Chad Jenkins": "Odest Chadwicke Jenkins"},
+            "scrape": {
+                "url": "https://robotics.umich.edu/people/faculty/",
+                "selectors": _ROB_SELECTORS,
+                "ladder_filter": _LADDER,
+                "held_elsewhere": _ROB_HELD_ELSEWHERE,
+                "link_filter": rf"^(?!.*/people/faculty/(?:{'|'.join(_ROB_HELD_ELSEWHERE)})/?$)",
+                "profile_enrich": {"email_selector": "main a[href^='mailto:']",
+                                   "throttle": 1.0},
+            },
             "faculty": [
                 faculty(
-                    "Dmitry Berenson", title="Associate Professor",
+                    "Dmitry Berenson", title="Professor",
                     url="https://berenson.robotics.umich.edu/", email="dmitryb@umich.edu",
                     research_areas="motion planning, robot manipulation, robot learning, optimization, deformable object manipulation",
                     keywords=["motion planning", "robot manipulation", "robot learning", "optimization"],
@@ -721,22 +765,16 @@ SCHOOL: dict = {
                     keywords=["robot learning", "robot perception", "human-robot interaction", "manipulation"],
                 ),
                 faculty(
-                    "Maani Ghaffari", title="Assistant Professor",
+                    "Maani Ghaffari", title="Associate Professor",
                     url="https://www.maanighaffari.com/", email="maanigj@umich.edu",
                     research_areas="robot perception, SLAM and navigation, motion planning on Lie groups, machine learning for robotics, planning under uncertainty",
                     keywords=["robot perception", "slam", "motion planning", "machine learning"],
                 ),
                 faculty(
-                    "Nima Fazeli", title="Assistant Professor",
+                    "Nima Fazeli", title="Associate Professor",
                     url="https://nima-fazeli.github.io/", email="nfz@umich.edu",
                     research_areas="robotic manipulation, tactile sensing, visuo-tactile representation learning, contact-rich modeling and control, model-based planning",
                     keywords=["robot manipulation", "tactile sensing", "representation learning", "control"],
-                ),
-                faculty(
-                    "Katherine Skinner", title="Assistant Professor",
-                    url="https://sites.google.com/umich.edu/kskin", email="kskin@umich.edu",
-                    research_areas="marine and field robotics perception, computer vision, machine learning for autonomy, underwater 3D reconstruction, perception for autonomous vehicles",
-                    keywords=["field robotics", "computer vision", "machine learning", "autonomy"],
                 ),
                 faculty(
                     "Talia Moore", title="Assistant Professor",
